@@ -17,6 +17,7 @@
 #include "Source/StormMac/Win32Posix/DesktopDialogs.h"
 #include "Source/StormMac/Win32Posix/Tests/TestArchive.h"
 #include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
+#include "Source/StormMac/Win32Posix/Win32PosixShell.h"
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
 using namespace Win32Posix;
@@ -125,6 +126,18 @@ void LeftOpenDialog(bool, DesktopDialogs::Done pfnDone, void* pUser, uint32_t) {
     SDL_Event t = {};
     t.type = SDL_EVENT_QUIT;
     SDL_PushEvent(&t);
+}
+
+bool g_bSawFolder = false;
+bool g_bSawAcceptLabel = false;
+std::string g_sPickAnswer;
+
+void FolderSpyDialog(bool bFolder, DesktopDialogs::Done pfnDone, void* pUser, uint32_t hProps) {
+    ++g_nDialogs;
+    g_bSawFolder = bFolder;
+    g_bSawAcceptLabel = SDL_GetStringProperty(hProps, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, nullptr) != nullptr;
+    const char* aszPaths[] = {g_sPickAnswer.empty() ? nullptr : g_sPickAnswer.c_str(), nullptr};
+    pfnDone(pUser, aszPaths, -1);
 }
 
 void TestFileUrl() {
@@ -251,6 +264,37 @@ int main() {
     TestFileUrl();
     TestWaiting();
     TestPages(tRoot);
+
+    // First-start folder picker uses DesktopDialogs (no zenity-breaking accept label; safe late answer on quit).
+    {
+        const fs::path tMod = tRoot / "Median First";
+        fs::create_directories(tMod);
+        Write(tMod / "Patch_D2.mpq", TestArchive::Make(3100, 9));
+        const fs::path tIni = tRoot / "data dir" / "Win32Posix.ini";
+        Write(tIni, "[Paths]\nModDir=/does-not-exist\nModId=old-mod\n");
+        DesktopDialogs::g_tSystem.pfnShowDialog = LeftOpenDialog;
+        g_nDialogs = 0;
+        g_pfnLate = nullptr;
+        g_pLateUser = nullptr;
+        CHECK(POSIX_LocateGameData() == 0);
+        CHECK(g_nDialogs == 1);
+        TakeAll();
+        const char* aszLate[] = {"/late/folder", nullptr};
+        CHECK(g_pfnLate != nullptr);
+        if (g_pfnLate) {
+            g_pfnLate(g_pLateUser, aszLate, -1);
+            g_pfnLate = nullptr;
+        }
+        DesktopDialogs::g_tSystem.pfnShowDialog = FolderSpyDialog;
+        g_nDialogs = 0;
+        g_bSawFolder = false;
+        g_bSawAcceptLabel = true;
+        g_sPickAnswer = tMod.string();
+        CHECK(POSIX_LocateGameData() == 1);
+        CHECK(g_nDialogs == 1);
+        CHECK(g_bSawFolder);
+        CHECK(!g_bSawAcceptLabel);
+    }
 
     printf("realm-desktop-dialogs: %d checks, %d failed\n", g_nChecks, g_nFailures);
     std::error_code ec;

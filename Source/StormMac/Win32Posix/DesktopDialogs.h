@@ -15,11 +15,13 @@ namespace DesktopDialogs {
 struct Calls {
     void (*pfnOpenPage)(Phone::Page ePage) = nullptr;
     bool (*pfnPickFile)(const char* szQuestion, std::string* psPath) = nullptr;
+    bool (*pfnPickFolder)(const char* szQuestion, std::string* psPath) = nullptr;
 };
 inline Calls g_tCalls;
 
 // For the main thread. False when cancelled, when no dialog can be shown (a message says so) and while another one is open.
 bool PickFile(const char* szQuestion, std::string* psPath);
+bool PickFolder(const char* szQuestion, std::string* psPath);
 void OpenPage(Phone::Page ePage);
 
 // "file://" and the UTF-8 path, percent-encoded; sPath is absolute with forward slashes, with or without a drive.

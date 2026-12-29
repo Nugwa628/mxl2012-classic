@@ -14,8 +14,10 @@
 #include <strings.h>
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -38,24 +40,36 @@ struct FolderChoice {
     std::string sFolder;
 };
 
+struct FolderAnswer {
+    std::atomic<bool> bDone{false};
+    bool bFailed = false;
+    std::string sFolder;
+};
+
 void SDLCALL OnFolderChosen(void* pUser, const char* const* pszFiles, int nFilter) {
     (void)nFilter;
-    FolderChoice* pChoice = (FolderChoice*)pUser;
+    const std::unique_ptr<std::shared_ptr<FolderAnswer>> ptHolder(static_cast<std::shared_ptr<FolderAnswer>*>(pUser));
+    FolderAnswer& tChoice = **ptHolder;
     if (pszFiles == nullptr) {
-        pChoice->bFailed = true;
+        tChoice.bFailed = true;
     } else if (pszFiles[0] != nullptr) {
-        pChoice->sFolder = pszFiles[0];
+        tChoice.sFolder = pszFiles[0];
     }
-    pChoice->bDone = true;
+    tChoice.bDone = true;
 }
 
 bool HasScriptedPicks() {
     return getenv("D2_PICK_FOLDERS") != nullptr;
 }
 
+bool HasDisplay() {
+    const char* szDriver = SDL_GetCurrentVideoDriver();
+    return szDriver && strcmp(szDriver, "dummy") != 0 && strcmp(szDriver, "offscreen") != 0;
+}
+
 void ShowMessage(SDL_MessageBoxFlags nFlags, const char* szMsg) {
     fprintf(stderr, "Win32Posix: %s\n", szMsg);
-    if (!HasScriptedPicks()) {
+    if (!HasScriptedPicks() && HasDisplay()) {
         if (!SDL_ShowSimpleMessageBox(nFlags, kTitle, szMsg, nullptr)) {
             fprintf(stderr, "Win32Posix: SDL_ShowSimpleMessageBox failed (%s)\n", SDL_GetError());
         }
@@ -64,22 +78,35 @@ void ShowMessage(SDL_MessageBoxFlags nFlags, const char* szMsg) {
 
 FolderChoice AskForFolder(const char* szPrompt) {
     FolderChoice tChoice;
-    if (DesktopDialogs::PopScriptedPick("D2_PICK_FOLDERS", &tChoice.sFolder)) {
+    if (DesktopDialogs::g_tCalls.pfnPickFolder) {
+        DesktopDialogs::g_tCalls.pfnPickFolder(szPrompt, &tChoice.sFolder);
+        tChoice.bDone = true;
         return tChoice;
     }
+    if (DesktopDialogs::PopScriptedPick("D2_PICK_FOLDERS", &tChoice.sFolder)) {
+        tChoice.bDone = true;
+        return tChoice;
+    }
+    // Heap-owned shared state outlives the wait if the user quits before SDL's callback runs; no accept label (zenity 3 rejects it).
+    const auto ptChoice = std::make_shared<FolderAnswer>();
     SDL_PropertiesID hProps = SDL_CreateProperties();
     SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_TITLE_STRING, szPrompt);
-    SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, "Use This Folder");
     std::string sStart = HomeDir();
     SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_LOCATION_STRING, sStart.c_str());
-    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, OnFolderChosen, &tChoice, hProps);
-    while (!tChoice.bDone) {
+    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, OnFolderChosen,
+                                     new std::shared_ptr<FolderAnswer>(ptChoice), hProps);
+    while (!ptChoice->bDone) {
         SDL_Event tEvent;
         if (SDL_WaitEventTimeout(&tEvent, 100) && tEvent.type == SDL_EVENT_QUIT) {
             break;
         }
     }
     SDL_DestroyProperties(hProps);
+    if (ptChoice->bDone) {
+        tChoice.bDone = true;
+        tChoice.bFailed = ptChoice->bFailed;
+        tChoice.sFolder = ptChoice->sFolder;
+    }
     return tChoice;
 }
 

@@ -57,8 +57,17 @@ void Say(SDL_MessageBoxFlags nFlags, const std::string& sText) {
 }
 
 bool IsQuitting() {
-    MSG tMsg;
-    return PeekMessageA(&tMsg, nullptr, kWmClose, kWmClose, PM_NOREMOVE) != 0;
+    if (GameWindow()) {
+        MSG tMsg;
+        return PeekMessageA(&tMsg, nullptr, kWmClose, kWmClose, PM_NOREMOVE) != 0;
+    }
+    SDL_Event tEvent;
+    while (SDL_PollEvent(&tEvent)) {
+        if (tEvent.type == SDL_EVENT_QUIT) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Pumps, and drops the clicks, keys and text; all other messages wait for the game. True when there was input.
@@ -100,7 +109,9 @@ public:
     Turn() : m_bMine(!s_bTaken) { s_bTaken = true; }
     ~Turn() {
         if (m_bMine) {
-            DropLastInput();
+            if (GameWindow()) {
+                DropLastInput();
+            }
             s_bTaken = false;
         }
     }
@@ -145,14 +156,18 @@ bool Ask(bool bFolder, const char* szQuestion, std::string* psPath) {
     }
     const SDL_PropertiesID hProps = SDL_CreateProperties();
     SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_TITLE_STRING, szQuestion);
-    SDL_SetPointerProperty(hProps, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, GameWindow());
+    if (SDL_Window* pWindow = GameWindow()) {
+        SDL_SetPointerProperty(hProps, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, pWindow);
+    }
     if (bFolder) {
         SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_LOCATION_STRING, HomeDir().c_str());
     }
     const auto ptAnswer = std::make_shared<Answer>();
     g_tSystem.pfnShowDialog(bFolder, OnAnswer, new std::shared_ptr<Answer>(ptAnswer), hProps);
     while (!ptAnswer->bDone && !IsQuitting()) {
-        PumpWithoutInput();
+        if (GameWindow()) {
+            PumpWithoutInput();
+        }
         SDL_WaitEventTimeout(nullptr, 50);
     }
     SDL_DestroyProperties(hProps);
@@ -194,7 +209,7 @@ void OpenDataFolder() {
 }
 
 [[maybe_unused]] const bool g_bCallsSet = [] {
-    g_tCalls = {OpenPage, PickFile};
+    g_tCalls = {OpenPage, PickFile, PickFolder};
     return true;
 }();
 
@@ -221,6 +236,11 @@ std::string FileUrl(const std::string& sPath) {
 bool PickFile(const char* szQuestion, std::string* psPath) {
     const Turn tTurn;
     return tTurn.IsMine() && Ask(false, szQuestion, psPath);
+}
+
+bool PickFolder(const char* szQuestion, std::string* psPath) {
+    const Turn tTurn;
+    return tTurn.IsMine() && Ask(true, szQuestion, psPath);
 }
 
 void OpenPage(Phone::Page ePage) {
