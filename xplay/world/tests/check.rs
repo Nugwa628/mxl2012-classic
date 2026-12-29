@@ -414,4 +414,167 @@ fn warp_batch_positions_guids_and_f7_blocked_opcodes_are_checked() {
     let pae = [0xAEu8, 0, 0];
     assert!(game.server(&pae).is_empty());
     assert_eq!(game.skipped(true, 0xAE), 1);
+
+    // 0x9C and 0x9D are handed to the ItemTranslator.
+    let mut item_9c = vec![0u8; 16];
+    item_9c[0] = 0x9C;
+    item_9c[2] = 16;
+    assert_eq!(game.server(&item_9c), vec![item_9c]);
+    let mut item_9d = vec![0u8; 20];
+    item_9d[0] = 0x9D;
+    item_9d[2] = 20;
+    assert_eq!(game.server(&item_9d), vec![item_9d]);
+}
+
+#[test]
+fn casts_progress_and_assign_npc_unit_and_target_types_and_guid_are_checked() {
+    use d2_gs::skill_casts::CastPacket;
+
+    let mut game = Game::new();
+
+    // 0x4C, 0x99: moving caster + target_type < 6 passes; non-moving caster (object/item) or target_type >= 6 dropped.
+    for queued in [false, true] {
+        let ok = CastPacket::OnUnit {
+            queued,
+            unit_type: 1,
+            unit_id: 9,
+            skill: 5,
+            level: 1,
+            target_type: 5,
+            target_id: 8,
+            item_effect: 0,
+        }
+        .encode();
+        assert_eq!(game.server(&ok), vec![ok]);
+
+        for bad_caster in [2u8, 4, 5, 6] {
+            let bad = CastPacket::OnUnit {
+                queued,
+                unit_type: bad_caster,
+                unit_id: 9,
+                skill: 5,
+                level: 1,
+                target_type: 1,
+                target_id: 8,
+                item_effect: 0,
+            }
+            .encode();
+            assert!(game.server(&bad).is_empty(), "queued={queued} caster={bad_caster}");
+        }
+
+        let bad_target = CastPacket::OnUnit {
+            queued,
+            unit_type: 1,
+            unit_id: 9,
+            skill: 5,
+            level: 1,
+            target_type: 6,
+            target_id: 8,
+            item_effect: 0,
+        }
+        .encode();
+        assert!(game.server(&bad_target).is_empty(), "queued={queued} target=6");
+    }
+
+    // 0x4D: object (2) is a shrine (allowed); item (4) and warp (5) are dropped.
+    let shrine_4d =
+        CastPacket::AtPoint { queued: false, unit_type: 2, unit_id: 9, skill: 123, level: 1, x: 10, y: 20, item_effect: 0 }
+            .encode();
+    assert_eq!(game.server(&shrine_4d), vec![shrine_4d]);
+    for bad_caster in [4u8, 5, 6] {
+        let bad = CastPacket::AtPoint {
+            queued: false,
+            unit_type: bad_caster,
+            unit_id: 9,
+            skill: 5,
+            level: 1,
+            x: 10,
+            y: 20,
+            item_effect: 0,
+        }
+        .encode();
+        assert!(game.server(&bad).is_empty(), "0x4D caster={bad_caster}");
+    }
+
+    // 0x9A: moving caster passes; object (2) and item (4) cannot cast and are dropped.
+    let ok_9a =
+        CastPacket::AtPoint { queued: true, unit_type: 0, unit_id: 9, skill: 5, level: 1, x: 10, y: 20, item_effect: 0 }.encode();
+    assert_eq!(game.server(&ok_9a), vec![ok_9a]);
+    for bad_caster in [2u8, 4, 5, 6] {
+        let bad = CastPacket::AtPoint {
+            queued: true,
+            unit_type: bad_caster,
+            unit_id: 9,
+            skill: 5,
+            level: 1,
+            x: 10,
+            y: 20,
+            item_effect: 0,
+        }
+        .encode();
+        assert!(game.server(&bad).is_empty(), "0x9A caster={bad_caster}");
+    }
+
+    // 0xA3: moving caster + target_type < 6 passes; non-moving caster or target_type >= 6 dropped.
+    let ok_a3 = ServerMessage::QueueSkillEvent(s2c::QueueSkillEvent {
+        param: 1,
+        skill: 8,
+        level: 1,
+        unit_type: 0,
+        unit_id: 9,
+        target_type: 5,
+        target_id: 8,
+        x: 1,
+        y: 2,
+    })
+    .encode();
+    assert_eq!(game.server(&ok_a3), vec![ok_a3]);
+    let bad_a3_caster = ServerMessage::QueueSkillEvent(s2c::QueueSkillEvent {
+        param: 1,
+        skill: 8,
+        level: 1,
+        unit_type: 2,
+        unit_id: 9,
+        target_type: 1,
+        target_id: 8,
+        x: 1,
+        y: 2,
+    })
+    .encode();
+    let bad_a3_target = ServerMessage::QueueSkillEvent(s2c::QueueSkillEvent {
+        param: 1,
+        skill: 8,
+        level: 1,
+        unit_type: 0,
+        unit_id: 9,
+        target_type: 6,
+        target_id: 8,
+        x: 1,
+        y: 2,
+    })
+    .encode();
+    assert!(game.server(&bad_a3_caster).is_empty());
+    assert!(game.server(&bad_a3_target).is_empty());
+
+    // 0xA5: moving caster passes; non-moving caster (object/item) dropped.
+    let ok_a5 = ServerMessage::QueueSkillStop(s2c::QueueSkillStop { unit_type: 1, unit_id: 9, skill: 5 }).encode();
+    let bad_a5 = ServerMessage::QueueSkillStop(s2c::QueueSkillStop { unit_type: 2, unit_id: 9, skill: 5 }).encode();
+    assert_eq!(game.server(&ok_a5), vec![ok_a5]);
+    assert!(game.server(&bad_a5).is_empty());
+
+    // 0xAC: valid unit_id passes; unit_id 0xFFFFFFFF is dropped.
+    let mut ok_ac = vec![0u8; 14];
+    ok_ac[0] = 0xAC;
+    ok_ac[1..5].copy_from_slice(&10u32.to_le_bytes());
+    ok_ac[5..7].copy_from_slice(&1u16.to_le_bytes());
+    ok_ac[7..9].copy_from_slice(&10u16.to_le_bytes());
+    ok_ac[9..11].copy_from_slice(&20u16.to_le_bytes());
+    ok_ac[11] = 100;
+    ok_ac[12] = 14;
+    assert_eq!(game.server(&ok_ac), vec![ok_ac.clone()]);
+
+    let mut bad_ac_guid = ok_ac;
+    bad_ac_guid[1..5].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(game.server(&bad_ac_guid).is_empty());
+    assert_eq!(game.skipped(true, 0xAC), 1);
 }

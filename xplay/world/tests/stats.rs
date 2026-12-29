@@ -182,9 +182,10 @@ fn merc_one_byte_stats_pass_shared_and_drop_native_only() {
         ServerMessage::MercAddExpByte(s2c::MercAddExpByte { stat: 206, unit_id: 10, value: 4 }).encode(),
         ServerMessage::MercAddExpWord(s2c::MercAddExpWord { stat: 213, unit_id: 10, value: 5 }).encode(),
     ];
-    for frame in &native_only {
-        assert!(game.server(frame).is_empty(), "native-only 0x{:02X}", frame[0]);
-        assert_eq!(game.skipped(true, frame[0]), 1);
+    for (id, frame) in [0x9Eu8, 0x9F, 0xA0, 0xA1, 0xA2].into_iter().zip(&native_only) {
+        assert_eq!(frame[0], id);
+        assert!(game.server(frame).is_empty(), "native-only 0x{id:02X}");
+        assert_eq!(game.skipped(true, id), 1);
     }
 
     // Level above class 0 maximum (150) is dropped.

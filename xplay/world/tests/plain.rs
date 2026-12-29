@@ -66,17 +66,17 @@ fn valid_s2c_pass(id: u8) -> Vec<u8> {
             p.extend_from_slice(&20u16.to_le_bytes());
             p
         }
-        0x26 => chat_start(&ChatStart {
-            message_type: 1,
+        0x26 => ServerMessage::Chat(s2c::Chat {
+            chat_type: 1,
             language: 0,
-            sub_type: 2,
-            guid: 0,
+            unit_type: 2,
+            unit_id: 0,
             message_color: 0,
-            color: 0,
-            name: b"Hero",
-            message: b"hello",
+            name_color: 0,
+            name: b"Hero".to_vec(),
+            message: b"hello".to_vec(),
         })
-        .unwrap(),
+        .encode(),
         0x27 => {
             let mut p = Vec::with_capacity(40);
             p.extend_from_slice(&[0x27, 1]);
@@ -180,17 +180,21 @@ fn valid_s2c_pass(id: u8) -> Vec<u8> {
 
 #[test]
 fn every_pass_message_from_the_server_goes_through_byte_for_byte() {
-    let mut checked = 0usize;
-    for id in 0..=u8::MAX {
-        if server_rule(id) != Rule::Pass {
-            continue;
-        }
-        checked += 1;
+    const PASS_IDS: &[u8] = &[
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x15, 0x16, 0x18,
+        0x19, 0x1A, 0x1B, 0x1C, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2C, 0x42, 0x47, 0x48, 0x4E, 0x4F, 0x50, 0x52, 0x53, 0x57, 0x58,
+        0x5C, 0x5E, 0x5F, 0x61, 0x62, 0x63, 0x65, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79,
+        0x7C, 0x7D, 0x7E, 0x82, 0x89, 0x8A, 0x8B, 0x8C, 0x8D, 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x95, 0x96, 0x97, 0x9B, 0xAB, 0xB0,
+        0xB4,
+    ];
+    let expected: Vec<u8> = (0..=u8::MAX).filter(|&id| server_rule(id) == Rule::Pass).collect();
+    assert_eq!(PASS_IDS, expected.as_slice(), "all 81 pass rows of PACKETS.md");
+
+    for &id in PASS_IDS {
         let mut game = Game::new();
         let frame = valid_s2c_pass(id);
         assert_eq!(game.server(&frame), vec![frame.clone()], "pass S2C 0x{id:02X}");
     }
-    assert_eq!(checked, 81, "all 81 pass rows of PACKETS.md");
 }
 
 #[test]
