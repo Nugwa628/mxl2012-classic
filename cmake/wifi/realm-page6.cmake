@@ -7,6 +7,7 @@ d2_add_test(d2_realm_page6_rules_test d2_realm_page6_rules_test)
 # The realm's page 6 in the made-up world of d2_server_messages_test, no game files:
 #   d2_realm_page6_messages_test  what a realm's server can send.
 #   d2_realm_page6_items_test     the page's squares and the bonuses of its charms.
+#   d2_realm_page6_bonuses_test   the list of what its charms give.
 #   d2_realm_page6_moves_test     the moves to and from it, with a server that is slow or says no.
 # They have to hold without Wi-Fi play too, whose two functions the tests then bring themselves.
 if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND NOT CMAKE_HOST_WIN32)
@@ -46,6 +47,13 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client6Cursor12UIInitCursorEi
         -Wl,--wrap=_ZN8D2Client8_Message25RegisterEventHandlerBatchEPvP16D2UIFlagInitStrci
         -Wl,--wrap=_ZN8D2Client4GAME3Msg14SendCreateGameEPcj
+        -Wl,--wrap=_ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates)
+    _realm_page6_test(d2_realm_page6_bonuses_test RealmPage6Bonuses
+        -Wl,--wrap=xp_has_player_pages
+        -Wl,--wrap=_ZN8D2Client2UI9SkillDesc17BuildStatBuffDescEP10D2UnitStrcPtiijjji
+        -Wl,--wrap=_ZN3Fog6Memory17AllocServerMemoryEP17D2PoolManagerStrcmPcii
+        -Wl,--wrap=_ZN3Fog6Memory19ReAllocServerMemoryEP17D2PoolManagerStrcPvmPcii
+        -Wl,--wrap=_ZN3Fog6Memory16FreeServerMemoryEP17D2PoolManagerStrcPvPcii
         -Wl,--wrap=_ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates)
     _realm_page6_test(d2_realm_page6_moves_test RealmPage6Moves
         -Wl,--wrap=xp_has_player_pages

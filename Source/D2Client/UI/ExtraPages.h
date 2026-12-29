@@ -5,6 +5,7 @@
 // The server owns the page. A move is asked for with 0xEC and is done when the item's own messages say so; nothing here changes the inventory.
 //   ExtraPages.Rules.h    the messages' bytes, the moves under way, what fits where. No game header.
 //   ExtraPages.cpp        the messages and the moves.
+//   ExtraPages.Bonuses.cpp  the list of what the charms give.
 //   ExtraPages.Panel.cpp  the panel: picture, mouse, places for the controller.
 // All on the main thread. Outside the realm IsReady is false, and nothing of this is seen or sent.
 #pragma once
@@ -56,6 +57,20 @@ int CountHidden();
 bool TakeHidden();
 // This charm's bonuses are in the player's numbers now: its needs are met, it lies in the bag or the gold part, and it is the one copy that counts.
 bool IsCounting(D2UnitStrc* pItem);
+struct BonusLine {
+    enum Kind : uint8_t {
+        kName,
+        kNameOff,  // of a charm that doesn't count, as kBonusOff
+        kBonus,
+        kBonusOff,
+        kMuted,
+    };
+    Kind eKind;
+    uint16_t wsz[128];
+};
+// The bonus page's lines, not wrapped and without colour codes: the sum of the charms that count, or each charm under its name.
+// Good until the next call of the same kind. Cheap to call each frame. None while the page isn't ready.
+int ListBonuses(bool bByCharm, const BonusLine** ppLines);
 // The pointer is a move's own: nothing the player presses may use it.
 bool IsUnderWay();
 // No other command may go out for this item.
