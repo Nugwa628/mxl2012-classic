@@ -313,9 +313,22 @@ void BnetRules() {
     BnetRule("3E 0x148 bytes", Bnet(0x3e, Out().Fill(0x48).Text(X(0xff))), kUse);
     BnetRule("3E 0x149 bytes", Bnet(0x3e, Out().Fill(0x48).Text(X(0x100))), kBroken);
     BnetRule("3E no end", Bnet(0x3e, Out().Fill(0x48).Fill(5, 'x')), kBroken);
+    auto Realms = [](uint32_t n, const std::string& sName = "a") {
+        Out o;
+        o.U32(0).U32(n);
+        for (uint32_t i = 0; i < n; ++i) o.U32(1).Text(sName).Text("");
+        return o;
+    };
     BnetRule("40", Bnet(0x40, Out().U32(0).U32(1).U32(1).Text("a").Text("b")), kUse);
-    BnetRule("40 511 realms", Bnet(0x40, Out().U32(0).U32(511).Fill(511 * 6)), kUse);
-    BnetRule("40 512 realms", Bnet(0x40, Out().U32(0).U32(512).Fill(512 * 6)), kBroken);
+    BnetRule("40 511 realms", Bnet(0x40, Realms(511)), kUse);
+    BnetRule("40 512 realms", Bnet(0x40, Realms(512)), kBroken);
+    BnetRule("40 none", Bnet(0x40, Realms(0)), kUse);
+    BnetRule("40 name of 23", Bnet(0x40, Realms(1, X(23))), kUse);
+    BnetRule("40 name of 24", Bnet(0x40, Realms(1, X(24))), kBroken);
+    BnetRule("40 second name of 24", Bnet(0x40, Out().U32(0).U32(2).U32(1).Text("a").Text("").U32(1).Text(X(24)).Text("")), kBroken);
+    BnetRule("40 no name", Bnet(0x40, Realms(1, "")), kBroken);
+    BnetRule("40 line break in a name", Bnet(0x40, Realms(1, "a\nb")), kBroken);
+    BnetRule("40 long description", Bnet(0x40, Out().U32(0).U32(1).U32(1).Text("a").Text(X(300))), kUse);
     BnetRule("40 one missing", Bnet(0x40, Out().U32(0).U32(2).U32(1).Text("a").Text("b")), kBroken);
 
     auto News = [](uint32_t nSays, uint32_t nHas, size_t nText) {

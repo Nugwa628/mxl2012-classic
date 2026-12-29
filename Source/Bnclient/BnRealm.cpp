@@ -3,6 +3,7 @@
 
 #if D2_BACKEND_POSIX
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <initializer_list>
@@ -23,6 +24,7 @@ constexpr uint32_t kHead = 4, kReadWaitMs = 100;
 constexpr uint32_t kEventRoom = 0x120, kEventHead = 24;                 // BnMessQueue's buffer; the numbers of 0x0F
 constexpr uint32_t kUserName = 49, kChannelName = 31, kListedChannel = 255;  // D2ChannelUserStrc, D2IniConfigStrc
 constexpr uint32_t kNewsText = 0x3ff, kNewsEntries = 0x100, kNewsCount = 127;  // D2BnNewsEntryStrc; the handler's count is a signed char
+constexpr uint32_t kRealmName = 23;                                    // D2IniConfigStrc; without a name the engine leaves the realm
 constexpr uint32_t kRealms = 0x1ff, kProfileTexts = 64;
 constexpr uint32_t kRealmHead = 0x48, kRealmRoom = 0x148;               // D2MCPClient's gMCPConnectionState
 
@@ -175,7 +177,15 @@ Verdict CheckBody(uint8_t nId, uint8_t* pBody, uint32_t* pnBody) {
         t.Skip(4);
         const uint32_t nCount = t.Number(4);
         if (nCount > kRealms) return Verdict::Broken;
-        for (uint32_t i = 0; i < nCount && t.Good(); ++i) t.Skip(4), t.Text(), t.Text();
+        for (uint32_t i = 0; i < nCount && t.Good(); ++i) {
+            t.Skip(4);
+            const uint8_t* szName = t.At();
+            const uint32_t nName = t.Text();
+            if (!nName || nName > kRealmName || std::any_of(szName, szName + nName, [](uint8_t c) { return c < 0x20 || c == 0x7f; })) {
+                return Verdict::Broken;
+            }
+            t.Text();
+        }
         break;
     }
     case 0x46:
