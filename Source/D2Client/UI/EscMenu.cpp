@@ -33,6 +33,7 @@
 #include "Source/D2Client/Input/ControlsGame.h"
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Common/D2Common.h"
+#include "Source/D2Client/UI/RealmBoxes.h"
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/D2Client/UI/WifiBoxes.h"
 #include "Source/StormMac/Win32Posix/StashFile.h"
@@ -58670,13 +58671,14 @@ static int PadOwnLines() {
     return 0;
 }
 
-// A Wi-Fi game has its line above the ones for the controls.
+// A Wi-Fi or Online Realm game has its line above the ones for the controls.
 static int WifiLines() {
 #if D2_WIFI_PLAY
-    return WifiBoxes::IsOurs() ? 1 : 0;
-#else
-    return 0;
+    if (WifiBoxes::IsOurs()) {
+      return 1;
+    }
 #endif
+    return RealmBoxes::IsOurs() ? 1 : 0;
 }
 
 // Half of our lines higher: the last line stays where the original page has it, above the row of button hints.
@@ -58688,10 +58690,12 @@ static int PadCenterY() {
 // In the game's large font: the original lines are pictures of their words.
 static void PadDrawOwnLine(int nLine, int nBottomY) {
     constexpr int kFont42 = 3, kLower = 6;  // its letters end that far above the ones of the pictures
+    static uint16_t s_awszRealmLine[16] = {'O', 'N', 'L', 'I', 'N', 'E', ' ', 'R', 'E', 'A', 'L', 'M'};
     static uint16_t s_awszLines[3][16] = {{'W', 'I', '-', 'F', 'I', ' ', 'G', 'A', 'M', 'E'},
                                           {'C', 'O', 'N', 'T', 'R', 'O', 'L', 'S'},
                                           {'C', 'H', 'A', 'N', 'G', 'E', ' ', 'B', 'U', 'T', 'T', 'O', 'N', 'S'}};
-    uint16_t* wszLine = s_awszLines[nLine + 1 - WifiLines()];
+    const int nIdx = nLine + 1 - WifiLines();
+    uint16_t* wszLine = (nIdx == 0 && RealmBoxes::IsOurs()) ? s_awszRealmLine : s_awszLines[nIdx];
     const int nLastFont = D2Win::Src::D2WinFont::SetAndReturnLastFont(kFont42);
     D2Win::Src::D2WinFont::D2WinFontDrawText(wszLine, (ui::ScreenSizeX - D2Win::Src::D2WinFont::DrawText0(wszLine)) / 2, nBottomY + kLower, 0, 0);
     D2Win::Src::D2WinFont::SetAndReturnLastFont(nLastFont);
@@ -59961,13 +59965,17 @@ void __fastcall ESCMENU_CancelQuitToDesktop(D2EscMenuItemStrc * pItem, D2UIMouse
 #if D2_BACKEND_POSIX
 static void __fastcall PadClickOwnLine(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc * pMsg) {
     const int nLine = static_cast<int>(pItem - gpEscMenuCurrentTable) - WifiLines();
-#if D2_WIFI_PLAY
     if (nLine < 0) {
       RestoreUIState(1);
-      WifiBoxes::OpenPanel();
+#if D2_WIFI_PLAY
+      if (WifiBoxes::IsOurs()) {
+        WifiBoxes::OpenPanel();
+        return;
+      }
+#endif
+      RealmBoxes::OpenPanel();
       return;
     }
-#endif
     Input::AskForControls(nLine != 0);
 }
 

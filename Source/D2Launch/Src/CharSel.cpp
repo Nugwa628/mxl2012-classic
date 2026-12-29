@@ -7,6 +7,7 @@
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2Launch/Launcher.h"
 #include "Source/D2Launch/Src/MainMenus.h"
+#include "Source/D2Launch/Src/RealmWords.h"
 #include "Source/D2MCPClient/D2MCPClient.h"
 #include "Source/D2Multi/Src/ChatDlg.h"
 #include "Source/D2Sound/D2Sound.h"
@@ -335,6 +336,17 @@ static void sGetClassNameString(int nClassId, uint16_t * wszText) {
         pwszName = D2Lang::StrTable::strtable::GetLocaleString(0x2772);
       D2Lang::Unicode::UNISYS::strcpy(wszText, pwszName);
       return;
+      case Src::RealmWords::kWarlockClassId: {
+        // Use Median XL's "Warlock" string (0x3395) when present, else plain ASCII fallback.
+        pwszName = D2Lang::StrTable::strtable::GetLocaleString(Src::RealmWords::kWarlockLocaleStringId);
+        uint16_t* pwszErr = D2Lang::StrTable::strtable::GetLocaleString(0x1507);
+        if (pwszName && pwszName[0] && (!pwszErr || D2Lang::Unicode::UNISYS::StringCompareWideStrings(pwszName, pwszErr) != 0)) {
+          D2Lang::Unicode::UNISYS::strcpy(wszText, pwszName);
+        } else {
+          D2Lang::Unicode::UNISYS::win2Unicode(wszText, (char*)Src::RealmWords::WarlockClassNameFallback(), 32);
+        }
+        return;
+      }
       default:
         pwszName = D2Lang::StrTable::strtable::GetLocaleString(0x1507);
       D2Lang::Unicode::UNISYS::strcpy(wszText, pwszName);
@@ -480,7 +492,9 @@ void __stdcall DrawLocalCharsInSelectionScreen() {
           D2Lang::Unicode::UNISYS::toUnicode(wszLineBuf, wszLevelStr);
           D2Lang::Unicode::UNISYS::toUnicode(wszLineBuf, wszClassName);
           D2Win::Src::D2WinTextBox::SetText(gaCharSelScreenSlotControls[nRow], wszLineBuf, 0, false, 0);
-          if (pCharSel->nCharacterFlags & 0x20) {
+          if (Src::RealmWords::IsWarlockClass(pCharSel->ePlayerClassID)) {
+            D2Win::Src::D2WinTextBox::SetTextFromAnsi(gaCharSelScreenSlotControls[nRow], (char*)Src::RealmWords::WarlockSlotSubtitle(), 1);
+          } else if (pCharSel->nCharacterFlags & 0x20) {
             D2Win::Src::D2WinTextBox::SetText(gaCharSelScreenSlotControls[nRow], D2Lang::StrTable::strtable::GetLocaleString(0x58cb), 2, false, 0);
           }
           if (pCharSel->bAct) {
@@ -634,7 +648,9 @@ void __stdcall DrawLocalCharsInSelectionScreen0() {
             D2Lang::Unicode::UNISYS::toUnicode(wszLineBuf, wszLevelStr);
             D2Lang::Unicode::UNISYS::toUnicode(wszLineBuf, wszClassName);
             D2Win::Src::D2WinTextBox::SetText(gaCharSelScreenSlotControls[nRow], wszLineBuf, 0, false, 0);
-            if (pCharEntry->nCharacterFlags & 0x20) {
+            if (Src::RealmWords::IsWarlockClass(pCharEntry->ePlayerClassID)) {
+              D2Win::Src::D2WinTextBox::SetTextFromAnsi(gaCharSelScreenSlotControls[nRow], (char*)Src::RealmWords::WarlockSlotSubtitle(), 1);
+            } else if (pCharEntry->nCharacterFlags & 0x20) {
               D2Win::Src::D2WinTextBox::SetText(gaCharSelScreenSlotControls[nRow], D2Lang::StrTable::strtable::GetLocaleString(0x2b45), 2, false, 0);
             }
             if (pCharEntry->bAct) {
@@ -726,7 +742,12 @@ static BOOL __stdcall sSaveFileParseSaveData(char * szRealmName, char * szCharac
 
     eD2PlayerClassID nClass = pNewCharSel->ePlayerClassID;
     int32_t nMode = 5;
-    if (pNewCharSel->nCharacterFlags & 4) {
+    if (Src::RealmWords::IsWarlockClass(pNewCharSel->ePlayerClassID)) {
+      // Sanitize Warlock preview slots to the cloaked "RO  " figure (ROTNHTH.COF).
+      Src::RealmWords::SanitizeWarlockAppearance(pNewCharSel->abEquipSlot1, pNewCharSel->abEquipSlot2);
+      nClass = (eD2PlayerClassID)Src::RealmWords::kWarlockClassId;
+      nMode = 5;
+    } else if (pNewCharSel->nCharacterFlags & 4) {
       if (pNewCharSel->nCharacterFlags & 8) {
         nClass = sClassHasAlternateDeath(nClass) ? 9 : 8;
       } else if (Fog::D2CheckExpansionGame() || pNewCharSel->ePlayerClassID < CLASS_DRUID) {
@@ -994,7 +1015,11 @@ BOOL __stdcall UpdateSelectedCharDisplay() {
     } else {
       eD2PlayerClassID ePlayerClass = gpCharSelPendingEntry->ePlayerClassID;
       int32_t nMode = 5;
-      if (gpCharSelPendingEntry->nCharacterFlags & 4) {
+      if (Src::RealmWords::IsWarlockClass(gpCharSelPendingEntry->ePlayerClassID)) {
+        Src::RealmWords::SanitizeWarlockAppearance(gpCharSelPendingEntry->abEquipSlot1, gpCharSelPendingEntry->abEquipSlot2);
+        ePlayerClass = (eD2PlayerClassID)Src::RealmWords::kWarlockClassId;
+        nMode = 5;
+      } else if (gpCharSelPendingEntry->nCharacterFlags & 4) {
         if (gpCharSelPendingEntry->nCharacterFlags & 8) {
           ePlayerClass = (eD2PlayerClassID)(8 + (sClassHasAlternateDeath((uint32_t)ePlayerClass) != 0));
         } else if (Fog::D2CheckExpansionGame() || gpCharSelPendingEntry->ePlayerClassID < CLASS_DRUID) {
@@ -1067,6 +1092,20 @@ BOOL __stdcall UpdateSelectedCharDisplay() {
       } else {
         D2Win::Src::D2WinTextBox::SetText(gpCharSelExpansionToggle, D2Lang::StrTable::strtable::GetLocaleString(0x142c), 0, false, 0);
       }
+      if (Src::RealmWords::IsWarlockClass(pSelectedChar->ePlayerClassID)) {
+        // Hard-gate Warlock selection before MCP_CHARLOGON and explain why in plain English.
+        const Src::RealmWords::Message tWhy = Src::RealmWords::WarlockBlockedWords(pSelectedChar->szCharname);
+        const std::string sFull = tWhy.sTitle + ". " + (tWhy.aParagraphs.empty() ? "" : tWhy.aParagraphs[0]);
+#if D2_BACKEND_POSIX
+        MainMenus::ShowTextBox(sFull.c_str());
+#else
+        uint16_t awMsg[256];
+        D2Lang::toUnicode(awMsg, const_cast<char*>(sFull.c_str()), _countof(awMsg));
+        MainMenus::ShowPopupWithCancel(awMsg, MainMenus::FormsFreeList);
+#endif
+        return 1;
+      }
+
       if (pSelectedChar->nCharacterFlags & 0x20) {
         D2Win::Src::D2WinMain::SetControlVisible(gpCtlCharSelDeleteButton, 0);
       }
@@ -1207,6 +1246,20 @@ BOOL __stdcall SelectCharHandler(D2ControlMsg * pControlMsg) {
         MainMenus::D2IniData_launcher->nSelCharLevel = (uint8_t)pSelectedChar->nLevel;
         MainMenus::D2IniData_launcher->isLadder = pSelectedChar->bAct;
         MainMenus::D2IniData_launcher->neD2PlayerStatus = pSelectedChar->nCharacterFlags;
+      }
+
+      if (Src::RealmWords::IsWarlockClass(pSelectedChar->ePlayerClassID)) {
+        // Hard-gate Warlock selection before MCP_CHARLOGON and explain why in plain English.
+        const Src::RealmWords::Message tWhy = Src::RealmWords::WarlockBlockedWords(pSelectedChar->szCharname);
+        const std::string sFull = tWhy.sTitle + ". " + (tWhy.aParagraphs.empty() ? "" : tWhy.aParagraphs[0]);
+#if D2_BACKEND_POSIX
+        MainMenus::ShowTextBox(sFull.c_str());
+#else
+        uint16_t awMsg[256];
+        D2Lang::toUnicode(awMsg, const_cast<char*>(sFull.c_str()), _countof(awMsg));
+        MainMenus::ShowPopupWithCancel(awMsg, MainMenus::FormsFreeList);
+#endif
+        return 1;
       }
 
       if (pSelectedChar->nCharacterFlags & 0x20) {

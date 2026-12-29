@@ -29,6 +29,7 @@
 #if !defined(_WIN32) && D2_MAC_CARBON
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 #endif
+#include "Source/D2Launch/Src/RealmScreens.h"
 #if D2_BACKEND_POSIX
 #include "Source/StormMac/Win32Posix/Phone.h"
 #if D2_WIFI_PLAY
@@ -7251,16 +7252,23 @@ void IgnorePressesFirst() {
 }
 #endif
 
+static BOOL __stdcall sOnPressOnlineRealm(D2ControlMsg * /*pControlMsg*/) {
+    Src::RealmScreens::OpenRealm();
+    return 1;
+}
+
 static void sCreatePhoneMenu(BOOL bIsExpansion) {
     FormsCreateAnyFormFromListExEx(bIsExpansion ? 0x10 : 9);
 #if D2_WIFI_PLAY
+    // Keep MULTIPLAYER at its exact coordinate (400, 355) so existing Wi-Fi tests stay unchanged.
     sCreatePhoneButton(bIsExpansion ? 0x175 : 0x111, "MULTIPLAYER", sOnPressMultiplayer);
-    const int nFirstY = bIsExpansion ? 0x1a5 : 0x141;
+    const int nRealmY = bIsExpansion ? 0x19d : 0x139;
 #else
-    const int nFirstY = bIsExpansion ? 0x175 : 0x111;
+    const int nRealmY = bIsExpansion ? 0x175 : 0x111;
 #endif
-    sCreatePhoneButton(nFirstY, "MODS", sOnPressMods);
-    sCreatePhoneButton(nFirstY + 0x30, "FILES AND CHARACTERS", sOnPressFiles);
+    sCreatePhoneButton(nRealmY, "ONLINE REALM", sOnPressOnlineRealm);
+    sCreatePhoneButton(nRealmY + 0x28, "MODS", sOnPressMods);
+    sCreatePhoneButton(nRealmY + 0x50, "FILES AND CHARACTERS", sOnPressFiles);
 }
 
 void ShowTextBox(const char * szText) {
@@ -7302,18 +7310,27 @@ void __stdcall UIMenuMainMenu() {
       sCreatePhoneMenu(bIsExpansion);
     } else
 #endif
-    if (bIsExpansion) {
-      /* realm select */ gpCtlRealmNameButton = (::D2WinButton*)FormsCreateAnyFormFromListExEx(0x12);
-      UIMenuShowRealmNameOnButton();
-      /* battle.net */ pCtlBnet = FormsCreateAnyFormFromListExEx(0x11);
-      pCtlOther = FormsCreateAnyFormFromListExEx(0x13);
-      FormsCreateAnyFormFromListExEx(0x10);
-    } else {
-      pCtlBnet = FormsCreateAnyFormFromListExEx(10);
-      gpCtlRealmNameButton = (::D2WinButton*)FormsCreateAnyFormFromListExEx(0xb);
-      UIMenuShowRealmNameOnButton();
-      FormsCreateAnyFormFromListExEx(9);
-      pCtlOther = FormsCreateAnyFormFromListExEx(0xc);
+    {
+      if (bIsExpansion) {
+        /* realm select */ gpCtlRealmNameButton = (::D2WinButton*)FormsCreateAnyFormFromListExEx(0x12);
+        UIMenuShowRealmNameOnButton();
+        /* battle.net -> online realm */ pCtlBnet = FormsCreateAnyFormFromListExEx(0x11);
+        pCtlOther = FormsCreateAnyFormFromListExEx(0x13);
+        FormsCreateAnyFormFromListExEx(0x10);
+      } else {
+        pCtlBnet = FormsCreateAnyFormFromListExEx(10);
+        gpCtlRealmNameButton = (::D2WinButton*)FormsCreateAnyFormFromListExEx(0xb);
+        UIMenuShowRealmNameOnButton();
+        FormsCreateAnyFormFromListExEx(9);
+        pCtlOther = FormsCreateAnyFormFromListExEx(0xc);
+      }
+
+      // Desktop title menu: replace Battle.net entry with Online Realm and hide legacy gateway bar.
+      uint16_t awRealmLabel[32];
+      D2Lang::toUnicode(awRealmLabel, (char*)"ONLINE REALM", _countof(awRealmLabel));
+      D2Win::Src::D2WinButton::SetTextWithFont((::D2WinButton*)pCtlBnet, 9, awRealmLabel, 0);
+      pCtlBnet->fpOnPress = sOnPressOnlineRealm;
+      D2Win::Src::D2WinMain::SetControlVisible(&gpCtlRealmNameButton->sControl, 0);
     }
 
     uint32_t hArchive = D2Win::Src::D2WinArchive::GetArchiveHandle();
