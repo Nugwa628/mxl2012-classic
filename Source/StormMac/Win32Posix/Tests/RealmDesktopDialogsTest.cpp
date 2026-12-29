@@ -114,6 +114,7 @@ void SlowDialog(bool, DesktopDialogs::Done pfnDone, void* pUser, uint32_t) {
 }
 
 void CancelledDialog(bool, DesktopDialogs::Done pfnDone, void* pUser, uint32_t) {
+    ++g_nDialogs;
     const char* aszPaths[] = {nullptr};
     pfnDone(pUser, aszPaths, -1);
 }
@@ -189,6 +190,7 @@ void TestWaiting() {
     CHECK(sPath.empty());
     DesktopDialogs::g_tSystem.pfnShowDialog = CancelledDialog;
     CHECK(!DesktopDialogs::PickFile("q", &sPath));
+    CHECK(g_nDialogs == 2);  // and after it there is one again
 }
 
 std::string g_sUrl;
