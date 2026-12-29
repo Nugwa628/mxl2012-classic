@@ -28,6 +28,8 @@
 #include "Source/D2Win/D2WinScrollbar.h"
 #include "Source/D2Win/D2WinTimer.h"
 #include "Source/D2Launch/Src/MainMenus.h"
+#include "Source/D2Launch/Src/RealmScreens.h"
+#include "Source/D2MCPClient/Src/McpRealm.h"
 
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
 
@@ -3324,6 +3326,9 @@ int __stdcall PollUserProfileReply(int nFrameIndex) {
     anBufferSizes[1] = 0x28;
     anBufferSizes[2] = 200;
     int bReplyStored = pNetworkUnknown->pfnGetStoredReadUserData(3, 1, gapszProfileReadBuffers, anBufferSizes);
+    if (!bReplyStored && D2Net::SRC::RealmLink::IsActive() && !pNetworkUnknown->pfnIsSocketConnected()) {
+      gbChatOptionButtonState = 1;
+    }
     if (bReplyStored || gbChatOptionButtonState) {
       D2Win::Src::D2WinMain::ClearMessageLoopFlag();
     }
@@ -3743,6 +3748,20 @@ void __fastcall UIMenuDrawTitleOnCenterSmaller(uint16_t * wszTitle, ChatDlgCallb
     D2Win::Src::D2WinTextBox::SetText(pTitleTextBox, wszTitle, 0, false, 0);
     gpfnChatDlgCallback = pCallback ? pCallback : FreeListCallback;
 }
+
+#if D2_BACKEND_POSIX
+// In small letters: a reason is longer than the engine's own texts.
+void ShowRealmBox(const std::string & sText, ChatDlgCallback pfnOnOk) {
+    static int32_t anSmallFont[2] = { 1, 0 };
+    uint16_t awText[256];
+    D2Lang::toUnicode(awText, (char*)sText.c_str(), _countof(awText));
+    void*& pFont = OOGUtilities::gaPredefinedForms_b[0x24].pTypeArg2;
+    void* pSavedFont = pFont;
+    pFont = anSmallFont;
+    UIMenuDrawTitleOnCenterSmaller(awText, pfnOnOk);
+    pFont = pSavedFont;
+}
+#endif
 
 // 1.14d mac: 002d0aed
 void __fastcall UIMenuPrintSmallTitleOnCenterScreen(uint16_t * wszText, ChatDlgCallback pCallback) {
@@ -4471,6 +4490,9 @@ void __stdcall AbleToJoinGameOrBanned(int32_t bBanned) {
     if (bBanned) {
       int32_t bHasPeer;
       bHasPeer = D2MCPClient::McpConnect::HasPeerName();
+      if (!bHasPeer && D2Net::SRC::RealmLink::IsActive()) {
+        return;  // sRealmLobbyEnded says why
+      }
       if (!bHasPeer) {
         /*  Lost Connection to battle.net. */ pwszMessage = D2Lang::StrTable::strtable::GetLocaleString(0x14e7);
         ChatDlg::UIMenuDrawTitleOnCenterSmaller(pwszMessage, OOG::DrawCallbackSetModeAndClearMsgLoop);
@@ -4517,6 +4539,32 @@ void JoinGameIfAllowed() {
     AbleToJoinGameOrBanned(bBanned);
 }
 
+#if D2_BACKEND_POSIX
+static bool gbRealmEndShown;
+
+// The realm's lobby lives as long as its two connections. True: it is left now, for the title, which says why.
+static bool sRealmLobbyEnded() {
+    if (!pNetworkUnknown->pfnIsSocketConnected()) {
+      gnOpenBNetMode = 4;
+      D2Win::Src::D2WinMain::ClearMessageLoopFlag();
+      return true;
+    }
+    if (!gbRealmEndShown && !D2MCPClient::McpConnect::HasPeerName() && D2MCPClient::McpRealm::EndReason()) {
+      gbRealmEndShown = true;
+      ChatDlg::ResetButtonsAndForms();
+      ChatDlg::ShowRealmBox(D2Launch::Src::RealmScreens::TroubleWords(0) + " Please choose your character again.", OOG::DrawCallbackSetModeAndClearMsgLoop);
+    }
+    return false;
+}
+
+static void sShowRealmRefusal(int32_t nResult) {
+    uint16_t awText[256];
+    gpChatFormList = 0;
+    D2Lang::toUnicode(awText, (char*)D2Launch::Src::RealmScreens::TroubleWords(nResult).c_str(), _countof(awText));
+    ChatDlg::UIMenuDrawSpecificJoinGameError(awText, DisableControlCallback);
+}
+#endif
+
 // 1.14d mac: 002d0056
 int __stdcall JoinOrCreateGame(DWORD dwUnused) {
     // Static local variables (originally global data)
@@ -4524,6 +4572,11 @@ int __stdcall JoinOrCreateGame(DWORD dwUnused) {
     static unsigned int gdwOOGLobbyGameListRefreshTick; D2_STATIC_GUARD_BSS(gdwOOGLobbyGameListRefreshTick, "D2Multi::OOGUtilities::JoinOrCreateGame::gdwOOGLobbyGameListRefreshTick");
     static uint32_t gdwLastNetworkHeartbeatTick; D2_STATIC_GUARD_BSS(gdwLastNetworkHeartbeatTick, "D2Multi::OOGUtilities::JoinOrCreateGame::gdwLastNetworkHeartbeatTick");
 
+#if D2_BACKEND_POSIX
+    if (D2Net::SRC::RealmLink::IsActive() && sRealmLobbyEnded()) {
+      return 1;
+    }
+#endif
     tagRECT rcCursor;
     SetRect(&rcCursor, 0x91, 0xb, 0x28f, 0x47);
     if (D2Win::Src::D2WinMain::TestMouseInRect(&rcCursor)) {
@@ -4537,6 +4590,11 @@ int __stdcall JoinOrCreateGame(DWORD dwUnused) {
         gpChatFormList = 0;
         /* Join Failed */
         ChatDlg::UIMenuDrawSpecificJoinGameError(D2Lang::StrTable::strtable::GetLocaleString(0x1415), nullptr);
+#if D2_BACKEND_POSIX
+        if (D2Net::SRC::RealmLink::IsActive()) {
+          sShowRealmRefusal(2);
+        }
+#endif
         gdwGameJoinRequestTick = 0;
       }
     }
@@ -4581,6 +4639,12 @@ int __stdcall JoinOrCreateGame(DWORD dwUnused) {
           if (D2MCPClient::McpConnect::HasPeerName()) {
             const int nGSRequestId = (uint16_t)D2MCPClient::McpConnect::GetD2GSRequestId();
             if (nGSRequestId && nGSRequestId == LastGameRequestId) {
+#if D2_BACKEND_POSIX
+              if (D2Net::SRC::RealmLink::IsActive() && D2MCPClient::McpConnect::GetD2GSJoinResult()) {
+                sShowRealmRefusal(D2MCPClient::McpConnect::GetD2GSJoinResult());
+                break;
+              }
+#endif
               switch (D2MCPClient::McpConnect::GetD2GSJoinResult()) {
                 case 0: {
                   D2IniData_multiplayer->nGAMETYPE = GAMETYPE_BNET;
@@ -4681,6 +4745,12 @@ int __stdcall JoinOrCreateGame(DWORD dwUnused) {
           if (D2MCPClient::McpConnect::HasPeerName()) {
             const int nGSRequestId = (uint16_t)D2MCPClient::McpConnect::GetD2GSRequestId();
             if (nGSRequestId && nGSRequestId == LastGameRequestId) {
+#if D2_BACKEND_POSIX
+              if (D2Net::SRC::RealmLink::IsActive() && D2MCPClient::McpConnect::GetD2GSJoinResult()) {
+                sShowRealmRefusal(D2MCPClient::McpConnect::GetD2GSJoinResult());
+                break;
+              }
+#endif
               switch (D2MCPClient::McpConnect::GetD2GSJoinResult()) {
                 case 0:
                   gpChatFormList = 0x2;
@@ -4830,6 +4900,9 @@ int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pD2IniConfig) {
 
     OOGUtilities::gpChatFormList = 0;
     gnOpenBNetMode = 0;
+#if D2_BACKEND_POSIX
+    OOGUtilities::gbRealmEndShown = false;
+#endif
     gbLobbyInitialized = 1;
     pNetworkUnknown = pD2IniConfig->pBNetClientCallbacks;
     if (!pNetworkUnknown) {
