@@ -89,8 +89,7 @@ inline ViewLayout LayoutFor(int nScreenW, int nScreenH, bool bStatsPage) {
     t.nBonusTextX = nPX + kViewBonusTextX;
     t.nBonusFirstBaseY = nPY + kViewBonusFirstBaseY;
 
-    const int nPanelH = (bStatsPage || t.bHasBorder) ? kViewPanelHeight : kViewGridPanelHeight;
-    t.rcPanel = {nPX, nPY, nPX + kViewPanelWidth, nPY + nPanelH};
+    t.rcPanel = {nPX, nPY, nPX + kViewPanelWidth, nPY + kViewPanelHeight};
     t.rcPageGrid = {nPX + kViewPageGridX, nPY + kViewPageGridY, nPX + kViewPageGridX + kViewPageBtnSize, nPY + kViewPageGridY + kViewPageBtnSize};
     t.rcPageStats = {nPX + kViewPageStatsX, nPY + kViewPageStatsY, nPX + kViewPageStatsX + kViewPageBtnSize, nPY + kViewPageStatsY + kViewPageBtnSize};
 

@@ -111,6 +111,15 @@ extern "C" void __wrap__ZN8D2Client4GAME3Msg20D2GSSendIntIntIntIntEhiiii(uint8_t
     memcpy(a + 1, an, 16);
     g_aSent.emplace_back(a, a + 17);
 }
+// The row of small buttons as it lies at 640x480 beside the inventory.
+bool g_bButtonRow = false;
+extern "C" int __wrap__ZN8D2Client2UI9MiniPanel16PadListMiniPanelEPN10Win32Posix3Pad8SnapItemEi(Win32Posix::Pad::SnapItem* p, int nMax) {
+    int n = 0;
+    for (; g_bButtonRow && n < 7 && n < nMax; n++) {
+        p[n] = {{119 + 20 * n, 412, 138 + 20 * n, 433}, Win32Posix::Pad::kSnapButton, n};
+    }
+    return n;
+}
 extern "C" int32_t __wrap_xp_has_player_pages() { return g_nHasPages; }
 extern "C" void __wrap__ZN8D2Client4UNIT7UnitSnd15PlayPlayerSoundEP10D2UnitStrct(D2UnitStrc*, uint16_t) {}
 extern "C" int32_t __wrap__ZN8D2Client4UNIT18SoundGetIdFromUnitEP10D2UnitStrc(D2UnitStrc*) { return 0; }
@@ -229,6 +238,21 @@ int RunCases() {
         // Right click on panel is consumed without sending anything.
         Check(Pages::Click(t.rcPanel.nLeft + 20, t.rcPanel.nTop + 20, Win32Posix::Pad::kPointerRight, true) && g_aSent.empty(),
               "right click not consumed cleanly");
+    });
+
+    Setup("at 640x480 the row of small buttons over the panel's lower end stays the game's", true, [] {
+        Accept();
+        SetScreen(640, 480);
+        Pages::SetOpen(true);
+        for (const Pages::Page ePage : {Pages::kPageGrid, Pages::kPageBonuses}) {
+            Pages::SetPage(ePage);
+            g_bButtonRow = true;
+            Check(!Pages::Contains(128, 421), "the panel has the button's place");
+            Check(!Pages::Click(128, 421, Win32Posix::Pad::kPointerLeft, true), "the button's click is gone");
+            Check(Pages::Contains(128, 400) && Pages::Contains(60, 421), "beside the row the panel ends");
+            g_bButtonRow = false;
+            Check(Pages::Contains(128, 421), "a hidden row takes the panel's place");
+        }
     });
 
     Setup("bonus list scroll limits with wheel, PgUp/PgDn, ScrollBonuses and touch drag", true, [] {

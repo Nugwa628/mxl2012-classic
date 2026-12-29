@@ -20,6 +20,7 @@
 #include "Source/D2Client/Engine/Gfx.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Game/Select.h"
+#include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/Sound/Sound.h"
 #include "Source/D2Client/UI/Dialog.h"
 #include "Source/D2Client/UI/ExtraPages.View.h"
@@ -92,7 +93,6 @@ struct Rect {
 };
 
 constexpr Rect kFullFrames[4] = {{0, 0, 256, 256}, {256, 0, 320, 256}, {0, 256, 256, 432}, {256, 256, 320, 432}};
-constexpr Rect kGridPlainFrames[4] = {{0, 0, 256, 256}, {256, 0, 320, 256}, {0, 256, 256, kViewGridPanelHeight}, {256, 256, 320, kViewGridPanelHeight}};
 
 void FillRect(Picture& t, int x0, int y0, int x1, int y1, int16_t nColor) {
     const int nLX = std::max(0, x0), nRX = std::min(t.nWidth, x1);
@@ -352,8 +352,7 @@ Picture LoadCharmSprite() {
 // ---- state ----
 
 struct Art {
-    DC6* pGridBorder = nullptr;  // 320x432 (4 frames): grid + stone below
-    DC6* pGridPlain = nullptr;   // 320x351 (4 frames): grid open below (640x480)
+    DC6* pGrid = nullptr;        // 320x432 (4 frames): grid + stone below
     DC6* pStats = nullptr;       // 320x432 (4 frames): bonus box
     DC6* pSmallBtns = nullptr;   // 8 frames of 24x24: grid off/on, stats off/on, sum, by, charm off/on
     DC6* pLargeInvBtn = nullptr; // 2 frames of 32x32: buysellbtn 0/1 + charm icon
@@ -525,39 +524,33 @@ bool EnsureArt() {
     FillRect(tBody, 17, 83, 305, 370, nDark);
     Paste(tBody, tStash, {150, 18, 161, 45}, 90, 18);
 
-    // Grid panel with border (320x432): tiled quest stone below y=351 (darkened at draw time).
-    Picture tGridBorder(kViewPanelWidth, kViewPanelHeight);
+    // Grid panel (320x432): with both sides covered the game draws no world, so an open strip would be black: tiled quest stone below y=351 (darkened at draw time).
+    Picture tGrid(kViewPanelWidth, kViewPanelHeight);
     for (int k = 0; k < 3; k++) {
-        PasteScaled(tGridBorder, tStone, {4, 34, 316, 222}, {0, 188 * k, kViewPanelWidth, 188 * (k + 1)}, k % 2 != 0);
+        PasteScaled(tGrid, tStone, {4, 34, 316, 222}, {0, 188 * k, kViewPanelWidth, 188 * (k + 1)}, k % 2 != 0);
     }
-    Paste(tGridBorder, tBody, {0, 0, kViewPanelWidth, 115}, 0, 0);
-    Paste(tGridBorder, tStash, {0, 196, kViewPanelWidth, 373}, 0, 115);
-    Paste(tGridBorder, tStash, {0, 373, kViewPanelWidth, kViewPanelHeight}, 0, 292);
-
-    // Grid panel without border (640x480): 320x351, open below.
-    Picture tGridPlain(kViewPanelWidth, kViewGridPanelHeight);
-    Paste(tGridPlain, tGridBorder, {0, 0, kViewPanelWidth, kViewGridPanelHeight}, 0, 0);
+    Paste(tGrid, tBody, {0, 0, kViewPanelWidth, 115}, 0, 0);
+    Paste(tGrid, tStash, {0, 196, kViewPanelWidth, 373}, 0, 115);
+    Paste(tGrid, tStash, {0, 373, kViewPanelWidth, kViewPanelHeight}, 0, 292);
 
     // Stats panel (320x432): body + 9-sliced bonus box at (20,115) size 282x251.
     Picture tStats = tBody;
     const Picture tBox = NineSlice(tStash, {72, 46, 250, 69}, kViewBonusBoxW, kViewBonusBoxH, 4);
     Paste(tStats, tBox, {0, 0, kViewBonusBoxW, kViewBonusBoxH}, kViewBonusBoxX, kViewBonusBoxY);
 
-    std::vector<std::vector<uint8_t>> aBorderBlocks, aPlainBlocks, aStatsBlocks;
+    std::vector<std::vector<uint8_t>> aGridBlocks, aStatsBlocks;
     for (int i = 0; i < 4; i++) {
-        aBorderBlocks.push_back(EncodeBlock(tGridBorder, kFullFrames[i]));
-        aPlainBlocks.push_back(EncodeBlock(tGridPlain, kGridPlainFrames[i]));
+        aGridBlocks.push_back(EncodeBlock(tGrid, kFullFrames[i]));
         aStatsBlocks.push_back(EncodeBlock(tStats, kFullFrames[i]));
     }
-    s_tArt.pGridBorder = FinalizeDC6(aBorderBlocks, "charms grid panel");
-    s_tArt.pGridPlain = FinalizeDC6(aPlainBlocks, "charms grid panel 640");
+    s_tArt.pGrid = FinalizeDC6(aGridBlocks, "charms grid panel");
     s_tArt.pStats = FinalizeDC6(aStatsBlocks, "charms stats panel");
 
     const Picture tCharmSprite = LoadCharmSprite();
     s_tArt.pSmallBtns = MakeSmallButtons(tCharmSprite);
     s_tArt.pLargeInvBtn = MakeLargeInvButton(tCharmSprite);
 
-    if (!s_tArt.pGridBorder || !s_tArt.pGridPlain || !s_tArt.pStats || !s_tArt.pSmallBtns) {
+    if (!s_tArt.pGrid || !s_tArt.pStats || !s_tArt.pSmallBtns) {
         FreeResources();
         s_tArt.bFailed = true;
         return false;
@@ -1019,12 +1012,10 @@ void Draw() {
 
     if (s_ePage == kPageBonuses) {
         DrawPanel4(s_tArt.pStats, kFullFrames, tLayout.nPanelX, tLayout.nPanelY);
-    } else if (tLayout.bHasBorder) {
-        DrawPanel4(s_tArt.pGridBorder, kFullFrames, tLayout.nPanelX, tLayout.nPanelY);
+    } else {
+        DrawPanel4(s_tArt.pGrid, kFullFrames, tLayout.nPanelX, tLayout.nPanelY);
         Engine::Gfx::DrawSolidRectExBySize(tLayout.nPanelX, tLayout.nPanelY + kViewGridPanelHeight, kViewPanelWidth,
                                            kViewPanelHeight - kViewGridPanelHeight, 0, DRAW_TRANSPARENT);
-    } else {
-        DrawPanel4(s_tArt.pGridPlain, kGridPlainFrames, tLayout.nPanelX, tLayout.nPanelY);
     }
 
     DrawTextAt("Charms", tLayout.nTitleX, tLayout.nTitleBaseY, kGold, kFont16, kCentre);
@@ -1138,6 +1129,20 @@ void Hover(int nX, int nY) {
     }
 }
 
+// On the panel, but not on the row of small buttons, which at 640x480 lies over its lower end.
+static bool IsOnPanel(const ViewLayout& tLayout, int nX, int nY) {
+    if (!tLayout.rcPanel.Contains(nX, nY)) {
+        return false;
+    }
+    Pad::SnapItem aButtons[8];
+    const int nButtons = MiniPanel::PadListMiniPanel(aButtons, 8);
+    if (nButtons <= 0) {
+        return true;
+    }
+    const Pad::PadRect& rcFirst = aButtons[0].rc;
+    return nX < rcFirst.nLeft || nX >= aButtons[nButtons - 1].rc.nRight || nY < rcFirst.nTop || nY >= rcFirst.nBottom;
+}
+
 bool IsDraggingScroll() { return s_bDraggingScroll; }
 
 bool Wheel(int nX, int nY, int nDelta) {
@@ -1223,7 +1228,7 @@ bool HandleTouchDrag(bool bFingerDown, int nX, int nY) {
 
 bool Contains(int nX, int nY) {
     const ViewLayout tLayout = CurrentLayout();
-    if (IsShown() && tLayout.rcPanel.Contains(nX, nY)) {
+    if (IsShown() && IsOnPanel(tLayout, nX, nY)) {
         return true;
     }
     return IsButtonShown() && tLayout.rcInvButton.Contains(nX, nY);
@@ -1291,7 +1296,7 @@ bool Click(int nX, int nY, Pad::PointerButton eButton, bool bDown) {
         return false;
     }
     const ViewLayout tLayout = CurrentLayout();
-    const bool bInPanel = bShown && tLayout.rcPanel.Contains(nX, nY);
+    const bool bInPanel = bShown && IsOnPanel(tLayout, nX, nY);
     const bool bInBtn = bBtnShown && tLayout.rcInvButton.Contains(nX, nY);
 
     if (eButton == Pad::kPointerRight) {
@@ -1421,8 +1426,7 @@ void FreeResources() {
             p = nullptr;
         }
     };
-    Free(s_tArt.pGridBorder);
-    Free(s_tArt.pGridPlain);
+    Free(s_tArt.pGrid);
     Free(s_tArt.pStats);
     Free(s_tArt.pSmallBtns);
     Free(s_tArt.pLargeInvBtn);

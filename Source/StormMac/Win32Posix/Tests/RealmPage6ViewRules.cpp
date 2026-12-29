@@ -37,10 +37,10 @@ bool SameRect(const ViewRect& a, int l, int t, int r, int b) {
 }
 
 void TestPlaces() {
-    // 640x480 Grid: no border frame, panel height 351 (open below), 24x24 inv button at (374, 392).
+    // 640x480 Grid: no border frame, stone below the grid, 24x24 inv button at (374, 392).
     const ViewLayout t640G = LayoutFor(640, 480, false);
     PAD_CHECK(!t640G.bHasBorder && t640G.bSmallInvButton && !t640G.bStatsPage);
-    PAD_CHECK(SameRect(t640G.rcPanel, 0, 0, 320, 351));
+    PAD_CHECK(SameRect(t640G.rcPanel, 0, 0, 320, 432));
     PAD_CHECK(SameRect(t640G.rcGrid, 16, 117, 306, 291));
     PAD_CHECK(SameRect(t640G.rcPageGrid, 230, 87, 254, 111));
     PAD_CHECK(SameRect(t640G.rcPageStats, 254, 87, 278, 111));
