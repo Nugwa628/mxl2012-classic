@@ -3,6 +3,7 @@
 //! Everything here blocks the thread that calls it. Whatever can wait takes a [`Stop`] and a deadline.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+mod chat;
 pub mod check;
 mod dial;
 mod ended;
@@ -15,10 +16,11 @@ mod store;
 #[cfg(test)]
 mod testing;
 
+pub use chat::{ChatReader, ChatWriter};
 pub use dial::{Dialer, lookup};
 pub use ended::Ended;
 pub use realm::{Realm, Trust};
-pub use sign_in::{Gateway, SeatKey, SignIn};
+pub use sign_in::{Gateway, Player, SeatKey, SignIn};
 pub use stop::{OnStop, Stop};
 pub use store::FileStore;
 

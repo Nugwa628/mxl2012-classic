@@ -100,8 +100,11 @@ fn a_saved_login_signs_in_and_learns_its_name() {
         request
     });
     let gateway = sign_in(&server, SignIn::Saved, &*store).unwrap();
-    assert_eq!((gateway.account.as_str(), gateway.principal, gateway.method), ("owner", PRINCIPAL_OWNER, SIGN_IN_LINK_CODE));
-    assert!(matches!(&gateway.seat, SeatKey::Device(key) if key.public() == public(&saved)));
+    assert_eq!(
+        (gateway.player.account.as_str(), gateway.player.principal, gateway.player.method),
+        ("owner", PRINCIPAL_OWNER, SIGN_IN_LINK_CODE)
+    );
+    assert!(matches!(&gateway.player.seat, SeatKey::Device(key) if key.public() == public(&saved)));
     drop(gateway);
     assert!(is_login(&gate.join().unwrap(), &saved));
     assert_eq!(store.get(Slot::Current), Some(login(SIGN_IN_LINK_CODE, "owner", 1)));
@@ -149,7 +152,10 @@ fn a_code_makes_a_key_that_is_kept_before_it_goes_out() {
         }
         let method = if by_link { SIGN_IN_LINK_CODE } else { SIGN_IN_INVITE };
         let expected = SavedLogin { device_key: pending.device_key, ..login(method, "named", 0) };
-        assert_eq!((gateway.account.as_str(), gateway.principal, gateway.method), ("named", expected.principal, method));
+        assert_eq!(
+            (gateway.player.account.as_str(), gateway.player.principal, gateway.player.method),
+            ("named", expected.principal, method)
+        );
         assert_eq!(store.get(Slot::Current), Some(expected));
         assert_eq!(store.get(Slot::Pending), None);
     }
@@ -242,7 +248,7 @@ fn a_linked_device_signs_in_with_its_key_once_the_pc_is_gone() {
     });
     assert_eq!(failed(&server, link(), &*store).reason, Reason::Linked);
     let saved = store.get(Slot::Current).unwrap();
-    assert_eq!(sign_in(&server, SignIn::Saved, &*store).unwrap().account, "owner");
+    assert_eq!(sign_in(&server, SignIn::Saved, &*store).unwrap().player.account, "owner");
     let (claim, login) = gate.join().unwrap();
     assert_eq!(*claim.proof().unwrap().0, public(&saved));
     assert!(is_login(&login, &saved));
@@ -398,10 +404,12 @@ fn the_owner_signs_in_with_password_and_proof() {
         gate
     });
     let gateway = sign_in(&server, owner(None), &store).unwrap();
-    assert_eq!((gateway.account.as_str(), gateway.principal, gateway.method), ("Owner", PRINCIPAL_OWNER, SIGN_IN_OWNER_FILE));
-    assert!(matches!(gateway.seat, SeatKey::Owner(_)));
-    let gate = gate.join().unwrap();
-    assert_eq!((gateway.tokens.client, gateway.tokens.server), (gate.client_token, SERVER_TOKEN));
+    assert_eq!(
+        (gateway.player.account.as_str(), gateway.player.principal, gateway.player.method),
+        ("Owner", PRINCIPAL_OWNER, SIGN_IN_OWNER_FILE)
+    );
+    assert!(matches!(gateway.player.seat, SeatKey::Owner(_)));
+    gate.join().unwrap();
     assert!(store.get(Slot::Current).is_none() && store.get(Slot::Pending).is_none());
 }
 

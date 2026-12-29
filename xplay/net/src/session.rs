@@ -1,8 +1,6 @@
 //! The connection to the gateway until somebody is signed in.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::time::{Duration, Instant};
-
 use d2_bnet::bncs_client::{AuthCheck, AuthInfo, LogonResponse2, RealmIdentityProof};
 use d2_bnet::bncs_server as server;
 use d2_bnet::bncs_server::RealmIdentityResult;
@@ -14,11 +12,10 @@ use d2_tickets::DeviceKey;
 use xplay_core::abi::{PRINCIPAL_INVITED, PRINCIPAL_OWNER, Reason};
 use xplay_core::login::{OwnerProof, ProofBinding, ProofPurpose, Secret};
 
-use crate::frames::{Call, Reader, Writer, halves};
+use crate::chat::{ChatReader, Tokens};
+use crate::frames::{Call, Writer, halves};
 use crate::{Dialer, Ended, Realm};
 
-const NULL: u8 = 0x00;
-const PING: u8 = 0x25;
 const LOGON: u8 = 0x3a;
 const AUTH_INFO: u8 = 0x50;
 const AUTH_CHECK: u8 = 0x51;
@@ -26,49 +23,6 @@ const IDENTITY: u8 = 0xe6;
 
 /// The mod's channels that this client can show: core's wide states and the character pages.
 const MOD_CHANNELS: u32 = 0b11;
-/// A ping with the last cookie so soon is our own answer coming back: the gateway answers every ping too.
-const ECHO: Duration = Duration::from_secs(5);
-const PONG_TIME: Duration = Duration::from_secs(5);
-
-/// The numbers of 0x50 and 0x51 that later proofs are made from.
-#[derive(Clone, Copy)]
-pub(crate) struct Tokens {
-    pub client: u32,
-    pub server: u32,
-}
-
-/// Reads the chat server's frames and answers its pings.
-pub(crate) struct ChatReader {
-    frames: Reader,
-    writer: Writer,
-    last_ping: Option<([u8; 4], Instant)>,
-}
-
-impl ChatReader {
-    /// As [`Reader::next`], without the frames that only keep the connection open.
-    pub fn next(&mut self, frame: &mut Vec<u8>, call: Call<'_>) -> Result<bool, Ended> {
-        while self.frames.next(frame, call)? {
-            match frame.as_slice() {
-                [_, NULL, ..] => {}
-                &[_, PING, _, _, a, b, c, d] => self.answer([a, b, c, d], frame, call)?,
-                _ => return Ok(true),
-            }
-            if call.left().is_zero() {
-                break;
-            }
-        }
-        Ok(false)
-    }
-
-    fn answer(&mut self, cookie: [u8; 4], ping: &[u8], call: Call<'_>) -> Result<(), Ended> {
-        let now = Instant::now();
-        if self.last_ping.is_some_and(|(last, at)| last == cookie && now.duration_since(at) < ECHO) {
-            return Ok(());
-        }
-        self.last_ping = Some((cookie, now));
-        self.writer.send(ping, Call { until: now + PONG_TIME, ..call })
-    }
-}
 
 /// What the gateway says to a request with a device key.
 pub(crate) enum Verdict {
@@ -142,7 +96,7 @@ impl Session {
         let mut session = Self {
             dialer,
             tokens: Tokens { client: u32::from_le_bytes(token), server: 0 },
-            reader: ChatReader { frames, writer: writer.clone(), last_ping: None },
+            reader: ChatReader::new(frames, writer.clone()),
             writer,
             exporter,
             nonce: None,

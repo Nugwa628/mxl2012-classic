@@ -22,8 +22,9 @@ use d2_tickets::DeviceKey;
 use xplay_core::abi::{PRINCIPAL_INVITED, PRINCIPAL_OWNER, Reason, SIGN_IN_INVITE, SIGN_IN_LINK_CODE, SIGN_IN_OWNER_FILE};
 use xplay_core::login::{LoginStore, OwnerProof, SavedLogin, Secret, Slot};
 
-use crate::frames::{Call, Writer};
-use crate::session::{ChatReader, Session, Tokens, Verdict, refused};
+use crate::chat::{ChatReader, ChatWriter};
+use crate::frames::Call;
+use crate::session::{Session, Verdict, refused};
 use crate::{Dialer, Ended, Realm, Stop};
 
 /// How the player signs in. Texts are UTF-8 as typed.
@@ -53,19 +54,22 @@ pub enum SeatKey {
     Owner(Arc<dyn OwnerProof>),
 }
 
-/// A connection to the gateway with a player signed in to chat.
-#[expect(dead_code, reason = "the frames after the sign-in come next")]
+/// A connection to the gateway with a player signed in to chat. It closes when the last part of it is dropped.
 pub struct Gateway {
-    /// The game's connection uses it too: the game server has to see the address that the gateway saw.
-    pub dialer: Dialer,
+    pub reader: ChatReader,
+    pub writer: ChatWriter,
+    pub player: Player,
+}
+
+/// Who signed in, and what their other connections are made from.
+pub struct Player {
     pub account: String,
     /// `PRINCIPAL_*` and `SIGN_IN_*`.
     pub principal: u32,
     pub method: u32,
     pub seat: SeatKey,
-    pub(crate) tokens: Tokens,
-    pub(crate) reader: ChatReader,
-    pub(crate) writer: Writer,
+    /// The game's connection uses it too: the game server has to see the address that the gateway saw.
+    pub dialer: Dialer,
 }
 
 enum Code {
@@ -259,7 +263,7 @@ impl Gateway {
 
     fn with(session: Session, seat: SeatKey, account: String, principal: u32, method: u32) -> Self {
         let Session { dialer, tokens, reader, writer, .. } = session;
-        Self { dialer, account, principal, method, seat, tokens, reader, writer }
+        Self { reader, writer: ChatWriter::new(writer, tokens), player: Player { account, principal, method, seat, dialer } }
     }
 }
 
