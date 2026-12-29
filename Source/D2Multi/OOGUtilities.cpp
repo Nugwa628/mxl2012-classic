@@ -857,8 +857,10 @@ int __stdcall ProcessGameListEntry(D2ControlStrc * pControl) {
     if (pwszLocaleStr) {
       D2Lang::Unicode::UNISYS::WideToMultiByte((char*)aPassword, (uint16_t*)pwszLocaleStr, 0x100);
       D2Lang::Unicode::UNISYS::WideToMultiByte(aGameName, (uint16_t*)pwszGameName, 0x100);
-      Fog::Src::String::FogString::SMemTitleCaseString((char*)aPassword);
-      Fog::Src::String::FogString::SMemTitleCaseString(aGameName);
+      if (!bRealm) {
+        Fog::Src::String::FogString::SMemTitleCaseString((char*)aPassword);
+        Fog::Src::String::FogString::SMemTitleCaseString(aGameName);
+      }
       int32_t bHasPeerName = bRealm || D2MCPClient::McpConnect::HasPeerName();
       if (bHasPeerName) {
         const BOOL bAsked = ChatDlg::JoinGame(0, (char*)aPassword, aGameName, nullptr);
@@ -1867,8 +1869,10 @@ BOOL __stdcall MCPPrepareGameCreatePacket(D2ControlStrc * pControl) {
       D2Lang::Unicode::UNISYS::WideToMultiByte(sGameCreatePacket.szGamePassword, pwszPassword, 0x10);
       D2Lang::Unicode::UNISYS::WideToMultiByte(sGameCreatePacket.szGameDescription, pwszDescription, 0x20);
       sGameCreatePacket.nGameFlags = 0;
-      Fog::Src::String::FogString::SMemTitleCaseString(sGameCreatePacket.szGameName);
-      Fog::Src::String::FogString::SMemTitleCaseString(sGameCreatePacket.szGamePassword);
+      if (!bRealm) {
+        Fog::Src::String::FogString::SMemTitleCaseString(sGameCreatePacket.szGameName);
+        Fog::Src::String::FogString::SMemTitleCaseString(sGameCreatePacket.szGamePassword);
+      }
       sGameCreatePacket.nGameFlags = sGameCreatePacket.nGameFlags & 0b11111111111111111000111111111111U | CreateGameDifflevel << 0xc;
       if (strlen(sGameCreatePacket.szGameName) < 1) {
         return 0;
