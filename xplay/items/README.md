@@ -68,12 +68,15 @@ in the same order. Unknown fields are ignored. A failed case has `error` set and
 
 | Command | In | Out |
 | --- | --- | --- |
-| `wire` | `case_id`, `packets`: whole messages in hex, opcode first | `case_id`, `packets`, `native_kept`, `events`, `error` |
+| `wire` | `case_id`, `packets`: whole messages in hex, opcode first | `case_id`, `packets`, `native_kept`, `push_packets`, `push_events`, `client_packets`, `events`, `error` |
 | `save-to-native`, `save-to-legacy` | `case_id`, `records_hex`: one item and its socketed records, each filled to a byte | `case_id`, `records_hex`, `events`, `error` |
 
 - `wire` handles each line as a connection of its own and flushes at its end. Packets come out in the order they went in.
 - A packet that could not be translated adds a `refused` event (`guid`, `reason`, `stand_in`) and sets `error`. If
   `stand_in` is true, its place in `packets` holds the stand-in; if false, the packet is missing.
+- `push_packets` and `push_events` are the same case through `Translator::push` alone, `client_packets` through
+  `ItemTranslator` as the realm library calls it (a text instead of a list if the game would have ended). All must equal
+  `packets` and `events`.
 - `native_kept` has one entry per packet that went in: the native packet the translator holds for its item right after the
   packet's own output, or null if it holds none.
 - A server 0x0A for an item (unit type 4) passes in its place, and the item is forgotten.

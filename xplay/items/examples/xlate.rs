@@ -10,7 +10,9 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use serde_json::{Value, json};
 use tsv::{Res, unhex};
 use xplay_core::maps::{MapBundle, Table};
-use xplay_items::{Error, Event, LegacyTables, Output, Translator, maps, save};
+use xplay_core::translate::{ItemTranslator, Output as Out};
+use xplay_items::packet::is_item;
+use xplay_items::{Error, Event, Items, LegacyTables, Output, Translator, maps, save};
 
 const USAGE: &str = "xlate --tables T wire|save-to-native|save-to-legacy IN OUT\nxlate dump-maps";
 
@@ -91,15 +93,14 @@ impl Run<'_> {
     }
 }
 
-fn wire(case: &Value, tables: &LegacyTables) -> Res<Answer> {
-    let packets = case["packets"].as_array().ok_or("no packets")?;
-    let packets = packets.iter().map(|p| unhex(p.as_str().ok_or("a packet is no text")?)).collect::<Res<Vec<_>>>()?;
+/// The case through [`Translator`]. With `help`, what is held is released here, so that `kept` is read before the next
+/// packet can replace a record; without it, `push` alone has to keep the order.
+fn stream<'a>(packets: &'a [Vec<u8>], tables: &LegacyTables, help: bool) -> Run<'a> {
     let translator = Translator::new(tables.clone());
-    let mut run = Run { translator, packets: &packets, out: Vec::new(), kept: Vec::new(), events: Vec::new(), error: None };
+    let mut run = Run { translator, packets, out: Vec::new(), kept: Vec::new(), events: Vec::new(), error: None };
     let mut outputs = Vec::new();
-    for packet in &packets {
-        // As `push` does it, but `kept` is read before the packet can replace a record.
-        if !run.translator.waits_for(packet) {
+    for packet in packets {
+        if help && !run.translator.waits_for(packet) {
             run.translator.flush(&mut outputs);
             run.take(&mut outputs);
         }
@@ -111,7 +112,43 @@ fn wire(case: &Value, tables: &LegacyTables) -> Res<Answer> {
     }
     run.translator.flush(&mut outputs);
     run.take(&mut outputs);
-    let fields = vec![("packets", json!(run.out)), ("native_kept", json!(run.kept))];
+    run
+}
+
+/// The case as the realm library does it, through [`ItemTranslator`]: every 1.14d message in order, foreign ones included.
+fn client(packets: &[Vec<u8>], tables: &LegacyTables) -> Res<Vec<String>> {
+    let mut items: Box<dyn ItemTranslator> = Box::new(Items::new(tables.clone()));
+    let mut out = Out::default();
+    for packet in packets {
+        if is_item(packet) {
+            items.item_message(packet, &mut out)?;
+            continue;
+        }
+        if !items.may_pass(&mut out)? {
+            return Err("a message had to wait".into());
+        }
+        if let Some(guid) = removed_item(packet) {
+            items.item_removed(guid);
+        }
+        out.to_engine.push(packet).map_err(|e| e.to_string())?;
+    }
+    items.idle(0, &mut out)?;
+    items.idle(u64::MAX, &mut out)?;
+    Ok(out.to_engine.iter().map(hex).collect())
+}
+
+fn wire(case: &Value, tables: &LegacyTables) -> Res<Answer> {
+    let packets = case["packets"].as_array().ok_or("no packets")?;
+    let packets = packets.iter().map(|p| unhex(p.as_str().ok_or("a packet is no text")?)).collect::<Res<Vec<_>>>()?;
+    let run = stream(&packets, tables, true);
+    let push = stream(&packets, tables, false);
+    let fields = vec![
+        ("packets", json!(run.out)),
+        ("native_kept", json!(run.kept)),
+        ("push_packets", json!(push.out)),
+        ("push_events", json!(push.events)),
+        ("client_packets", client(&packets, tables).map_or_else(|e| json!(e.to_string()), |c| json!(c))),
+    ];
     Ok(Answer { fields, events: run.events, error: run.error })
 }
 
@@ -129,7 +166,7 @@ fn run(command: &str, tables: &LegacyTables, input: &str, output: &str) -> Res<(
         Box::new(BufWriter::new(File::create(output)?))
     };
     let empty = if command == "wire" {
-        vec![("packets", json!([])), ("native_kept", json!([]))]
+        ["packets", "native_kept", "push_packets", "push_events", "client_packets"].map(|field| (field, json!([]))).to_vec()
     } else {
         vec![("records_hex", json!(""))]
     };
