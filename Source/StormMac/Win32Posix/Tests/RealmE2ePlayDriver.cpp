@@ -9,7 +9,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -210,6 +212,43 @@ private:
     int64_t m_nFrameAt = 0, m_nLongestFrame = 0;
 };
 
+// The game's action throttle refuses a click just after a lift, so it waits and then tries again.
+constexpr int kLiftSettleMs = 600, kPutWithinMs = 3000;
+
+// Nothing while it goes on, true once the click is taken, false once it has been refused too long.
+std::optional<bool> PutAfterLift(int nInHandMs, const std::function<bool()>& fnClick) {
+    if (nInHandMs < kLiftSettleMs) {
+        return std::nullopt;
+    }
+    if (fnClick()) {
+        return true;
+    }
+    return nInHandMs > kPutWithinMs ? std::optional<bool>(false) : std::nullopt;
+}
+
+// The hero's own corpse on a shared realm: a dead player unit near with the hero's name; each id once.
+void AddOwnCorpse(std::vector<int>& aCorpses, int nId, const char* szName, bool bDead, int nMyId, const char* szMyName) {
+    if (bDead && nId != nMyId && !std::strcmp(szName, szMyName) && std::find(aCorpses.begin(), aCorpses.end(), nId) == aCorpses.end()) {
+        aCorpses.push_back(nId);
+    }
+}
+
+extern const int kShopWait = 0, kShopOpened = 1, kShopAgain = 2, kShopFailed = 3;
+
+// One try at the shop of an NPC who has answered: talk text first, and a failed try closes the NPC.
+int OpenShopStep(int& nRetries, bool bScrolling, bool bTalking, const std::function<void()>& fnDismiss, const std::function<bool()>& fnOpen,
+                 const std::function<void()>& fnClose) {
+    if (bScrolling) {
+        fnDismiss();
+        return kShopWait;
+    }
+    if (bTalking && fnOpen()) {
+        return kShopOpened;
+    }
+    fnClose();
+    return nRetries++ ? kShopFailed : kShopAgain;
+}
+
 }  // namespace RealmE2ePlay
 
 #ifdef D2_E2E_PLAY_SELFTEST
@@ -271,6 +310,38 @@ int main() {
     fnCheck(fnHas(sQueue, "\"reads\":6") && fnHas(sQueue, "\"most_burst\":5") && fnHas(sQueue, "[0,0,0,1,0,0,0]") &&
                 fnHas(sQueue, "\"most_reads_in_frame\":6") && fnHas(sQueue, "\"longest_frame_us\":3000") && fnHas(sQueue, "\"most_waiting\":7"),
             "queue");
+
+    int nClicks = 0, nTaken = 0;
+    const std::function<bool()> fnClick = [&] { return ++nClicks > nTaken; };
+    fnCheck(!PutAfterLift(0, fnClick) && !PutAfterLift(kLiftSettleMs - 1, fnClick) && nClicks == 0, "no click before the lift has settled");
+    nTaken = 1;
+    fnCheck(!PutAfterLift(kLiftSettleMs, fnClick) && nClicks == 1, "a refused click is tried again");
+    fnCheck(PutAfterLift(kLiftSettleMs + 16, fnClick) == std::optional<bool>(true), "the click is taken");
+    nTaken = 1000;
+    fnCheck(PutAfterLift(kPutWithinMs + 1, fnClick) == std::optional<bool>(false), "refused for too long");
+
+    std::vector<int> aCorpses = {7};
+    AddOwnCorpse(aCorpses, 9, "Hero", true, 1, "Hero");
+    fnCheck(aCorpses == std::vector<int>({7, 9}), "a dead unit with the hero's name is a corpse");
+    AddOwnCorpse(aCorpses, 7, "Hero", true, 1, "Hero");
+    AddOwnCorpse(aCorpses, 9, "Hero", true, 1, "Hero");
+    fnCheck(aCorpses == std::vector<int>({7, 9}), "each corpse once");
+    AddOwnCorpse(aCorpses, 1, "Hero", true, 1, "Hero");
+    AddOwnCorpse(aCorpses, 11, "Other", true, 1, "Hero");
+    AddOwnCorpse(aCorpses, 12, "Hero", false, 1, "Hero");
+    fnCheck(aCorpses == std::vector<int>({7, 9}), "not the hero, another's corpse or a living unit");
+
+    int nRetries = 0, nDismissed = 0, nOpened = 0, nClosed = 0;
+    bool bHasShop = true;
+    const std::function<void()> fnDismiss = [&] { ++nDismissed; }, fnClose = [&] { ++nClosed; };
+    const std::function<bool()> fnOpen = [&] { return ++nOpened, bHasShop; };
+    fnCheck(OpenShopStep(nRetries, true, true, fnDismiss, fnOpen, fnClose) == kShopWait && nDismissed == 1 && nOpened == 0 && nClosed == 0,
+            "talk text is dismissed before the shop is asked for");
+    fnCheck(OpenShopStep(nRetries, false, true, fnDismiss, fnOpen, fnClose) == kShopOpened && nOpened == 1 && nClosed == 0, "the shop opens");
+    fnCheck(OpenShopStep(nRetries, false, false, fnDismiss, fnOpen, fnClose) == kShopAgain && nOpened == 1 && nClosed == 1,
+            "a talk that ended is closed and begun once more");
+    bHasShop = false;
+    fnCheck(OpenShopStep(nRetries, false, true, fnDismiss, fnOpen, fnClose) == kShopFailed && nClosed == 2, "the second failure closes the NPC");
 
     std::fprintf(stderr, "%d failed\n", nFailed);
     return nFailed ? 1 : 0;

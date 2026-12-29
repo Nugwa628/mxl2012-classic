@@ -11,6 +11,7 @@
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/UI/Dialog.h"
 #include "Source/D2Client/UI/ExtraPages.h"
+#include "Source/D2Client/UI/Text.h"
 #include "Source/D2Client/UI/Trade.h"
 #include "Source/D2Client/UI/npcmenu.data.h"
 #include "Source/D2Client/UI/npcmenu.h"
@@ -45,6 +46,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -72,6 +75,11 @@ uint64_t PingsSent();
 uint64_t PingsAnswered();
 int64_t LastPingUs();
 std::string LastFrame(uint8_t nOpcode);
+std::optional<bool> PutAfterLift(int nInHandMs, const std::function<bool()>& fnClick);
+void AddOwnCorpse(std::vector<int>& aCorpses, int nId, const char* szName, bool bDead, int nMyId, const char* szMyName);
+extern const int kShopWait, kShopOpened, kShopAgain, kShopFailed;
+int OpenShopStep(int& nRetries, bool bScrolling, bool bTalking, const std::function<void()>& fnDismiss, const std::function<bool()>& fnOpen,
+                 const std::function<void()>& fnClose);
 }  // namespace RealmE2ePlay
 
 namespace RealmE2ePlay {
@@ -85,6 +93,7 @@ namespace Ui = D2Client::UI::ui;
 namespace Npc = D2Client::UI::npcmenu;
 namespace Pages = D2Client::UI::ExtraPages;
 namespace Trade = D2Client::UI::Trade;
+namespace Text = D2Client::UI::Text;
 namespace Monster = D2Client::UNIT::Monster;
 namespace Inv = D2Common::INVENTORY::Inventory;
 namespace Items = D2Common::ITEMS::Items;
@@ -351,6 +360,14 @@ std::vector<int> Corpses() {
     for (D2CorpseStrc* p = Inv::GetCorpse(Player()->pInventory); p; p = Inv::GetNextCorpse(p)) {
         a.push_back(Inv::RoomCorpseGetGUID(p));
     }
+    // A shared realm leaves the inventory's list empty: the corpse is only a unit near.
+    EachNear([&](D2UnitStrc* p) {
+        if (UnitGetType(p) == UNIT_PLAYER) {
+            const int nMode = (int)UnitGetMode(p);
+            AddOwnCorpse(a, UnitGetId(p), Units::GetPlayerName(p), nMode == (int)eD2PlayerAnimMode_ns::Dead || nMode == (int)eD2PlayerAnimMode_ns::Death,
+                         UnitGetId(Player()), Units::GetPlayerName(Player()));
+        }
+    });
     return a;
 }
 
@@ -913,12 +930,20 @@ Result Page6Move(Job& j) {
         if (HandId() != nId || Pages::IsUnderWay()) {
             return j.Ms() > kActMs ? Bad("the item did not come to the hand") : kRunning;
         }
+        if (!j.bPressed) {
+            j.bPressed = true;
+            j.nPhaseStart = NowMs();  // in the hand: the click waits from here
+        }
         const Pages::Place ePlace = Pages::WhatFits(HandItem(), tTo.nX, tTo.nY);
         if (ePlace != (bSwap ? Pages::kPlaceSwap : Pages::kPlaceFree)) {
             return Bad(bSwap ? "there is not exactly one item to swap with; the item stays on the pointer"
                              : "that place is not free; the item stays on the pointer");
         }
-        if (!Pages::ClickSquare(tTo.nX, tTo.nY)) {
+        const std::optional<bool> bPut = PutAfterLift(j.PhaseMs(), [&] { return Pages::ClickSquare(tTo.nX, tTo.nY); });
+        if (!bPut) {
+            return kRunning;
+        }
+        if (!*bPut) {
             return Bad("the game refuses to put it there");
         }
         j.nPhase = 1;
@@ -956,7 +981,20 @@ Result Approach(Job& j) {
     return j.Ms() > kTravelMs ? Bad("the NPC did not answer") : kRunning;
 }
 
-Result NpcOpen(Job& j) {
+// Ends the talk with an NPC for good, so that the hero is never left in it.
+void LeaveNpc(int nNpc) {
+    if (IsShopOpen()) {
+        Ui::SetUIFlag(UI_NPCSHOP, UI_RESET, 0);
+    }
+    if (IsTalkingTo(nNpc)) {
+        Npc::CloseAndResetAll();
+    } else {
+        Msg::D2GSSendIntInt(0x30, 1, nNpc);
+    }
+}
+
+// Phases 0 and 1 talk to the NPC, 2 asks for the shop, 3 waits for its goods.
+Result NpcShopSteps(Job& j) {
     const int nNpc = j.Arg(0);
     const bool bGamble = j.Is(1, "gamble");
     if (j.nPhase < 2) {
@@ -964,17 +1002,43 @@ Result NpcOpen(Job& j) {
         if (!t.bDone || !t.bOk) {
             return t;
         }
-        if (bGamble) {
-            Npc::OpenNpcShop();
-        } else {
-            Npc::TradeOptionCallback();
-        }
-        if (!IsShopOpen()) {
-            return Bad("the NPC has no shop");
-        }
         j.nPhase = 1;
         j.Next();
         return kRunning;
+    }
+    if (j.nPhase == 2) {
+        if (j.PhaseMs() < kSettleMs) {
+            return kRunning;
+        }
+        const int nStep = OpenShopStep(
+            j.nStops, Text::IsScrollingTextActive() != 0, IsTalkingTo(nNpc), [] { Text::HandleEscapeKey(); },
+            [&] {
+                if (bGamble) {
+                    Npc::OpenNpcShop();
+                } else {
+                    Npc::TradeOptionCallback();
+                }
+                return IsShopOpen();
+            },
+            [&] { LeaveNpc(nNpc); });
+        if (nStep == kShopFailed) {
+            return Bad("the NPC has no shop");
+        }
+        if (nStep == kShopAgain) {
+            j.nPhase = 0;
+            j.nStart = NowMs();
+            return kRunning;
+        }
+        if (nStep == kShopOpened) {
+            j.Next();
+            return kRunning;
+        }
+        j.nPhaseStart = NowMs();
+        if (j.Ms() <= kTravelMs) {
+            return kRunning;
+        }
+        LeaveNpc(nNpc);
+        return Bad("the NPC's talk did not end");
     }
     D2UnitStrc* pNpc = Client::UNIT::CUnit::UnitGetFromId(nNpc, UNIT_MONSTER);
     uint64_t nStock = 0;
@@ -988,6 +1052,15 @@ Result NpcOpen(Job& j) {
         return Good("," + Member("npc", nNpc) + ",\"vendor_items\":" + VendorItems(pNpc));
     }
     return j.PhaseMs() > kActMs ? Bad("the vendor showed no goods") : kRunning;
+}
+
+Result NpcOpen(Job& j) {
+    const Result t = NpcShopSteps(j);
+    // A failed shop step has closed the NPC already; in phases 0 and 1 nothing was said without a talk.
+    if (t.bDone && !t.bOk && j.nPhase != 2 && (j.nPhase > 0 || IsTalkingTo(j.Arg(0)))) {
+        LeaveNpc(j.Arg(0));
+    }
+    return t;
 }
 
 D2UnitStrc* ShopNpc(Job& j) {
