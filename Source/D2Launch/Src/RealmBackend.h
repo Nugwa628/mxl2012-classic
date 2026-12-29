@@ -61,7 +61,6 @@ public:
 
     // Start async auth calls. Implementers MUST NOT log, save in plain text, or copy secrets to clipboard.
     virtual void StartSavedLogin() = 0;
-    virtual void StartAccountPassword(const std::string& sAccount, const std::string& sPassword) = 0;
     virtual void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) = 0;
     virtual void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                                    const std::string& sDeviceLabel) = 0;
@@ -118,7 +117,6 @@ public:
     }
 
     // Inspection for tests (note: stores ONLY counts/non-secret metadata, never raw secrets!).
-    int AccountCallCount() const { return m_nAccountCalls; }
     int LinkCallCount() const { return m_nLinkCalls; }
     int InviteCallCount() const { return m_nInviteCalls; }
     int OwnerCallCount() const { return m_nOwnerCalls; }
@@ -139,7 +137,6 @@ public:
     }
     std::string BuildInfo() const override { return m_sBuildInfo; }
     void StartSavedLogin() override;
-    void StartAccountPassword(const std::string& sAccount, const std::string& sPassword) override;
     void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) override;
     void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                            const std::string& sDeviceLabel) override;
@@ -180,7 +177,6 @@ private:
     std::string m_sLastAccount;
     std::vector<RealmCharacter> m_aChars;
     std::vector<std::string> m_aAuditLog;
-    int m_nAccountCalls = 0;
     int m_nLinkCalls = 0;
     int m_nInviteCalls = 0;
     int m_nOwnerCalls = 0;
@@ -245,7 +241,6 @@ public:
     std::string BuildInfo() const override;
 
     void StartSavedLogin() override;
-    void StartAccountPassword(const std::string& sAccount, const std::string& sPassword) override;
     void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) override;
     void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                            const std::string& sDeviceLabel) override;

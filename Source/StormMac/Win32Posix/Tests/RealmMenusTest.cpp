@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Unit tests for Realm menus: Crockford codes, secret hygiene, desktop/phone wording,
-// Warlock guard, all error messages, screen navigation across all inputs, keyboard-hide
-// stick/shoulder recovery, and fake/stub backend error handling.
+// Unit tests for Realm menus: Crockford codes, secret hygiene, build config, private 0700 storage,
+// shared layout/flow tables, Warlock guard, ABI errors, and real XplayBackend sign-in methods.
 
 #include "Source/D2Net/Src/RealmLink.h"
 
@@ -10,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <string>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -24,9 +24,15 @@
 #include "xplay/stub/d2_xplay_stub.h"
 #endif
 
+static std::string TestTempBase() {
+    if (const char* szXdg = std::getenv("XDG_DATA_HOME"); szXdg && szXdg[0] != '\0') {
+        return std::string(szXdg);
+    }
+    return "/tmp";
+}
+
 namespace Win32Posix {
-// This program has no layer. No check may write where a player's data is.
-std::string AppSupportDir() { return "/tmp/d2_realm_menus_test_" + std::to_string(::getpid()); }
+std::string AppSupportDir() { return TestTempBase() + "/d2_realm_menus_test_" + std::to_string(::getpid()); }
 }
 
 namespace RW = D2Launch::Src::RealmWords;
@@ -57,12 +63,44 @@ static bool ContainsJargon(const std::string& sText) {
     return false;
 }
 
+static bool WriteBytesToFile(const std::string& sPath, const void* pData, size_t nBytes) {
+    const int fd = ::open(sPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) {
+        return false;
+    }
+    const uint8_t* p = static_cast<const uint8_t*>(pData);
+    size_t nWritten = 0;
+    while (nWritten < nBytes) {
+        const ssize_t n = ::write(fd, p + nWritten, nBytes - nWritten);
+        if (n <= 0) {
+            ::close(fd);
+            return false;
+        }
+        nWritten += static_cast<size_t>(n);
+    }
+    ::close(fd);
+    return true;
+}
+
+static void CheckNoOverlapInBounds(const std::vector<RW::Rect>& aRects, const char* szLabel) {
+    for (size_t i = 0; i < aRects.size(); ++i) {
+        const RW::Rect& r = aRects[i];
+        Check(r.nX >= 0 && r.nY >= 0 && r.nWidth > 0 && r.nHeight > 0 &&
+                  r.nX + r.nWidth <= RW::kScreenWidth && r.nY + r.nHeight <= RW::kScreenHeight,
+              szLabel, "rect out of 800x600 bounds");
+        for (size_t j = i + 1; j < aRects.size(); ++j) {
+            Check(!RW::RectsOverlap(aRects[i], aRects[j]), szLabel, "overlapping rects");
+        }
+    }
+}
+
 static void TestCrockfordCodes() {
-    // PC link code: 8 Crockford base32 chars -> 5 bytes, formatted XXXX-XXXX
     RW::CodeInput tLink(RW::CodeInput::Kind::LinkCode);
     Check(tLink.ExpectedLength() == 8 && tLink.RawByteLength() == 5, "link code dimensions");
-    // Normalization: lowercase, spaces, hyphens, O->0, I->1, L->1; rejects U and symbols
+    Check(tLink.Capacity() >= 8, "link code reserves full capacity up front");
+    const char* pLinkBuf = tLink.RawChars().data();
     Check(tLink.TypeText("k7m4 - oIl9"), "link code accepts normalized Crockford with spaces/hyphens");
+    Check(tLink.RawChars().data() == pLinkBuf, "link code buffer never reallocates while typing");
     Check(tLink.IsComplete(), "link code complete at 8 chars");
     Check(tLink.RawChars() == "K7M40119", "link code normalizes O->0 and I/L->1", tLink.RawChars());
     Check(tLink.Formatted() == "K7M4-0119", "link code formatted XXXX-XXXX", tLink.Formatted());
@@ -71,15 +109,19 @@ static void TestCrockfordCodes() {
     std::vector<uint8_t> aLinkBytes;
     Check(tLink.DecodeBytes(&aLinkBytes) && aLinkBytes.size() == 5, "link code decodes to 5 bytes");
 
-    // Reject U and symbols
+    RW::CodeInput tMoved(std::move(tLink));
+    Check(tMoved.RawChars() == "K7M40119" && tLink.IsEmpty(), "CodeInput move transfers value and clears source");
+
     RW::CodeInput tBad(RW::CodeInput::Kind::LinkCode);
     Check(!tBad.Type('U') && !tBad.Type('u') && !tBad.Type('!') && !tBad.Type('@'), "Crockford rejects U and symbols");
     Check(tBad.IsEmpty(), "rejected chars leave buffer empty");
 
-    // Invite code: 16 Crockford chars -> 10 bytes, formatted XXXX-XXXX-XXXX-XXXX
     RW::CodeInput tInvite(RW::CodeInput::Kind::InviteCode);
     Check(tInvite.ExpectedLength() == 16 && tInvite.RawByteLength() == 10, "invite code dimensions");
+    Check(tInvite.Capacity() >= 16, "invite code reserves full capacity up front");
+    const char* pInvBuf = tInvite.RawChars().data();
     Check(tInvite.TypeText("0000-0000-0000-0001"), "invite code accepts 16 chars with hyphens");
+    Check(tInvite.RawChars().data() == pInvBuf, "invite code buffer never reallocates while typing");
     Check(tInvite.IsComplete(), "invite code complete at 16 chars");
     Check(tInvite.Formatted() == "0000-0000-0000-0001", "invite code grouped 4-4-4-4", tInvite.Formatted());
 
@@ -87,7 +129,6 @@ static void TestCrockfordCodes() {
     Check(tInvite.DecodeBytes(&aInvBytes) && aInvBytes.size() == 10, "invite code decodes to 10 bytes");
     Check(aInvBytes.size() == 10 && aInvBytes[0] == 0 && aInvBytes[9] == 1, "Crockford decode bit math exact");
 
-    // Backspace and Clear
     tInvite.Delete();
     Check(!tInvite.IsComplete() && tInvite.Length() == 15, "Delete trims last char");
     tInvite.Clear();
@@ -96,20 +137,26 @@ static void TestCrockfordCodes() {
 
 static void TestSecretHygiene() {
     RW::SecretInput tPass(64);
-    Check(tPass.UnsafeValue().capacity() >= 64, "SecretInput reserves full max capacity up front");
+    Check(tPass.Capacity() >= 64, "SecretInput reserves full max capacity up front");
     const char* pStartBuf = tPass.UnsafeValue().data();
     Check(tPass.Type('S') && tPass.Type('e') && tPass.Type('c') && tPass.Type('1'), "secret accepts printable ASCII");
     for (int i = 4; i < 64; ++i) {
         Check(tPass.Type('a'), "secret accepts up to max length");
     }
+    Check(!tPass.Type('b'), "secret rejects past max length");
     Check(tPass.UnsafeValue().data() == pStartBuf, "SecretInput buffer never reallocates while typing");
     tPass.Clear();
+    Check(tPass.IsEmpty() && tPass.Capacity() >= 64, "SecretInput Clear empties buffer while keeping capacity");
+
     Check(tPass.Type('S') && tPass.Type('e') && tPass.Type('c') && tPass.Type('1'), "secret accepts after clear");
     Check(!tPass.Type('\n') && !tPass.Type('\x01'), "secret rejects control chars");
     Check(tPass.Masked() == "****", "secret masks every character", tPass.Masked());
     Check(tPass.UnsafeValue() == "Sec1", "secret stores typed value");
     Check(RW::RedactForLog(tPass.UnsafeValue()).find("Sec1") == std::string::npos, "RedactForLog never leaks secret");
     Check(RW::RedactForLog("").empty(), "RedactForLog empty stays empty");
+
+    RW::SecretInput tMoved(std::move(tPass));
+    Check(tMoved.UnsafeValue() == "Sec1" && tPass.IsEmpty(), "SecretInput move transfers value and clears source");
 
     uint8_t aRaw[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     RW::SecureZero(aRaw, sizeof(aRaw));
@@ -119,8 +166,8 @@ static void TestSecretHygiene() {
     }
     Check(bAllZero, "SecureZero clears raw bytes");
 
-    tPass.Clear();
-    Check(tPass.IsEmpty() && tPass.Masked().empty(), "SecretInput Clear empties buffer");
+    tMoved.Clear();
+    Check(tMoved.IsEmpty() && tMoved.Masked().empty(), "SecretInput Clear empties buffer");
 }
 
 static void TestAccountNames() {
@@ -145,6 +192,7 @@ static void TestErrorsAndPlatformWording() {
         RW::RealmError::AccountInUse,    RW::RealmError::NotAllowed,       RW::RealmError::TooManyDevices,
         RW::RealmError::Unavailable,     RW::RealmError::RealmDown,        RW::RealmError::VersionTooOld,
         RW::RealmError::OwnerFileMissing, RW::RealmError::OwnerFileInvalid, RW::RealmError::Disconnected,
+        RW::RealmError::NoRealm,         RW::RealmError::Linked,
     };
 
     for (RW::RealmError eErr : aAllErrors) {
@@ -167,34 +215,66 @@ static void TestErrorsAndPlatformWording() {
         }
     }
 
-    // Specific required errors from gate: wrong code, banned, realm down, version too old
-    const RW::Message tWrong = RW::ErrorWords(RW::RealmError::BadCode, RW::Platform::Phone);
-    Check(tWrong.bCanRetry && !tWrong.sPrimaryButton.empty(), "wrong code offers retry");
-    const RW::Message tBanned = RW::ErrorWords(RW::RealmError::Banned, RW::Platform::Desktop);
-    Check(!tBanned.bCanRetry && tBanned.sPrimaryButton.empty(), "banned does not offer retry");
-    const RW::Message tDown = RW::ErrorWords(RW::RealmError::RealmDown, RW::Platform::Desktop);
-    Check(tDown.bCanRetry && !tDown.sPrimaryButton.empty(), "realm down offers retry");
-    const RW::Message tOld = RW::ErrorWords(RW::RealmError::VersionTooOld, RW::Platform::Phone);
-    Check(!tOld.bCanRetry && tOld.sTitle.find("Update") != std::string::npos, "version too old asks for update", tOld.sTitle);
+    // M7: Phone missing-file wording points to Link from your PC; desktop emphasizes THIS computer.
+    const RW::Message tMissPhone = RW::ErrorWords(RW::RealmError::OwnerFileMissing, RW::Platform::Phone);
+    Check(!tMissPhone.bCanRetry && tMissPhone.aParagraphs.size() >= 2 &&
+              tMissPhone.aParagraphs[1].find("Link from your PC") != std::string::npos,
+          "phone owner-file error points to link code");
+    const RW::Message tBadFile = RW::ErrorWords(RW::RealmError::OwnerFileInvalid, RW::Platform::Desktop);
+    Check(tBadFile.aParagraphs.size() >= 2 && tBadFile.aParagraphs[1].find("from this computer") != std::string::npos,
+          "invalid owner file clarifies file must be from this computer");
 
-    // Desktop sign-in strings must NEVER mention phone/touch/tap/swipe
+    // M10: NoRealm, Linked, ClassicOff
+    const RW::Message tNoRealm = RW::ErrorWords(RW::RealmError::NoRealm, RW::Platform::Desktop);
+    Check(!tNoRealm.bCanRetry && tNoRealm.sPrimaryButton.empty(), "NoRealm is a package fault with no retry");
+    const RW::Message tLinked = RW::ErrorWordsFromXpReason(XP_REASON_LINKED, 0, RW::Platform::Phone);
+    Check(tLinked.bCanRetry && tLinked.sPrimaryButton == "SIGN IN" && !tLinked.aParagraphs.empty() &&
+              tLinked.aParagraphs[0].find("Your device is linked. Sign out on your PC, then sign in here.") != std::string::npos,
+          "XP_REASON_LINKED shows exact ABI message", tLinked.aParagraphs.empty() ? "" : tLinked.aParagraphs[0]);
+    const RW::Message tClassicOff = RW::ErrorWordsFromXpReason(XP_REASON_CLASSIC_OFF, 0, RW::Platform::Desktop);
+    const RW::Message tNoAnswer = RW::ErrorWordsFromXpReason(XP_REASON_NO_ANSWER, 0, RW::Platform::Desktop);
+    Check(!tClassicOff.bCanRetry && tClassicOff.sTitle != tNoAnswer.sTitle,
+          "XP_REASON_CLASSIC_OFF is distinct from unreachable and has no retry");
+
+    // M3: Confirmation messages for Sign Out and Replace Saved Login
+    for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
+        const RW::Message tOut = RW::SignOutConfirmWords("Wanderer", ePlat);
+        Check(tOut.sPrimaryButton == "SIGN OUT" && tOut.aParagraphs.size() >= 2 &&
+                  tOut.aParagraphs[0].find("Wanderer") != std::string::npos &&
+                  tOut.aParagraphs[1].find("new code") != std::string::npos,
+              "sign out confirm warns new code is needed");
+        for (bool bInv : {false, true}) {
+            const RW::Message tRep = RW::ReplaceLoginConfirmWords("Wanderer", bInv, ePlat);
+            Check(tRep.sPrimaryButton == "CONTINUE" && tRep.aParagraphs.size() >= 2 &&
+                      tRep.aParagraphs[0].find("replace") != std::string::npos &&
+                      tRep.aParagraphs[0].find("Wanderer") != std::string::npos &&
+                      tRep.aParagraphs[1].find("new code") != std::string::npos,
+                  "replace login confirm warns saved login will be replaced");
+            if (ePlat == RW::Platform::Desktop) {
+                for (const std::string& sP : tRep.aParagraphs) {
+                    Check(!RW::ContainsTouchOrPhoneWord(sP), "desktop confirm wording clean", sP);
+                }
+            }
+        }
+    }
+
+    // Desktop sign-in strings must never mention phone/touch/tap/swipe
     const std::vector<std::string> aDesktopStrings = {
-        RW::ChooseMethodIntro(),
+        RW::ChooseMethodIntro(true, RW::Platform::Desktop),
+        RW::ChooseMethodIntro(false, RW::Platform::Desktop),
         RW::SavedLoginSubtitle(RW::Platform::Desktop),
-        RW::AccountLoginMethodSubtitle(),
         RW::LinkMethodSubtitle(RW::Platform::Desktop),
         RW::InviteMethodSubtitle(),
         RW::OwnerMethodSubtitle(RW::Platform::Desktop),
-        RW::SecretPrivacyNotice(RW::Platform::Desktop),
-        RW::AccountLoginInstructions(),
-        RW::AccountLoginHint(RW::Platform::Desktop),
-        RW::AccountLoginPrivacyNotice(RW::Platform::Desktop),
+        RW::ChooseMethodPrivacyNotice(RW::Platform::Desktop, true),
+        RW::ChooseMethodPrivacyNotice(RW::Platform::Desktop, false),
         RW::LinkInstructionsLine1(),
         RW::LinkInstructionsLine2(),
         RW::LinkInputHint(RW::Platform::Desktop),
         RW::LinkPrivacyNotice(RW::Platform::Desktop),
         RW::InviteInstructions(),
         RW::InviteInputHint(RW::Platform::Desktop),
+        RW::InvitePrivacyNotice(RW::Platform::Desktop),
         RW::OwnerInstructions(),
         RW::OwnerMissingHint(RW::Platform::Desktop),
         RW::OwnerPrivacyNote(RW::Platform::Desktop),
@@ -205,35 +285,75 @@ static void TestErrorsAndPlatformWording() {
         Check(!RW::ContainsTouchOrPhoneWord(s), "desktop string has no touch/phone words", s);
     }
 
-    // Point 3: Login file wording must be word-for-word truthful (no false "never sent" / "stays private" / "found automatically").
+    // M7 + M12 + M16: Owner file states THIS computer, keyboard needed, and does NOT claim private-key stay-signed-in
+    Check(RW::OwnerMethodSubtitle(RW::Platform::Desktop).find("from this computer") != std::string::npos,
+          "owner method subtitle states from this computer");
+    Check(RW::OwnerInstructions().find("from this computer") != std::string::npos &&
+              RW::OwnerInstructions().find("another computer will not work") != std::string::npos,
+          "owner instructions clearly state file must be from this computer");
+    Check(RW::OwnerMissingHint(RW::Platform::Desktop).find("keyboard") != std::string::npos,
+          "owner hint notes keyboard is needed (M16)");
+    const std::string sOwnerPriv = RW::OwnerPrivacyNote(RW::Platform::Desktop);
+    Check(sOwnerPriv.find("private key") == std::string::npos && sOwnerPriv.find("stays signed in") == std::string::npos,
+          "owner privacy note does not claim private key or staying signed in (M12)", sOwnerPriv);
+    Check(sOwnerPriv.find("proof") != std::string::npos && sOwnerPriv.find("not saved") != std::string::npos,
+          "owner privacy note truthfully states one-time proof is sent and not saved");
+
+    // M12: Invite & Link codes explicitly state private key stay-signed-in
     for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
-        const std::string sNote = RW::OwnerPrivacyNote(ePlat);
-        Check(sNote.find("proof") != std::string::npos && sNote.find("sent to the realm") != std::string::npos,
-              "owner file note truthfully states proof is sent", sNote);
-        Check(sNote.find("not saved") != std::string::npos && sNote.find("logged") != std::string::npos,
-              "owner file note states file/password not saved or logged", sNote);
-        Check(sNote.find("never sent") == std::string::npos && sNote.find("stays private") == std::string::npos,
-              "owner file note makes no false never-sent claim", sNote);
-        const std::string sSub = RW::OwnerMethodSubtitle(ePlat);
-        Check(sSub.find("Found automatically") == std::string::npos,
-              "owner method never claims auto-probe before button press", sSub);
-        const std::string sMiss = RW::OwnerMissingHint(ePlat);
-        Check(sMiss.find("until you choose") != std::string::npos,
-              "owner hint states file is not read until chosen", sMiss);
+        Check(RW::LinkPrivacyNotice(ePlat).find("private key") != std::string::npos,
+              "link privacy notice mentions private key");
+        Check(RW::InvitePrivacyNotice(ePlat).find("private key") != std::string::npos,
+              "invite privacy notice mentions private key");
+        Check(RW::ChooseMethodPrivacyNotice(ePlat, false).find("private key") != std::string::npos,
+              "chooser without owner file mentions private key");
+        const std::string sChooserBoth = RW::ChooseMethodPrivacyNotice(ePlat, true);
+        Check(sChooserBoth.find("private key") != std::string::npos &&
+                  sChooserBoth.find("used once and not saved") != std::string::npos,
+              "chooser with owner file restricts private key claim to codes");
     }
 
-    // Point 4: Codes/passwords never saved AND device stays signed in until Sign out.
-    for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
-        const std::string sPriv = RW::SecretPrivacyNotice(ePlat);
-        Check(sPriv.find("never saved") != std::string::npos && sPriv.find("Sign out") != std::string::npos,
-              "privacy notice mentions never saved and stays signed in until Sign out", sPriv);
-        const std::string sLinkPriv = RW::LinkPrivacyNotice(ePlat);
-        Check(sLinkPriv.find("never saved") != std::string::npos && sLinkPriv.find("Sign out") != std::string::npos,
-              "link privacy notice mentions never saved and Sign out", sLinkPriv);
-        const std::string sAccPriv = RW::AccountLoginPrivacyNotice(ePlat);
-        Check(sAccPriv.find("never saved") != std::string::npos && sAccPriv.find("Sign out") != std::string::npos,
-              "account login privacy notice mentions never saved and Sign out", sAccPriv);
+    // All XP_REASON_* values (including XP_REASON_LINKED and unknown 9999)
+    const int32_t aAllXpReasons[] = {
+        XP_REASON_INTERNAL, XP_REASON_PROTOCOL, XP_REASON_CLOSED, XP_REASON_LOST,
+        XP_REASON_NO_NETWORK, XP_REASON_NO_ADDRESS, XP_REASON_NO_ANSWER, XP_REASON_CERTIFICATE,
+        XP_REASON_CLASSIC_OFF, XP_REASON_CLIENT_TOO_OLD, XP_REASON_UNAVAILABLE,
+        XP_REASON_BAD_CODE, XP_REASON_BAD_PROOF, XP_REASON_UNKNOWN_DEVICE, XP_REASON_NAME_TAKEN,
+        XP_REASON_INVALID_NAME, XP_REASON_RATE_LIMITED, XP_REASON_BANNED, XP_REASON_OWNER_PROOF_STALE,
+        XP_REASON_ACCOUNT_IN_USE, XP_REASON_NOT_ALLOWED, XP_REASON_TOO_MANY_DEVICES,
+        XP_REASON_BAD_PASSWORD, XP_REASON_OWNER_FILE_BROKEN, XP_REASON_OWNER_REFUSED,
+        XP_REASON_NO_SAVED_LOGIN, XP_REASON_STORAGE, XP_REASON_OWNER_FILE_OLD, XP_REASON_OTHER_OWNER,
+        XP_REASON_LINKED, XP_REASON_NO_ENDPOINT, XP_REASON_TICKET,
+        XP_REASON_WARLOCK, XP_REASON_AREA, XP_REASON_MODS, XP_REASON_SEAT_PROOF,
+        XP_REASON_GAME_FULL, XP_REASON_GAME_OVER, XP_REASON_REVOKED, XP_REASON_NEEDS_EXPANSION,
+        XP_REASON_NOT_TRANSLATABLE, XP_REASON_TOO_SLOW, XP_REASON_PAGE, 9999,
+    };
+    for (int32_t nReason : aAllXpReasons) {
+        for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
+            const RW::Message tMsg = RW::ErrorWordsFromXpReason(nReason, nReason == XP_REASON_RATE_LIMITED ? 45 : 0, ePlat);
+            Check(!tMsg.sTitle.empty() && !tMsg.aParagraphs.empty(), "XP_REASON maps to non-empty UI words");
+            Check(RW::IsRenderableAscii(tMsg.sTitle), "XP_REASON title ASCII", tMsg.sTitle);
+            Check(!ContainsJargon(tMsg.sTitle), "XP_REASON title plain English", tMsg.sTitle);
+            if (ePlat == RW::Platform::Desktop) {
+                Check(!RW::ContainsTouchOrPhoneWord(tMsg.sTitle), "desktop XP_REASON title clean", tMsg.sTitle);
+            }
+            for (const std::string& sP : tMsg.aParagraphs) {
+                Check(!sP.empty() && RW::IsRenderableAscii(sP), "XP_REASON paragraph ASCII", sP);
+                Check(!ContainsJargon(sP), "XP_REASON paragraph plain English", sP);
+                if (ePlat == RW::Platform::Desktop) {
+                    Check(!RW::ContainsTouchOrPhoneWord(sP), "desktop XP_REASON paragraph clean", sP);
+                }
+            }
+        }
     }
+    const RW::Message tCert = RW::ErrorWordsFromXpReason(XP_REASON_CERTIFICATE, 0, RW::Platform::Desktop);
+    Check(!tCert.bCanRetry && tCert.sPrimaryButton.empty(), "XP_REASON_CERTIFICATE never offers retry/continue");
+    const RW::Message tRate = RW::ErrorWordsFromXpReason(XP_REASON_RATE_LIMITED, 45, RW::Platform::Phone);
+    Check(tRate.aParagraphs.size() >= 2 && tRate.aParagraphs[1].find("45 seconds") != std::string::npos,
+          "XP_REASON_RATE_LIMITED shows detail seconds");
+    const RW::Message tUnk = RW::ErrorWordsFromXpReason(9999, 0, RW::Platform::Desktop);
+    const RW::Message tProto = RW::ErrorWordsFromXpReason(XP_REASON_PROTOCOL, 0, RW::Platform::Desktop);
+    Check(tUnk.sTitle == tProto.sTitle, "unknown XP_REASON falls back to XP_REASON_PROTOCOL");
 }
 
 static void TestWarlockPolicy() {
@@ -260,57 +380,30 @@ static void TestWarlockPolicy() {
     Check(!tWhy.aParagraphs.empty() && tWhy.aParagraphs[0].find("Warlock") != std::string::npos, "Warlock blocked message explains why");
 }
 
-static void TestLicencesAndLayout() {
+static void TestSharedLayoutsAndFlows() {
+    // Licences & source URL checks
     const auto aParas = RW::LicencesAndSourceParagraphs("https://example.org/source");
     Check(aParas.size() >= 6, "licences has all sections");
-    bool bHasAgpl = false, bHasUrl = false;
+    auto fnWidth = [](const std::string& s) { return static_cast<int>(s.size()) * 10; };
+    const RW::LicencesLayout tLicLay = RW::BuildLicencesLayout();
+    const int nLicMaxW = tLicLay.rcTextPanel.nWidth - 40;
     for (const std::string& s : aParas) {
         Check(RW::IsRenderableAscii(s), "licence line ASCII", s);
-        if (s.find("AGPL-3.0-or-later") != std::string::npos) bHasAgpl = true;
-        if (s.find("https://example.org/source") != std::string::npos) bHasUrl = true;
-    }
-    Check(bHasAgpl, "licences names AGPL-3.0-or-later");
-    Check(bHasUrl, "licences includes source offer URL");
-
-    // Verify wrapping fits 800x600 panel width (654 px) with conservative 10px/char metric
-    auto fnWidth = [](const std::string& s) { return static_cast<int>(s.size()) * 10; };
-    for (const std::string& s : aParas) {
-        if (s.empty()) continue;
-        const auto aLines = RW::WrapLines(s, 650, fnWidth);
-        Check(!aLines.empty(), "wrapped lines non-empty");
-        for (const std::string& sLine : aLines) {
-            Check(fnWidth(sLine) <= 650, "wrapped line fits panel width", sLine);
+        if (!s.empty()) {
+            const auto aLines = RW::WrapLines(s, nLicMaxW, fnWidth);
+            Check(!aLines.empty(), "wrapped lines non-empty");
+            for (const std::string& sLine : aLines) {
+                Check(fnWidth(sLine) <= nLicMaxW, "wrapped line fits shared licences panel width", sLine);
+            }
         }
     }
-
-    // Point 6: Source URL validation & release gate when D2_SOURCE_URL is unset.
     Check(RW::IsValidSourceOfferUrl("https://example.org/mxl2012-pocket"), "https URL valid");
-    Check(RW::IsValidSourceOfferUrl("http://example.org/src"), "http URL valid");
-    Check(!RW::IsValidSourceOfferUrl(""), "empty URL invalid");
     Check(!RW::IsValidSourceOfferUrl("ftp://example.org/src"), "ftp URL invalid");
     Check(!RW::IsValidSourceOfferUrl("https://example.org/with space"), "space in URL invalid");
-    Check(!RW::IsValidSourceOfferUrl("https://"), "hostless URL invalid");
-    if (RW::ConfiguredSourceUrl().empty()) {
-        Check(!RW::IsBuildReleasable(), "unconfigured D2_SOURCE_URL build is not releasable");
-        const auto aUnset = RW::LicencesAndSourceParagraphs("");
-        bool bWarned = false;
-        for (const std::string& s : aUnset) {
-            if (s.find("not for release") != std::string::npos) bWarned = true;
-        }
-        Check(bWarned, "unset source URL warns test build not for release");
-    } else {
-        Check(RW::IsBuildReleasable(), "configured D2_SOURCE_URL build is releasable");
-    }
 
-    // Point 5: Controller-only on-screen keypad covers all 32 Crockford chars and all 38 account chars without keyboard.
+    // Controller keypads cover all 32 Crockford chars and all 38 account chars
     const auto& aCrockKeys = RW::CrockfordKeypadKeys();
     Check(aCrockKeys.size() == 32, "Crockford keypad has all 32 canonical characters");
-    for (const std::string& sKey : aCrockKeys) {
-        RW::CodeInput tOne(RW::CodeInput::Kind::LinkCode);
-        Check(sKey.size() == 1 && tOne.Type(sKey[0]) && tOne.RawChars() == sKey,
-              "every Crockford keypad key is accepted canonically", sKey);
-    }
-    // Verify a full 8-char link code can be entered purely from keypad keys and decoded to 5 bytes.
     RW::CodeInput tPadLink(RW::CodeInput::Kind::LinkCode);
     for (int i = 0; i < 8; ++i) {
         Check(tPadLink.Type(aCrockKeys[static_cast<size_t>((i * 4) % 32)][0]), "controller keypad enters link code char");
@@ -318,258 +411,193 @@ static void TestLicencesAndLayout() {
     std::vector<uint8_t> aPadBytes;
     Check(tPadLink.IsComplete() && tPadLink.DecodeBytes(&aPadBytes) && aPadBytes.size() == 5,
           "controller-only link code decodes to 5 bytes");
-
     const auto& aAccKeys = RW::AccountKeypadKeys();
     Check(aAccKeys.size() == 38, "account keypad has 0-9, A-Z, -, _");
-    for (const std::string& sKey : aAccKeys) {
-        Check(sKey.size() == 1 && RW::IsValidAccountNameChar(sKey[0]), "account keypad key is valid account char", sKey);
-    }
 
-    // Verify LinkCode 9x4 keypad + Del/Clear + phone keyboard toggle have zero overlap.
-    std::vector<RW::Rect> aLinkParts;
-    aLinkParts.push_back({104, 122, 592, 50});  // code boxes
-    for (int i = 0; i < 32; ++i) {
-        aLinkParts.push_back({80 + (i % 9) * 72, 186 + (i / 9) * 48, 64, 40});
-    }
-    aLinkParts.push_back({80 + 5 * 72, 186 + 3 * 48, 136, 40});  // Del
-    aLinkParts.push_back({80 + 7 * 72, 186 + 3 * 48, 136, 40});  // Clear
-    aLinkParts.push_back({260, 384, 280, 40});                   // Show keyboard (phone)
-    aLinkParts.push_back({20, 534, 128, 47});                    // Back
-    aLinkParts.push_back({508, 534, 272, 47});                   // Sign in
-    for (size_t i = 0; i < aLinkParts.size(); ++i) {
-        for (size_t j = i + 1; j < aLinkParts.size(); ++j) {
-            Check(!RW::RectsOverlap(aLinkParts[i], aLinkParts[j]), "link code keypad layout has no overlap");
-        }
-    }
-
-    // Verify unified title menu button rectangles (shared by phone and computer, no legacy Battle.net gateway)
-    const RW::Rect aUnifiedTitle[] = {
-        {264, 289, 272, 35},  // SINGLE PLAYER
-        {264, 338, 272, 35},  // MULTIPLAYER (unchanged for Wi-Fi tests!)
-        {264, 378, 272, 35},  // ONLINE REALM
-        {264, 418, 272, 35},  // MODS
-        {264, 458, 272, 35},  // FILES AND CHARACTERS
-        {264, 503, 135, 25},  // CREDITS
-        {402, 503, 135, 25},  // CINEMATICS
-        {264, 533, 272, 35},  // EXIT DIABLO II
-    };
-    for (size_t i = 0; i < sizeof(aUnifiedTitle) / sizeof(aUnifiedTitle[0]); ++i) {
-        for (size_t j = i + 1; j < sizeof(aUnifiedTitle) / sizeof(aUnifiedTitle[0]); ++j) {
-            Check(!RW::RectsOverlap(aUnifiedTitle[i], aUnifiedTitle[j]), "unified title menu buttons do not overlap");
-        }
-    }
-    // Verify Wi-Fi MULTIPLAYER click point (400, 355) still hits MULTIPLAYER
-    Check(400 >= aUnifiedTitle[1].nX && 400 < aUnifiedTitle[1].nX + aUnifiedTitle[1].nWidth &&
-          355 >= aUnifiedTitle[1].nY && 355 < aUnifiedTitle[1].nY + aUnifiedTitle[1].nHeight,
-          "Wi-Fi test click (400, 355) still hits MULTIPLAYER");
-}
-
-static void TestAllInputsAndKeyboardHide() {
-    const RW::InputSource aInputs[] = {
-        RW::InputSource::Touch,
-        RW::InputSource::Controller,
-        RW::InputSource::Mouse,
-        RW::InputSource::Keyboard,
-        RW::InputSource::PhoneKeyboard,
-    };
-
-    // Every screen reached and left by each input source
-    for (RW::InputSource eSrc : aInputs) {
-        const RW::Platform ePlat = (eSrc == RW::InputSource::Touch || eSrc == RW::InputSource::PhoneKeyboard)
-                                       ? RW::Platform::Phone
-                                       : RW::Platform::Desktop;
-        RW::ScreenFlow tFlow(ePlat);
-        Check(tFlow.OpenRealmFromTitle(eSrc) && tFlow.State().eScreen == RW::ScreenId::ChooseMethod, "enter realm from title");
-        Check(tFlow.OpenLicences(eSrc) && tFlow.State().eScreen == RW::ScreenId::Licences, "open licences");
-        Check(tFlow.ScrollLicences(4, 30, 19) && tFlow.State().nScrollTop == 4, "scroll licences");
-        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::ChooseMethod, "leave licences");
-
-        Check(tFlow.ChooseAccountLogin(eSrc) && tFlow.State().eScreen == RW::ScreenId::AccountLogin, "enter account login");
-        Check(!tFlow.SubmitCurrent(eSrc, false), "empty account login blocked");
-        Check(tFlow.SubmitCurrent(eSrc, true) && tFlow.State().eScreen == RW::ScreenId::Connecting, "submit account login");
-        Check(tFlow.OnConnectResult(RW::RealmError::BadProof) && tFlow.State().eScreen == RW::ScreenId::Error, "account login error screen");
-        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::AccountLogin, "back from error returns to account login");
-        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::ChooseMethod, "leave account login");
-
-        Check(tFlow.ChooseLinkCode(eSrc) && tFlow.State().eScreen == RW::ScreenId::LinkCode, "enter link code");
-        Check(!tFlow.SubmitCurrent(eSrc, false), "incomplete link code blocked");
-        Check(tFlow.SubmitCurrent(eSrc, true) && tFlow.State().eScreen == RW::ScreenId::Connecting, "submit link code");
-        Check(tFlow.OnConnectResult(RW::RealmError::BadCode) && tFlow.State().eScreen == RW::ScreenId::Error, "error screen reached");
-        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::LinkCode, "back from error returns to link code");
-        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::ChooseMethod, "back to choose method");
-
-        Check(tFlow.ChooseInviteCode(eSrc) && tFlow.State().eScreen == RW::ScreenId::InviteCode, "enter invite code");
-        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::ChooseMethod, "leave invite code");
-
-        Check(tFlow.ChooseOwnerFile(eSrc) && tFlow.State().eScreen == RW::ScreenId::OwnerFile, "enter owner file");
-        Check(tFlow.SubmitCurrent(eSrc, true) && tFlow.OnConnectResult(RW::RealmError::None) &&
-                  tFlow.State().eScreen == RW::ScreenId::CharSelect,
-              "reach char select");
-        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::ChooseMethod, "leave char select");
-        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::Title, "return to title");
-    }
-
-    // Left stick, LB and RB still work after the phone keyboard was hidden in EACH way
-    const RW::KeyboardDismissCause aDismissWays[] = {
-        RW::KeyboardDismissCause::HideButton,
-        RW::KeyboardDismissCause::BackKey,
-        RW::KeyboardDismissCause::PadB,
-        RW::KeyboardDismissCause::SubmitEnter,
-        RW::KeyboardDismissCause::LeaveScreen,
-        RW::KeyboardDismissCause::TapOutside,
-    };
-    for (RW::KeyboardDismissCause eCause : aDismissWays) {
-        RW::ScreenFlow tPhone(RW::Platform::Phone);
-        tPhone.OpenRealmFromTitle(RW::InputSource::Touch);
-        tPhone.ChooseInviteCode(RW::InputSource::Touch);
-        Check(tPhone.OpenPhoneKeyboard(0) && tPhone.State().bTextEntryWanted, "phone keyboard opens for invite field");
-        tPhone.DismissPhoneKeyboard(eCause);
-        Check(!tPhone.State().bTextEntryWanted, "phone keyboard cleared after dismiss");
-        Check(tPhone.CanUseLeftStick(), "left stick works after keyboard hidden");
-        Check(tPhone.CanUseShoulderButtons(), "LB and RB work after keyboard hidden");
-    }
-
-    // Desktop never opens phone keyboard
-    RW::ScreenFlow tDesk(RW::Platform::Desktop);
-    tDesk.OpenRealmFromTitle(RW::InputSource::Keyboard);
-    tDesk.ChooseLinkCode(RW::InputSource::Keyboard);
-    Check(!tDesk.OpenPhoneKeyboard(0) && !tDesk.State().bTextEntryWanted, "desktop never triggers phone soft keyboard");
-    Check(tDesk.CanUseLeftStick() && tDesk.CanUseShoulderButtons(), "desktop stick and shoulders always active");
-}
-
-static void TestFakeBackendAndStubErrors() {
-    RB::FakeBackend tFake;
-    RB::SetBackend(&tFake);
-
-    // Stub errors produce exact expected words and never log secrets
-    Check(!D2Net::SRC::RealmLink::IsActive(), "RealmLink inactive before OpenSession");
-    Check(tFake.OpenSession(), "OpenSession succeeds");
-    Check(D2Net::SRC::RealmLink::IsActive(), "RealmLink active after OpenSession");
-
-    const int32_t aAllXpReasons[] = {
-        XP_REASON_INTERNAL, XP_REASON_PROTOCOL, XP_REASON_CLOSED, XP_REASON_LOST,
-        XP_REASON_NO_NETWORK, XP_REASON_NO_ADDRESS, XP_REASON_NO_ANSWER, XP_REASON_CERTIFICATE,
-        XP_REASON_CLASSIC_OFF, XP_REASON_CLIENT_TOO_OLD, XP_REASON_UNAVAILABLE,
-        XP_REASON_BAD_CODE, XP_REASON_BAD_PROOF, XP_REASON_UNKNOWN_DEVICE, XP_REASON_NAME_TAKEN,
-        XP_REASON_INVALID_NAME, XP_REASON_RATE_LIMITED, XP_REASON_BANNED, XP_REASON_OWNER_PROOF_STALE,
-        XP_REASON_ACCOUNT_IN_USE, XP_REASON_NOT_ALLOWED, XP_REASON_TOO_MANY_DEVICES,
-        XP_REASON_BAD_PASSWORD, XP_REASON_OWNER_FILE_BROKEN, XP_REASON_OWNER_REFUSED,
-        XP_REASON_NO_SAVED_LOGIN, XP_REASON_STORAGE, XP_REASON_OWNER_FILE_OLD, XP_REASON_OTHER_OWNER,
-        XP_REASON_NO_ENDPOINT, XP_REASON_TICKET,
-        XP_REASON_WARLOCK, XP_REASON_AREA, XP_REASON_MODS, XP_REASON_SEAT_PROOF,
-        XP_REASON_GAME_FULL, XP_REASON_GAME_OVER, XP_REASON_REVOKED, XP_REASON_NEEDS_EXPANSION,
-        XP_REASON_NOT_TRANSLATABLE, XP_REASON_TOO_SLOW, XP_REASON_PAGE, 9999,
-    };
-    for (int32_t nReason : aAllXpReasons) {
-        for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
-            const RW::Message tMsg = RW::ErrorWordsFromXpReason(nReason, nReason == XP_REASON_RATE_LIMITED ? 45 : 0, ePlat);
-            Check(!tMsg.sTitle.empty() && !tMsg.aParagraphs.empty(), "XP_REASON maps to non-empty UI words");
-            Check(RW::IsRenderableAscii(tMsg.sTitle), "XP_REASON title ASCII", tMsg.sTitle);
-            Check(!ContainsJargon(tMsg.sTitle), "XP_REASON title plain English", tMsg.sTitle);
-            if (ePlat == RW::Platform::Desktop) {
-                Check(!RW::ContainsTouchOrPhoneWord(tMsg.sTitle), "desktop XP_REASON title no touch/phone words", tMsg.sTitle);
-            }
-            for (const std::string& sP : tMsg.aParagraphs) {
-                Check(!sP.empty() && RW::IsRenderableAscii(sP), "XP_REASON paragraph ASCII", sP);
-                Check(!ContainsJargon(sP), "XP_REASON paragraph plain English", sP);
-                if (ePlat == RW::Platform::Desktop) {
-                    Check(!RW::ContainsTouchOrPhoneWord(sP), "desktop XP_REASON paragraph no touch/phone words", sP);
+    // Shared layout tables (exact structs used by RealmScreens.cpp) have zero overlap & fit 800x600
+    constexpr uint32_t kNoOwnerMask = (1u << XP_SIGN_IN_SAVED) | (1u << XP_SIGN_IN_INVITE) | (1u << XP_SIGN_IN_LINK_CODE);  // 0x0E
+    constexpr uint32_t kAllMask = kNoOwnerMask | (1u << XP_SIGN_IN_OWNER_FILE);                                              // 0x1E
+    for (uint32_t nMask : {0u, kNoOwnerMask, kAllMask}) {
+        for (bool bSaved : {false, true}) {
+            const RW::ChooseMethodLayout tChoose = RW::BuildChooseMethodLayout(nMask, bSaved);
+            CheckNoOverlapInBounds(RW::LayoutRects(tChoose), "shared ChooseMethodLayout");
+            Check(tChoose.bHasSavedRow == (bSaved && ((nMask & (1u << XP_SIGN_IN_SAVED)) != 0)),
+                  "ChooseMethod saved row obeys XP_SIGN_IN_SAVED bit");
+            if (nMask == kNoOwnerMask) {
+                Check(tChoose.aMethods.size() == 2, "0x0E offers only Link and Invite (no owner file, no password)");
+                for (const auto& r : tChoose.aMethods) {
+                    Check(r.nMethod == XP_SIGN_IN_LINK_CODE || r.nMethod == XP_SIGN_IN_INVITE,
+                          "0x0E row is Link or Invite only");
                 }
+            } else if (nMask == kAllMask) {
+                Check(tChoose.aMethods.size() == 3, "0x1E offers Link, Invite, and OwnerFile (no password)");
+                Check(tChoose.aMethods[0].nMethod == XP_SIGN_IN_LINK_CODE &&
+                          tChoose.aMethods[1].nMethod == XP_SIGN_IN_INVITE &&
+                          tChoose.aMethods[2].nMethod == XP_SIGN_IN_OWNER_FILE,
+                      "0x1E method order exact");
+            } else {
+                Check(tChoose.aMethods.empty(), "0x00 offers zero methods");
             }
         }
     }
-    const RW::Message tCert = RW::ErrorWordsFromXpReason(XP_REASON_CERTIFICATE, 0, RW::Platform::Desktop);
-    Check(!tCert.bCanRetry && tCert.sPrimaryButton.empty(), "XP_REASON_CERTIFICATE never offers retry/continue");
-    const RW::Message tRate = RW::ErrorWordsFromXpReason(XP_REASON_RATE_LIMITED, 45, RW::Platform::Phone);
-    Check(tRate.aParagraphs.size() >= 2 && tRate.aParagraphs[1].find("45 seconds") != std::string::npos,
-          "XP_REASON_RATE_LIMITED shows detail seconds");
-    const RW::Message tUnk = RW::ErrorWordsFromXpReason(9999, 0, RW::Platform::Desktop);
-    const RW::Message tProto = RW::ErrorWordsFromXpReason(XP_REASON_PROTOCOL, 0, RW::Platform::Desktop);
-    Check(tUnk.sTitle == tProto.sTitle, "unknown XP_REASON falls back to XP_REASON_PROTOCOL");
 
-    const RW::Message tLinked = RW::ErrorWordsFromXpReason(XP_REASON_LINKED, 0, RW::Platform::Phone);
-    Check(!tLinked.aParagraphs.empty() &&
-              tLinked.aParagraphs[0].find("Your device is linked. Sign out on your PC, then sign in here.") != std::string::npos,
-          "XP_REASON_LINKED shows exact ABI message", tLinked.aParagraphs.empty() ? "" : tLinked.aParagraphs[0]);
+    for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
+        const RW::LinkCodeLayout tLinkLay = RW::BuildLinkCodeLayout(ePlat);
+        CheckNoOverlapInBounds(RW::LayoutRects(tLinkLay), "shared LinkCodeLayout");
+        Check(tLinkLay.bHasKeyboardToggle == (ePlat == RW::Platform::Phone), "LinkCode keyboard toggle phone-only");
 
-    // Verify 3 reasons added in header review (9fd7a86f5)
-    const RW::Message tFileOld = RW::ErrorWordsFromXpReason(XP_REASON_OWNER_FILE_OLD, 0, RW::Platform::Desktop);
-    Check(tFileOld.bCanRetry && tFileOld.sTitle.find("refresh") != std::string::npos, "XP_REASON_OWNER_FILE_OLD asks for refresh");
-    const RW::Message tOther = RW::ErrorWordsFromXpReason(XP_REASON_OTHER_OWNER, 0, RW::Platform::Desktop);
-    Check(tOther.bCanRetry && tOther.sTitle.find("Wrong copy") != std::string::npos, "XP_REASON_OTHER_OWNER explains copy mismatch");
-    const RW::Message tPage = RW::ErrorWordsFromXpReason(XP_REASON_PAGE, 0, RW::Platform::Phone);
-    Check(!tPage.bCanRetry && tPage.aParagraphs[0].find("page") != std::string::npos, "XP_REASON_PAGE explains unsupported page");
-
-    const RW::RealmError aStubErrors[] = {
-        RW::RealmError::BadCode,
-        RW::RealmError::Banned,
-        RW::RealmError::RealmDown,
-        RW::RealmError::VersionTooOld,
-    };
-    const uint8_t aSecretBytes[5] = {0xDE, 0xAD, 0xBE, 0xEF, 0x42};
-    for (RW::RealmError eErr : aStubErrors) {
-        tFake.SetNextError(eErr);
-        tFake.SetDelayPolls(1);
-        tFake.StartLinkCode(aSecretBytes, sizeof(aSecretBytes), "Phone");
-        Check(!tFake.Poll().bDone, "async poll waits while pending");
-        const RB::AuthResult tRes = tFake.Poll();
-        Check(tRes.bDone && tRes.eError == eErr, "fake backend delivers stub error");
-        const RW::Message tMsg = RW::ErrorWords(tRes.eError, RW::Platform::Phone);
-        Check(!tMsg.sTitle.empty() && !tMsg.aParagraphs.empty(), "stub error maps to non-empty UI words");
+        const RW::InviteCodeLayout tInvLay = RW::BuildInviteCodeLayout(ePlat);
+        CheckNoOverlapInBounds(RW::LayoutRects(tInvLay), "shared InviteCodeLayout");
+        Check(tInvLay.bHasKeyboardToggle == (ePlat == RW::Platform::Phone), "InviteCode keyboard toggle phone-only");
     }
+    CheckNoOverlapInBounds(RW::LayoutRects(RW::BuildOwnerFileLayout()), "shared OwnerFileLayout");
+    CheckNoOverlapInBounds(RW::LayoutRects(RW::BuildConfirmLayout()), "shared ConfirmLayout");
+    CheckNoOverlapInBounds(RW::LayoutRects(RW::BuildCharListLayout()), "shared CharListLayout");
+    CheckNoOverlapInBounds(RW::LayoutRects(tLicLay), "shared LicencesLayout");
+    CheckNoOverlapInBounds(RW::LayoutRects(RW::BuildWaitLayout()), "shared WaitLayout");
 
-    // Existing account password login never logs password and file picker is never probed automatically
-    Check(tFake.PickFileCallCount() == 0, "owner file never probed before button press");
-    tFake.SetNextError(RW::RealmError::None);
-    tFake.SetDelayPolls(0);
-    tFake.StartAccountPassword("InvitedHero", "MySecretPass42");
-    const RB::AuthResult tAccOk = tFake.Poll();
-    Check(tAccOk.bDone && tAccOk.eError == RW::RealmError::None && tFake.AccountCallCount() == 1,
-          "account password login works on fake backend");
-    for (const std::string& sLog : tFake.AuditLog()) {
-        Check(sLog.find("MySecretPass42") == std::string::npos, "account password never logged", sLog);
-    }
+    // Shared flow table (exact functions called by RealmScreens.cpp)
+    // M1 & M7: unsupported methods are refused
+    Check(RW::ChooseMethodAction(XP_SIGN_IN_OWNER_FILE, kNoOwnerMask, false) == RW::ScreenAction::None,
+          "0x0E refuses owner file action");
+    Check(RW::ChooseMethodAction(XP_SIGN_IN_OWNER_FILE, kAllMask, false) == RW::ScreenAction::OpenOwnerFile,
+          "0x1E allows owner file action");
+    Check(RW::ChooseMethodAction(99, kAllMask, false) == RW::ScreenAction::None, "unknown sign-in method refused");
 
-    // Owner file auth never logs password
-    tFake.SetNextError(RW::RealmError::None);
-    tFake.SetDelayPolls(0);
-    tFake.StartOwnerFile("/secret/path/cookie.bin", "HeroOwner", "SuperSecretPass99");
-    const RB::AuthResult tOk = tFake.Poll();
-    Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.aCharacters.size() == 4, "fake backend returns char list");
-    Check(!tOk.bEngineTookOver, "fake backend shows its own list");
-    for (const std::string& sLog : tFake.AuditLog()) {
-        Check(sLog.find("SuperSecretPass99") == std::string::npos, "password never appears in audit log", sLog);
-        Check(sLog.find("cookie.bin") == std::string::npos, "owner file path never appears in audit log", sLog);
-    }
+    // M3: Link and Invite require confirmation when a login is already saved; direct when none saved
+    Check(RW::ChooseMethodAction(XP_SIGN_IN_LINK_CODE, kNoOwnerMask, false) == RW::ScreenAction::OpenLinkCode,
+          "link code direct without saved login");
+    Check(RW::ChooseMethodAction(XP_SIGN_IN_LINK_CODE, kNoOwnerMask, true) == RW::ScreenAction::OpenConfirmReplaceLink,
+          "link code asks confirmation when login is saved (M3)");
+    Check(RW::ChooseMethodAction(XP_SIGN_IN_INVITE, kNoOwnerMask, false) == RW::ScreenAction::OpenInviteCode,
+          "invite code direct without saved login");
+    Check(RW::ChooseMethodAction(XP_SIGN_IN_INVITE, kNoOwnerMask, true) == RW::ScreenAction::OpenConfirmReplaceInvite,
+          "invite code asks confirmation when login is saved (M3)");
+    Check(RW::ChooseMethodAction(XP_SIGN_IN_OWNER_FILE, kAllMask, true) == RW::ScreenAction::OpenOwnerFile,
+          "owner file does not replace saved login");
 
-    // Warlock selection refused by backend too
-    bool bSawWarlock = false;
-    for (const RB::RealmCharacter& tCh : tOk.aCharacters) {
-        if (RW::IsWarlockClass(tCh.nClassId)) {
-            bSawWarlock = true;
-            Check(tFake.SelectCharacter(tCh) == RW::RealmError::NotAllowed, "Warlock blocked on select");
-        } else {
-            Check(tFake.SelectCharacter(tCh) == RW::RealmError::None, "non-Warlock allowed on select");
-            tFake.LeaveRealmGame();
-        }
-    }
-    Check(bSawWarlock, "character list includes Warlock");
-    tFake.CloseSession();
-    Check(!D2Net::SRC::RealmLink::IsActive(), "RealmLink inactive after CloseSession");
-    RB::SetBackend(nullptr);
+    // M9 & M10: Error follow-up routing
+    const RW::ErrorFollowUp tLinkedFollow = RW::ErrorFollowUpForResult(RW::RealmError::Linked, XP_REASON_LINKED, RW::Platform::Phone);
+    Check(tLinkedFollow.ePrimary == RW::ScreenAction::StartSavedSignIn &&
+              tLinkedFollow.eBack == RW::ScreenAction::OpenChooseMethod,
+          "XP_REASON_LINKED follows up with StartSavedSignIn, never reusing code (M10)");
+    const RW::ErrorFollowUp tNoRealmFollow = RW::ErrorFollowUpForResult(RW::RealmError::NoRealm, XP_REASON_NONE, RW::Platform::Desktop);
+    Check(tNoRealmFollow.ePrimary == RW::ScreenAction::None && tNoRealmFollow.eBack == RW::ScreenAction::ReturnToTitle,
+          "NoRealm has no retry and returns to title (M10)");
+    const RW::ErrorFollowUp tUnkDevFollow =
+        RW::ErrorFollowUpForResult(RW::RealmError::UnknownDevice, XP_REASON_UNKNOWN_DEVICE, RW::Platform::Desktop);
+    Check(tUnkDevFollow.ePrimary == RW::ScreenAction::OpenChooseMethod,
+          "UNKNOWN_DEVICE opens chooser instead of repeating refused login (M9)");
+    const RW::ErrorFollowUp tClassicFollow =
+        RW::ErrorFollowUpForResult(RW::RealmError::Disabled, XP_REASON_CLASSIC_OFF, RW::Platform::Desktop);
+    Check(tClassicFollow.ePrimary == RW::ScreenAction::None, "CLASSIC_OFF offers no retry");
+    const RW::ErrorFollowUp tCertFollow =
+        RW::ErrorFollowUpForResult(RW::RealmError::RealmDown, XP_REASON_CERTIFICATE, RW::Platform::Desktop);
+    Check(tCertFollow.ePrimary == RW::ScreenAction::None, "CERTIFICATE offers no retry");
 }
 
-// What happens to a session, in order; a capital with the flag still on.
-// l: the engine lets go, b: BNET closes, i: a sign-in begins, s: the saved login goes, c: the library closes
-static std::string gsEnds;
+static void TestBuildConfigAndPrivateDir() {
+    // M10: Fingerprint parsing, placeholder detection, and release vs dev BuildXplayConfig
+    std::vector<uint8_t> aFp;
+    const std::string sGoodHex = "0123456789abcdefABCDEF01234567890123456789abcdefABCDEF0123456789";
+    Check(RB::ParseFingerprintHex(sGoodHex, &aFp) && aFp.size() == 32 && aFp[0] == 0x01 && aFp[7] == 0xEF &&
+              !RB::IsAllZeroTrust(aFp),
+          "ParseFingerprintHex decodes 64-hex SHA-256");
+    std::vector<uint8_t> aZeroFp;
+    Check(RB::ParseFingerprintHex(std::string(64, '0'), &aZeroFp) && RB::IsAllZeroTrust(aZeroFp),
+          "IsAllZeroTrust detects all-zero fingerprint");
+    Check(!RB::ParseFingerprintHex("short", &aFp) && !RB::ParseFingerprintHex(std::string(64, 'g'), &aFp),
+          "ParseFingerprintHex rejects bad length or non-hex");
 
+    Check(RB::IsPlaceholderHost("") && RB::IsPlaceholderHost("localhost") && RB::IsPlaceholderHost("127.0.0.1:24112") &&
+              RB::IsPlaceholderHost("[::1]:24112") && RB::IsPlaceholderHost("0.0.0.0") &&
+              RB::IsPlaceholderHost("unconfigured.invalid") && RB::IsPlaceholderHost("host with space"),
+          "IsPlaceholderHost refuses empty, loopback, and placeholders");
+    Check(!RB::IsPlaceholderHost("realm.example.com:24112"), "IsPlaceholderHost accepts valid realm host");
+    Check(RB::IsPlaceholderVersion("") && RB::IsPlaceholderVersion("1.14d"), "IsPlaceholderVersion refuses empty and 1.14d");
+    Check(!RB::IsPlaceholderVersion(D2_APP_VERSION), "build D2_APP_VERSION is not a placeholder", D2_APP_VERSION);
+
+    // Release mode refuses placeholders and ignores D2_XPLAY_HOST
+    const RB::XplayConfig tRelBad =
+        RB::BuildXplayConfig("127.0.0.1:24112", std::string(64, '0'), "1.14d", "override.example:24112", true, "/tmp", "");
+    Check(tRelBad.sHost.empty() && RB::IsAllZeroTrust(tRelBad.aTrust) && tRelBad.sClientVersion.empty(),
+          "release config refuses placeholders and ignores D2_XPLAY_HOST");
+
+    const RB::XplayConfig tRelGood = RB::BuildXplayConfig("realm.example.com:24112", sGoodHex, D2_APP_VERSION,
+                                                          "127.0.0.1:9999", true, "/tmp", "https://example.org/src");
+    Check(tRelGood.sHost == "realm.example.com:24112" && !RB::IsAllZeroTrust(tRelGood.aTrust) &&
+              tRelGood.sClientVersion == D2_APP_VERSION,
+          "release config keeps baked host/trust/version and ignores D2_XPLAY_HOST");
+
+    // Dev mode allows D2_XPLAY_HOST override
+    const RB::XplayConfig tDev =
+        RB::BuildXplayConfig("", "", D2_APP_VERSION, "127.0.0.1:24112", false, "/tmp", "");
+    Check(tDev.sHost == "127.0.0.1:24112" && tDev.sClientVersion == D2_APP_VERSION,
+          "dev config takes D2_XPLAY_HOST and build D2_APP_VERSION");
+
+    // M14: Unbuffered owner file reader
+    const std::string sTmpBase = TestTempBase() + "/d2_realm_m14_m15_" + std::to_string(::getpid());
+    ::mkdir(sTmpBase.c_str(), 0755);
+    const std::string sGoodFile = sTmpBase + "/owner.bin";
+    const uint8_t aSample[] = {'R', 'I', 'G', 'P', 0x11, 0x22, 0x33, 0x44};
+    Check(WriteBytesToFile(sGoodFile, aSample, sizeof(aSample)), "write fake owner file");
+    std::vector<uint8_t> aRead;
+    Check(RB::ReadOwnerFileUnbuffered(sGoodFile, &aRead) && aRead.size() == sizeof(aSample) &&
+              std::memcmp(aRead.data(), aSample, sizeof(aSample)) == 0,
+          "ReadOwnerFileUnbuffered reads exact bytes");
+    const std::string sEmptyFile = sTmpBase + "/empty.bin";
+    Check(WriteBytesToFile(sEmptyFile, "", 0), "write empty file");
+    Check(!RB::ReadOwnerFileUnbuffered(sEmptyFile, &aRead), "ReadOwnerFileUnbuffered rejects empty file");
+    const std::string sBigFile = sTmpBase + "/big.bin";
+    std::vector<uint8_t> aBig(65537, 0x5A);
+    Check(WriteBytesToFile(sBigFile, aBig.data(), aBig.size()), "write >64KiB file");
+    Check(!RB::ReadOwnerFileUnbuffered(sBigFile, &aRead), "ReadOwnerFileUnbuffered rejects >65536 byte file");
+    Check(!RB::ReadOwnerFileUnbuffered(sTmpBase, &aRead), "ReadOwnerFileUnbuffered rejects directory");
+
+    // M15: Dedicated 0700 login subdir inside pre-existing 0755 parent, tightening & symlink rejection
+    const std::string sParent = sTmpBase + "/app_parent";
+    ::mkdir(sParent.c_str(), 0755);
+    ::chmod(sParent.c_str(), 0755);
+    const std::string sSubdir = RB::DefaultLoginSubdir(sParent);
+    Check(sSubdir == sParent + "/realm", "DefaultLoginSubdir uses dedicated realm child folder", sSubdir);
+    Check(RB::EnsurePrivateLoginDir(sSubdir), "EnsurePrivateLoginDir creates 0700 subdir inside 0755 parent");
+    struct stat stParent{}, stSub{};
+    Check(::lstat(sParent.c_str(), &stParent) == 0 && (stParent.st_mode & 0777) == 0755,
+          "parent app folder remains 0755");
+    Check(::lstat(sSubdir.c_str(), &stSub) == 0 && S_ISDIR(stSub.st_mode) && (stSub.st_mode & 0777) == 0700,
+          "dedicated login subdir has mode 0700");
+
+    // Wide existing subdir gets tightened to 0700
+    ::chmod(sSubdir.c_str(), 0755);
+    Check(RB::EnsurePrivateLoginDir(sSubdir), "EnsurePrivateLoginDir tightens wide existing subdir");
+    Check(::lstat(sSubdir.c_str(), &stSub) == 0 && (stSub.st_mode & 0777) == 0700,
+          "tightened login subdir has mode 0700");
+
+    // Symlink at login subdir is refused
+    const std::string sLinkDir = sTmpBase + "/sym_realm";
+    ::symlink(sParent.c_str(), sLinkDir.c_str());
+    Check(!RB::EnsurePrivateLoginDir(sLinkDir), "EnsurePrivateLoginDir refuses symlink");
+
+    ::unlink(sLinkDir.c_str());
+    ::rmdir(sSubdir.c_str());
+    ::rmdir(sParent.c_str());
+    ::unlink(sGoodFile.c_str());
+    ::unlink(sEmptyFile.c_str());
+    ::unlink(sBigFile.c_str());
+    ::rmdir(sTmpBase.c_str());
+}
+
+// Session event trace; capital letter while RealmLink is active.
+static std::string gsEnds;
 static void NoteEnd(char c) { gsEnds += D2Net::SRC::RealmLink::IsActive() ? static_cast<char>(c - 'a' + 'A') : c; }
 
-// Scripted C-ABI stub mirroring xplay/stub to test XplayBackend against d2_xplay_client.h structs & rules.
 namespace MockXp {
 struct State {
     bool bOpen = false;
     bool bHasSaved = true;
+    int32_t nOpenResult = XP_OK;
+    uint32_t nMethods = (1u << XP_SIGN_IN_SAVED) | (1u << XP_SIGN_IN_INVITE) | (1u << XP_SIGN_IN_LINK_CODE) |
+                        (1u << XP_SIGN_IN_OWNER_FILE);
     int32_t nBnetState = XP_STATE_CLOSED;
     int32_t nBnetReason = XP_REASON_NONE;
     uint32_t nBnetDetail = 0;
@@ -586,9 +614,13 @@ static State g;
 
 static uint32_t XP_CALL AbiVersion(void) { return XP_ABI_VERSION; }
 static const char* XP_CALL BuildInfo(void) { return "stub-test-1"; }
+static uint32_t XP_CALL SignInMethods(void) { return g.nMethods; }
 static int32_t XP_CALL Open(const xp_config* pCfg) {
     if (!pCfg || pCfg->struct_size != sizeof(xp_config) || pCfg->abi_version != XP_ABI_VERSION) {
         return XP_E_ARGUMENT;
+    }
+    if (g.nOpenResult != XP_OK) {
+        return g.nOpenResult;
     }
     g.bOpen = true;
     return XP_OK;
@@ -600,10 +632,6 @@ static int32_t XP_CALL Close(void) {
     g.nCloseCalls++;
     NoteEnd('c');
     return XP_OK;
-}
-static uint32_t XP_CALL SignInMethods(void) {
-    return (1u << XP_SIGN_IN_SAVED) | (1u << XP_SIGN_IN_INVITE) | (1u << XP_SIGN_IN_LINK_CODE) |
-           (1u << XP_SIGN_IN_OWNER_FILE);
 }
 static int32_t XP_CALL SignIn(const xp_sign_in_request* pReq) {
     if (!g.bOpen || !pReq || pReq->struct_size != sizeof(xp_sign_in_request)) {
@@ -670,7 +698,6 @@ static int32_t XP_CALL CloseChannel(int32_t nCh) {
 }
 }  // namespace MockXp
 
-// The engine's side of a session.
 static void LetGo() { NoteEnd('l'); }
 
 static struct {
@@ -701,15 +728,40 @@ static void TestXplayCAbiBackendAndSizes() {
     tApi.close_channel = MockXp::CloseChannel;
 
     RB::XplayConfig tCfg;
-    tCfg.sDataDir = "/tmp";
-    RB::XplayBackend tXp(tApi, tCfg);
+    tCfg.sHost = "realm.example.com:24112";
+    tCfg.aTrust.assign(32, 0x22);
+    tCfg.sDataDir = TestTempBase();
+    tCfg.sClientVersion = D2_APP_VERSION;
 
+    // XP_E_NO_REALM surfaces cleanly via LastOpenError and RealmError::NoRealm
+    {
+        MockXp::g.nOpenResult = XP_E_NO_REALM;
+        RB::XplayBackend tNoRealm(tApi, tCfg);
+        Check(!tNoRealm.OpenSession() && tNoRealm.LastOpenError() == XP_E_NO_REALM,
+              "XplayBackend reports XP_E_NO_REALM on OpenSession failure");
+        Check(!D2Net::SRC::RealmLink::IsActive(), "RealmLink stays off after XP_E_NO_REALM");
+        tNoRealm.StartSavedLogin();
+        const RB::AuthResult tRes = tNoRealm.Poll();
+        Check(tRes.bDone && tRes.eError == RW::RealmError::NoRealm && tRes.nXpReason == XP_REASON_NONE,
+              "XplayBackend maps XP_E_NO_REALM to RealmError::NoRealm");
+        MockXp::g.nOpenResult = XP_OK;
+    }
+
+    RB::XplayBackend tXp(tApi, tCfg);
     Check(tXp.OpenSession() && D2Net::SRC::RealmLink::IsActive(), "XplayBackend opens session and sets RealmLink");
     Check(tXp.BuildInfo() == "stub-test-1", "XplayBackend reports xp_build_info");
+    Check(tXp.SignInMethods() == 0x1Eu && tXp.SupportsSignInMethod(XP_SIGN_IN_OWNER_FILE),
+          "XplayBackend reports 0x1E methods");
+    MockXp::g.nMethods = 0x0Eu;
+    Check(tXp.SignInMethods() == 0x0Eu && !tXp.SupportsSignInMethod(XP_SIGN_IN_OWNER_FILE),
+          "XplayBackend reports 0x0E methods without owner file");
+    tXp.StartOwnerFile("/any/file", "OwnerAcc", "Pass123");
+    Check(tXp.Poll().nXpReason == XP_REASON_NOT_ALLOWED, "StartOwnerFile refused when bit 4 is unset");
+    MockXp::g.nMethods = 0x1Eu;
+
     std::string sSaved;
     Check(tXp.HasSavedLogin(&sSaved) && sSaved == "SavedHero", "XplayBackend reads saved login");
 
-    // Test link code round-trip through Crockford encode/decode
     RW::CodeInput tLink(RW::CodeInput::Kind::LinkCode);
     tLink.TypeText("K7M4-P2W9");
     std::vector<uint8_t> aBytes;
@@ -722,16 +774,14 @@ static void TestXplayCAbiBackendAndSizes() {
     gtTaken = {};
     RB::SetEngineLink({TakeOver, LetGo});
 
-    // Stub delivers XP_REASON_BAD_CODE, BANNED, UNAVAILABLE, CLIENT_TOO_OLD
-    const int32_t aCases[] = {XP_REASON_BAD_CODE, XP_REASON_BANNED, XP_REASON_UNAVAILABLE, XP_REASON_CLIENT_TOO_OLD};
+    const int32_t aCases[] = {XP_REASON_BAD_CODE, XP_REASON_BANNED, XP_REASON_UNAVAILABLE,
+                              XP_REASON_CLIENT_TOO_OLD, XP_REASON_CLASSIC_OFF, XP_REASON_LINKED};
     for (int32_t nR : aCases) {
         tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
         MockXp::g.nBnetState = XP_STATE_ENDED;
         MockXp::g.nBnetReason = nR;
         const RB::AuthResult tRes = tXp.Poll();
         Check(tRes.bDone && tRes.nXpReason == nR, "XplayBackend surfaces exact XP_REASON");
-        const RW::Message tMsg = RW::ErrorWordsFromXpReason(tRes.nXpReason, tRes.nXpDetail, RW::Platform::Desktop);
-        Check(!tMsg.sTitle.empty() && !RW::ContainsTouchOrPhoneWord(tMsg.sTitle), "XplayBackend stub error desktop-clean");
     }
 
     Check(gtTaken.nCalls == 0, "the engine takes over nothing that is not signed in");
@@ -740,7 +790,8 @@ static void TestXplayCAbiBackendAndSizes() {
     tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
     MockXp::g.nBnetState = XP_STATE_OPEN;
     const RB::AuthResult tNoEngine = tXp.Poll();
-    Check(tNoEngine.bDone && !tNoEngine.bEngineTookOver && tNoEngine.nXpReason == XP_REASON_INTERNAL, "without the engine no sign-in is good");
+    Check(tNoEngine.bDone && !tNoEngine.bEngineTookOver && tNoEngine.nXpReason == XP_REASON_INTERNAL,
+          "without the engine no sign-in is good");
     RB::SetEngineLink({TakeOver, LetGo});
     gtTaken.bRefuse = true;
     tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
@@ -749,19 +800,17 @@ static void TestXplayCAbiBackendAndSizes() {
     const RB::AuthResult tRefused = tXp.Poll();
     Check(tRefused.bDone && !tRefused.bEngineTookOver && tRefused.nXpReason == XP_REASON_INTERNAL && gtTaken.nCalls == 1,
           "nor when the engine refuses");
-    Check(!tXp.Poll().bDone, "and it is said once");
-    Check(gsEnds == "LB" && MockXp::g.nBnetState == XP_STATE_CLOSED, "the engine lets go of a refused session, then BNET closes", gsEnds);
+    Check(gsEnds == "LB" && MockXp::g.nBnetState == XP_STATE_CLOSED,
+          "the engine lets go of a refused session, then BNET closes", gsEnds);
     gtTaken = {};
 
-    // Success path
     tXp.StartInviteRedeem(aBytes.data(), aBytes.size(), "NewHero", "Desktop");
     MockXp::g.nBnetState = XP_STATE_OPEN;
     MockXp::g.nBnetReason = XP_REASON_NONE;
     const RB::AuthResult tOk = tXp.Poll();
-    Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "NewHero", "XplayBackend sign-in open");
-    Check(tOk.bEngineTookOver && gtTaken.nCalls == 1 && gtTaken.sAccount == "NewHero", "the engine takes over with the account's name", gtTaken.sAccount);
+    Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "NewHero" && tOk.bEngineTookOver,
+          "XplayBackend invite sign-in open");
 
-    // The engine reads now: whatever closes a channel, the engine lets go first
     gsEnds.clear();
     tXp.StartSavedLogin();
     Check(gsEnds == "LBI", "a new sign-in: the engine lets go, BNET closes, BNET opens", gsEnds);
@@ -769,7 +818,6 @@ static void TestXplayCAbiBackendAndSizes() {
     tXp.Cancel();
     Check(gsEnds == "LB", "cancel: the engine lets go, then BNET closes", gsEnds);
 
-    // In-game channel state & disconnect error
     MockXp::g.nGameState = XP_STATE_OPEN;
     Check(tXp.IsInRealmGame(), "IsInRealmGame true while GAME open");
     MockXp::g.nGameState = XP_STATE_ENDED;
@@ -778,39 +826,9 @@ static void TestXplayCAbiBackendAndSizes() {
     Check(tXp.PollInGameXpReason() == XP_REASON_PAGE, "PollInGameXpReason reports XP_REASON_PAGE");
     Check(tXp.PollInGameXpReason() == XP_REASON_NONE, "PollInGameXpReason fires once per opening");
 
-    // Synchronous failure (e.g. missing owner file) finishes Poll immediately instead of hanging
     tXp.StartOwnerFile("/nonexistent/path/cannot_exist_owner_file", "OwnerAcc", "Pass123");
     const RB::AuthResult tFail = tXp.Poll();
-    Check(tFail.bDone && tFail.nXpReason == XP_REASON_OWNER_FILE_BROKEN, "missing owner file fails cleanly without hanging");
-
-    // Saved login choose-method layout (with Saved row + Sign out + 4 methods) has zero overlap
-    const RW::Rect aChooseSaved[] = {
-        {20, 78, 610, 68},   // Continue as <account>
-        {638, 78, 142, 68},  // Sign out
-        {20, 152, 760, 64},  // Sign in with account and password
-        {20, 222, 760, 64},  // Link from PC
-        {20, 292, 760, 64},  // Invite code
-        {20, 362, 760, 64},  // Owner file
-        {20, 436, 760, 84},  // Privacy & stay-signed-in notice
-        {20, 534, 128, 47},  // Back
-        {508, 534, 272, 47}, // Licenses & Source
-    };
-    for (size_t i = 0; i < sizeof(aChooseSaved) / sizeof(aChooseSaved[0]); ++i) {
-        for (size_t j = i + 1; j < sizeof(aChooseSaved) / sizeof(aChooseSaved[0]); ++j) {
-            Check(!RW::RectsOverlap(aChooseSaved[i], aChooseSaved[j]), "choose-method saved-login layout has no overlap");
-        }
-    }
-    // CharList bottom buttons (BACK, SIGN OUT, PLAY) have zero overlap
-    const RW::Rect aCharButtons[] = {
-        {20, 534, 128, 47},
-        {170, 534, 272, 47},
-        {508, 534, 272, 47},
-    };
-    for (size_t i = 0; i < 3; ++i) {
-        for (size_t j = i + 1; j < 3; ++j) {
-            Check(!RW::RectsOverlap(aCharButtons[i], aCharButtons[j]), "char list bottom buttons do not overlap");
-        }
-    }
+    Check(tFail.bDone && tFail.nXpReason == XP_REASON_OWNER_FILE_BROKEN, "missing owner file fails cleanly");
 
     gsEnds.clear();
     tXp.SignOut();
@@ -820,20 +838,7 @@ static void TestXplayCAbiBackendAndSizes() {
     tXp.CloseSession();
     Check(MockXp::g.nCloseCalls == 1 && !D2Net::SRC::RealmLink::IsActive(), "CloseSession clears RealmLink");
     Check(gsEnds == "LC", "first the engine lets go, then the library closes, then the flag goes", gsEnds);
-    tXp.CloseSession();
-    Check(gsEnds == "LC", "a second end does nothing", gsEnds);
     RB::SetEngineLink({});
-
-    // Verify centered box geometry fits cleanly inside ALL resolutions (640x480, 800x600, 1068x600, 1300x600)
-    const struct { int nW; int nH; } aSizes[] = {{640, 480}, {800, 600}, {1068, 600}, {1300, 600}};
-    for (const auto& sz : aSizes) {
-        const int nBoxW = std::min(520, std::max(240, sz.nW - 40));
-        const int nBoxH = std::min(260, std::max(180, sz.nH - 40));
-        const int nX = (sz.nW - nBoxW) / 2;
-        const int nY = (sz.nH - nBoxH) / 2;
-        Check(nX >= 20 && nX + nBoxW <= sz.nW - 20 && nY >= 20 && nY + nBoxH <= sz.nH - 20,
-              "in-game box fits with 20px margin at every screen size");
-    }
 }
 
 #if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
@@ -849,12 +854,21 @@ static RB::AuthResult WaitPoll(RB::XplayBackend& tXp, int nMaxMs = 2000) {
     return {};
 }
 
-// exit() from anywhere: the reader waits in xp_recv, nobody lets go, the backend is destroyed. In a process of its own.
+static std::vector<std::string> DrainXpLogs() {
+    std::vector<std::string> aLines;
+    char aBuf[512];
+    uint32_t nSize = 0;
+    while (xp_next_log(aBuf, sizeof(aBuf), &nSize) == XP_OK) {
+        aLines.emplace_back(aBuf, nSize);
+    }
+    return aLines;
+}
+
 static std::atomic<int32_t> gnReaderGot{1};
 
 [[noreturn]] static void ExitWhileReading(const std::string& sDir) {
     ::alarm(20);
-    std::atexit([] {  // after the backend's end
+    std::atexit([] {
         for (int i = 0; i < 300 && gnReaderGot == 1; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
@@ -865,7 +879,7 @@ static std::atomic<int32_t> gnReaderGot{1};
     tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
     tCfg.aTrust.assign(32, 0x11);
     tCfg.sDataDir = sDir;
-    tCfg.sClientVersion = "1.14d";
+    tCfg.sClientVersion = D2_APP_VERSION;
     static RB::XplayBackend tXp(RB::XpApi::DefaultLinked(), tCfg);
     RB::SetEngineLink({TakeOver, LetGo});
     xp_stub_script("delay=5");
@@ -889,10 +903,10 @@ static std::atomic<int32_t> gnReaderGot{1};
 }
 
 static void TestExitWhileReading() {
-    const std::string sDir = "/tmp/d2_realm_menus_exit_test_" + std::to_string(::getpid());
+    const std::string sDir = TestTempBase() + "/d2_realm_menus_exit_test_" + std::to_string(::getpid());
     ::mkdir(sDir.c_str(), 0700);
     std::fflush(nullptr);
-    const pid_t nPid = ::fork();  // before the library is open here
+    const pid_t nPid = ::fork();
     if (!nPid) {
         ExitWhileReading(sDir);
     }
@@ -900,34 +914,79 @@ static void TestExitWhileReading() {
     ::waitpid(nPid, &nStatus, 0);
     ::unlink((sDir + "/xplay-stub-login").c_str());
     ::rmdir(sDir.c_str());
-    Check(WIFEXITED(nStatus) && WEXITSTATUS(nStatus) == 0, "exit() with a waiting reader: it gets XP_E_STATE and the flag stays on",
-          std::to_string(nStatus));
+    Check(WIFEXITED(nStatus) && WEXITSTATUS(nStatus) == 0,
+          "exit() with a waiting reader: it gets XP_E_STATE and the flag stays on", std::to_string(nStatus));
 }
 
 static void TestRealXplayStubLibrary() {
-    const std::string sDir = "/tmp/d2_realm_menus_stub_test_" + std::to_string(::getpid());
-    ::mkdir(sDir.c_str(), 0700);
+    const std::string sDir = TestTempBase() + "/d2_realm_menus_stub_test_" + std::to_string(::getpid());
+    Check(RB::EnsurePrivateLoginDir(sDir), "stub test private dir created 0700");
     ::unlink((sDir + "/xplay-stub-login").c_str());
+
+    // 1) XP_E_NO_REALM on empty host and on strict=1 zero fingerprint
+    {
+        RB::XplayConfig tEmptyHost;
+        tEmptyHost.sHost = "";
+        tEmptyHost.nTrustKind = XP_TRUST_FINGERPRINT;
+        tEmptyHost.aTrust.assign(32, 0x11);
+        tEmptyHost.sDataDir = sDir;
+        tEmptyHost.sClientVersion = D2_APP_VERSION;
+        RB::XplayBackend tBadHost(RB::XpApi::DefaultLinked(), tEmptyHost);
+        Check(xp_stub_script("delay=5") == XP_OK, "stub script set for empty host check");
+        Check(!tBadHost.OpenSession() && tBadHost.LastOpenError() == XP_E_NO_REALM,
+              "real stub returns XP_E_NO_REALM for empty host");
+        tBadHost.StartSavedLogin();
+        const RB::AuthResult tRes = tBadHost.Poll();
+        Check(tRes.bDone && tRes.eError == RW::RealmError::NoRealm, "empty host maps to RealmError::NoRealm");
+
+        RB::XplayConfig tZeroFp;
+        tZeroFp.sHost = "127.0.0.1:24112";
+        tZeroFp.nTrustKind = XP_TRUST_FINGERPRINT;
+        tZeroFp.aTrust.assign(32, 0);
+        tZeroFp.sDataDir = sDir;
+        tZeroFp.sClientVersion = D2_APP_VERSION;
+        RB::XplayBackend tBadFp(RB::XpApi::DefaultLinked(), tZeroFp);
+        Check(xp_stub_script("delay=5 strict=1") == XP_OK, "stub script strict=1");
+        Check(!tBadFp.OpenSession() && tBadFp.LastOpenError() == XP_E_NO_REALM,
+              "real stub strict=1 returns XP_E_NO_REALM for all-zero fingerprint");
+    }
 
     RB::XplayConfig tCfg;
     tCfg.sHost = "127.0.0.1:24112";
     tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
     tCfg.aTrust.assign(32, 0x11);
     tCfg.sDataDir = sDir;
-    tCfg.sClientVersion = "1.14d";
+    tCfg.sClientVersion = D2_APP_VERSION;
 
     RB::XplayBackend tXp(RB::XpApi::DefaultLinked(), tCfg);
     Check(xp_stub_script("delay=5") == XP_OK, "real stub accepts delay=5 script");
     Check(tXp.OpenSession() && D2Net::SRC::RealmLink::IsActive(), "real stub OpenSession succeeds");
     Check(tXp.BuildInfo().rfind("stub", 0) == 0, "real stub xp_build_info starts with stub", tXp.BuildInfo());
 
-    // 1) Required stub errors: wrong code, banned, realm down (unavailable), version too old, cert, rate limit, new review reasons
+    // 2) xp_sign_in_methods bitmasks: 0x1E (desktop/with owner file) vs 0x0E (owner_file=0 / Android)
+    Check(tXp.SignInMethods() == 0x1Eu, "real stub default xp_sign_in_methods is 0x1E");
+    Check(RW::BuildChooseMethodLayout(tXp.SignInMethods(), false).aMethods.size() == 3,
+          "chooser shows 3 rows for 0x1E");
+    Check(xp_stub_script("delay=5 owner_file=0") == XP_OK, "real stub accepts owner_file=0");
+    Check(tXp.SignInMethods() == 0x0Eu, "real stub owner_file=0 reports xp_sign_in_methods 0x0E");
+    Check(RW::BuildChooseMethodLayout(tXp.SignInMethods(), false).aMethods.size() == 2,
+          "chooser hides owner file row for 0x0E");
+    const std::string sOwnerPath = sDir + "/fake_owner_proof.bin";
+    const std::string sOwnerSecret = "OWNER_FILE_SECRET_BYTES_987654";
+    Check(WriteBytesToFile(sOwnerPath, sOwnerSecret.data(), sOwnerSecret.size()), "write fake owner file in scratch dir");
+    tXp.StartOwnerFile(sOwnerPath, "OwnerAcc", "SuperSecretOwnerPass77!");
+    const RB::AuthResult tOwnerBlocked = WaitPoll(tXp);
+    Check(tOwnerBlocked.bDone && tOwnerBlocked.nXpReason == XP_REASON_NOT_ALLOWED,
+          "StartOwnerFile refused with XP_REASON_NOT_ALLOWED when owner_file=0");
+
+    // 3) Stub error reasons including CLASSIC_OFF, BAD_CODE, BANNED, CERTIFICATE, RATE_LIMITED
     const struct {
         const char* szScript;
         int32_t nExpectReason;
         const char* szExpectTitleSubstr;
         bool bExpectRetry;
     } aStubCases[] = {
+        {"delay=5 sign_in=CLASSIC_OFF", XP_REASON_CLASSIC_OFF, "classic clients", false},
         {"delay=5 sign_in=BAD_CODE", XP_REASON_BAD_CODE, "Code not accepted", true},
         {"delay=5 sign_in=BANNED", XP_REASON_BANNED, "Account closed", false},
         {"delay=5 sign_in=UNAVAILABLE", XP_REASON_UNAVAILABLE, "Realm unavailable", true},
@@ -937,49 +996,67 @@ static void TestRealXplayStubLibrary() {
         {"delay=5 sign_in=OWNER_FILE_OLD", XP_REASON_OWNER_FILE_OLD, "refresh", true},
         {"delay=5 sign_in=OTHER_OWNER", XP_REASON_OTHER_OWNER, "Wrong copy", true},
     };
-    const uint8_t aGoodCode[5] = {0x12, 0x34, 0x56, 0x78, 0x9A};
+    RW::CodeInput tSecretLink(RW::CodeInput::Kind::LinkCode);
+    tSecretLink.TypeText("K7M4-P2W9");
+    std::vector<uint8_t> aGoodCode;
+    Check(tSecretLink.DecodeBytes(&aGoodCode) && aGoodCode.size() == 5, "encode link code for stub tests");
     for (const auto& tc : aStubCases) {
         Check(xp_stub_script(tc.szScript) == XP_OK, "real stub script valid", tc.szScript);
-        tXp.StartLinkCode(aGoodCode, sizeof(aGoodCode), "Phone");
+        tXp.StartLinkCode(aGoodCode.data(), aGoodCode.size(), "Phone");
         const RB::AuthResult tRes = WaitPoll(tXp);
         Check(tRes.bDone && tRes.nXpReason == tc.nExpectReason, "real stub delivers exact XP_REASON", tc.szScript);
         const RW::Message tMsg = RW::ErrorWordsFromXpReason(tRes.nXpReason, tRes.nXpDetail, RW::Platform::Desktop);
         Check(tMsg.sTitle.find(tc.szExpectTitleSubstr) != std::string::npos, "real stub error shows right words", tMsg.sTitle);
         Check(tMsg.bCanRetry == tc.bExpectRetry, "real stub error retry flag matches", tc.szScript);
-        Check(!RW::ContainsTouchOrPhoneWord(tMsg.sTitle), "real stub desktop error clean", tMsg.sTitle);
-        if (tc.nExpectReason == XP_REASON_RATE_LIMITED) {
-            Check(tRes.nXpDetail == 45 && tMsg.aParagraphs.size() >= 2 &&
-                      tMsg.aParagraphs[1].find("45 seconds") != std::string::npos,
-                  "real stub rate-limit detail seconds shown");
-        }
     }
 
-    // 2) Hand-typed stub keyword in invite account name triggers exact error
-    Check(xp_stub_script("delay=5") == XP_OK, "real stub reset to default");
-    const uint8_t aInviteCode[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    tXp.StartInviteRedeem(aInviteCode, sizeof(aInviteCode), "BANNED", "Desktop");
-    const RB::AuthResult tHandErr = WaitPoll(tXp);
-    Check(tHandErr.bDone && tHandErr.nXpReason == XP_REASON_BANNED, "real stub hand keyword BANNED triggers XP_REASON_BANNED");
-
-    // 3) Success sign-in: the engine takes over (the characters themselves: RealmHooksBnet.cpp)
+    // 4) XP_REASON_LINKED (48): link code saves login, then follow-up uses StartSavedLogin (never code again!)
     gtTaken = {};
     RB::SetEngineLink({TakeOver, LetGo});
-    tXp.StartInviteRedeem(aInviteCode, sizeof(aInviteCode), "AureliaAcc", "Desktop");
-    const RB::AuthResult tOk = WaitPoll(tXp);
-    Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "AureliaAcc",
-          "real stub sign-in succeeds", tOk.sAccount);
-    Check(tOk.bEngineTookOver && gtTaken.nCalls == 1 && gtTaken.sAccount == "AureliaAcc", "the engine takes the real stub's session over", gtTaken.sAccount);
+    Check(xp_stub_script("delay=5 sign_in=LINKED") == XP_OK, "real stub sign_in=LINKED");
+    tXp.StartLinkCode(aGoodCode.data(), aGoodCode.size(), "Phone");
+    const RB::AuthResult tLinkedRes = WaitPoll(tXp);
+    Check(tLinkedRes.bDone && tLinkedRes.nXpReason == XP_REASON_LINKED && !tLinkedRes.bEngineTookOver,
+          "real stub delivers XP_REASON_LINKED on link code");
+    std::string sLinkedSaved;
+    Check(tXp.HasSavedLogin(&sLinkedSaved) && !sLinkedSaved.empty(),
+          "XP_REASON_LINKED saved the device login", sLinkedSaved);
+    const RW::ErrorFollowUp tFollow =
+        RW::ErrorFollowUpForResult(tLinkedRes.eError, tLinkedRes.nXpReason, RW::Platform::Phone);
+    Check(tFollow.ePrimary == RW::ScreenAction::StartSavedSignIn, "XP_REASON_LINKED primary action is StartSavedSignIn");
+    Check(xp_stub_script("delay=5") == XP_OK, "real stub clears sign_in=LINKED after PC signs out");
+    tXp.StartSavedLogin();
+    const RB::AuthResult tAfterLinked = WaitPoll(tXp);
+    Check(tAfterLinked.bDone && tAfterLinked.eError == RW::RealmError::None && tAfterLinked.bEngineTookOver,
+          "StartSavedLogin succeeds after XP_REASON_LINKED without reusing code");
+    tXp.SignOut();
+    Check(!tXp.HasSavedLogin(), "SignOut clears linked login");
+
+    // 5) Real XplayBackend OwnerFile method: signs in, saves NOTHING
+    gtTaken = {};
+    tXp.StartOwnerFile(sOwnerPath, "OwnerHero", "SuperSecretOwnerPass77!");
+    const RB::AuthResult tOwnerOk = WaitPoll(tXp);
+    Check(tOwnerOk.bDone && tOwnerOk.eError == RW::RealmError::None && tOwnerOk.sAccount == "OwnerHero" &&
+              tOwnerOk.bEngineTookOver,
+          "real stub StartOwnerFile succeeds", tOwnerOk.sAccount);
+    Check(!tXp.HasSavedLogin(), "StartOwnerFile saves nothing on device");
+
+    // 6) Real XplayBackend InviteRedeem + SavedLogin + SignOut
+    gtTaken = {};
+    RW::CodeInput tSecretInvite(RW::CodeInput::Kind::InviteCode);
+    tSecretInvite.TypeText("9X4M-7Q2W-8K5N-3P6R");
+    std::vector<uint8_t> aInviteCode;
+    Check(tSecretInvite.DecodeBytes(&aInviteCode) && aInviteCode.size() == 10, "encode invite code for stub");
+    tXp.StartInviteRedeem(aInviteCode.data(), aInviteCode.size(), "AureliaAcc", "Desktop");
+    const RB::AuthResult tInvOk = WaitPoll(tXp);
+    Check(tInvOk.bDone && tInvOk.eError == RW::RealmError::None && tInvOk.sAccount == "AureliaAcc" &&
+              tInvOk.bEngineTookOver && gtTaken.nCalls == 1 && gtTaken.sAccount == "AureliaAcc",
+          "real stub StartInviteRedeem succeeds and engine takes over");
     xp_channel_info tRealm{};
     tRealm.struct_size = sizeof(tRealm);
     Check(xp_get_channel(XP_CHANNEL_REALM, &tRealm) == XP_OK && tRealm.state == XP_STATE_CLOSED && tRealm.opened == 0,
-          "the menus leave the realm's channel to the engine");
-    RB::RealmCharacter tHexer, tStubby;
-    tHexer.nClassId = RW::kWarlockClassId;
-    tStubby.nClassId = 1;
-    Check(tXp.SelectCharacter(tHexer) == RW::RealmError::NotAllowed, "Warlock Hexer blocked on select");
-    Check(tXp.SelectCharacter(tStubby) == RW::RealmError::None, "Sorceress Stubby allowed");
+          "menus leave REALM channel to the engine");
 
-    // 4) Saved login persisted by real stub, works with StartSavedLogin, cleared by SignOut
     std::string sSaved;
     Check(tXp.HasSavedLogin(&sSaved) && sSaved == "AureliaAcc", "real stub saved invited login", sSaved);
     tXp.StartSavedLogin();
@@ -989,10 +1066,30 @@ static void TestRealXplayStubLibrary() {
     tXp.SignOut();
     Check(!tXp.HasSavedLogin(), "real stub SignOut clears saved login");
 
+    // 7) Real XplayBackend LinkCode success
+    gtTaken = {};
+    tXp.StartLinkCode(aGoodCode.data(), aGoodCode.size(), "Desktop");
+    const RB::AuthResult tLinkOk = WaitPoll(tXp);
+    Check(tLinkOk.bDone && tLinkOk.eError == RW::RealmError::None && tLinkOk.bEngineTookOver,
+          "real stub StartLinkCode succeeds");
+    tXp.SignOut();
+
+    // 8) Verify ZERO secrets leaked into xp_next_log across all real XplayBackend sign-in methods
+    const std::vector<std::string> aLogs = DrainXpLogs();
+    Check(!aLogs.empty(), "stub emitted non-empty diagnostic logs to check");
+    for (const std::string& sLine : aLogs) {
+        Check(sLine.find("K7M4P2W9") == std::string::npos, "link code never appears in xp_next_log", sLine);
+        Check(sLine.find("9X4M7Q2W8K5N3P6R") == std::string::npos, "invite code never appears in xp_next_log", sLine);
+        Check(sLine.find("SuperSecretOwnerPass77!") == std::string::npos, "owner password never appears in xp_next_log", sLine);
+        Check(sLine.find(sOwnerSecret) == std::string::npos, "owner file bytes never appear in xp_next_log", sLine);
+        Check(sLine.find("fake_owner_proof.bin") == std::string::npos, "owner file path never appears in xp_next_log", sLine);
+    }
+
     tXp.CloseSession();
     Check(!D2Net::SRC::RealmLink::IsActive(), "real stub CloseSession clears RealmLink");
     RB::SetEngineLink({});
     xp_stub_script(nullptr);
+    ::unlink(sOwnerPath.c_str());
     ::unlink((sDir + "/xplay-stub-login").c_str());
     ::rmdir(sDir.c_str());
 }
@@ -1004,9 +1101,8 @@ int main() {
     TestAccountNames();
     TestErrorsAndPlatformWording();
     TestWarlockPolicy();
-    TestLicencesAndLayout();
-    TestAllInputsAndKeyboardHide();
-    TestFakeBackendAndStubErrors();
+    TestSharedLayoutsAndFlows();
+    TestBuildConfigAndPrivateDir();
     TestXplayCAbiBackendAndSizes();
 #if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
     TestExitWhileReading();

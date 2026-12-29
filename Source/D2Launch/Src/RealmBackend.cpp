@@ -131,16 +131,6 @@ void FakeBackend::StartSavedLogin() {
     m_aAuditLog.push_back("saved_login");
 }
 
-void FakeBackend::StartAccountPassword(const std::string& sAccount, const std::string& sPassword) {
-    (void)sPassword;
-    m_nAccountCalls++;
-    m_sLastAccount = sAccount;
-    m_bPending = true;
-    m_nPollsLeft = m_nDelayPolls;
-    // Never log password.
-    m_aAuditLog.push_back("account_start account=" + sAccount + " secret=" + RealmWords::RedactForLog(sPassword));
-}
-
 void FakeBackend::SignOut() {
     m_bHasSavedLogin = false;
     m_sSavedAccount.clear();
@@ -425,12 +415,6 @@ void XplayBackend::StartSavedLogin() {
     } else {
         FailImmediately(XP_REASON_INTERNAL);
     }
-}
-
-void XplayBackend::StartAccountPassword(const std::string& sAccount, const std::string& sPassword) {
-    (void)sAccount;
-    (void)sPassword;
-    FailImmediately(XP_REASON_NOT_ALLOWED);
 }
 
 void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) {

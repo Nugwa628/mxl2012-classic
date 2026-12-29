@@ -392,17 +392,22 @@ Message ErrorWords(RealmError eError, Platform ePlatform) {
                     "",
                     false};
         case RealmError::OwnerFileMissing:
+            if (ePlatform == Platform::Phone) {
+                return {"Login file not available here",
+                        {"A Diablo II: Resurrected login file cannot be used on this phone.",
+                         "Use Link from your PC to sign in instead."},
+                        "",
+                        false};
+            }
             return {"Login file not found",
-                    {"No Diablo II: Resurrected login file was found on this " + sDev + ".",
-                     ePlatform == Platform::Phone
-                         ? "Choose the file you copied from your PC, or use Link from your PC instead."
-                         : "Choose the file manually, or sign in with a link code from another computer."},
+                    {"No Diablo II: Resurrected login file was chosen on this computer.",
+                     "Choose the login file from this computer, or sign in with a link code from another computer."},
                     "TRY AGAIN",
                     true};
         case RealmError::OwnerFileInvalid:
             return {"Could not read login file",
-                    {"That file could not be read as a Diablo II: Resurrected login file.",
-                     "Choose the right file and try again."},
+                    {"That file could not be read, or it belongs to another computer.",
+                     "Choose the Diablo II: Resurrected login file from this computer and try again."},
                     "TRY AGAIN",
                     true};
         case RealmError::Disconnected:
@@ -633,16 +638,15 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
 
 // ---- Sign-in screen wording ----
 
-std::string ChooseMethodIntro() {
+std::string ChooseMethodIntro(bool bHasOwnerFile, Platform ePlatform) {
+    if (!bHasOwnerFile && ePlatform == Platform::Phone) {
+        return "Choose how to sign in to the online realm. Use Link from your PC for an existing account, or an invite code for a new one.";
+    }
     return "Choose how to sign in to the online realm. Your offline and local characters are not changed.";
 }
 
 std::string SavedLoginSubtitle(Platform ePlatform) {
     return std::string("Sign in using the realm login saved on this ") + DeviceWord(ePlatform);
-}
-
-std::string AccountLoginMethodSubtitle() {
-    return "Use your existing realm account name and password";
 }
 
 std::string LinkMethodSubtitle(Platform ePlatform) {
@@ -656,30 +660,18 @@ std::string InviteMethodSubtitle() {
 }
 
 std::string OwnerMethodSubtitle(Platform ePlatform) {
-    return ePlatform == Platform::Phone
-               ? "Choose the login file you copied from your PC when you sign in"
-               : "Choose the login file from your copy of Diablo II: Resurrected";
+    (void)ePlatform;
+    return "Choose the Diablo II: Resurrected login file from this computer";
 }
 
-std::string SecretPrivacyNotice(Platform ePlatform) {
+std::string ChooseMethodPrivacyNotice(Platform ePlatform, bool bHasOwnerFile) {
     const std::string sDev = DeviceWord(ePlatform);
-    return "Codes and passwords are never saved or copied. This " + sDev +
-           " stays signed in with a private key until you choose Sign out.";
-}
-
-std::string AccountLoginInstructions() {
-    return "Sign in with your existing realm account name and password.";
-}
-
-std::string AccountLoginHint(Platform ePlatform) {
-    return ePlatform == Platform::Phone
-               ? "Use your keyboard or controller to move between fields."
-               : "Press Tab or Up and Down to move between fields.";
-}
-
-std::string AccountLoginPrivacyNotice(Platform ePlatform) {
-    const std::string sDev = DeviceWord(ePlatform);
-    return "Passwords are never saved. This " + sDev + " stays signed in until Sign out.";
+    if (!bHasOwnerFile) {
+        return "Codes are never saved or copied. This " + sDev +
+               " stays signed in with a private key until you choose Sign out.";
+    }
+    return "Codes and passwords are never saved or copied. Invite and link codes keep this " + sDev +
+           " signed in with a private key; a login file is used once and not saved.";
 }
 
 std::string LinkInstructionsLine1() {
@@ -698,7 +690,8 @@ std::string LinkInputHint(Platform ePlatform) {
 
 std::string LinkPrivacyNotice(Platform ePlatform) {
     const std::string sDev = DeviceWord(ePlatform);
-    return "Codes are never saved or logged. This " + sDev + " stays signed in until Sign out.";
+    return "Codes are never saved or logged. This " + sDev +
+           " stays signed in with a private key until you choose Sign out.";
 }
 
 std::string InviteInstructions() {
@@ -707,21 +700,48 @@ std::string InviteInstructions() {
 
 std::string InviteInputHint(Platform ePlatform) {
     const std::string sDev = DeviceWord(ePlatform);
-    return "No password needed. This " + sDev + " stays signed in until Sign out.";
+    return "No password needed. This " + sDev + " stays signed in with a private key until Sign out.";
+}
+
+std::string InvitePrivacyNotice(Platform ePlatform) {
+    const std::string sDev = DeviceWord(ePlatform);
+    return "Codes are never saved or copied. This " + sDev +
+           " stays signed in with a private key until you choose Sign out.";
 }
 
 std::string OwnerInstructions() {
-    return "Sign in using the login file from your own copy of Diablo II: Resurrected.";
+    return "Sign in using the Diablo II: Resurrected login file from this computer. Files copied from another computer will not work.";
 }
 
 std::string OwnerMissingHint(Platform ePlatform) {
     (void)ePlatform;
-    return "No file is read until you choose it and press Sign in.";
+    return "No file is read until you choose it and press Sign in. Use a keyboard to enter your account name and password.";
 }
 
 std::string OwnerPrivacyNote(Platform ePlatform) {
     (void)ePlatform;
     return "A one-time proof from the file is sent to the realm when you press Sign in. The file and password are not saved or logged.";
+}
+
+Message SignOutConfirmWords(const std::string& sAccount, Platform ePlatform) {
+    const std::string sDev = DeviceWord(ePlatform);
+    const std::string sWho = sAccount.empty() ? "Your saved realm login" : ("The saved login for " + sAccount);
+    return {"Sign out?",
+            {sWho + " will be removed from this " + sDev + ".",
+             "You will need a new code to sign back in. Invited accounts without another linked device cannot be recovered without help."},
+            "SIGN OUT",
+            true};
+}
+
+Message ReplaceLoginConfirmWords(const std::string& sAccount, bool bInviteCode, Platform ePlatform) {
+    const std::string sDev = DeviceWord(ePlatform);
+    const std::string sWay = bInviteCode ? "Using an invite code" : "Using a link code";
+    const std::string sSaved = sAccount.empty() ? "the saved login" : ("the saved login for " + sAccount);
+    return {"Replace saved login?",
+            {sWay + " will replace " + sSaved + " on this " + sDev + ".",
+             "You will need a new code to sign back in to the old account. Invited accounts without another linked device cannot be recovered without help."},
+            "CONTINUE",
+            true};
 }
 
 const std::vector<std::string>& CrockfordKeypadKeys() {
@@ -892,165 +912,238 @@ bool RectsOverlap(const Rect& a, const Rect& b) {
     return a.nX < b.nX + b.nWidth && b.nX < a.nX + a.nWidth && a.nY < b.nY + b.nHeight && b.nY < a.nY + a.nHeight;
 }
 
-// ---- Pure screen navigation & keyboard-hide state machine ----
-
-ScreenFlow::ScreenFlow(Platform ePlatform) {
-    m_tState.ePlatform = ePlatform;
-}
-
-void ScreenFlow::SetScreen(ScreenId eScreen) {
-    if (m_tState.bTextEntryWanted) {
-        DismissPhoneKeyboard(KeyboardDismissCause::LeaveScreen);
-    }
-    m_tState.eScreen = eScreen;
-    m_tState.nFocusedField = 0;
-    m_tState.nScrollTop = 0;
-}
-
-bool ScreenFlow::OpenRealmFromTitle(InputSource /*eSource*/) {
-    if (m_tState.eScreen != ScreenId::Title) {
-        return false;
-    }
-    SetScreen(ScreenId::ChooseMethod);
-    return true;
-}
-
-bool ScreenFlow::ChooseAccountLogin(InputSource /*eSource*/) {
-    if (m_tState.eScreen != ScreenId::ChooseMethod) {
-        return false;
-    }
-    m_eReturnScreen = ScreenId::AccountLogin;
-    SetScreen(ScreenId::AccountLogin);
-    return true;
-}
-
-bool ScreenFlow::ChooseLinkCode(InputSource /*eSource*/) {
-    if (m_tState.eScreen != ScreenId::ChooseMethod) {
-        return false;
-    }
-    m_eReturnScreen = ScreenId::LinkCode;
-    SetScreen(ScreenId::LinkCode);
-    return true;
-}
-
-bool ScreenFlow::ChooseInviteCode(InputSource /*eSource*/) {
-    if (m_tState.eScreen != ScreenId::ChooseMethod) {
-        return false;
-    }
-    m_eReturnScreen = ScreenId::InviteCode;
-    SetScreen(ScreenId::InviteCode);
-    return true;
-}
-
-bool ScreenFlow::ChooseOwnerFile(InputSource /*eSource*/) {
-    if (m_tState.eScreen != ScreenId::ChooseMethod) {
-        return false;
-    }
-    m_eReturnScreen = ScreenId::OwnerFile;
-    SetScreen(ScreenId::OwnerFile);
-    return true;
-}
-
-bool ScreenFlow::OpenLicences(InputSource /*eSource*/) {
-    if (m_tState.eScreen != ScreenId::ChooseMethod && m_tState.eScreen != ScreenId::Title) {
-        return false;
-    }
-    m_eReturnScreen = m_tState.eScreen;
-    SetScreen(ScreenId::Licences);
-    return true;
-}
-
-bool ScreenFlow::SubmitCurrent(InputSource /*eSource*/, bool bInputsValid) {
-    if (!bInputsValid) {
-        return false;
-    }
-    if (m_tState.eScreen != ScreenId::AccountLogin && m_tState.eScreen != ScreenId::LinkCode &&
-        m_tState.eScreen != ScreenId::InviteCode && m_tState.eScreen != ScreenId::OwnerFile) {
-        return false;
-    }
-    m_eReturnScreen = m_tState.eScreen;
-    DismissPhoneKeyboard(KeyboardDismissCause::SubmitEnter);
-    SetScreen(ScreenId::Connecting);
-    return true;
-}
-
-bool ScreenFlow::OnConnectResult(RealmError eError) {
-    if (m_tState.eScreen != ScreenId::Connecting) {
-        return false;
-    }
-    m_tState.eLastError = eError;
-    if (eError == RealmError::None) {
-        SetScreen(ScreenId::CharSelect);
+ChooseMethodLayout BuildChooseMethodLayout(uint32_t nSignInMethods, bool bHasSaved) {
+    ChooseMethodLayout t;
+    t.bHasSavedRow = bHasSaved && ((nSignInMethods & (1u << XP_SIGN_IN_SAVED)) != 0);
+    if (t.bHasSavedRow) {
+        t.rcSavedRow = {kRowX, 78, kRowWidth - 150, 68};
+        t.rcSignOutBtn = {kRowX + kRowWidth - 142, 78, 142, 68};
     } else {
-        SetScreen(ScreenId::Error);
+        t.bHasIntro = true;
+        t.rcIntro = {kRowX, 78, kRowWidth, 58};
     }
-    return true;
+    const int nTopY = t.bHasSavedRow ? 156 : 148;
+    const int nRowH = 74;
+    const int nStep = 82;
+    const uint32_t anOrder[] = {XP_SIGN_IN_LINK_CODE, XP_SIGN_IN_INVITE, XP_SIGN_IN_OWNER_FILE};
+    int nRow = 0;
+    for (uint32_t nMethod : anOrder) {
+        if ((nSignInMethods & (1u << nMethod)) != 0) {
+            t.aMethods.push_back({nMethod, {kRowX, nTopY + nRow * nStep, kRowWidth, nRowH}});
+            nRow++;
+        }
+    }
+    t.rcPrivacy = {kRowX, 430, kRowWidth, 92};
+    t.rcBack = kBackButton;
+    t.rcLicences = kNextButton;
+    return t;
 }
 
-bool ScreenFlow::GoBack(InputSource /*eSource*/) {
-    switch (m_tState.eScreen) {
-        case ScreenId::Title:
-            return false;
-        case ScreenId::ChooseMethod:
-            SetScreen(ScreenId::Title);
-            return true;
-        case ScreenId::AccountLogin:
-        case ScreenId::LinkCode:
-        case ScreenId::InviteCode:
-        case ScreenId::OwnerFile:
-        case ScreenId::CharSelect:
-            SetScreen(ScreenId::ChooseMethod);
-            return true;
-        case ScreenId::Licences:
-            SetScreen(m_eReturnScreen);
-            return true;
-        case ScreenId::Connecting:
-        case ScreenId::Error:
-            SetScreen(m_eReturnScreen);
-            return true;
+LinkCodeLayout BuildLinkCodeLayout(Platform ePlatform) {
+    LinkCodeLayout t;
+    t.rcPanel = kWholePanel;
+    constexpr int kBoxW = 62, kBoxH = 50, kGap = 10, kMidGap = 32;
+    constexpr int kTotalW = 8 * kBoxW + 6 * kGap + kMidGap;
+    constexpr int kStartBoxX = (kScreenWidth - kTotalW) / 2;
+    constexpr int kBoxY = 122;
+    t.rcCodeBoxes = {kStartBoxX, kBoxY, kTotalW, kBoxH};
+    for (int i = 0; i < 8; ++i) {
+        const int nBx = kStartBoxX + i * (kBoxW + kGap) + (i >= 4 ? (kMidGap - kGap) : 0);
+        t.aCharBoxes[i] = {nBx, kBoxY, kBoxW, kBoxH};
     }
-    return false;
+    constexpr int kCols = 9, kKeyW = 64, kKeyH = 40, kGapX = 8, kGapY = 8;
+    constexpr int kStartX = (kScreenWidth - (kCols * kKeyW + (kCols - 1) * kGapX)) / 2;
+    constexpr int kStartY = 186;
+    for (int i = 0; i < 32; ++i) {
+        t.aKeypadKeys[i] = {kStartX + (i % kCols) * (kKeyW + kGapX), kStartY + (i / kCols) * (kKeyH + kGapY), kKeyW, kKeyH};
+    }
+    const int nRow3Y = kStartY + 3 * (kKeyH + kGapY);
+    t.rcDel = {kStartX + 5 * (kKeyW + kGapX), nRow3Y, 2 * kKeyW + kGapX, kKeyH};
+    t.rcClear = {kStartX + 7 * (kKeyW + kGapX), nRow3Y, 2 * kKeyW + kGapX, kKeyH};
+    t.bHasKeyboardToggle = (ePlatform == Platform::Phone);
+    if (t.bHasKeyboardToggle) {
+        t.rcKeyboardToggle = {260, 384, 280, 40};
+        t.rcHint = {50, 434, 700, 28};
+        t.rcPrivacy = {50, 470, 700, 44};
+    } else {
+        t.rcHint = {50, 398, 700, 28};
+        t.rcPrivacy = {50, 452, 700, 44};
+    }
+    t.rcBack = kBackButton;
+    t.rcSignIn = kNextButton;
+    return t;
 }
 
-bool ScreenFlow::OpenPhoneKeyboard(int nFieldIndex) {
-    if (m_tState.ePlatform != Platform::Phone) {
-        return false;
+InviteCodeLayout BuildInviteCodeLayout(Platform ePlatform) {
+    InviteCodeLayout t;
+    t.rcPanel = kWholePanel;
+    t.rcInviteField = {220, 88, 520, 38};
+    t.rcAccountField = {220, 136, 520, 38};
+    constexpr int kCols = 10, kKeyW = 60, kKeyH = 38, kGapX = 6, kGapY = 6;
+    constexpr int kStartX = (kScreenWidth - (kCols * kKeyW + (kCols - 1) * kGapX)) / 2;
+    constexpr int kStartY = 186;
+    for (int i = 0; i < 40; ++i) {
+        t.aKeypadKeys[i] = {kStartX + (i % kCols) * (kKeyW + kGapX), kStartY + (i / kCols) * (kKeyH + kGapY), kKeyW, kKeyH};
     }
-    if (m_tState.eScreen != ScreenId::AccountLogin && m_tState.eScreen != ScreenId::LinkCode &&
-        m_tState.eScreen != ScreenId::InviteCode && m_tState.eScreen != ScreenId::OwnerFile) {
-        return false;
+    t.bHasKeyboardToggle = (ePlatform == Platform::Phone);
+    if (t.bHasKeyboardToggle) {
+        t.rcKeyboardToggle = {260, 368, 280, 38};
+        t.rcHint = {46, 416, 708, 44};
+        t.rcPrivacy = {46, 468, 708, 44};
+    } else {
+        t.rcHint = {46, 382, 708, 44};
+        t.rcPrivacy = {46, 444, 708, 44};
     }
-    if (nFieldIndex < 0 || nFieldIndex > 2) {
-        return false;
-    }
-    m_tState.nFocusedField = nFieldIndex;
-    m_tState.bTextEntryWanted = true;
-    return true;
+    t.rcBack = kBackButton;
+    t.rcCreate = kNextButton;
+    return t;
 }
 
-void ScreenFlow::DismissPhoneKeyboard(KeyboardDismissCause /*eCause*/) {
-    // Clearing bTextEntryWanted mirrors Pad::SetTextEntry(false), releasing Android focus so
-    // the left stick, D-pad, LB, and RB immediately work again regardless of how the keyboard closed.
-    m_tState.bTextEntryWanted = false;
-    m_tState.bStickActive = true;
-    m_tState.bShoulderTabsActive = true;
+OwnerFileLayout BuildOwnerFileLayout() {
+    OwnerFileLayout t;
+    t.rcPanel = kWholePanel;
+    t.rcStatusBox = {60, 154, 680, 62};
+    t.rcAccountField = {250, 234, 490, 42};
+    t.rcPasswordField = {250, 290, 490, 42};
+    t.rcPickFile = {210, 354, 380, 44};
+    t.rcPrivacy = {56, 430, 688, 72};
+    t.rcBack = kBackButton;
+    t.rcSignIn = kNextButton;
+    return t;
 }
 
-bool ScreenFlow::FocusField(int nFieldIndex) {
-    if (nFieldIndex < 0 || nFieldIndex > 2) {
-        return false;
-    }
-    m_tState.nFocusedField = nFieldIndex;
-    return true;
+ConfirmLayout BuildConfirmLayout() {
+    ConfirmLayout t;
+    t.rcPanel = kWholePanel;
+    t.rcBack = kBackButton;
+    t.rcConfirm = kNextButton;
+    return t;
 }
 
-bool ScreenFlow::ScrollLicences(int nDelta, int nTotalLines, int nVisibleLines) {
-    if (m_tState.eScreen != ScreenId::Licences) {
-        return false;
+CharListLayout BuildCharListLayout() {
+    CharListLayout t;
+    for (int i = 0; i < 4; ++i) {
+        t.aRows[i] = {kRowX, 78 + i * 82, kRowWidth, 76};
     }
-    const int nMaxTop = std::max(0, nTotalLines - nVisibleLines);
-    m_tState.nScrollTop = std::max(0, std::min(m_tState.nScrollTop + nDelta, nMaxTop));
-    return true;
+    t.rcDetailPanel = {kRowX, 412, kRowWidth, 110};
+    t.rcBack = kBackButton;
+    t.rcSignOut = {170, kButtonsY, 272, kButtonHeight};
+    t.rcPlay = kNextButton;
+    return t;
+}
+
+LicencesLayout BuildLicencesLayout() {
+    LicencesLayout t;
+    t.rcTextPanel = {kRowX, 78, kRowWidth - kArrowWidth - 6, 446};
+    const int nScrollX = kRowX + kRowWidth - kArrowWidth;
+    t.rcUp = {nScrollX, 78, kArrowWidth, 220};
+    t.rcDown = {nScrollX, 304, kArrowWidth, 220};
+    t.rcBack = kBackButton;
+    return t;
+}
+
+WaitLayout BuildWaitLayout() {
+    WaitLayout t;
+    t.rcPanel = {150, 200, 500, 170};
+    t.rcCancel = {264, 400, 272, kButtonHeight};
+    return t;
+}
+
+std::vector<Rect> LayoutRects(const ChooseMethodLayout& t) {
+    std::vector<Rect> a;
+    if (t.bHasIntro) a.push_back(t.rcIntro);
+    if (t.bHasSavedRow) {
+        a.push_back(t.rcSavedRow);
+        a.push_back(t.rcSignOutBtn);
+    }
+    for (const auto& r : t.aMethods) a.push_back(r.rc);
+    a.push_back(t.rcPrivacy);
+    a.push_back(t.rcBack);
+    a.push_back(t.rcLicences);
+    return a;
+}
+
+std::vector<Rect> LayoutRects(const LinkCodeLayout& t) {
+    std::vector<Rect> a;
+    a.push_back(t.rcCodeBoxes);
+    for (const Rect& r : t.aKeypadKeys) a.push_back(r);
+    a.push_back(t.rcDel);
+    a.push_back(t.rcClear);
+    if (t.bHasKeyboardToggle) a.push_back(t.rcKeyboardToggle);
+    a.push_back(t.rcHint);
+    a.push_back(t.rcPrivacy);
+    a.push_back(t.rcBack);
+    a.push_back(t.rcSignIn);
+    return a;
+}
+
+std::vector<Rect> LayoutRects(const InviteCodeLayout& t) {
+    std::vector<Rect> a;
+    a.push_back(t.rcInviteField);
+    a.push_back(t.rcAccountField);
+    for (const Rect& r : t.aKeypadKeys) a.push_back(r);
+    if (t.bHasKeyboardToggle) a.push_back(t.rcKeyboardToggle);
+    a.push_back(t.rcHint);
+    a.push_back(t.rcPrivacy);
+    a.push_back(t.rcBack);
+    a.push_back(t.rcCreate);
+    return a;
+}
+
+std::vector<Rect> LayoutRects(const OwnerFileLayout& t) {
+    return {t.rcStatusBox, t.rcAccountField, t.rcPasswordField, t.rcPickFile, t.rcPrivacy, t.rcBack, t.rcSignIn};
+}
+
+std::vector<Rect> LayoutRects(const ConfirmLayout& t) {
+    return {t.rcPanel, t.rcBack, t.rcConfirm};
+}
+
+std::vector<Rect> LayoutRects(const CharListLayout& t) {
+    return {t.aRows[0], t.aRows[1], t.aRows[2], t.aRows[3], t.rcDetailPanel, t.rcBack, t.rcSignOut, t.rcPlay};
+}
+
+std::vector<Rect> LayoutRects(const LicencesLayout& t) {
+    return {t.rcTextPanel, t.rcUp, t.rcDown, t.rcBack};
+}
+
+std::vector<Rect> LayoutRects(const WaitLayout& t) {
+    return {t.rcPanel, t.rcCancel};
+}
+
+ScreenAction ChooseMethodAction(uint32_t nMethod, uint32_t nSupportedMethods, bool bHasSavedLogin) {
+    if (nMethod >= 32 || (nSupportedMethods & (1u << nMethod)) == 0) {
+        return ScreenAction::None;
+    }
+    switch (nMethod) {
+        case XP_SIGN_IN_SAVED:
+            return bHasSavedLogin ? ScreenAction::StartSavedSignIn : ScreenAction::None;
+        case XP_SIGN_IN_LINK_CODE:
+            return bHasSavedLogin ? ScreenAction::OpenConfirmReplaceLink : ScreenAction::OpenLinkCode;
+        case XP_SIGN_IN_INVITE:
+            return bHasSavedLogin ? ScreenAction::OpenConfirmReplaceInvite : ScreenAction::OpenInviteCode;
+        case XP_SIGN_IN_OWNER_FILE:
+            return ScreenAction::OpenOwnerFile;
+        default:
+            return ScreenAction::None;
+    }
+}
+
+ErrorFollowUp ErrorFollowUpForResult(RealmError eError, int32_t nXpReason, Platform ePlatform) {
+    if (nXpReason == XP_REASON_LINKED || eError == RealmError::Linked) {
+        return {ScreenAction::StartSavedSignIn, ScreenAction::OpenChooseMethod};
+    }
+    if (eError == RealmError::NoRealm) {
+        return {ScreenAction::None, ScreenAction::ReturnToTitle};
+    }
+    if (nXpReason == XP_REASON_UNKNOWN_DEVICE || nXpReason == XP_REASON_NO_SAVED_LOGIN) {
+        return {ScreenAction::OpenChooseMethod, ScreenAction::OpenChooseMethod};
+    }
+    const Message tMsg = nXpReason != XP_REASON_NONE ? ErrorWordsFromXpReason(nXpReason, 0, ePlatform)
+                                                     : ErrorWords(eError, ePlatform);
+    if (!tMsg.bCanRetry || tMsg.sPrimaryButton.empty()) {
+        return {ScreenAction::None, ScreenAction::RetryCurrent};
+    }
+    return {ScreenAction::RetryCurrent, ScreenAction::RetryCurrent};
 }
 
 }  // namespace D2Launch::Src::RealmWords

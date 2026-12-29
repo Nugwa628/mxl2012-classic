@@ -141,26 +141,24 @@ Message ErrorWords(RealmError eError, Platform ePlatform);
 Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlatform);
 RealmError RealmErrorFromXpReason(int32_t nReason);
 
-// Plain-English text helpers for sign-in screens (strictly ASCII, no touch/phone words on Desktop).
-std::string ChooseMethodIntro();
+std::string ChooseMethodIntro(bool bHasOwnerFile, Platform ePlatform);
 std::string SavedLoginSubtitle(Platform ePlatform);
-std::string AccountLoginMethodSubtitle();
 std::string LinkMethodSubtitle(Platform ePlatform);
 std::string InviteMethodSubtitle();
 std::string OwnerMethodSubtitle(Platform ePlatform);
-std::string SecretPrivacyNotice(Platform ePlatform);
-std::string AccountLoginInstructions();
-std::string AccountLoginHint(Platform ePlatform);
-std::string AccountLoginPrivacyNotice(Platform ePlatform);
+std::string ChooseMethodPrivacyNotice(Platform ePlatform, bool bHasOwnerFile);
 std::string LinkInstructionsLine1();
 std::string LinkInstructionsLine2();
 std::string LinkInputHint(Platform ePlatform);
 std::string LinkPrivacyNotice(Platform ePlatform);
 std::string InviteInstructions();
 std::string InviteInputHint(Platform ePlatform);
+std::string InvitePrivacyNotice(Platform ePlatform);
 std::string OwnerInstructions();
 std::string OwnerMissingHint(Platform ePlatform);
 std::string OwnerPrivacyNote(Platform ePlatform);
+Message SignOutConfirmWords(const std::string& sAccount, Platform ePlatform);
+Message ReplaceLoginConfirmWords(const std::string& sAccount, bool bInviteCode, Platform ePlatform);
 
 // Controller-only on-screen keypad character sets (all 32 Crockford Base32 chars; all valid account name chars).
 const std::vector<std::string>& CrockfordKeypadKeys();
@@ -207,82 +205,140 @@ struct Rect {
 
 bool RectsOverlap(const Rect& a, const Rect& b);
 
-// ---- Pure screen navigation & keyboard-hide state machine ----
+// Shared 800x600 screen layout and transition tables used directly by both RealmScreens and RealmMenusTest.
+constexpr int kScreenWidth = 800;
+constexpr int kScreenHeight = 600;
+constexpr int kLineHeight = 22;
+constexpr int kButtonsY = 534;
+constexpr int kButtonHeight = 47;
+constexpr int kRowX = 20;
+constexpr int kRowWidth = 760;
+constexpr int kArrowWidth = 60;
+constexpr Rect kWholePanel = {kRowX, 78, kRowWidth, 446};
+constexpr Rect kBackButton = {kRowX, kButtonsY, 128, kButtonHeight};
+constexpr Rect kNextButton = {508, kButtonsY, 272, kButtonHeight};
 
-enum class ScreenId {
-    Title,
-    ChooseMethod,
-    AccountLogin,
-    LinkCode,
-    InviteCode,
-    OwnerFile,
-    Connecting,
-    Error,
-    Licences,
-    CharSelect,
+struct MethodRowLayout {
+    uint32_t nMethod = 0;
+    Rect rc{};
 };
 
-enum class InputSource {
-    Touch,
-    Controller,
-    Mouse,
-    Keyboard,
-    PhoneKeyboard,
+struct ChooseMethodLayout {
+    bool bHasIntro = false;
+    Rect rcIntro{};
+    bool bHasSavedRow = false;
+    Rect rcSavedRow{};
+    Rect rcSignOutBtn{};
+    std::vector<MethodRowLayout> aMethods;
+    Rect rcPrivacy{};
+    Rect rcBack{};
+    Rect rcLicences{};
 };
 
-enum class KeyboardDismissCause {
+struct LinkCodeLayout {
+    Rect rcPanel{};
+    Rect rcCodeBoxes{};
+    Rect aCharBoxes[8]{};
+    Rect aKeypadKeys[32]{};
+    Rect rcDel{};
+    Rect rcClear{};
+    bool bHasKeyboardToggle = false;
+    Rect rcKeyboardToggle{};
+    Rect rcHint{};
+    Rect rcPrivacy{};
+    Rect rcBack{};
+    Rect rcSignIn{};
+};
+
+struct InviteCodeLayout {
+    Rect rcPanel{};
+    Rect rcInviteField{};
+    Rect rcAccountField{};
+    Rect aKeypadKeys[40]{};
+    bool bHasKeyboardToggle = false;
+    Rect rcKeyboardToggle{};
+    Rect rcHint{};
+    Rect rcPrivacy{};
+    Rect rcBack{};
+    Rect rcCreate{};
+};
+
+struct OwnerFileLayout {
+    Rect rcPanel{};
+    Rect rcStatusBox{};
+    Rect rcAccountField{};
+    Rect rcPasswordField{};
+    Rect rcPickFile{};
+    Rect rcPrivacy{};
+    Rect rcBack{};
+    Rect rcSignIn{};
+};
+
+struct ConfirmLayout {
+    Rect rcPanel{};
+    Rect rcBack{};
+    Rect rcConfirm{};
+};
+
+struct CharListLayout {
+    Rect aRows[4]{};
+    Rect rcDetailPanel{};
+    Rect rcBack{};
+    Rect rcSignOut{};
+    Rect rcPlay{};
+};
+
+struct LicencesLayout {
+    Rect rcTextPanel{};
+    Rect rcUp{};
+    Rect rcDown{};
+    Rect rcBack{};
+};
+
+struct WaitLayout {
+    Rect rcPanel{};
+    Rect rcCancel{};
+};
+
+ChooseMethodLayout BuildChooseMethodLayout(uint32_t nSignInMethods, bool bHasSaved);
+LinkCodeLayout BuildLinkCodeLayout(Platform ePlatform);
+InviteCodeLayout BuildInviteCodeLayout(Platform ePlatform);
+OwnerFileLayout BuildOwnerFileLayout();
+ConfirmLayout BuildConfirmLayout();
+CharListLayout BuildCharListLayout();
+LicencesLayout BuildLicencesLayout();
+WaitLayout BuildWaitLayout();
+
+std::vector<Rect> LayoutRects(const ChooseMethodLayout& t);
+std::vector<Rect> LayoutRects(const LinkCodeLayout& t);
+std::vector<Rect> LayoutRects(const InviteCodeLayout& t);
+std::vector<Rect> LayoutRects(const OwnerFileLayout& t);
+std::vector<Rect> LayoutRects(const ConfirmLayout& t);
+std::vector<Rect> LayoutRects(const CharListLayout& t);
+std::vector<Rect> LayoutRects(const LicencesLayout& t);
+std::vector<Rect> LayoutRects(const WaitLayout& t);
+
+enum class ScreenAction {
     None,
-    HideButton,   // Android soft keyboard's own downward/hide button
-    BackKey,      // Android Back / Escape
-    PadB,         // Controller B button
-    SubmitEnter,  // Enter / Done key
-    LeaveScreen,  // Navigating away from text-entry screen
-    TapOutside,   // Tapping outside edit field
+    OpenChooseMethod,
+    OpenLinkCode,
+    OpenInviteCode,
+    OpenOwnerFile,
+    OpenConfirmSignOut,
+    OpenConfirmReplaceLink,
+    OpenConfirmReplaceInvite,
+    StartSavedSignIn,
+    ReturnToTitle,
+    RetryCurrent,
 };
 
-struct NavSnapshot {
-    ScreenId eScreen = ScreenId::Title;
-    Platform ePlatform = Platform::Desktop;
-    bool bTextEntryWanted = false;  // Mirrors Pad::SetTextEntry(bOn)
-    bool bStickActive = true;       // True whenever text entry is not capturing Android focus
-    bool bShoulderTabsActive = true;
-    int nFocusedField = 0;          // Active field index on multi-field screens
-    RealmError eLastError = RealmError::None;
-    int nScrollTop = 0;
+ScreenAction ChooseMethodAction(uint32_t nMethod, uint32_t nSupportedMethods, bool bHasSavedLogin);
+
+struct ErrorFollowUp {
+    ScreenAction ePrimary = ScreenAction::None;
+    ScreenAction eBack = ScreenAction::OpenChooseMethod;
 };
 
-class ScreenFlow {
-public:
-    explicit ScreenFlow(Platform ePlatform = Platform::Desktop);
-
-    const NavSnapshot& State() const { return m_tState; }
-
-    // Navigate between screens; returns false if the transition is not allowed.
-    bool OpenRealmFromTitle(InputSource eSource);
-    bool ChooseAccountLogin(InputSource eSource);
-    bool ChooseLinkCode(InputSource eSource);
-    bool ChooseInviteCode(InputSource eSource);
-    bool ChooseOwnerFile(InputSource eSource);
-    bool OpenLicences(InputSource eSource);
-    bool SubmitCurrent(InputSource eSource, bool bInputsValid);
-    bool OnConnectResult(RealmError eError);
-    bool GoBack(InputSource eSource);
-
-    // Phone soft keyboard lifecycle (no-op on Desktop where touch keyboard is never shown).
-    bool OpenPhoneKeyboard(int nFieldIndex);
-    void DismissPhoneKeyboard(KeyboardDismissCause eCause);
-    bool FocusField(int nFieldIndex);
-
-    // Controller / scroll actions.
-    bool ScrollLicences(int nDelta, int nTotalLines, int nVisibleLines);
-    // Verifies left stick and LB/RB page switching are unblocked.
-    bool CanUseLeftStick() const { return m_tState.bStickActive && !m_tState.bTextEntryWanted; }
-    bool CanUseShoulderButtons() const { return m_tState.bShoulderTabsActive && !m_tState.bTextEntryWanted; }
-
-private:
-    void SetScreen(ScreenId eScreen);
-    NavSnapshot m_tState;
-    ScreenId m_eReturnScreen = ScreenId::ChooseMethod;
-};
+ErrorFollowUp ErrorFollowUpForResult(RealmError eError, int32_t nXpReason, Platform ePlatform);
 
 }  // namespace D2Launch::Src::RealmWords
