@@ -819,8 +819,9 @@ bool IsDeadOrDying() {
 constexpr uint64_t kPortraits = 1ull << UI_HIREABLES;  // set while the player has a pet, a mercenary or a party: no panel
 
 // Where the world shows beside the inventory a mouse can put an item down; the stash, the cube and a panel on either side leave it no place to click.
+// The charm panel counts as the inventory's own part: it is mostly open, and these keys would hardly ever work.
 bool IsOnlyInventory() {
-    return (OpenScreens() & ~kPortraits) == 1ull << UI_INVENTORY && UI::Path::DrawGetTypeOfBorder() == 1 && UI::Inv::PadIsInventoryMode() &&
+    return (OpenScreens() & ~kPortraits) == 1ull << UI_INVENTORY && (UI::Path::DrawGetTypeOfBorder() == 1 || UI::ExtraPages::IsShown()) && UI::Inv::PadIsInventoryMode() &&
            !UI::npcmenu::IsShopActive();
 }
 
@@ -1073,7 +1074,7 @@ bool IsOnMercenary(bool* pbGives) {
 }
 
 MercenaryKey MercenaryKeyOffered() {
-    if (IsDeadOrDying() || IsTextOnTop() || UI::ui::GetUIFlag(UI_ESCMENU) || UI::StashTabs::IsShown() || UI::ExtraPages::IsShown()) {
+    if (IsDeadOrDying() || IsTextOnTop() || UI::ui::GetUIFlag(UI_ESCMENU) || UI::StashTabs::IsShown()) {
         return kMercenaryNone;
     }
     if (UI::ui::GetUIFlag(UI_MERCINV)) {
@@ -1242,7 +1243,7 @@ void StepPanels(const Pad::Intent& tIntent, uint64_t nNowMs) {
                     UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);
                     return true;
                 }
-            } else if (nStep > 0) {
+            } else if (nStep > 0 && UI::ExtraPages::CanOpen()) {
                 UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);
                 UI::ExtraPages::SetOpen(true);
                 return true;
@@ -1250,6 +1251,8 @@ void StepPanels(const Pad::Intent& tIntent, uint64_t nNowMs) {
         } else if (eCurrent == UI_SKILLTREE && nStep < 0) {
             UI::ExtraPages::SetPage(UI::ExtraPages::kPageBonuses);
             UI::ExtraPages::SetOpen(true);
+        } else if (eCurrent == UI_STATSCREEN && nStep > 0) {
+            UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);  // the inventory comes next: its first page first
         }
         return false;
     });
@@ -1323,7 +1326,7 @@ void StepPanels(const Pad::Intent& tIntent, uint64_t nNowMs) {
         Pad::StepMenu(tPress, tView, nNowMs);
     }
     if (!bWaits && tIntent.eDevice == Pad::kDevicePad && Pad::IsPressed(tIntent, Pad::kCmdMenuSellDrop) && !(tIntent.nPressed & kPresses) &&
-        !UI::StashTabs::IsShown() && !UI::ExtraPages::IsShown()) {
+        !UI::StashTabs::IsShown()) {
         StepSellDrop(tList, nNowMs);
     }
     if (!bWaits && tIntent.eDevice == Pad::kDevicePad && Pad::IsPressed(tIntent, Pad::kCmdMenuSecond) &&

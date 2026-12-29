@@ -371,6 +371,7 @@ bool s_bMove = false;
 bool s_bPressed = false;
 Target s_tPressed = {};
 bool s_bExclusionOwned = false;
+bool s_bWasShown = false;  // at the last Draw
 int s_nBonusScroll = 0;
 int s_nWheelAccum = 0;
 bool s_bDraggingScroll = false;
@@ -607,6 +608,9 @@ void UpdateBorderForInventory() {
     }
     Path::TypeOfUiOverlayOverWorld(IsShown() ? 3 : 1);
 }
+
+// Nothing hides the left side from us. Without its pictures the panel is not there at all: it would take clicks unseen.
+bool HasRoom() { return IsReady() && ui::GetUIFlag(UI_INVENTORY) && !HasLeftPanel() && !s_tArt.bFailed; }
 
 void UpdateExclusion(bool bActive, const ViewRect& rcPanel) {
     const bool bBlocked = Dialog::GetDialogCounter() != 0 || Text::IsScrollingTextActive() != 0;
@@ -869,13 +873,15 @@ void DrawPanel4(DC6* pPanel, const Rect (&aFrames)[4], int nX, int nY) {
 
 bool IsShown() {
     EnsureSettingsLoaded();
-    return IsReady() && s_bOpen && ui::GetUIFlag(UI_INVENTORY) && !HasLeftPanel();
+    return s_bOpen && HasRoom();
 }
 
 bool IsButtonShown() {
     EnsureSettingsLoaded();
-    return IsReady() && s_bButtonOption && ui::GetUIFlag(UI_INVENTORY) && !HasLeftPanel();
+    return s_bButtonOption && HasRoom();
 }
+
+bool CanOpen() { return HasRoom(); }
 
 bool IsButtonOptionOn() {
     EnsureSettingsLoaded();
@@ -953,7 +959,7 @@ void SetByCharm(bool bByCharm) {
 
 bool CycleByKey() {
     EnsureSettingsLoaded();
-    if (!IsReady() || !ui::GetUIFlag(UI_INVENTORY) || HasLeftPanel()) {
+    if (!HasRoom()) {
         return false;
     }
     if (!s_bOpen) {
@@ -991,8 +997,15 @@ bool ScrollBonuses(int nDeltaLines) {
 }
 
 void Draw() {
+    if (!IsReady() && !s_bWasShown) {
+        return;
+    }
     const ViewLayout tLayout = CurrentLayout();
     const bool bShown = IsShown();
+    if (s_bWasShown && !bShown) {
+        Inv::ResetHoverAndContextState();  // a charm's text would stay until the mouse moves
+    }
+    s_bWasShown = bShown;
     if (ui::GetUIFlag(UI_INVENTORY) && !HasLeftPanel() && (Path::DrawGetTypeOfBorder() == 3) != bShown) {
         UpdateBorderForInventory();
     }
@@ -1129,10 +1142,14 @@ void Hover(int nX, int nY) {
     }
 }
 
-// On the panel, but not on the row of small buttons, which at 640x480 lies over its lower end.
-static bool IsOnPanel(const ViewLayout& tLayout, int nX, int nY) {
-    if (!tLayout.rcPanel.Contains(nX, nY)) {
+// On the left side, down to the control bar, as beside the game's own left panels: with both sides covered no click there may reach the unseen world.
+// The row of small buttons stays the game's. With an item in the hand it does nothing, and the world would get the click and the item.
+static bool IsOnOurSide(int nX, int nY) {
+    if (nX < 0 || nX >= ui::ScreenSizeX / 2 || nY < 0 || nY >= Inv::ScreenSizeY - 0x2f) {
         return false;
+    }
+    if (HandItem()) {
+        return true;
     }
     Pad::SnapItem aButtons[8];
     const int nButtons = MiniPanel::PadListMiniPanel(aButtons, 8);
@@ -1144,6 +1161,8 @@ static bool IsOnPanel(const ViewLayout& tLayout, int nX, int nY) {
 }
 
 bool IsDraggingScroll() { return s_bDraggingScroll; }
+
+bool HoldsMouse() { return s_bDraggingScroll || s_bPressed; }
 
 bool Wheel(int nX, int nY, int nDelta) {
     if (!IsShown() || s_ePage != kPageBonuses) {
@@ -1163,8 +1182,7 @@ bool Wheel(int nX, int nY, int nDelta) {
 }
 
 bool HandleKeyDown(uint32_t nVirtualKey, bool bRepeat) {
-    if (!IsReady() || !ui::GetUIFlag(UI_INVENTORY) || HasLeftPanel() || ui::GetUIFlag(UI_CHATBOX) || ui::GetUIFlag(UI_CONFIG) ||
-        ui::GetUIFlag(UI_ESCMENU) || Dialog::GetDialogCounter() != 0) {
+    if (!HasRoom() || ui::GetUIFlag(UI_CHATBOX) || ui::GetUIFlag(UI_CONFIG) || ui::GetUIFlag(UI_ESCMENU) || Dialog::GetDialogCounter() != 0) {
         return false;
     }
     if (nVirtualKey == kVkI && IsKeyDown(kKeyShift)) {
@@ -1227,11 +1245,10 @@ bool HandleTouchDrag(bool bFingerDown, int nX, int nY) {
 }
 
 bool Contains(int nX, int nY) {
-    const ViewLayout tLayout = CurrentLayout();
-    if (IsShown() && IsOnPanel(tLayout, nX, nY)) {
+    if (IsShown() && IsOnOurSide(nX, nY)) {
         return true;
     }
-    return IsButtonShown() && tLayout.rcInvButton.Contains(nX, nY);
+    return IsButtonShown() && CurrentLayout().rcInvButton.Contains(nX, nY);
 }
 
 D2UnitStrc* ItemAt(int nX, int nY) {
@@ -1296,11 +1313,11 @@ bool Click(int nX, int nY, Pad::PointerButton eButton, bool bDown) {
         return false;
     }
     const ViewLayout tLayout = CurrentLayout();
-    const bool bInPanel = bShown && IsOnPanel(tLayout, nX, nY);
+    const bool bOnSide = bShown && IsOnOurSide(nX, nY);
     const bool bInBtn = bBtnShown && tLayout.rcInvButton.Contains(nX, nY);
 
     if (eButton == Pad::kPointerRight) {
-        return bInPanel || bInBtn;
+        return bOnSide || bInBtn;
     }
     if (eButton != Pad::kPointerLeft) {
         return false;
@@ -1319,13 +1336,16 @@ bool Click(int nX, int nY, Pad::PointerButton eButton, bool bDown) {
         return true;
     }
     if (!bDown) {
-        return bInPanel || bInBtn;
+        if (bOnSide) {
+            GAME::Game::ClearQueuedClicks();  // as the character panel does: a walk begun in the world ends here
+        }
+        return bOnSide || bInBtn;
     }
 
     // Ctrl+click or touch Move mode on grid or bag sends charm to the other side (grid page only).
     if (bShown && s_ePage == kPageGrid && (IsKeyDown(kKeyCtrl) || s_bMove) && !HandItem()) {
         if (IsUnderWay()) {
-            return bInPanel || BagItemAt(nX, nY) != nullptr;
+            return bOnSide || BagItemAt(nX, nY) != nullptr;
         }
         if (MoveAt(nX, nY)) {
             Inv::ResetHoverAndContextState();
@@ -1345,7 +1365,7 @@ bool Click(int nX, int nY, Pad::PointerButton eButton, bool bDown) {
         return true;
     }
 
-    if (!bInPanel) {
+    if (!bOnSide) {
         return false;
     }
 
@@ -1409,6 +1429,7 @@ uint64_t PanelKey() {
 }
 
 void NoteHidden() {
+    s_bWasShown = false;
     s_bMove = false;
     s_bPressed = false;
     s_bDraggingScroll = false;

@@ -41,6 +41,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN5D2Win3Src9D2WinFont19SetAndReturnLastFontEi
         -Wl,--wrap=_ZN5D2Win3Src9D2WinFont9DrawText0EPt
         -Wl,--wrap=_Z18POSIX_SettingsFilev
+        -Wl,--wrap=_ZN8D2Client4GAME4Game17ClearQueuedClicksEv
         -Wl,--wrap=_ZN8D2Client2UI9MiniPanel16PadListMiniPanelEPN10Win32Posix3Pad8SnapItemEi
         -Wl,--wrap=_ZN8D2Client2UI10ExtraPages11ListBonusesEbPPKNS1_9BonusLineE)
     set_target_properties(d2_realm_page6_view_panel_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)

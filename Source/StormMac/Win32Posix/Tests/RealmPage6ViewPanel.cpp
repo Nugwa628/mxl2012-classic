@@ -120,6 +120,8 @@ extern "C" int __wrap__ZN8D2Client2UI9MiniPanel16PadListMiniPanelEPN10Win32Posix
     }
     return n;
 }
+int g_nForgotten = 0;
+extern "C" void __wrap__ZN8D2Client4GAME4Game17ClearQueuedClicksEv() { g_nForgotten++; }
 extern "C" int32_t __wrap_xp_has_player_pages() { return g_nHasPages; }
 extern "C" void __wrap__ZN8D2Client4UNIT7UnitSnd15PlayPlayerSoundEP10D2UnitStrct(D2UnitStrc*, uint16_t) {}
 extern "C" int32_t __wrap__ZN8D2Client4UNIT18SoundGetIdFromUnitEP10D2UnitStrc(D2UnitStrc*) { return 0; }
@@ -253,6 +255,75 @@ int RunCases() {
             g_bButtonRow = false;
             Check(Pages::Contains(128, 421), "a hidden row takes the panel's place");
         }
+        g_bButtonRow = true;
+        g_aThings[100] = {kSmall};
+        Put(100, 0, 0, 0);
+        Lift(100);
+        Check(Pages::Click(128, 421, Win32Posix::Pad::kPointerLeft, true) && g_aSent.empty(), "a held charm's click on the row goes on to the world");
+        g_bButtonRow = false;
+    });
+
+    Setup("the whole left side down to the control bar is ours while the panel shows, and nothing of it when it is shut", true, [] {
+        Accept();
+        g_aThings[100] = {kSmall};
+        Put(100, 0, 0, 0);
+        for (const bool bHand : {false, true}) {
+            if (bHand) {
+                Lift(100);
+            }
+            for (const auto [nW, nH] : std::vector<std::pair<int, int>>{{800, 600}, {1068, 600}}) {
+                SetScreen(nW, nH);
+                Pages::SetOpen(true);
+                for (const auto [nX, nY] : std::vector<std::pair<int, int>>{{0, 0}, {40, 300}, {nW / 2 - 1, 20}, {200, nH - 48}}) {
+                    for (const auto eButton : {Win32Posix::Pad::kPointerLeft, Win32Posix::Pad::kPointerRight}) {
+                        Check(Pages::Click(nX, nY, eButton, true), "a click on the frame goes on to the world");
+                    }
+                    g_nForgotten = 0;
+                    Check(Pages::Click(nX, nY, Win32Posix::Pad::kPointerLeft, false) && g_nForgotten == 1,
+                          "a release on the frame goes on, or the walk does");
+                }
+                Check(!Pages::Click(200, nH - 47, Win32Posix::Pad::kPointerLeft, true) && !Pages::Click(nW / 2, 20, Win32Posix::Pad::kPointerLeft, true),
+                      "the control bar's or the inventory's click is gone");
+                Pages::SetOpen(false);
+                Check(!Pages::Click(40, 300, Win32Posix::Pad::kPointerLeft, true) && !Pages::Click(200, 300, Win32Posix::Pad::kPointerLeft, true),
+                      "a shut panel takes a click");
+            }
+        }
+        Check(g_aSent.empty(), "a click beside the squares sent something");
+    });
+
+    Setup("a press of ours holds the mouse until its release", true, [] {
+        Accept();
+        const Pages::ViewLayout t = Pages::LayoutFor(800, 600, false);
+        Check(!Pages::HoldsMouse(), "held from the start");
+        Check(Pages::Click(t.rcPageStats.nLeft + 3, t.rcPageStats.nTop + 3, Win32Posix::Pad::kPointerLeft, true) && Pages::HoldsMouse(), "a press doesn't hold");
+        Check(Pages::Click(440, 580, Win32Posix::Pad::kPointerLeft, false) && !Pages::HoldsMouse(), "a release over the belt doesn't end it");
+        Check(Pages::CurrentPage() == Pages::kPageGrid, "a release elsewhere pressed the button");
+    });
+
+    Setup("the controller's ring asks whether the panel could show: not beside another left panel, nor off the realm", true, [] {
+        Check(!Pages::CanOpen(), "before the server's welcome");
+        Accept();
+        Pages::SetOpen(false);
+        Check(Pages::CanOpen(), "shut, but it could open");
+        for (const eD2UIvars eFlag : {UI_STATSCREEN, UI_QUESTSCREEN, UI_PARTYSCREEN}) {
+            Flag(eFlag) = 1;
+            Check(!Pages::CanOpen(), "beside another left panel");
+            Flag(eFlag) = 0;
+        }
+        Flag(UI_INVENTORY) = 0;
+        Check(!Pages::CanOpen(), "without the inventory");
+        Flag(UI_INVENTORY) = 1;
+    });
+
+    Setup("without its pictures the panel is not there: this world has none", true, [] {
+        Accept();
+        Check(Pages::IsShown() && Pages::IsButtonShown(), "not shown before the first picture");
+        Pages::Draw();
+        Check(!Pages::IsShown() && !Pages::IsButtonShown() && !Pages::CanOpen(), "still shown");
+        Check(!Pages::Click(200, 200, Win32Posix::Pad::kPointerLeft, true) && !Pages::HandleKeyDown(0x49, false), "an unseen panel takes a click");
+        Pages::FreeResources();
+        Check(Pages::IsShown(), "a new game doesn't try again");
     });
 
     Setup("bonus list scroll limits with wheel, PgUp/PgDn, ScrollBonuses and touch drag", true, [] {

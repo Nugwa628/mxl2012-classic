@@ -257,7 +257,21 @@ void ListStashHints(HintList* pList) {
     ListRow(pList, aRow, nRow);
 }
 
-void ListExtraPagesHints(HintList* pList) {
+// The row with what kCmdMenuSecond does for the mercenary before the way out.
+void ListMercenaryRow(HintList* pList, const RowHint* pRow, int nRow) {
+    const MercenaryKey eKey = HasCommandBound(Pad::kCmdMenuSecond) ? MercenaryKeyOffered() : kMercenaryNone;
+    RowHint aRow[8];
+    int nOut = 0;
+    for (int i = 0; i < nRow; i++) {
+        if (eKey != kMercenaryNone && (pRow[i].eCommand == Pad::kCmdMenuBack || pRow[i].eCommand == Pad::kCmdMenuClose)) {
+            aRow[nOut++] = {Pad::kCmdMenuSecond, eKey == kMercenaryOpen ? "Mercenary" : "Close mercenary", Pad::kNoCommand, kMercenaryMore};
+        }
+        aRow[nOut++] = pRow[i];
+    }
+    ListRow(pList, aRow, nOut);
+}
+
+void ListExtraPagesHints(HintList* pList, bool bDrop) {
     using namespace UI::ExtraPages;
     RowHint aRow[8];
     int nRow = 0;
@@ -279,22 +293,11 @@ void ListExtraPagesHints(HintList* pList) {
         aRow[nRow++] = {Pad::kCmdMenuSelect, "Pick up"};
         aRow[nRow++] = {Pad::kCmdMenuUse, "Use"};
     }
-    aRow[nRow++] = {bHolds ? Pad::kCmdMenuClose : Pad::kCmdMenuBack, "Close"};
-    ListRow(pList, aRow, nRow);
-}
-
-// The row with what kCmdMenuSecond does for the mercenary before the way out.
-void ListMercenaryRow(HintList* pList, const RowHint* pRow, int nRow) {
-    const MercenaryKey eKey = HasCommandBound(Pad::kCmdMenuSecond) ? MercenaryKeyOffered() : kMercenaryNone;
-    RowHint aRow[8];
-    int nOut = 0;
-    for (int i = 0; i < nRow; i++) {
-        if (eKey != kMercenaryNone && (pRow[i].eCommand == Pad::kCmdMenuBack || pRow[i].eCommand == Pad::kCmdMenuClose)) {
-            aRow[nOut++] = {Pad::kCmdMenuSecond, eKey == kMercenaryOpen ? "Mercenary" : "Close mercenary", Pad::kNoCommand, kMercenaryMore};
-        }
-        aRow[nOut++] = pRow[i];
+    if (bDrop) {
+        aRow[nRow++] = {Pad::kCmdMenuSellDrop, "Drop"};
     }
-    ListRow(pList, aRow, nOut);
+    aRow[nRow++] = {bHolds ? Pad::kCmdMenuClose : Pad::kCmdMenuBack, "Close"};
+    ListMercenaryRow(pList, aRow, nRow);
 }
 
 // Panels, boxes and the Esc menu. LB and RB come last: they walk the four panels of the ring and their tabs, and the waypoint's tabs.
@@ -352,7 +355,7 @@ void ListMenuHints(HintList* pList) {
         return;
     }
     if (bAlone && UI::ExtraPages::IsShown()) {
-        ListExtraPagesHints(pList);
+        ListExtraPagesHints(pList, eSellDrop == kSellDropDrop);
         return;
     }
     const bool bChest = IsOpen(UI_STASH) || IsOpen(UI_CUBE);

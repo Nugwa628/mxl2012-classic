@@ -86,6 +86,8 @@ enum Page : uint8_t {
 
 // Drawn now, beside the inventory. Never while the stash, the cube, a shop, a trade or another panel has the left side.
 bool IsShown();
+// The inventory is open and nothing else has the left side: SetOpen(true) would show the panel now.
+bool CanOpen();
 // The button in the inventory; hidden when the Options switch is off, while key and controller still open the panel.
 bool IsButtonShown();
 bool IsButtonOptionOn();
@@ -112,6 +114,8 @@ bool HandleKeyDown(uint32_t nVirtualKey, bool bRepeat);
 bool HandleTouchDrag(bool bFingerDown, int nX, int nY);
 void Hover(int nX, int nY);
 bool IsDraggingScroll();
+// The left button went down on something of ours: its release is ours too, wherever it comes.
+bool HoldsMouse();
 bool Contains(int nX, int nY);
 uint64_t PanelKey();
 void NoteHidden();

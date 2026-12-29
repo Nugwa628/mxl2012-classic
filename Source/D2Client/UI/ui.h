@@ -165,6 +165,9 @@ void __stdcall FreeAllPanelAssets();
 uint16_t * __fastcall GetLevelNameByLevelId(eD2LevelId eLevel);
 void __stdcall DropCursorItemOnGround();
 void __stdcall CloseCurrentDialog();
+#if D2_BACKEND_POSIX
+void RaiseExtraPagesHandlers();
+#endif
 int __stdcall DialogCloseCallback();
 int GoldInputOnEnterCallback();
 int __stdcall GoldDialogScrollCallback();

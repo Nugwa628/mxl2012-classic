@@ -465,40 +465,6 @@ void StepCongratz(uint32_t nTurn, bool bOver) {
     }
 }
 
-void StepExtraPagesTap() {
-    if (IsOverlayOpen()) {
-        return;
-    }
-    float fX, fY;
-    if (!Pad::GetTouchTap(&fX, &fY, false)) {
-        return;
-    }
-    UI::ExtraPages::Target aTargets[UI::ExtraPages::kMaxTargets];
-    const int nTargets = UI::ExtraPages::ListTargets(aTargets, UI::ExtraPages::kMaxTargets);
-    Pad::PadRect aSmall[UI::ExtraPages::kMaxTargets];
-    int nSmall = 0;
-    for (int i = 0; i < nTargets; i++) {
-        if (PointInPadRect(fX, fY, aTargets[i].rc)) {
-            return;
-        }
-        if (aTargets[i].eKind != UI::ExtraPages::kTargetSquares && aTargets[i].eKind != UI::ExtraPages::kTargetBonusList) {
-            aSmall[nSmall++] = aTargets[i].rc;
-        }
-    }
-    const int iPick = Pad::PickTouchTarget(aSmall, nSmall, fX, fY, kStashTapSlop);
-    if (iPick >= 0) {
-        const Pad::PadRect& rc = aSmall[iPick];
-        const float fToX = fX < static_cast<float>(rc.nLeft) ? static_cast<float>(rc.nLeft) + 0.5f
-                           : fX >= static_cast<float>(rc.nRight) ? static_cast<float>(rc.nRight) - 0.5f
-                                                                 : fX;
-        const float fToY = fY < static_cast<float>(rc.nTop) ? static_cast<float>(rc.nTop) + 0.5f
-                           : fY >= static_cast<float>(rc.nBottom) ? static_cast<float>(rc.nBottom) - 0.5f
-                                                                  : fY;
-        Pad::GetTouchTap(&fX, &fY, true);
-        Pad::ClickAt(Pad::kPointerLeft, fToX, fToY);
-    }
-}
-
 }  // namespace D2Client::Input
 
 #endif  // D2_BACKEND_POSIX

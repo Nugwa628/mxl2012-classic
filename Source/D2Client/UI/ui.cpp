@@ -4260,6 +4260,9 @@ void __stdcall DropCursorItemOnGround() {
 void __stdcall CloseCurrentDialog() {
     if (gbKeyConfigModeActiveInDialog) {
       CmdTbl::ToggleKeyConfigMode(1, 1);
+#if D2_BACKEND_POSIX
+      RaiseExtraPagesHandlers();
+#endif
       gbKeyConfigModeActiveInDialog = 0;
     }
     if (gpDialogDefaultActionCallback) {
@@ -4636,6 +4639,9 @@ void __stdcall CleanupAfterLoadingAct() {
       gpLoadingScreenDC6 = 0;
       D2Win::Src::D2WinPalette::LoadActPalette((uint8_t)nLoadedActNo);
       D2CMP::Pallete::PaletteSetAct(nLoadedActNo);
+#if D2_BACKEND_POSIX
+      ExtraPages::FreeResources();  // its pictures are made in the act's colours
+#endif
       Automap::InitPaletteColors();
       Inv::InitColors();
       Party::SetPartyColors();
@@ -5205,6 +5211,13 @@ static D2UIFlagInitStrc s_aExtraPagesInit[2] = {
     {0x0, 0x20a, &sInputExtraPagesWheel},
     {0x0, 0x100, &sInputExtraPagesKeyDown},
 };
+// The handler registered last is asked first: after the game's keys have come back, ours goes before them again.
+void RaiseExtraPagesHandlers() {
+    if (Draw::GFX_bShowUIFlag.Inventory) {
+      _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), s_aExtraPagesInit, 2);
+      _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), s_aExtraPagesInit, 2);
+    }
+}
 #endif
 
 // 1.14d mac: 000f82a0
@@ -5475,10 +5488,7 @@ void __fastcall UnregisterHandlersForPanel(eD2UIvars ePanel) {
       if (!Draw::GFX_bShowUIFlag.NpcShop && !Draw::GFX_bShowUIFlag.TradePrompt && !Draw::GFX_bShowUIFlag.StashMenu && !Draw::GFX_bShowUIFlag.CubeMenu && !Draw::GFX_bShowUIFlag.SteegStone && !Draw::GFX_bShowUIFlag.GuildVault && !Draw::GFX_bShowUIFlag._x1D && !Draw::GFX_bShowUIFlag._x1E && !Draw::GFX_bShowUIFlag._x20) {
         CmdTbl::ToggleKeyConfigMode(1, 1);
 #if D2_BACKEND_POSIX
-        if (Draw::GFX_bShowUIFlag.Inventory) {
-          _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), s_aExtraPagesInit, 2);
-          _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), s_aExtraPagesInit, 2);
-        }
+        RaiseExtraPagesHandlers();
 #endif
       }
       if (Draw::GFX_bShowUIFlag.Automap) {
@@ -5510,11 +5520,17 @@ void __fastcall UnregisterHandlersForPanel(eD2UIvars ePanel) {
       _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), &gUIFlagDrawPanelInit, 1);
       _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), gaUIFlagInitTable + 5, 0xd);
       ControlConfigOnToggleUI(0);
+#if D2_BACKEND_POSIX
+      RaiseExtraPagesHandlers();
+#endif
       return;
       case UI_NPCSHOP:
       _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), gaUIFlagInitNpcShopHandlers, 8);
       npcmenu::CloseNPCInteract();
       CmdTbl::ToggleKeyConfigMode(1, 1);
+#if D2_BACKEND_POSIX
+      RaiseExtraPagesHandlers();
+#endif
       return;
       case UI_QUESTSCREEN:
       _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), gUIFlagDrawGoldInit, 7);
@@ -5551,6 +5567,9 @@ void __fastcall UnregisterHandlersForPanel(eD2UIvars ePanel) {
         UpdateCursorAnimationTimer();
         CloseTradeWindow(0);
         CmdTbl::ToggleKeyConfigMode(1, 1);
+#if D2_BACKEND_POSIX
+        RaiseExtraPagesHandlers();
+#endif
         return;
       }
 
@@ -5562,6 +5581,9 @@ void __fastcall UnregisterHandlersForPanel(eD2UIvars ePanel) {
       _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), gUIFlagDrawInfoInit, 8);
       UpdateCursorAnimationTimer();
       CmdTbl::ToggleKeyConfigMode(1, 1);
+#if D2_BACKEND_POSIX
+      RaiseExtraPagesHandlers();
+#endif
       return;
       case UI_CUBE:
         Path::TypeOfUiOverlayOverWorld(0);
@@ -5569,6 +5591,9 @@ void __fastcall UnregisterHandlersForPanel(eD2UIvars ePanel) {
       _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), gaUIFlagInitCubeHandlers, 7);
       UpdateCursorAnimationTimer();
       CmdTbl::ToggleKeyConfigMode(1, 1);
+#if D2_BACKEND_POSIX
+      RaiseExtraPagesHandlers();
+#endif
       return;
       case UI_MSGLOG:
         Text::FreeMessageLogDialog();

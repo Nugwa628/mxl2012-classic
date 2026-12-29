@@ -2991,7 +2991,7 @@ void __stdcall HandleInventoryRightClick(D2UIMouseMsgStrc * pMsg) {
     int32_t nY = (int32_t)pMsg->uLParam.sMousePos.nMouseY;
     int32_t nX = (int32_t)pMsg->uLParam.sMousePos.nMouseX;
 #if D2_BACKEND_POSIX
-    if (!Panel::CalcBeltSlotIndex(pMsg) && ExtraPages::Click(nX, nY, ::Win32Posix::Pad::kPointerLeft, false)) {
+    if ((ExtraPages::HoldsMouse() || !Panel::CalcBeltSlotIndex(pMsg)) && ExtraPages::Click(nX, nY, ::Win32Posix::Pad::kPointerLeft, false)) {
       ConsumeInputEvent(pMsg);
       return;
     }
@@ -3173,7 +3173,7 @@ void __stdcall HandleMouseMove(D2UIMouseMsgStrc * pMsg) {
     const int nX = pMsg->uLParam.sMousePos.nMouseX;
     const int nY = pMsg->uLParam.sMousePos.nMouseY;
 #if D2_BACKEND_POSIX
-    if (!Panel::CalcBeltSlotIndex(pMsg) && (ExtraPages::IsDraggingScroll() || ExtraPages::Contains(nX, nY))) {
+    if (ExtraPages::IsDraggingScroll() || (!Panel::CalcBeltSlotIndex(pMsg) && ExtraPages::Contains(nX, nY))) {
       ExtraPages::Hover(nX, nY);
       pMsg->bHandled = 1;
       pMsg->dwResult = 0;
