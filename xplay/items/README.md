@@ -1,0 +1,71 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# xplay-items
+
+Items between the D2R realm's form ("native") and the 1.14d form ("legacy"), both ways. The realm stays the only
+owner of an item: the client gets a translated picture of it, and nothing the client sends carries item contents.
+
+| Module | What it does |
+| --- | --- |
+| `stream` | item messages 0x9C and 0x9D from realm to client; runeword names; the record of what the realm sent |
+| `reverse` | the client's item packets; which carry what |
+| `save` | items in the save form |
+| `codec`, `convert` | one record; one record in the other side's numbers |
+| `tables` | the 1.14d tables, handed over as rows; the table says which engine field each value is |
+| `maps` | id maps and item codes, the only data in the crate |
+
+`src/maps_data.rs` is made by `tools/gen_maps.py`, which also checks that both table sets agree with the maps.
+
+## Use
+
+```rust,ignore
+let tables = LegacyTables::from_rows(&stats, &items, &runes)?;
+tables.check_realm()?;
+let mut translator = Translator::new(tables);
+
+let mut out = Vec::new();
+translator.push(packet_from_realm, &mut out); // every packet, item message or not
+for output in out.drain(..) {
+    match output {
+        Output::Item { packet, .. } => send(&packet),
+        Output::Refused { stand_in, reason, .. } => { log(reason); if let Some(p) = stand_in { send(&p) } }
+        Output::Foreign => send_translated_elsewhere(packet_from_realm),
+    }
+}
+```
+
+`flush` when the connection ends, `forget(guid)` when the unit is gone, `reset` when the game ends.
+
+## xlate
+
+    xlate --tables T wire           IN OUT
+    xlate --tables T save-to-native IN OUT
+    xlate --tables T save-to-legacy IN OUT
+    xlate dump-maps
+
+`IN` and `OUT` are files with one JSON object per line; `-` is stdin or stdout. There is one output line per input line,
+in the same order. Unknown fields are ignored. A failed case has `error` set and never stops the run.
+
+| Command | In | Out |
+| --- | --- | --- |
+| `wire` | `case_id`, `packets`: whole messages in hex, opcode first | `case_id`, `packets`, `events`, `error` |
+| `save-to-native`, `save-to-legacy` | `case_id`, `records_hex`: one item and its socketed records, each filled to a byte | `case_id`, `records_hex`, `events`, `error` |
+
+- `wire` handles each line as a connection of its own and flushes at its end. Packets come out in the order they went in.
+- A packet that could not be translated adds a `refused` event (`guid`, `reason`, `stand_in`) and sets `error`. If
+  `stand_in` is true, its place in `packets` holds the stand-in; if false, the packet is missing.
+- Other events: `stat_dropped` and `parameter_dropped` (`stat`, `param`, `raw`), `value_clamped` (`stat`, `raw`, `shown`),
+  `class_replaced` (`class`, `shown`), `runeword_unresolved`, `shadow_evicted` (`evicted`). Stat ids are native, `raw` and
+  `shown` are stored values. In `wire` they also have the `guid` of the item.
+
+`T` has tab separated rows, numbers in decimal unless named hex; lines that start with `#` are skipped:
+
+    stat  id        save_bits  save_add    save_param_bits  val_shift       encode
+    item  class_id  code_hex   component   flags_hex        types_csv
+    rune  row       string_id  itypes_csv  etypes_csv       rune_codes_csv  complete
+
+`dump-maps` prints the maps, tab separated:
+
+    map               table        legacy         native
+    native_only_stat  id           save_bits      save_param_bits
+    save_add          legacy_stat  legacy         native
+    code              legacy_hex   native_hex

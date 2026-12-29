@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Items between the D2R realm's form ("native") and the 1.14d form ("legacy"), both ways.
+//!
+//! - [`stream::Translator`]: the item messages of one connection, realm to client, with the shadow of what was sent.
+//! - [`reverse`]: the client's item packets, client to realm.
+//! - [`save`]: items in the save form.
+//! - [`codec`], [`convert`]: one record, and one record in the other side's numbers.
+//! - [`tables::LegacyTables`]: the 1.14d tables, handed over as rows. [`maps`]: the id maps, the only data in here.
+#![forbid(unsafe_code)]
+
+pub mod codec;
+pub mod convert;
+mod error;
+pub mod maps;
+mod maps_data;
+pub mod packet;
+pub mod reverse;
+pub mod save;
+pub mod stream;
+pub mod tables;
+
+pub use error::{Error, Event, TableError};
+pub use stream::{Output, Translator};
+pub use tables::{ItemRow, LegacyTables, RuneRow, Side, StatRow};
