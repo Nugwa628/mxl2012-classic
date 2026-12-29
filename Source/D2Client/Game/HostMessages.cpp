@@ -10,6 +10,7 @@
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.data.h"
 #include "Source/D2Client/Game/Game.h"
+#include "Source/D2Client/Game/RealmTables.h"
 #include "Source/D2Client/Game/Roster.h"
 #include "Source/D2Client/Game/RosterPets.h"
 #include "Source/D2Client/UI/Dialog.h"
@@ -567,8 +568,11 @@ const char* Wrong(const uint8_t* p) {
             Counts(&s_nPlayers, false);
             return I32(p + 1) == -1 ? "scmd.guid" : nullptr;
         case 0x5d:
-            if (p[2] == 0x10 && p[1] == 0x21 && (int16_t)U16(p + 4) >= Tables().nTxtSoundsSize) {
-                return "scmd.sound";
+            if (p[2] == 0x10 && p[1] == 0x21) {
+                const int32_t nSounds = IsRealm() ? RealmTables::SoundCount() : Tables().nTxtSoundsSize;
+                if ((!IsRealm() || nSounds > 0) && (int16_t)U16(p + 4) >= nSounds) {
+                    return "scmd.sound";
+                }
             }
             return p[3] < kQuestSteps ? nullptr : "scmd.quest";
         case 0x60: {

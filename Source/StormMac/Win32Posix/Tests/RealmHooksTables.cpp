@@ -22,6 +22,7 @@
 #include "Source/D2Client/ClientModeInGame.h"
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Game/Game.data.h"
+#include "Source/D2Client/Game/HostMessages.h"
 #include "Source/D2Client/Game/RealmTables.h"
 #include "Source/D2Common/D2Common.globals.h"
 #include "Source/D2Common/D2Common.h"
@@ -49,6 +50,7 @@ namespace MonsterTbls = D2Common::DATATBLS::MonsterTbls;
 namespace ObjectTbls = D2Common::DATATBLS::ObjectTbls;
 namespace Items = D2Common::ITEMS::Items;
 namespace Mode = D2Client::ClientModeInGame;
+namespace HostMessages = D2Client::GAME::HostMessages;
 namespace RealmTables = D2Client::GAME::RealmTables;
 namespace Client = D2Net::SRC::Client;
 namespace RealmGame = D2Net::SRC::RealmGame;
@@ -766,6 +768,46 @@ void TestC_StrictStubAndLifecycle() {
     xp_close();
 }
 
+void Check0x5DSound(const char* szTag, int16_t nSound, bool bExpectAccept) {
+    const uint16_t u = (uint16_t)nSound;
+    const uint8_t aPacket[6] = {0x5d, 0x21, 0x10, 0x00, (uint8_t)(u & 0xffu), (uint8_t)(u >> 8)};
+    HostMessages::Reset();
+    const bool bAccepted = HostMessages::Accepts(aPacket);
+    Check(bAccepted == bExpectAccept, szTag);
+    if (!bExpectAccept) {
+        const char* szBy = HostMessages::StoppedBy();
+        Check(szBy != nullptr && strcmp(szBy, "scmd.sound") == 0, szTag);
+    }
+}
+
+void TestF_HostMessagesSound() {
+    s_sCase = "f.host_messages_0x5d_sound";
+    FakeTables f = MakeTestTables();
+    f.nSounds = 100;
+    f.Install();
+    RealmLink::SetActive(true);
+    s_nFakeSoundHdrCount = 0;
+
+    // Engine count > 0: last valid (99) passes, next (100) refused.
+    Check0x5DSound("0x5D engine count last valid passes", 99, true);
+    Check0x5DSound("0x5D engine count next refused", 100, false);
+
+    // Engine count == 0, SoundHdr count == 250: uses SoundCount() -> 249 passes, 250 refused.
+    MonsterTbls::sgtDataTable.nTxtSoundsSize = 0;
+    s_nFakeSoundHdrCount = 250;
+    Check0x5DSound("0x5D SoundHdr fallback last valid passes", 249, true);
+    Check0x5DSound("0x5D SoundHdr fallback next refused", 250, false);
+
+    // SoundCount() == 0 (no engine count, no SoundHdr, no MPQs): refuses nothing by count.
+    s_nFakeSoundHdrCount = 0;
+    Check0x5DSound("0x5D SoundCount 0 allows valid sound", 1, true);
+    Check0x5DSound("0x5D SoundCount 0 refuses nothing by count", 5000, true);
+
+    // Flag off: offline/singleplayer unaffected.
+    RealmLink::SetActive(false);
+    Check0x5DSound("0x5D flag off unaffected", 5000, true);
+}
+
 bool LoadMedianMapCounts(std::map<std::string, uint32_t>& mClassic) {
     const char* szMap = getenv("XPLAY_MEDIAN_MAP");
 #ifdef XPLAY_MEDIAN_MAP_PATH
@@ -948,6 +990,10 @@ void TestDE_RealTables(const char* szMpqDir) {
         Check(nFlagMismatches == 0, "ITEMSIsA matches type flags for every class");
     }
 
+    s_sCase = "f.real_host_messages_0x5d_sound";
+    Check0x5DSound("real mod 0x5D last valid passes", (int16_t)(nSoundsCount - 1), true);
+    Check0x5DSound("real mod 0x5D next refused", (int16_t)nSoundsCount, false);
+
     RealmLink::SetActive(false);
     xp_close();
     DataTbls::FreeTables();
@@ -991,6 +1037,8 @@ void TestDE_RealTables(const char* szMpqDir) {
         Check(s_nSoundTxtOpens == nOpensBefore + 1, "mod change re-counted sounds.txt once");
         Check(nOrigSounds > 0 && nOrigSounds != nSoundsCount, "original sound count differs from mod");
         Check(Client::IsConnected() && ChannelState(XP_CHANNEL_GAME) == XP_STATE_OPEN, "GAME opens after mod change");
+        Check0x5DSound("real original 0x5D last valid passes", (int16_t)(nOrigSounds - 1), true);
+        Check0x5DSound("real original 0x5D next refused", (int16_t)nOrigSounds, false);
         Client::ShutdownConnection();
         RealmLink::SetActive(false);
         xp_close();
@@ -1062,6 +1110,7 @@ int main(int argc, char** argv) {
         TestA_HandWorkedBytes();
         TestB_LimitsAndMissing();
         TestC_StrictStubAndLifecycle();
+        TestF_HostMessagesSound();
     } else if (sMode == "real") {
         const char* szDir = argc >= 3 ? argv[2] : getenv("RD_TEST_DATA_DIR");
         if (!szDir || !*szDir) szDir = getenv("D2_MPQ_DIR");
