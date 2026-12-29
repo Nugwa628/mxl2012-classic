@@ -7,9 +7,9 @@ mod common;
 
 use common::{Choices, damage, saved_tree};
 use libfuzzer_sys::fuzz_target;
+use xplay_items::Side;
 use xplay_items::codec::write_save;
 use xplay_items::save::{MOST_RECORDS, read, to_legacy, to_native};
-use xplay_items::Side;
 
 fuzz_target!(|data: &[u8]| {
     let Some((first, bytes)) = data.split_first() else { return };

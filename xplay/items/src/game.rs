@@ -34,7 +34,7 @@ pub struct Items {
     stream: Translator,
     /// Made, but not handed out yet.
     made: Vec<Output>,
-    /// The first [`ItemTranslator::idle`] since the last message.
+    /// The first [`ItemTranslator::idle`] since the last item message, if something was held then.
     quiet_since: Option<u64>,
     counts: BTreeMap<(u8, &'static str), u64>,
 }
@@ -50,7 +50,6 @@ impl Items {
     }
 
     fn release(&mut self, out: &mut Out) -> Result<(), Fault> {
-        self.quiet_since = None;
         self.stream.flush(&mut self.made);
         self.hand_out(out)
     }
@@ -121,7 +120,6 @@ impl ItemTranslator for Items {
     fn reset(&mut self) {
         self.stream.reset();
         self.made.clear();
-        self.quiet_since = None;
     }
 
     fn skipped(&self) -> Vec<Skipped> {

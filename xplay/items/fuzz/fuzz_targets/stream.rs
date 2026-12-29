@@ -9,11 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use common::{ARMOR, Choices, RECIPES, SWORD, TYPE_ARMOR, child, plain, rune, runeword, world};
 use libfuzzer_sys::fuzz_target;
+use xplay_core::translate::{ItemTranslator, Output as Out};
 use xplay_items::codec::{Form, flag, read_wire, write_wire};
 use xplay_items::convert::BLANK_NAME;
 use xplay_items::packet::{Frame, LONGEST, is_item};
 use xplay_items::stream::MOST_HELD;
-use xplay_items::{Event, LegacyTables, Output, Side, Translator};
+use xplay_items::{Error, Event, Items, LegacyTables, Output, Side, Translator};
 
 /// What the runs reached, printed after 1, 2, 4, ... of them.
 #[derive(Default)]
@@ -99,6 +100,44 @@ fn packet(c: &mut Choices, t: &LegacyTables) -> Vec<u8> {
     packet
 }
 
+/// The realm library's side: the same frames in the same order beside other messages, and a fault only for a cut message.
+fn as_the_library_does(given: &[Vec<u8>], t: &LegacyTables) {
+    let (mut items, mut out) = (Items::new(t.clone()), Out::default());
+    let (mut alone, mut made, mut whole) = (Translator::new(t.clone()), Vec::new(), true);
+    for message in given.iter().filter(|m| !m.is_empty()) {
+        alone.push(message, &mut made);
+        let cut = matches!(made.last(), Some(Output::Refused { reason: Error::BadLength { .. }, .. }));
+        if is_item(message) {
+            assert_eq!(items.item_message(message, &mut out).is_err(), cut);
+        } else {
+            assert_eq!(items.may_pass(&mut out), Ok(true));
+            out.to_engine.push(&message[..message.len().min(LONGEST)]).unwrap();
+        }
+        if cut {
+            whole = false;
+            break;
+        }
+    }
+    if whole {
+        alone.flush(&mut made);
+        assert_eq!(items.may_pass(&mut out), Ok(true));
+    }
+    let mut frames = out.to_engine.iter();
+    let mut others = given.iter().filter(|m| !m.is_empty() && !is_item(m));
+    for made in &made {
+        let expected = match made {
+            Output::Item { packet, .. } => Some(&packet[..]),
+            Output::Refused { stand_in, .. } => stand_in.as_deref(),
+            Output::Foreign => others.next().map(|m| &m[..m.len().min(LONGEST)]),
+        };
+        if expected.is_some() {
+            assert_eq!(frames.next(), expected);
+        }
+    }
+    assert_eq!(frames.next(), None);
+    assert!(items.skipped().iter().all(|s| is_item(&[s.id]) && s.count > 0));
+}
+
 fuzz_target!(|data: &[u8]| {
     let t = common::shared();
     let mut c = Choices(data);
@@ -127,6 +166,7 @@ fuzz_target!(|data: &[u8]| {
     translator.flush(&mut out);
     assert_eq!(out.len(), given.len());
     count(&given, &out, t);
+    as_the_library_does(&given, t);
     for (given, out) in given.iter().zip(&out) {
         match out {
             Output::Foreign => assert!(!is_item(given)),
