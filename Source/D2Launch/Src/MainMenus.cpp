@@ -5649,6 +5649,7 @@ char * __fastcall GetRealmDescription(int nIndex) {
 }
 
 int __stdcall MenuFrameCallback(int nControlIndex) {
+    Src::RealmScreens::Frame();
     return 1;
 }
 
