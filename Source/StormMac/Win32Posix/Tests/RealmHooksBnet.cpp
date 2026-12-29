@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <random>
 #include <string>
@@ -39,6 +40,7 @@
 #include "Source/D2Multi/OOGUtilities.data.h"
 #include "Source/D2Multi/OOGUtilities.h"
 #include "Source/D2Multi/Src/ChatDlg.data.h"
+#include "Source/D2Multi/Src/ChatDlg.h"
 #include "Source/D2Multi/Src/ComCallback.h"
 #include "Source/D2MCPClient/Src/McpConnect.h"
 #include "Source/D2MCPClient/Src/McpConnect.data.h"
@@ -74,11 +76,16 @@ namespace {
 
 std::atomic<int> g_nNetCalls{0}, g_nSocketSends{0};
 std::mutex g_tSent;
+std::map<std::pair<int, int>, std::string> g_aCells;  // the texts of the ladder, by row and column
 std::vector<std::pair<int32_t, Bytes>> g_aSent;  // what went to xp_send, with its channel
+std::function<void()> g_fnPump;  // what happens while a window waits
+int g_nShownText;  // the length of the text last given to a text box
+long g_nCutNames;  // how often there were more names than fit in their line
 char g_szFolder[] = "/tmp/realm-hooks-XXXXXX";
 // What the test does to the library, by channel: a result in place of the next one, and another opening behind the engine's back.
 std::atomic<int32_t> g_anRecv[8], g_anSend[8];
 std::atomic<uint32_t> g_anOtherOpening[8], g_anOpenWithNext[8];
+std::atomic<int> g_nOpenAfterNext{0};  // BNET: at which question after the next frame another opening is there
 std::atomic<bool> g_bWatchHold{false}, g_bHeld{false};
 int g_nChecks, g_nFailed;
 const char* g_szCase = "";
@@ -253,9 +260,11 @@ void Finish() {
 }
 
 std::vector<std::pair<pid_t, const char*>> g_aCases;
+const char* g_szOnly;  // the one case to run, or null for all
 
 // Side by side, each in a process of its own.
 void Case(const char* szName, const std::function<void()>& fn) {
+    if (g_szOnly && strcmp(g_szOnly, szName)) return;
     fflush(nullptr);
     const pid_t nPid = fork();
     if (!nPid) {
@@ -683,15 +692,15 @@ struct Shown {
 
 // Reads what ChatDlg's HandleChatListClick reads.
 void __fastcall ShowLadder(uint32_t nRank, uint32_t nEntries, uint32_t nName, uint8_t, void* p) {
-    static const char* const aszClasses[7] = {"ama", "sor", "nec", "pal", "bar", "dru", "asn"};
+    static const char* const aszClasses[8] = {"ama", "sor", "nec", "pal", "bar", "dru", "asn", "war"};
     ++g_tShown.nCalls;
     Check((int32_t)nRank >= 0, "a rank is a row");
     for (const char* pEntry = (const char*)p; nEntries--; pEntry += nName + 12) {
         ++g_tShown.nEntries;
         const uint32_t nClass = *(const uint32_t*)(pEntry + 8) & 0xf;
-        Check(nClass < 7, "a class with a name");
+        Check(nClass < 8, "a class with a name");
         Check(strnlen(pEntry + 12, nName) < nName, "a name with an end");
-        if (nClass < 7) g_tShown.nLast = aszClasses[nClass][0];
+        if (nClass < 8) g_tShown.nLast = aszClasses[nClass][0];
         if (g_tShown.sNames.size() < 99) g_tShown.sNames += std::string(pEntry + 12, strnlen(pEntry + 12, nName)) + ",";
     }
 }
@@ -739,6 +748,8 @@ void LadderLists() {
     Shows("one hero", Ladder().Group(0, 1, 16).Hero(0x630006, X(15), 16), 1, 1);
     Same(g_tShown.nLast, 'a', "an Assassin");
     Check(g_tShown.sNames == X(15) + ",", "with the whole name");
+    Shows("a Warlock", Ladder().Group(0, 2, 16).Hero(6, "a", 16).Hero(0x630067, "b", 16), 1, 2);
+    Same(g_tShown.nLast, 'w', "the Warlock");
     Shows("the last rank", Ladder().Group(2000, 1, 1).Hero(0, "", 1), 1, 1);
     Shows("not on the ladder", Ladder().Group(0, 0, 0), 1, 0);
     Shows("bytes behind the last group", Out(Ladder().Group(0, 1, 2).Hero(1, "a", 2).Fill(11)), 1, 1);
@@ -770,7 +781,7 @@ void LadderLists() {
     Check(Pump([] { return !Mcp::HasPeerName(); }) && !g_tShown.nCalls, "parts of two lists");
     Mcp::FreeMCP();
 
-    Refuses("a class of 7", Ladder().Group(0, 1, 16).Hero(7, "a", 16));
+    Refuses("a class of 8", Ladder().Group(0, 1, 16).Hero(8, "a", 16));
     Refuses("a class of 15 in the second", Ladder().Group(0, 2, 2).Hero(6, "a", 2).Hero(15, "a", 2));
     Refuses("a name of 16", Ladder().Group(0, 1, 16).Hero(1, X(16), 16));
     Refuses("no room for a name", Ladder().Group(0, 1, 0).Hero(1, "", 0));
@@ -784,6 +795,35 @@ void LadderLists() {
     Mcp::SetGameListCallbacks(nullptr, nullptr);
 }
 
+// The ladder's own window, from the realm's message to the cells.
+void LadderWindow() {
+    namespace Dlg = D2Multi::ChatDlg;
+    SignIn();
+    OpenRealm();
+    Dlg::UIMenuLadderBoardPrintClassesAndTableHeaders();
+    Dlg::SetLadderFilterAndRank(3, 0);
+    Dlg::OnPressLadderOverall(nullptr);
+    Mcp::SetGameListCallbacks((pfnMCPGameListEntry)Dlg::HandleChatListClick, nullptr);
+    Ladder t;
+    t.Group(0, 8, 16);
+    for (uint32_t n = 0; n < 8; ++n) t.Hero(0x630060 + n, "hero", 16);
+    g_aCells.clear();
+    GiveLadder(t, {}, 0);
+    Check(Pump([] { return g_aCells.size() >= 32 || !Mcp::HasPeerName(); }), "the ladder is shown");
+    Check(Mcp::HasPeerName(), "and the connection goes on");
+    static const char* const aszClasses[8] = {"ama", "sor", "nec", "pal", "bar", "dru", "asn", "war"};
+    for (int n = 0; n < 8; ++n) Check(g_aCells[{n, 2}] == aszClasses[n], "row " + std::to_string(n) + ": " + g_aCells[{n, 2}]);
+    for (uint32_t nClass = 8; nClass < 16; ++nClass) {
+        Ladder tOne;
+        tOne.Hero(nClass, "hero", 16);
+        g_aCells.clear();
+        g_aCells[{0, 2}] = "?";
+        Dlg::HandleChatListClick(0, 1, 16, 0, tOne.a.data());
+        Check(g_aCells[{0, 1}] == "hero" && g_aCells[{0, 2}].empty(), "class " + std::to_string(nClass) + " has no name");
+    }
+    Mcp::SetGameListCallbacks(nullptr, nullptr);
+}
+
 // The lobby's own handlers behind the queue, without its windows.
 void OpenChat() {
     static D2IniConfigStrc tIni{};
@@ -794,6 +834,12 @@ void OpenChat() {
     gpCtlLobbyAccountList = &tList;
     tInput.sControl.neD2FormType = FORM_EditBox;
     gpChatDlgInputEditBox = &tInput;
+    static D2WinButton aButtons[4]{};
+    for (D2WinButton& t : aButtons) t.sControl.neD2FormType = FORM_Button;
+    gpLobbyForm0.pCtlLobbyChannelButton = &aButtons[0];
+    gpLobbyForm0.pCtlLobbyCreateButton = &aButtons[1];
+    gpLobbyForm0.pCtlLobbyJoinButton = &aButtons[2];
+    gpLobbyForm0.pCtlLobbyLadderButton = &aButtons[3];
 }
 
 void ChatHandlers() {
@@ -876,12 +922,78 @@ void ChatEdges() {
     for (uint32_t nEvent = 0; nEvent < 26; ++nEvent) {
         for (const std::string& sName : {std::string(""), std::string("a"), "h*" + X(47), X(49)}) {
             for (size_t n : {0, 1, 254, 255, 256, 261}) {
-                if (nEvent != 14) Say(nEvent, sName, X(n));
+                Say(nEvent, sName, X(n));
             }
         }
         Until([] { return ChatHandlers(), Info(XP_CHANNEL_BNET).waiting == 0; });
     }
     Check(BnRealm::IsRunning(), "every event at its longest leaves the lobby standing");
+    // 14 closes the windows and asks for the channel in its text.
+    for (const std::string& sText : {std::string(""), std::string("a"), X(255)}) {
+        gpLobbyForm0.pCtlLobbyJoinButton->bPressed = 1;
+        {
+            std::lock_guard<std::mutex> tLock(g_tSent);
+            g_aSent.clear();
+        }
+        Say(14, sText.empty() ? "" : "a", sText);
+        Check(Until([] { return ChatHandlers(), !gpLobbyForm0.pCtlLobbyJoinButton->bPressed; }), "14 closes the windows");
+        const std::string sWant = sText.empty() ? "Diablo II" : sText;
+        std::lock_guard<std::mutex> tLock(g_tSent);
+        Same(g_aSent.size(), 1, "14 asks once");
+        if (g_aSent.size() != 1) continue;
+        const Bytes& a = g_aSent[0].second;
+        Same(a.size(), 9 + sWant.size(), "14 with the whole channel");
+        Check(a[1] == 0x0c && a.back() == 0 && sWant == (const char*)a.data() + 8, "for the channel " + sWant);
+    }
+}
+
+// The whole lobby, whose windows are nothing but their kind: news and names in it, a channel, the way out, and news behind it.
+void Leaving() {
+    namespace Dlg = D2Multi::ChatDlg;
+    static D2IniConfigStrc tIni{};
+    SignIn();
+    EmptyQueue();
+    tIni.pBNetClientCallbacks = Bnclient::GetCallbacks();
+    D2Multi::OOGUtilities::D2IniData_multiplayer = &tIni;
+    auto News = [](uint32_t nId) { Give(XP_CHANNEL_BNET, Bnet(0x46, Out().U8(1).Fill(12).U32(nId).Text("news"))); };
+    static int nPumps;
+    g_fnPump = [&] {
+        if (nPumps++) return;
+        Check(Dlg::gChatDlgCritSect.LockSemaphore != nullptr, "the news use the lobby's lock");
+        while (Dlg::PopChatMessage()) {}
+        News(1);
+        Check(Until([] { return Dlg::PopChatMessage() != nullptr; }), "news in the lobby");
+        auto Name = [](uint8_t nId, size_t nLength) {
+            Bytes a = RealmFrame(0x12, Out().U8(nId).Text(X(nLength)));
+            Same(Judge(McpRealm::CheckFrame, a), kUse, "a name passes");
+            Mcp::HandleIncomingPacket((char*)a.data(), (uint32_t)a.size());
+            return g_nShownText;
+        };
+        Same(Name(1, 511), 511, "a name of 511");
+        Same(Name(2, 1), 511, "and one more");
+        Same(Name(1, 510), 511, "510 and one");
+        Same(Name(2, 2), 511, "510 and two");
+        Same(Name(1, 1021), 511, "the longest there is");
+        for (int nId = 0; nId < 256; ++nId) Name((uint8_t)nId, 3);
+        Same(g_nShownText, 511, "every number there is");
+        Say(7, "", "Diablo II");
+        Check(Until([] { return ChatHandlers(), tIni.szChannel[0] != 0; }), "a channel is joined");
+    };
+    Dlg::RunChatLobbyScreen(&tIni);
+    g_fnPump = nullptr;
+    Check(nPumps > 0, "the lobby ran");
+    Check(BnRealm::IsRunning(), "BNET goes on behind the lobby");
+    Check(!Dlg::gChatDlgCritSect.LockSemaphore, "the lobby's lock is gone");
+    EmptyQueue();
+    News(2);
+    Give(XP_CHANNEL_BNET, Bnet(0x0f, Event(5, "a", "behind it")));
+    int nEvent = 0;
+    char aEvent[0x120];
+    Check(Until([&] { return DequeueMessage(&nEvent, aEvent) != 0; }), "the reader is past the news");
+    Check(!Dlg::gChatDlgCritSect.LockSemaphore, "and nobody took the lobby's lock");
+    Bytes a = RealmFrame(0x12, Out().U8(1).Text(X(511)));
+    Mcp::HandleIncomingPacket((char*)a.data(), (uint32_t)a.size());
+    BnSend::Disconnect();
 }
 
 void GameCache() {
@@ -1006,13 +1118,48 @@ void Patience() {
     const DWORD nStart = GetTickCount();
     Check(!_net_sid::WaitForPacketId(0x26), "no answer comes");
     const DWORD nWaited = GetTickCount() - nStart;
-    Check(nWaited >= 5000 && nWaited < 5500, "after 5 seconds: " + std::to_string(nWaited) + " ms");
+    Check(nWaited >= 4000 && nWaited < 4500, "after 4 seconds: " + std::to_string(nWaited) + " ms");
     printf("     waited %u ms\n", (unsigned)nWaited);
     Same(BnRealm::EndReason(), XP_REASON_NO_ANSWER, "the reason");
     Check(!BnSend::IsSocketConnected() && Info(XP_CHANNEL_BNET).state == XP_STATE_CLOSED, "and the connection is closed");
     const DWORD nAgain = GetTickCount();
     _net_sid::ResetRequireResponse(0x0b);
     Check(!_net_sid::WaitForPacketId(0x0b) && GetTickCount() - nAgain < 100, "the next wait is none");
+}
+
+// Another opening of BNET is not the engine's: neither its reader's end nor Stop closes it, and nothing is sent on it.
+void OthersOpening() {
+    auto Survives = [](const std::string& s) { Same(Info(XP_CHANNEL_BNET).state, XP_STATE_OPEN, s + ": the other opening goes on"); };
+    SignIn();
+    g_nOpenAfterNext = 2;  // after the reader's own question behind the frame
+    Give(XP_CHANNEL_BNET, Bnet(0x0a, Out().Text(X(50)).Text("").Text("")));
+    Check(Until([] { return !BnRealm::IsRunning(); }), "a broken message ends the reader");
+    Same(g_nOpenAfterNext.load(), 0, "the other opening came in between");
+    Same(BnRealm::EndReason(), XP_REASON_PROTOCOL, "its reason");
+    Survives("EndBroken");
+    BnRealm::Stop();
+    Survives("Stop after the reader's end");
+    Check(BnRealm::SignedIn(), "the engine takes the other one over");
+    ++g_anOtherOpening[XP_CHANNEL_BNET];
+    {
+        std::lock_guard<std::mutex> tLock(g_tSent);
+        g_aSent.clear();
+    }
+    BnSend::SendJoinChannel((char*)"Diablo II", 1, 0);
+    {
+        std::lock_guard<std::mutex> tLock(g_tSent);
+        Same(g_aSent.size(), 0, "nothing is sent on the other opening");
+    }
+    BnRealm::Stop();
+    Survives("Stop");
+    xp_close_channel(XP_CHANNEL_BNET);
+    // One that nobody took over yet stays for the menus, which close it themselves.
+    OpenBnet();
+    BnSend::Disconnect();
+    Survives("Disconnect before SignedIn");
+    Check(BnRealm::SignedIn(), "taken over");
+    BnSend::Disconnect();
+    Same(Info(XP_CHANNEL_BNET).state, XP_STATE_CLOSED, "Disconnect closes the engine's own");
 }
 
 // The library may wait for a reader inside xp_close_channel: nobody holds the engine's lock there.
@@ -1251,7 +1398,8 @@ Bytes AnyBnet(Random& r) {
     default: AnyNumbers(r, o, (int)Pick(r, 4));
     }
     for (uint32_t i = 0; i < nTexts; ++i) {
-        if (nId == 0x40 || nId == 0x46) o.U32(i);
+        if (nId == 0x40) o.U32(i);
+        if (nId == 0x46) o.U32(Pick(r, 5000));  // news of the same number replace each other
         o.Text(AnyText(r));
         if (nId == 0x40) o.Text(AnyText(r));
     }
@@ -1288,7 +1436,7 @@ Bytes AnyRealm(Random& r) {
         }
         break;
     }
-    case 0x12: o.U8(0).Text(AnyText(r)); break;
+    case 0x12: o.U8(r()).Text(AnyText(r)); break;
     default: AnyNumbers(r, o, (int)Pick(r, 9));
     }
     Bytes a = Shake(r, RealmFrame(nId, o), XP_MAX_REALM_FRAME);
@@ -1337,18 +1485,30 @@ void FuzzHandlers(uint32_t nSeed, int nSeconds) {
     OpenChat();
     Random r(nSeed);
     int nMostGames = 0;
+    long nAnswers14 = 0;
+    uint32_t nMostNews = 0;
     long aCount[2][3] = {};
     const DWORD nEnd = GetTickCount() + nSeconds * 1000;
     Mcp::SetGameListCallbacks([](uint32_t, uint32_t, uint32_t, uint8_t, void*) {}, [] {});
-    Mcp::SetMessageCallback([](uint32_t, uint32_t n, void* p) { Check(!n || memchr(p, 0, n), "the message ends"); });
+    pGameListCache = (D2WinTextBox*)calloc(1, 0x1000);  // for the line of names
+    Mcp::SetMessageCallback([](uint32_t nId, uint32_t n, void* p) {
+        Check(!n || memchr(p, 0, n), "the message ends");
+        D2Multi::ChatDlg::StorePlayerName(nId, n, p);
+        static std::map<uint32_t, size_t> aLengths;
+        aLengths[nId] = std::min<size_t>(n ? strlen((char*)p) : 0, 511);
+        size_t nNames = 0;
+        for (auto [nAny, nLength] : aLengths) nNames += nLength;
+        g_nCutNames += nNames > 511;
+        if (nId == 0xff && nNames > 511) D2Multi::ChatDlg::FreePlayerNameList(), aLengths.clear();
+    });
     while (GetTickCount() < nEnd && !g_nFailed) {
         for (int i = 0; i < 200; ++i) {
             const bool bRealm = i & 1;
             Bytes a = bRealm ? AnyRealm(r) : AnyBnet(r);
             const int e = bRealm ? Judge(McpRealm::CheckFrame, a) : Judge(BnRealm::CheckFrame, a);
             ++aCount[bRealm][e];
-            // HandleGameListError (14) clears windows, and ladders go only through ReadOne: FuzzChannels.
-            if (e != kUse || (bRealm ? a[0] == 0x11 : a[1] == 0x0f && a[4] == 14)) continue;
+            if (e != kUse || (bRealm && a[0] == 0x11)) continue;  // ladders go only through ReadOne: FuzzChannels
+            nAnswers14 += !bRealm && a[1] == 0x0f && a[4] == 14;
             Bytes aOnce = a;
             Same(bRealm ? Judge(McpRealm::CheckFrame, aOnce) : Judge(BnRealm::CheckFrame, aOnce), kUse, "what passed passes again");
             Check(aOnce == a, "and is not changed again");
@@ -1375,13 +1535,17 @@ void FuzzHandlers(uint32_t nSeed, int nSeconds) {
             }
         }
         ChatHandlers();
-        BnSend::SendNewsInfo(ShowNews, nullptr);
-        if (!Pick(r, 4)) BnSend::NewsShutdown();
+        // Asking for the news empties the table and loads what is stored.
+        nMostNews = std::max(nMostNews, g_nNewsMaxCacheSize.nCount);
+        if (g_nNewsMaxCacheSize.nCount >= 255) BnSend::NewsShutdown();
+        if (!Pick(r, 64)) BnSend::SendNewsInfo(ShowNews, nullptr);
     }
     printf("     seed %u: BNET %ld used, %ld dropped, %ld broken; REALM %ld used, %ld dropped, %ld broken\n", nSeed, aCount[0][0],
            aCount[0][1], aCount[0][2], aCount[1][0], aCount[1][1], aCount[1][2]);
-    printf("     %zu users, %ld news shown, at most %d games\n", g_aUsers.size(), g_nNewsShown, nMostGames);
-    Check(g_aUsers.size() > 100 && g_nNewsShown > 1000 && nMostGames == 1000, "every handler was reached");
+    printf("     %zu users, %ld news shown, at most %d games and %u news, %ld of 14\n", g_aUsers.size(), g_nNewsShown, nMostGames, nMostNews, nAnswers14);
+    Check(g_aUsers.size() > 100 && g_nNewsShown > 1000 && nMostGames == 1000 && nAnswers14 > 100, "every handler was reached");
+    Same(nMostNews, 255, "the table of news was full");
+    Check(g_nCutNames > 100, "the line of names was full");
     for (auto& an : aCount) Check(an[kUse] > 1000 && an[kDrop] > 10 && an[kBroken] > 100, "frames of every kind");
 }
 
@@ -1435,16 +1599,22 @@ int32_t __wrap_xp_send(int32_t nChannel, const uint8_t* pFrame, uint32_t nSize) 
     if (const int32_t nResult = g_anSend[nChannel & 7].exchange(XP_OK)) return nResult;
     return __real_xp_send(nChannel, pFrame, nSize);
 }
+static std::atomic<bool> g_bCounting{false};
 int32_t __real_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) noexcept;
 int32_t __wrap_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) noexcept {
     if (const int32_t nResult = g_anRecv[nChannel & 7].exchange(XP_OK)) return nResult;
     const int32_t nResult = __real_xp_recv(nChannel, p, nCapacity, pn, nMs);
+    if (nResult == XP_OK && nChannel == XP_CHANNEL_BNET && g_nOpenAfterNext) g_bCounting = true;
     if (nResult == XP_OK) g_anOtherOpening[nChannel & 7] += g_anOpenWithNext[nChannel & 7].exchange(0);
     return nResult;
 }
 int32_t __real_xp_get_channel(int32_t nChannel, xp_channel_info* p) noexcept;
 int32_t __wrap_xp_get_channel(int32_t nChannel, xp_channel_info* p) noexcept {
     const int32_t nResult = __real_xp_get_channel(nChannel, p);
+    if (nChannel == XP_CHANNEL_BNET && g_bCounting && g_nOpenAfterNext && !--g_nOpenAfterNext) {
+        g_bCounting = false;
+        ++g_anOtherOpening[nChannel];
+    }
     if (nResult == XP_OK) p->opened += g_anOtherOpening[nChannel & 7];
     return nResult;
 }
@@ -1482,6 +1652,43 @@ D2CharSelCompStrc* __wrap__ZN5D2Win3Src6D2Comp24AllocCharSelectComponentEjiPhPc(
 }
 void __wrap__ZN5D2Win3Src6D2Comp19CreateCompositeUnitEP17D2CharSelCompStrcjjPhPc(D2CharSelCompStrc*, uint32_t, uint32_t, uint8_t*, char*) {}
 void __wrap__ZN5D2Win3Src6D2Comp20DestroyCompositeUnitEP17D2CharSelCompStrci(D2CharSelCompStrc* p, int32_t) { free(p); }
+// Windows of nothing but their kind: the lists' contents are what counts.
+D2ControlStrc* __wrap__ZN5D2Win3Src9D2WinMain18FormsCreateAnyFormEP24FORMS_PredefinedFormStrc(FORMS_PredefinedFormStrc* p) {
+    auto* pForm = (D2ControlStrc*)calloc(1, 0x1000);
+    pForm->neD2FormType = p->neD2FormType;
+    return pForm;
+}
+void __wrap__ZN5D2Win3Src9D2WinMain16FormsFreeAnyFormEPP13D2ControlStrc(D2ControlStrc** pp) { free(*pp), *pp = nullptr; }
+void __wrap__ZN5D2Win3Src9D2WinMain22ControlSetEscapeButtonEP13D2ControlStrc(D2ControlStrc*) {}
+void __real__ZN5D2Win3Src9D2WinMain16SetControlActiveEP13D2ControlStrci(D2ControlStrc*, BOOL);
+void __wrap__ZN5D2Win3Src9D2WinMain16SetControlActiveEP13D2ControlStrci(D2ControlStrc* p, BOOL bActive) {
+    if (p) __real__ZN5D2Win3Src9D2WinMain16SetControlActiveEP13D2ControlStrci(p, bActive);
+}
+void __wrap__ZN5D2Win3Src6D2Comp25SetSelectionAndAuraImagesEP3DC6S3_(DC6*, DC6*) {}
+void __wrap__ZN5D2Win3Src10D2WinImage8SetTextWEP12D2WinTextBoxPt(D2WinTextBox*, uint16_t*) {}
+BOOL __wrap__ZN5D2Win3Src12D2WinTextBox13ClearAllLinesEP12D2WinTextBox(D2WinTextBox*) { return 1; }
+void __wrap__ZN5D2Win3Src12D2WinTextBox8AddLinesEP12D2WinTextBoxPtiib(D2WinTextBox*, uint16_t*, int32_t, int32_t, bool) {}
+void __wrap__ZN5D2Win3Src12D2WinTextBox12ScrollToLineEP12D2WinTextBoxi(D2WinTextBox*, int32_t) {}
+void __wrap__ZN5D2Win3Src12D2WinTextBox17SetScrollbarStyleEP12D2WinTextBoxi(D2WinTextBox*, int32_t) {}
+void __wrap__ZN5D2Win3Src12D2WinTextBox12ClearLineRowEP12D2WinTextBoxi(D2WinTextBox*, int32_t) {}
+BOOL __wrap__ZN5D2Win3Src12D2WinTextBox12SetLineColorEP12D2WinTextBoxii(D2WinTextBox*, int32_t, int32_t) { return 1; }
+void __wrap__ZN5D2Win3Src12D2WinTextBox16SetLineCellTextAEP12D2WinTextBoxPcii(D2WinTextBox*, char* sz, int32_t nRow, int32_t nColumn) { g_aCells[{nRow, nColumn}] = sz; }
+void __wrap__ZN5D2Win3Src12D2WinTextBox22SetLineCellTextWDirectEP12D2WinTextBoxPtii(D2WinTextBox*, uint16_t*, int32_t, int32_t) {}
+BOOL __wrap__ZN5D2Win3Src12D2WinTextBox7SetTextEP12D2WinTextBoxPtibi(D2WinTextBox*, uint16_t* wsz, int32_t, bool, int) {
+    for (g_nShownText = 0; wsz[g_nShownText]; ++g_nShownText) {}
+    return 1;
+}
+void __wrap__ZN5D2Win3Src12D2WinTextBox15SetTextFromAnsiEP12D2WinTextBoxPci(D2WinTextBox*, char*, int32_t) {}
+void __wrap__ZN5D2Win3Src9D2WinMain11MessagePumpEPFiiE(int (*)(int)) {
+    if (g_fnPump) g_fnPump();
+}
+DC6* __wrap__ZN5D2Win3Src12D2WinArchive12ImageLoadDC6EPci(char*, BOOL) { return nullptr; }
+int __wrap__ZN6D2Lang8StrTable8strtable17TablesLoadStringsEP17D2PoolManagerStrcPci(D2PoolManagerStrc*, char*, int32_t) { return 1; }
+void __wrap__ZN6D2Lang8StrTable8strtable27StringTableFreeStringTablesEv() {}
+void __wrap__ZN7D2Sound3Src11D2SoundFast22InitSoundEffectBuffersEv() {}
+void __wrap__ZN7D2Sound3Src11D2SoundFast22FreeSoundEffectBuffersEv() {}
+void __wrap__ZN7D2Sound3Src11D2SoundFast11LoadWavFileEPc(char*) {}
+void __wrap__ZN7D2Sound3Src11D2SoundFast15SetMusicEnabledEi(int32_t) {}
 int __wrap_socket(int, int, int) { return Refused(); }
 int __wrap_connect(int, const void*, uint32_t) { return Refused(); }
 ssize_t __wrap_sendto(int, const void*, size_t, int, const void*, uint32_t) { return Refused(); }
@@ -1509,6 +1716,7 @@ int main(int argc, char** argv) {
         Case("channels, seed 3", [&] { FuzzChannels(3, nEach); });
         Case("channels, seed 4", [&] { FuzzChannels(4, nEach); });
     } else {
+        if (argc > 1) g_szOnly = argv[1];
         Case("the rules for BNET", BnetRules);
         Case("the rules for REALM", RealmRules);
         Case("starting the reader", Starting);
@@ -1523,8 +1731,11 @@ int main(int argc, char** argv) {
         Case("patience", Patience);
         Case("closing without the lock", ClosingFree);
         Case("ladders", LadderLists);
+        Case("the window of the ladder", LadderWindow);
         Case("shown names", ShownNames);
         Case("every chat event", ChatEdges);
+        Case("another opening of BNET", OthersOpening);
+        Case("leaving the lobby", Leaving);
         Case("a thousand games", GameCache);
         Case("a full table of news", NewsTable);
         Case("no network", NoNetwork);
