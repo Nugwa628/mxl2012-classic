@@ -203,8 +203,15 @@ struct BackupLabel {
     std::string sPatchSha;
     std::string sId;
 };
+#ifndef D2_APP_ID
+#error "D2_APP_ID must be defined by CMake from android/app-identity.properties"
+#endif
+#ifndef D2_APP_NAME
+#error "D2_APP_NAME must be defined by CMake from android/app-identity.properties"
+#endif
 constexpr const char* kBackupLabelFile = "d2pocket.txt";
-constexpr const char* kBackupApp = "com.d2pocket.app";
+constexpr const char* kBackupApp = D2_APP_ID;
+constexpr const char* kAppName = D2_APP_NAME;
 
 enum class ImportResult { Saved, SavedAndKept, Exists, BadSave, NoSpace, Failed };
 

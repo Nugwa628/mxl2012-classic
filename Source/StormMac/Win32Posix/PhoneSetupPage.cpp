@@ -15,7 +15,7 @@ const char* const kPage = R"PAGE(<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2Pocket</title>
+<title>)PAGE" D2_APP_NAME R"PAGE(</title>
 <link rel="icon" href="data:,">
 <style nonce="@NONCE@">
 :root {
@@ -251,7 +251,7 @@ const kStallMs = 20000;
 const kSettleMs = 60000;
 const kMaxModList = 65536;
 const kLabelFile = "d2pocket.txt";
-const kThisApp = "com.d2pocket.app";
+const kThisApp = ")PAGE" D2_APP_ID R"PAGE(";
 // Median XL 2012's patch: its characters may come from the app that has only that mod.
 const kOldAppPatch = "5a9da6ea9aa0cf229a011407a1ece89f56652fb7079c4328ffb4e6b7696b1f9b";
 const kSaveTypes = ["d2s", "key", "map", "ma0", "ma1", "ma2", "ma3"];
@@ -338,7 +338,7 @@ function show(name) {
     if (view === name) return;
     view = name;
     for (const each of views) $("view-" + each).hidden = each !== name;
-    if (name !== "send") document.title = "D2Pocket";
+    if (name !== "send") document.title = ")PAGE" D2_APP_NAME R"PAGE(";
     if (name === "pin") listed = false;
     showCharacters();
     (name === "pin" ? $("pin") : $("view-" + name).querySelector("h1")).focus();
@@ -1025,7 +1025,7 @@ function progress(run, name, bytes) {
     $("send-bytes").textContent = amount(sum, Math.round, total >= 1e9).split(" ")[0] + " of " + amount(total);
     $("send-bar").style.width = percent + "%";
     $("send-track").setAttribute("aria-valuenow", percent);
-    document.title = percent + "% – D2Pocket";
+    document.title = percent + "% – )PAGE" D2_APP_NAME R"PAGE(";
     speed(run, sum, total - sum);
     const step = label + ", " + Math.floor(percent / 10) * 10 + " percent";
     if (run.spoken !== step) say(run.spoken = step);
@@ -1451,7 +1451,7 @@ async function sendCharacter(name, body, game, replace) {
         return result(name + ": the connection was lost. Send it again.");
     }
     if (status === 200) {
-        result(name + (answer.kept ? " was replaced. The old one is kept inside D2Pocket, where a file manager or a cable can’t get to it." : " was added."));
+        result(name + (answer.kept ? " was replaced. The old one is kept inside )PAGE" D2_APP_NAME R"PAGE(, where a file manager or a cable can’t get to it." : " was added."));
         return "taken";
     } else if (status === 409 && answer.error === "exists" && !replace) {
         ask(name, body, game, answer.text);
@@ -1477,7 +1477,7 @@ async function sendCharacter(name, body, game, replace) {
 function ask(name, body, game, newer) {
     const where = games.length > 1 ? " in " + game.name : "";
     question(name, [name + " is already on your phone" + where +
-        ". Replace it? The old one is kept inside D2Pocket, where a file manager or a cable can’t get to it. " +
+        ". Replace it? The old one is kept inside )PAGE" D2_APP_NAME R"PAGE(, where a file manager or a cable can’t get to it. " +
         "Download it first if you may want it back.", ...(newer ? [newer] : [])], "Replace", "Keep the phone’s", async () => {
         await sendCharacter(name, body, game, true);
         await loadCharacters();

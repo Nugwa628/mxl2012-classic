@@ -11,27 +11,40 @@ NDK_DIR="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
 ANDROID_PLATFORM="${ANDROID_PLATFORM:-android-26}"
 # Debug avoids Bionic _FORTIFY_SOURCE=2 aborts on decompiled string ops.
 BUILD_TYPE="${BUILD_TYPE:-Debug}"
+D2_XPLAY="${D2_XPLAY:-rust}"
 ABIS=("arm64-v8a" "x86_64")
 
 usage() {
     cat <<'EOF'
-Usage: build-apk.sh [--apk-only] [-h|--help]
+Usage: build-apk.sh [--xplay=rust|stub] [--offline] [--apk-only] [-h|--help]
 
-Build native Android libraries (arm64-v8a, x86_64), stage jniLibs, and assemble the debug APK
+Build native Android libraries (arm64-v8a, x86_64) including the realm library
+(Rust staticlib by default, or the C++ stub), stage jniLibs, and assemble the debug APK
 (signed with the debug key only).
 D2_MBEDTLS_DIR names the folder android/get-mbedtls.sh made; without it, the APK has no Wi-Fi play.
 
 Options:
-  --apk-only    Skip native CMake build and jniLibs staging; run Gradle only
+  --xplay=MODE  Realm library backend: rust (default) or stub
+  --offline     Pass CARGO_NET_OFFLINE=true without fetching crates first
+  --apk-only    Skip native CMake/Rust build and jniLibs staging; run Gradle only
   -h, --help    Show this help message and exit
 EOF
 }
 
 APK_ONLY=0
+OFFLINE="${CARGO_NET_OFFLINE:-0}"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --apk-only)
             APK_ONLY=1
+            shift
+            ;;
+        --xplay=*)
+            D2_XPLAY="${1#*=}"
+            shift
+            ;;
+        --offline)
+            OFFLINE=1
             shift
             ;;
         -h|--help)
@@ -46,6 +59,11 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ "${D2_XPLAY}" != "rust" && "${D2_XPLAY}" != "stub" ]]; then
+    echo "Error: --xplay must be 'rust' or 'stub', got '${D2_XPLAY}'" >&2
+    exit 1
+fi
+
 LOCAL_PROPERTIES="${SCRIPT_DIR}/local.properties"
 EXPECTED_LOCAL_PROPERTIES="sdk.dir=${ANDROID_SDK_ROOT}"
 if [[ ! -f "${LOCAL_PROPERTIES}" ]] || ! printf '%s\n' "${EXPECTED_LOCAL_PROPERTIES}" | cmp -s - "${LOCAL_PROPERTIES}"; then
@@ -59,6 +77,17 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
         exit 1
     fi
 
+    # Never leak host C/C++ flags into NDK CMake or Rust cc-rs builds (e.g. ring).
+    unset CFLAGS CXXFLAGS CPPFLAGS
+
+    # Offline after the first fetch: fetch once when online, then lock Cargo offline for all ABIs.
+    if [[ "${D2_XPLAY}" == "rust" ]]; then
+        if [[ "${OFFLINE}" != "1" && "${OFFLINE}" != "true" ]]; then
+            cargo +1.99.1 fetch --locked --manifest-path "${REPO_ROOT}/xplay/Cargo.toml"
+        fi
+        export CARGO_NET_OFFLINE=true
+    fi
+
     CCACHE_ARGS=()
     if command -v ccache >/dev/null 2>&1; then
         CCACHE_ARGS=(
@@ -70,7 +99,7 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
     JOBS="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 
     for ABI in "${ABIS[@]}"; do
-        BUILD_DIR="${REPO_ROOT}/build-android-${ABI}"
+        BUILD_DIR="${REPO_ROOT}/build-android-${D2_XPLAY}-${ABI}"
         SDL3_PREFIX="${ANDROID_SDK_ROOT}/sdl3-install/${ABI}"
         SDL3_DIR="${SDL3_PREFIX}/lib/cmake/SDL3"
 
@@ -90,6 +119,7 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
             -DANDROID_PLATFORM="${ANDROID_PLATFORM}" \
             -DANDROID_STL=c++_static \
             -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
+            -DD2_XPLAY="${D2_XPLAY}" \
             -DSDL3_DIR="${SDL3_DIR}" \
             -DD2_MBEDTLS_DIR="${D2_MBEDTLS_DIR:-}" \
             ${CCACHE_ARGS[@]+"${CCACHE_ARGS[@]}"}
@@ -109,7 +139,7 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
     done
 fi
 
-(cd "${SCRIPT_DIR}" && export ANDROID_HOME="${ANDROID_SDK_ROOT}" ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" && ./gradlew --no-daemon assembleDebug)
+(cd "${SCRIPT_DIR}" && export ANDROID_HOME="${ANDROID_SDK_ROOT}" ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" && ./gradlew --no-daemon --console=plain assembleDebug </dev/null)
 
 APK_PATH="${SCRIPT_DIR}/app/build/outputs/apk/debug/app-debug.apk"
 if [[ ! -f "${APK_PATH}" ]]; then
@@ -119,7 +149,7 @@ fi
 
 APK_SIZE="$(du -h "${APK_PATH}" | cut -f1)"
 APK_BYTES="$(wc -c < "${APK_PATH}" | tr -d '[:space:]')"
-echo "APK built: ${APK_PATH} (${APK_SIZE}, ${APK_BYTES} bytes)"
+echo "APK built (xplay=${D2_XPLAY}): ${APK_PATH} (${APK_SIZE}, ${APK_BYTES} bytes)"
 if [[ "${APK_ONLY}" -eq 0 && -z "${D2_MBEDTLS_DIR:-}" ]]; then
     echo "NOTE: this APK has no Wi-Fi play, because D2_MBEDTLS_DIR is not set (see android/get-mbedtls.sh)."
 fi

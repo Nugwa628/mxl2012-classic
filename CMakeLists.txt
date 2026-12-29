@@ -97,6 +97,9 @@ if(D2_SANITIZE)
     endif()
 endif()
 
+# App display name and applicationId from the single place in the build (android/app-identity.properties).
+include("${CMAKE_SOURCE_DIR}/android/app-identity.cmake")
+
 # Mac OS X: the Mac-only code (Storm's Mac layer), compile only. See cmake/mac.cmake.
 # The modern macOS build (toolchain cmake/mac-appleclang.cmake) is cmake/mac-modern.cmake.
 if(APPLE)
