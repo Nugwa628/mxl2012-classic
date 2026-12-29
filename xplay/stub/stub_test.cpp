@@ -1,0 +1,587 @@
+// The scripted library does what d2_xplay_client.h and contracts/ABI.md say.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "xplay/stub/d2_xplay_stub.h"
+
+namespace {
+
+int g_nFailed = 0, g_nChecks = 0;
+#define CHECK(x) Check((x), #x, __LINE__)
+#define SAME(a, b) Same((int64_t)(a), (int64_t)(b), #a, __LINE__)
+
+void Check(bool b, const char* sz, int nLine) {
+    ++g_nChecks;
+    if (!b) ++g_nFailed, printf("line %d: %s\n", nLine, sz);
+}
+
+void Same(int64_t a, int64_t b, const char* sz, int nLine) {
+    ++g_nChecks;
+    if (a != b) ++g_nFailed, printf("line %d: %s is %lld, not %lld\n", nLine, sz, (long long)a, (long long)b);
+}
+
+using Bytes = std::vector<uint8_t>;
+using Clock = std::chrono::steady_clock;
+
+std::string g_sFolder;
+const uint8_t g_aPin[32] = {1};
+
+int64_t Ms(Clock::time_point t) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t).count();
+}
+
+xp_config Config() {
+    xp_config t = {};
+    t.struct_size = sizeof(t);
+    t.abi_version = XP_ABI_VERSION;
+    t.host = "127.0.0.1:24000";
+    t.trust = g_aPin;
+    t.trust_size = sizeof(g_aPin);
+    t.trust_kind = XP_TRUST_FINGERPRINT;
+    t.data_dir = g_sFolder.c_str();
+    t.client_version = "0.0.0";
+    return t;
+}
+
+// A client with this script.
+void Fresh(const char* szScript) {
+    xp_close();
+    SAME(xp_stub_script(szScript), XP_OK);
+    xp_config t = Config();
+    SAME(xp_open(&t), XP_OK);
+}
+
+xp_channel_info Info(int32_t n) {
+    xp_channel_info t = {};
+    t.struct_size = sizeof(t);
+    SAME(xp_get_channel(n, &t), XP_OK);
+    return t;
+}
+
+// The channel once it is no longer OPENING.
+xp_channel_info Settle(int32_t n) {
+    for (auto t0 = Clock::now(); Ms(t0) < 5000;) {
+        xp_channel_info t = Info(n);
+        if (t.state != XP_STATE_OPENING) return t;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK(!"the channel is still OPENING");
+    return Info(n);
+}
+
+xp_channel_info Ended(int32_t n) {
+    for (auto t0 = Clock::now(); Ms(t0) < 5000;) {
+        xp_channel_info t = Info(n);
+        if (t.state == XP_STATE_ENDED) return t;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK(!"the channel has not ended");
+    return Info(n);
+}
+
+xp_sign_in_request Invite(const char* szCode, const char* szAccount) {
+    xp_sign_in_request t = {};
+    t.struct_size = sizeof(t);
+    t.method = XP_SIGN_IN_INVITE;
+    t.code = szCode;
+    t.account = szAccount;
+    return t;
+}
+
+int32_t SignIn(const char* szCode = "GOOD-CODE", const char* szAccount = "Tester") {
+    xp_sign_in_request t = Invite(szCode, szAccount);
+    return xp_sign_in(&t);
+}
+
+Bytes Recv(int32_t n, int32_t nWant = XP_OK, uint32_t nWait = 1000) {
+    Bytes a(XP_MAX_BNET_FRAME);
+    uint32_t nSize = 77;
+    SAME(xp_recv(n, a.data(), (uint32_t)a.size(), &nSize, nWait), nWant);
+    CHECK((nWant == XP_OK) == (nSize > 0));
+    a.resize(nSize);
+    return a;
+}
+
+int32_t Send(int32_t n, const Bytes& a) {
+    return xp_send(n, a.data(), (uint32_t)a.size());
+}
+
+Bytes Text(Bytes a, const char* sz) {
+    a.insert(a.end(), sz, sz + strlen(sz) + 1);
+    return a;
+}
+
+uint32_t U32(const Bytes& a, size_t i) {
+    return i + 4 <= a.size() ? a[i] | a[i + 1] << 8 | a[i + 2] << 16 | (uint32_t)a[i + 3] << 24 : 0xdeadbeef;
+}
+
+uint32_t Realm(const Bytes& a, size_t nResultAt) {
+    SAME(Send(XP_CHANNEL_REALM, a), XP_OK);
+    Bytes r = Recv(XP_CHANNEL_REALM);
+    CHECK(!r.empty() && r[0] == a[0]);
+    return U32(r, nResultAt);
+}
+
+void ToRealm() {
+    SAME(SignIn(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    SAME(xp_open_channel(XP_CHANNEL_REALM), XP_OK);
+    SAME(Settle(XP_CHANNEL_REALM).state, XP_STATE_OPEN);
+}
+
+void Join(const char* szHero = "Stubby") {
+    SAME(Realm(Text({0x07}, szHero), 1), 0);
+    SAME(Realm(Text(Text({0x04, 5, 0}, "stub"), ""), 15), 0);
+}
+
+void ToGame() {
+    ToRealm();
+    Join();
+    SAME(xp_open_channel(XP_CHANNEL_GAME), XP_OK);
+    SAME(Settle(XP_CHANNEL_GAME).state, XP_STATE_OPEN);
+}
+
+// ---- the tests ----
+
+void Arguments() {
+    xp_close();
+    SAME(xp_abi_version(), XP_ABI_VERSION);
+    SAME(strncmp(xp_build_info(), "stub", 4), 0);
+    SAME(xp_stub_script("delay=1 nonsense"), XP_E_ARGUMENT);
+    SAME(xp_stub_script("sign_in=NO_SUCH_REASON"), XP_E_ARGUMENT);
+    SAME(xp_stub_script("drop_game=5"), XP_E_ARGUMENT);
+    SAME(xp_stub_script("delay=1"), XP_OK);
+    SAME(SignIn(), XP_E_STATE);
+    SAME(xp_sign_out(), XP_E_STATE);
+    SAME(xp_open_channel(XP_CHANNEL_REALM), XP_E_STATE);
+    SAME(xp_open(nullptr), XP_E_ARGUMENT);
+    auto Bad = [](auto fnChange, int32_t nWant = XP_E_ARGUMENT) {
+        xp_config t = Config();
+        fnChange(t);
+        SAME(xp_open(&t), nWant);
+    };
+    Bad([](xp_config& t) { t.abi_version = 9; }, XP_E_ABI);
+    Bad([](xp_config& t) { --t.struct_size; });
+    Bad([](xp_config& t) { t.host = nullptr; });
+    Bad([](xp_config& t) { t.host = ""; });
+    Bad([](xp_config& t) { t.host = "\xff"; });
+    Bad([](xp_config& t) { t.trust = nullptr; });
+    Bad([](xp_config& t) { t.trust_size = 31; });
+    Bad([](xp_config& t) { t.trust_kind = 3; });
+    Bad([](xp_config& t) { t.data_dir = nullptr; });
+    Bad([](xp_config& t) { t.client_version = "123456789012345678901234567890123"; });
+    Fresh("delay=1");
+    xp_config tConfig = Config();
+    SAME(xp_open(&tConfig), XP_E_STATE);
+
+    SAME(xp_sign_in(nullptr), XP_E_ARGUMENT);
+    auto BadLogin = [](auto fnChange) {
+        xp_sign_in_request t = Invite("CODE", "Tester");
+        fnChange(t);
+        SAME(xp_sign_in(&t), XP_E_ARGUMENT);
+    };
+    BadLogin([](xp_sign_in_request& t) { t.struct_size = 0; });
+    BadLogin([](xp_sign_in_request& t) { t.method = 0; });
+    BadLogin([](xp_sign_in_request& t) { t.method = 5; });
+    BadLogin([](xp_sign_in_request& t) { t.reserved = 1; });
+    BadLogin([](xp_sign_in_request& t) { t.code = nullptr; });
+    BadLogin([](xp_sign_in_request& t) { t.account = "1234567890123456"; });
+    BadLogin([](xp_sign_in_request& t) { t.account = "a\xc0\xaf"; });
+    BadLogin([](xp_sign_in_request& t) { t.device_label = "123456789012345678901234567890123"; });
+    BadLogin([](xp_sign_in_request& t) { t.method = XP_SIGN_IN_OWNER_FILE; });
+
+    xp_channel_info tInfo = {};
+    SAME(xp_get_channel(0, &tInfo), XP_E_ARGUMENT);
+    tInfo.struct_size = sizeof(tInfo);
+    SAME(xp_get_channel(3, &tInfo), XP_E_ARGUMENT);
+    SAME(xp_get_channel(0, nullptr), XP_E_ARGUMENT);
+    SAME(xp_open_channel(XP_CHANNEL_BNET), XP_E_ARGUMENT);
+    SAME(xp_open_channel(-1), XP_E_ARGUMENT);
+    SAME(xp_close_channel(3), XP_E_ARGUMENT);
+    SAME(xp_notify(0), XP_E_ARGUMENT);
+    SAME(xp_notify(XP_EVENT_BACKGROUND), XP_OK);
+    uint32_t nSize = 1;
+    uint8_t a[8];
+    SAME(xp_recv(0, nullptr, 8, &nSize, 0), XP_E_ARGUMENT);
+    SAME(xp_recv(0, a, 8, nullptr, 0), XP_E_ARGUMENT);
+    SAME(xp_recv(0, a, 8, &nSize, 0), XP_E_STATE);
+    SAME(nSize, 0);
+    SAME(xp_has_player_pages(), 0);
+}
+
+void Logins() {
+    Fresh("delay=1");
+    SAME(xp_sign_out(), XP_OK);
+    xp_login_info t = {};
+    SAME(xp_saved_login(&t), XP_E_ARGUMENT);
+    t.struct_size = sizeof(t);
+    SAME(xp_saved_login(&t), XP_E_EMPTY);
+    SAME(xp_signed_in(&t), XP_E_STATE);
+    xp_sign_in_request tSaved = {};
+    tSaved.struct_size = sizeof(tSaved);
+    tSaved.method = XP_SIGN_IN_SAVED;
+    SAME(xp_sign_in(&tSaved), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_NO_SAVED_LOGIN);
+
+    // An invited player; the login outlives the client.
+    SAME(SignIn(), XP_OK);
+    SAME(SignIn(), XP_E_STATE);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    SAME(SignIn(), XP_E_STATE);
+    SAME(xp_signed_in(&t), XP_OK);
+    CHECK(t.principal == XP_PRINCIPAL_INVITED && t.method == XP_SIGN_IN_INVITE && !strcmp(t.account, "Tester"));
+    Fresh("delay=1");
+    SAME(xp_saved_login(&t), XP_OK);
+    CHECK(t.principal == XP_PRINCIPAL_INVITED && !strcmp(t.account, "Tester"));
+    SAME(xp_sign_in(&tSaved), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    SAME(xp_sign_out(), XP_OK);
+    SAME(Info(XP_CHANNEL_BNET).state, XP_STATE_CLOSED);
+    SAME(xp_saved_login(&t), XP_E_EMPTY);
+
+    // The owner's file saves nothing.
+    const uint8_t aFile[4] = {1, 2, 3, 4};
+    xp_sign_in_request tOwner = {};
+    tOwner.struct_size = sizeof(tOwner);
+    tOwner.method = XP_SIGN_IN_OWNER_FILE;
+    tOwner.account = "Boss";
+    tOwner.password = "made up";
+    tOwner.owner_file = aFile;
+    tOwner.owner_file_size = sizeof(aFile);
+    SAME(xp_sign_in(&tOwner), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    SAME(xp_signed_in(&t), XP_OK);
+    CHECK(t.principal == XP_PRINCIPAL_OWNER && !strcmp(t.account, "Boss"));
+    SAME(xp_saved_login(&t), XP_E_EMPTY);
+
+    Fresh("delay=1 storage=0");
+    SAME(SignIn(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_STORAGE);
+    Fresh("delay=1 saved=owner");
+    SAME(xp_saved_login(&t), XP_OK);
+    SAME(t.principal, XP_PRINCIPAL_OWNER);
+}
+
+// Each reason of the header on each channel, by script, and by code from the menu.
+void Reasons() {
+    struct { const char* sz; int32_t n; } aAll[] = {
+#define R(name) {#name, XP_REASON_##name},
+        R(INTERNAL) R(PROTOCOL) R(CLOSED) R(LOST) R(NO_NETWORK) R(NO_ADDRESS) R(NO_ANSWER) R(CERTIFICATE) R(CLASSIC_OFF)
+        R(CLIENT_TOO_OLD) R(UNAVAILABLE) R(BAD_CODE) R(BAD_PROOF) R(UNKNOWN_DEVICE) R(NAME_TAKEN) R(INVALID_NAME) R(RATE_LIMITED)
+        R(BANNED) R(OWNER_PROOF_STALE) R(ACCOUNT_IN_USE) R(NOT_ALLOWED) R(TOO_MANY_DEVICES) R(BAD_PASSWORD) R(OWNER_FILE_BROKEN)
+        R(OWNER_REFUSED) R(NO_SAVED_LOGIN) R(STORAGE) R(OWNER_FILE_OLD) R(OTHER_OWNER) R(NO_ENDPOINT) R(TICKET) R(WARLOCK) R(AREA)
+        R(MODS) R(SEAT_PROOF) R(GAME_FULL) R(GAME_OVER) R(REVOKED) R(NEEDS_EXPANSION) R(NOT_TRANSLATABLE) R(TOO_SLOW) R(PAGE)
+#undef R
+    };
+    for (auto& t : aAll) {
+        Fresh(("delay=0 sign_in=" + std::string(t.sz) + ":7").c_str());
+        SAME(SignIn(), XP_OK);
+        xp_channel_info tInfo = Settle(XP_CHANNEL_BNET);
+        CHECK(tInfo.state == XP_STATE_ENDED && tInfo.detail == 7);
+        SAME(tInfo.reason, t.n);
+        SAME(xp_stub_script("delay=0"), XP_OK);
+        SAME(SignIn(t.sz), XP_OK);
+        SAME(Settle(XP_CHANNEL_BNET).reason, t.n);
+    }
+    Fresh("delay=0 realm=UNAVAILABLE");
+    SAME(SignIn(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    SAME(xp_open_channel(XP_CHANNEL_REALM), XP_OK);
+    SAME(Settle(XP_CHANNEL_REALM).reason, XP_REASON_UNAVAILABLE);
+    SAME(xp_stub_script("delay=0 game=AREA:137"), XP_OK);
+    SAME(xp_open_channel(XP_CHANNEL_REALM), XP_OK);
+    SAME(Settle(XP_CHANNEL_REALM).state, XP_STATE_OPEN);
+    Join();
+    SAME(xp_open_channel(XP_CHANNEL_GAME), XP_OK);
+    SAME(Settle(XP_CHANNEL_GAME).reason, XP_REASON_AREA);
+    SAME(Info(XP_CHANNEL_GAME).detail, 137);
+    SAME(Info(XP_CHANNEL_REALM).state, XP_STATE_OPEN);
+    // A join is good once.
+    SAME(xp_open_channel(XP_CHANNEL_GAME), XP_OK);
+    SAME(Settle(XP_CHANNEL_GAME).reason, XP_REASON_NO_ENDPOINT);
+
+    Fresh("limit=60 hang=bnet");
+    auto t0 = Clock::now();
+    SAME(SignIn(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_NO_ANSWER);
+    CHECK(Ms(t0) >= 60);
+}
+
+void Chat() {
+    Fresh("delay=1");
+    ToRealm();
+    SAME(Info(XP_CHANNEL_BNET).opened, Info(XP_CHANNEL_BNET).opened);
+    SAME(Send(XP_CHANNEL_BNET, {0xff, 0x40, 4, 0}), XP_OK);
+    Bytes a = Recv(XP_CHANNEL_BNET);
+    CHECK(a.size() > 4 && a[0] == 0xff && a[1] == 0x40 && (a[2] | a[3] << 8) == (int)a.size());
+    SAME(Send(XP_CHANNEL_BNET, {0xff, 0x40, 5, 0}), XP_E_ARGUMENT);
+    SAME(Send(XP_CHANNEL_BNET, {0xfe, 0x40, 4, 0}), XP_E_ARGUMENT);
+    SAME(Send(XP_CHANNEL_BNET, {}), XP_E_ARGUMENT);
+    for (uint8_t c : {0x02, 0x1a, 0x25, 0x29, 0x2a, 0x31, 0x3a, 0x3d, 0x50, 0x5b, 0xe6, 0xe7, 0xe8})
+        SAME(Send(XP_CHANNEL_BNET, {0xff, c, 4, 0}), XP_E_REFUSED);
+    SAME(Info(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+
+    // A frame that doesn't fit stays.
+    SAME(Send(XP_CHANNEL_BNET, {0xff, 0x40, 4, 0}), XP_OK);
+    uint8_t aSmall[4];
+    uint32_t nSize = 0;
+    SAME(xp_recv(XP_CHANNEL_BNET, aSmall, 4, &nSize, 1000), XP_E_SPACE);
+    SAME(nSize, a.size());
+    CHECK(Recv(XP_CHANNEL_BNET) == a);
+    Recv(XP_CHANNEL_BNET, XP_E_EMPTY, 0);
+
+    // The end of the chat server ends the realm's channel.
+    SAME(xp_close_channel(XP_CHANNEL_BNET), XP_OK);
+    SAME(Info(XP_CHANNEL_REALM).state, XP_STATE_CLOSED);
+    SAME(xp_open_channel(XP_CHANNEL_REALM), XP_E_STATE);
+}
+
+void Heroes() {
+    Fresh("delay=1");
+    ToRealm();
+    SAME(Realm(Bytes(65, 0x01), 1), 0);
+    SAME(Send(XP_CHANNEL_REALM, {0x19, 8, 0, 0, 0}), XP_OK);
+    Bytes a = Recv(XP_CHANNEL_REALM);
+    SAME(a[0], 0x19);
+    SAME(U32(a, 3), 4);
+    // Four heroes, one of them a Warlock; looks hold no zero byte before their end.
+    size_t i = 9;
+    int nWarlocks = 0;
+    for (int n = 0; n < 4; ++n) {
+        i += 4;
+        while (i < a.size() && a[i]) ++i;
+        size_t nLooks = ++i;
+        while (i < a.size() && a[i]) ++i;
+        SAME(i - nLooks, 33);
+        if (nLooks + 13 < a.size() && a[nLooks + 13] == 8) ++nWarlocks;
+        ++i;
+    }
+    SAME(i, a.size());
+    SAME(nWarlocks, 1);
+    SAME(Realm(Text({0x07}, "Hexer"), 1), 0x7a);
+    SAME(Realm(Text({0x07}, "Nobody"), 1), 0x46);
+    SAME(Realm(Text({0x02, 1, 0, 0, 0, 0x20, 0}, "Fresh-one"), 1), 0);
+    SAME(Realm(Text({0x02, 1, 0, 0, 0, 0x20, 0}, "fresh-ONE"), 1), 0x14);
+    SAME(Realm(Text({0x02, 7, 0, 0, 0, 0x20, 0}, "Lock"), 1), 0x15);
+    SAME(Realm(Text({0x02, 1, 0, 0, 0, 0x20, 0}, "x1"), 1), 0x15);
+    SAME(Realm(Text({0x0a, 9, 0}, "Fresh-one"), 3), 0);
+    SAME(Realm(Text({0x0a, 9, 0}, "Fresh-one"), 3), 0x49);
+
+    // Games.
+    Bytes tCreate = Text(Text(Text({0x03, 2, 0, 0, 0, 0, 0, 1, 0xff, 8}, "mine"), "pw"), "");
+    SAME(Realm(tCreate, 7), 0);
+    SAME(Realm(tCreate, 7), 0x1f);
+    SAME(Realm(Text(Text({0x04, 3, 0}, "mine"), "pw"), 15), 0x7a);  // no hero yet
+    SAME(Realm(Text({0x07}, "stubby"), 1), 0);
+    SAME(Realm(Text(Text({0x04, 3, 0}, "mine"), "no"), 15), 0x29);
+    SAME(Realm(Text(Text({0x04, 3, 0}, "other"), ""), 15), 0x2a);
+    SAME(Send(XP_CHANNEL_REALM, Text(Text({0x04, 3, 0}, "mine"), "pw")), XP_OK);
+    a = Recv(XP_CHANNEL_REALM);
+    CHECK(a.size() == 19 && a[7] == 198 && a[8] == 18 && a[9] == 0 && a[10] == 1 && !U32(a, 15));
+    SAME(Send(XP_CHANNEL_REALM, Text({0x05, 1, 0, 0, 0, 0, 0}, "")), XP_OK);
+    for (int n = 0; n < 3; ++n) CHECK(Recv(XP_CHANNEL_REALM).size() > 12);
+    SAME(U32(Recv(XP_CHANNEL_REALM), 8), 0xfffffffe);
+    SAME(xp_stub_script("delay=1 mcp04=0x2b"), XP_OK);
+    SAME(Realm(Text(Text({0x04, 3, 0}, "mine"), "pw"), 15), 0x2b);
+    SAME(Send(XP_CHANNEL_REALM, {0xe4}), XP_E_REFUSED);
+    SAME(Send(XP_CHANNEL_REALM, Bytes(1025, 1)), XP_E_ARGUMENT);
+}
+
+void Game() {
+    Fresh("delay=1 seconds=1");
+    ToGame();
+    SAME(xp_has_player_pages(), 1);
+    Bytes a = Recv(XP_CHANNEL_GAME);
+    CHECK(a == (Bytes{0xaf, 0x00}));
+    for (uint8_t c : {0x00, 0x2b, 0x67, 0x6c, 0x70, 0x71, 0xff}) SAME(Send(XP_CHANNEL_GAME, Bytes(46, c)), XP_E_REFUSED);
+    SAME(Send(XP_CHANNEL_GAME, {0x01, 1, 1, 1}), XP_E_ARGUMENT);
+    Bytes tMove = {0xec, XP_PAGES_CHANNEL, 0, 13, 0, 2, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0};
+    Bytes tOther = tMove, tHello = tMove, tShort = tMove;
+    tOther[1] = 1;
+    tHello[5] = 1;
+    tShort[3] = 12;
+    SAME(Send(XP_CHANNEL_GAME, tOther), XP_E_REFUSED);
+    SAME(Send(XP_CHANNEL_GAME, tHello), XP_E_REFUSED);
+    SAME(Send(XP_CHANNEL_GAME, tShort), XP_E_ARGUMENT);
+    SAME(Send(XP_CHANNEL_GAME, tMove), XP_OK);
+    // The world goes on alone; every frame before the end is handed out.
+    SAME(Ended(XP_CHANNEL_GAME).reason, XP_REASON_GAME_OVER);
+    SAME(Send(XP_CHANNEL_GAME, {0x6d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}), XP_E_ENDED);
+    SAME(xp_has_player_pages(), 0);
+    for (uint32_t n = Info(XP_CHANNEL_GAME).waiting; n; --n) CHECK(Recv(XP_CHANNEL_GAME).size() <= XP_MAX_GAME_FRAME);
+    Recv(XP_CHANNEL_GAME, XP_E_ENDED, 0);
+    SAME(Info(XP_CHANNEL_REALM).state, XP_STATE_OPEN);
+
+    Fresh("delay=1 pages=0");
+    ToGame();
+    SAME(xp_has_player_pages(), 0);
+    Fresh("delay=1 pages=refused");
+    ToGame();
+    SAME(xp_has_player_pages(), 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(520));
+    SAME(xp_has_player_pages(), 0);
+    SAME(Info(XP_CHANNEL_GAME).state, XP_STATE_OPEN);
+
+    // The game goes on without the chat server.
+    Fresh("delay=1 drop_bnet=60:LOST");
+    ToGame();
+    SAME(Ended(XP_CHANNEL_BNET).reason, XP_REASON_LOST);
+    SAME(Info(XP_CHANNEL_REALM).reason, XP_REASON_LOST);
+    SAME(Info(XP_CHANNEL_GAME).state, XP_STATE_OPEN);
+    SAME(xp_close_channel(XP_CHANNEL_GAME), XP_OK);
+    Recv(XP_CHANNEL_GAME, XP_E_STATE, 0);
+}
+
+void Queues() {
+    Fresh("delay=1 stall=1");
+    SAME(SignIn(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    Bytes a(8192, 0);
+    a[0] = 0xff, a[1] = 0x0e, a[3] = 0x20;
+    for (int i = 0; i < 32; ++i) SAME(Send(XP_CHANNEL_BNET, a), XP_OK);
+    SAME(Send(XP_CHANNEL_BNET, a), XP_E_FULL);
+    for (int i = 0; i < 512; ++i) SAME(xp_stub_receive(XP_CHANNEL_BNET, a.data(), 8192), XP_OK);
+    SAME(Info(XP_CHANNEL_BNET).waiting, 512);
+    SAME(xp_stub_receive(XP_CHANNEL_BNET, a.data(), 8192), XP_OK);
+    SAME(Info(XP_CHANNEL_BNET).reason, XP_REASON_TOO_SLOW);
+    SAME(Recv(XP_CHANNEL_BNET).size(), 8192);
+}
+
+void Faults() {
+    Fresh("delay=1");
+    ToGame();
+    SAME(xp_stub_script("delay=1 fault=1"), XP_OK);
+    uint32_t nSize;
+    uint8_t a[512];
+    SAME(xp_recv(XP_CHANNEL_GAME, a, sizeof(a), &nSize, 0), XP_E_INTERNAL);
+    for (int n = 0; n < XP_CHANNEL_COUNT; ++n) SAME(Info(n).reason, XP_REASON_INTERNAL);
+    Fresh("delay=1");
+    ToGame();
+}
+
+void Threads() {
+    Fresh("delay=1");
+    ToRealm();
+    // Waits in xp_recv on REALM, tells the result and how long.
+    struct Waiter {
+        std::atomic<int32_t> nResult{99};
+        std::atomic<int64_t> nMs{0};
+        std::thread t;
+        Waiter() : t([this] {
+            auto t0 = Clock::now();
+            uint8_t a[XP_MAX_REALM_FRAME];
+            uint32_t n;
+            int32_t nGot = xp_recv(XP_CHANNEL_REALM, a, sizeof(a), &n, 60000);
+            nMs = Ms(t0);
+            nResult = nGot;
+        }) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+        void Want(int32_t n, int64_t nLeast, int64_t nMost) {
+            t.join();
+            SAME(nResult, n);
+            CHECK(nMs >= nLeast && nMs <= nMost);
+        }
+    };
+    {
+        Waiter t;
+        Recv(XP_CHANNEL_REALM, XP_E_BUSY, 0);
+        t.Want(XP_E_EMPTY, 990, 1500);  // never longer than a second
+    }
+    { Waiter t; SAME(Send(XP_CHANNEL_REALM, {0x12}), XP_OK); t.Want(XP_OK, 0, 500); }
+    { Waiter t; SAME(xp_close_channel(XP_CHANNEL_REALM), XP_OK); t.Want(XP_E_STATE, 0, 500); }
+    SAME(xp_open_channel(XP_CHANNEL_REALM), XP_OK);
+    SAME(Settle(XP_CHANNEL_REALM).state, XP_STATE_OPEN);
+    { Waiter t; SAME(xp_sign_out(), XP_OK); t.Want(XP_E_STATE, 0, 500); }
+    ToRealm();
+    { Waiter t; auto t0 = Clock::now(); SAME(xp_close(), XP_OK); CHECK(Ms(t0) < 3000); t.Want(XP_E_STATE, 0, 500); }
+    SAME(xp_close(), XP_OK);
+
+    // Everything at once: nothing hangs, and results are only those of the header.
+    std::atomic<bool> bStop{false};
+    std::atomic<int> nOdd{0};
+    std::vector<std::thread> aThreads;
+    for (int i = 0; i < 6; ++i) {
+        aThreads.emplace_back([&, i] {
+            xp_config tConfig = Config();
+            uint8_t a[XP_MAX_BNET_FRAME];
+            char sz[256];
+            uint32_t n;
+            xp_channel_info tInfo = {};
+            tInfo.struct_size = sizeof(tInfo);
+            for (int k = i; !bStop; ++k) {
+                int32_t r = 0;
+                switch (k % 11) {
+                case 0: r = xp_open(&tConfig); break;
+                case 1: case 2: r = SignIn(); break;
+                case 3: r = xp_open_channel(XP_CHANNEL_REALM); break;
+                case 4: r = xp_recv(k % 3, a, sizeof(a), &n, k % 5); break;
+                case 5: a[0] = 0x12; r = xp_send(XP_CHANNEL_REALM, a, 1); break;
+                case 6: r = xp_get_channel(k % 3, &tInfo); break;
+                case 7: r = xp_next_log(sz, sizeof(sz), &n); break;
+                case 8: r = xp_open_channel(XP_CHANNEL_GAME); break;
+                case 9: r = k % 5 ? xp_close_channel(k % 3) : 0; break;
+                case 10: r = k % 7 ? 0 : k % 2 ? xp_close() : xp_sign_out(); break;
+                }
+                if (r > 0 || r < XP_E_ABI || r == XP_E_INTERNAL || r == XP_E_ARGUMENT) ++nOdd;
+            }
+        });
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    bStop = true;
+    for (auto& t : aThreads) t.join();
+    SAME(nOdd, 0);
+    SAME(xp_close(), XP_OK);
+}
+
+void Logs() {
+    xp_close();
+    char sz[256];
+    uint32_t n;
+    while (xp_next_log(sz, sizeof(sz), &n) == XP_OK) {}
+    Fresh("delay=1");
+    SAME(SignIn("SECRET-CODE-1234"), XP_OK);
+    Settle(XP_CHANNEL_BNET);
+    xp_close();
+    SAME(xp_next_log(sz, 4, &n), XP_E_SPACE);
+    CHECK(n > 4);
+    const uint32_t nFirst = n;
+    SAME(xp_next_log(sz, nFirst, &n), XP_E_SPACE);
+    SAME(xp_next_log(sz, nFirst + 1, &n), XP_OK);
+    int nLines = 1;
+    while (xp_next_log(sz, sizeof(sz), &n) == XP_OK) {
+        ++nLines;
+        CHECK(strlen(sz) == n && !strstr(sz, "SECRET"));
+    }
+    CHECK(nLines >= 3);
+    SAME(xp_next_log(sz, sizeof(sz), &n), XP_E_EMPTY);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    struct { const char* sz; void (*fn)(); } aTests[] = {
+        {"arguments", Arguments}, {"logins", Logins}, {"reasons", Reasons}, {"chat", Chat}, {"heroes", Heroes},
+        {"game", Game}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
+    };
+    std::filesystem::path tFolder = std::filesystem::temp_directory_path() /
+        ("xplay-stub-test-" + std::to_string(Clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(tFolder);
+    g_sFolder = tFolder.u8string();
+    for (auto& t : aTests) {
+        if (argc > 1 && strcmp(argv[1], t.sz)) continue;
+        const int nBefore = g_nFailed;
+        t.fn();
+        printf("%s %s\n", g_nFailed == nBefore ? "ok    " : "FAILED", t.sz);
+    }
+    xp_close();
+    std::filesystem::remove_all(tFolder);
+    printf("%d checks, %d failed\n", g_nChecks, g_nFailed);
+    return g_nFailed || !g_nChecks;
+}
