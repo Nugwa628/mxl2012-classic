@@ -471,7 +471,7 @@ fn every_monster_and_superunique_translates_by_name() {
             unique: None,
             stored_owner: None,
             stats: Vec::new(),
-            padding_bits: 0,
+            padding_bits: 1,
             stop: AssignStop::Complete,
         };
         let encoded = encode_assign_bits(MonsterClassId(m as u16), &bits, Some(&native_assign))
@@ -533,7 +533,7 @@ fn every_monster_and_superunique_translates_by_name() {
             }),
             stored_owner: None,
             stats: Vec::new(),
-            padding_bits: 0,
+            padding_bits: 1,
             stop: AssignStop::Complete,
         };
         let encoded = encode_assign_bits(MonsterClassId(0), &bits, Some(&native_assign)).expect("encode superunique");
