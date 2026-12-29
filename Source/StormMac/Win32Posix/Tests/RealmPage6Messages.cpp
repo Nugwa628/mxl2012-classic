@@ -279,12 +279,13 @@ void SizeCases(Where eWhere) {
         D2Common::ITEMS::Items::sgptDataTable->nTxtCharStatsSize = 7;
         const std::string s0(1, 0);
         Rules("no guild", Joined("Hero", s0 + s0), "");
-        Rules("the longest", Joined(std::string(15, 'H'), "ABCD" + s0 + std::string(27, 'g') + s0), "");
+        Rules("the longest", Joined(std::string(15, 'H'), "ABC" + s0 + std::string(27, 'g') + s0), "");
         Rules("a hero's name without end", Joined(std::string(16, 'H'), s0 + s0), "scmd.size");
         Rules("nothing behind the head", Joined("Hero", ""), "scmd.size");
         Rules("one text alone", Joined("Hero", s0), "scmd.size");
         Rules("a tag without end", Joined("Hero", "ABC"), "scmd.size");
         Rules("a guild without end", Joined("Hero", "ABC" + s0 + "guild"), "scmd.size");
+        Rules("a tag of four, whose end has no room", Joined("Hero", "ABCD" + s0 + s0), "scmd.size");
         Rules("a tag of five", Joined("Hero", "ABCDE" + s0 + s0), "scmd.size");
         Rules("a guild of 28", Joined("Hero", s0 + std::string(28, 'g') + s0), "scmd.size");
     });

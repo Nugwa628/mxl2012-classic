@@ -75,7 +75,7 @@ constexpr int kHireling = 7;               // the kind of a pet
 constexpr int kMostListed = 4096;          // pets, bodies and players: no list of the client's has an end of its own
 
 constexpr int kMostItemBytes = 252;       // SCmdItemEx copies no more
-constexpr int kNameBytes = 16, kGuildTagBytes = 4, kGuildNameBytes = 27;  // D2RosterStrc, the last two without their end
+constexpr int kNameBytes = 16, kGuildTagBytes = 3, kGuildNameBytes = 27;  // D2RosterStrc, the last two without their end
 
 constexpr uint16_t kPagesWelcome = 101, kPagesMoveDone = 102, kPagesLayout = 103;
 
