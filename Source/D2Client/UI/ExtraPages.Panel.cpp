@@ -1143,21 +1143,17 @@ void Hover(int nX, int nY) {
 }
 
 // On the left side, down to the control bar, as beside the game's own left panels: with both sides covered no click there may reach the unseen world.
-// The row of small buttons stays the game's. With an item in the hand it does nothing, and the world would get the click and the item.
-static bool IsOnOurSide(int nX, int nY) {
+// The small buttons stay the game's, for the left button and an empty hand: they leave alone what else comes to them, and the world would get it.
+static bool IsOnOurSide(int nX, int nY, bool bRight = false) {
     if (nX < 0 || nX >= ui::ScreenSizeX / 2 || nY < 0 || nY >= Inv::ScreenSizeY - 0x2f) {
         return false;
     }
-    if (HandItem()) {
+    if (bRight || HandItem()) {
         return true;
     }
     Pad::SnapItem aButtons[8];
     const int nButtons = MiniPanel::PadListMiniPanel(aButtons, 8);
-    if (nButtons <= 0) {
-        return true;
-    }
-    const Pad::PadRect& rcFirst = aButtons[0].rc;
-    return nX < rcFirst.nLeft || nX >= aButtons[nButtons - 1].rc.nRight || nY < rcFirst.nTop || nY >= rcFirst.nBottom;
+    return std::none_of(aButtons, aButtons + nButtons, [&](const Pad::SnapItem& t) { return IsInPadRect(t.rc, nX, nY); });
 }
 
 bool IsDraggingScroll() { return s_bDraggingScroll; }
@@ -1313,7 +1309,7 @@ bool Click(int nX, int nY, Pad::PointerButton eButton, bool bDown) {
         return false;
     }
     const ViewLayout tLayout = CurrentLayout();
-    const bool bOnSide = bShown && IsOnOurSide(nX, nY);
+    const bool bOnSide = bShown && IsOnOurSide(nX, nY, eButton == Pad::kPointerRight);
     const bool bInBtn = bBtnShown && tLayout.rcInvButton.Contains(nX, nY);
 
     if (eButton == Pad::kPointerRight) {

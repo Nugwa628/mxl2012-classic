@@ -51,6 +51,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
     _realm_page6_test(d2_realm_page6_bonuses_test RealmPage6Bonuses
         -Wl,--wrap=xp_has_player_pages
         -Wl,--wrap=_ZN8D2Client2UI9SkillDesc17BuildStatBuffDescEP10D2UnitStrcPtiijjji
+        -Wl,--wrap=_ZN8D2Common11Environment28DrlgEnvGetPeriodOfDayFromActEP13D2DrlgActStrcPi
         -Wl,--wrap=_ZN3Fog6Memory17AllocServerMemoryEP17D2PoolManagerStrcmPcii
         -Wl,--wrap=_ZN3Fog6Memory19ReAllocServerMemoryEP17D2PoolManagerStrcPvmPcii
         -Wl,--wrap=_ZN3Fog6Memory16FreeServerMemoryEP17D2PoolManagerStrcPvPcii

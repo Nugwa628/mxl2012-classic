@@ -602,7 +602,7 @@ static void sRecalcAllEquippedItemsEBX(D2UnitStrc * pUnit) {
     int nRounds = 11;
     sSettleCharms(pUnit);
 SettleAgain:
-    bool bCharmWent = false;  // with a worn item: one looked at before it may have needed that charm
+    bool bCharmWent = false;  // or came, with a worn item: one looked at before it may have needed what the charm gave, or takes now
 #endif
     for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pInventory); pNode; pNode = D2Common::INVENTORY::Inventory::GetNextItem(pNode)) {
 #if D2_BACKEND_POSIX
@@ -667,7 +667,7 @@ SettleAgain:
         bMore = TRUE;
         bChanged = TRUE;
 #if D2_BACKEND_POSIX
-        sSettleCharms(pUnit);
+        bCharmWent |= sSettleCharms(pUnit);
 #endif
       }
     } while (bMore && nTries--);

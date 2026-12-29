@@ -369,6 +369,7 @@ void Reset() {
     s_tPace = {};
     s_tHop = {};
     s_nHopItem = s_nHopUnder = -1;
+    ForgetBonuses();
     if (s_pfnTestServer) {
         s_pfnTestServer = nullptr;
         CharmPage::SetOn(false);

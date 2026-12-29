@@ -252,6 +252,8 @@ int RunCases() {
             Check(!Pages::Contains(128, 421), "the panel has the button's place");
             Check(!Pages::Click(128, 421, Win32Posix::Pad::kPointerLeft, true), "the button's click is gone");
             Check(Pages::Contains(128, 400) && Pages::Contains(60, 421), "beside the row the panel ends");
+            Check(Pages::Click(128, 421, Win32Posix::Pad::kPointerRight, true), "a right click on a button goes on to the world");
+            Check(Pages::Click(138, 421, Win32Posix::Pad::kPointerLeft, true), "a click between two buttons goes on to the world");
             g_bButtonRow = false;
             Check(Pages::Contains(128, 421), "a hidden row takes the panel's place");
         }

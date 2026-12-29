@@ -308,6 +308,20 @@ int ItemCasesOfThePage() {
         Check(!IsOnPlayer(201) && !IsOnPlayer(100), "the second one or the charm stays");
         Check(!IsOnPlayer(200), "the first one stays without its strength");
     });
+    Realm("a charm that comes with one worn item and takes strength away takes the one before it along", [] {
+        Need(kTall, 60);
+        Charm(100, kTall, 0, 0);
+        StatsEx::SetStatValue(StatsEx::GetStatList(Unit(100), STATE_none, 0x40), UNITSTAT_strength, -20, 0);
+        Wear(200, 0, BODYLOC_HEAD, kWide);
+        ItemTbls::ItemsGetSize()->pItems[kWide].wType = ItemTbls::ItemsGetSize()->pItems[kArmour].wType;
+        Need(kWide, 48);
+        Wear(201, 15);
+        Check(!IsOnPlayer(100), "the charm counts too soon");
+        Recalc();
+        Check(IsOnPlayer(201) && IsOnPlayer(100), "the second one or the charm doesn't count");
+        Check(StatsEx::StatsGetCurrentStat(g_pPlayer, UNITSTAT_strength, 0) == 45, "another strength");
+        Check(!IsOnPlayer(200), "the first one stays without its strength");
+    });
     Realm("sets help a charm, skills don't, and formulas take only what counts", [] {
         const auto Bonus = [](eD2UnitType eOwner, int nStat, int nValue) {
             auto* p = (D2StatListExStrc*)StatsEx::AllocStatList(nullptr, 0, 0, eOwner, 1);

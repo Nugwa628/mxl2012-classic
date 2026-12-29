@@ -2314,7 +2314,7 @@ Result StepPageCounts(Run& r) {
         if (UnitGetMode(p) != eD2ItemAnimMode_ns::Container || (int)D2Common::ITEMS::Items::GetContainingInventoryPage(p) != CharmPage::kPage) {
             continue;
         }
-        const bool bInside = PlaceOf(p).nX < CharmPage::kCharmColumns && PlaceOf(p).nY < CharmPage::kCharmRows, bCounts = Pages::IsCounting(p);
+        const bool bInside = D2Common::ITEMS::Items::ITEMSIsA(p, ITEMTYPE_Charm) && CharmPage::Counts(p), bCounts = Pages::IsCounting(p);
         if (bCounts && !bInside) {
             Log("one outside the gold part counts");
             return kFailed;

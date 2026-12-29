@@ -6,6 +6,7 @@
 
 #include <malloc.h>
 
+#include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/Unit/Item.h"
 
@@ -13,7 +14,13 @@ namespace {
 std::map<int, std::u16string> g_aTexts;
 int g_nDescribed;  // how often the tooltip's code was asked
 long g_nPieces;
+int g_nTimeOfDay;
 }  // namespace
+
+extern "C" int32_t __wrap__ZN8D2Common11Environment28DrlgEnvGetPeriodOfDayFromActEP13D2DrlgActStrcPi(D2DrlgActStrc*, int32_t* pn) {
+    *pn = 0;
+    return g_nTimeOfDay;
+}
 
 extern "C" uint16_t* __wrap__ZN6D2Lang8StrTable8strtable15GetLocaleStringEt(uint16_t n) { return (uint16_t*)g_aTexts[n].c_str(); }
 extern "C" int32_t __wrap_xp_has_player_pages() { return 1; }
@@ -98,21 +105,25 @@ void MakeTexts() {
     for (size_t i = 0; i < a.size(); i++) {
         t.pItemStatCostDescPriority[i] = a[i].second;
     }
-    t.pTxtUniqueItems[3].wNameStr = (uint16_t)NewText(u"\u00ffc4Laz\u00ffc;arus Notebook ");
+    t.pTxtUniqueItems[3].wNameStr = (uint16_t)NewText(u" \u00ffc4Laz\u00ffc;arus Notebook ");
     for (const int nClass : {kSmall, kTall, kWide}) {
         ItemTbls::ItemsGetSize()->pItems[nClass].wNameStr = (short)NewText(nClass == kSmall ? u"Small Charm" : nClass == kTall ? u"Tall Charm" : u"Wide Charm");
         ItemTbls::ItemsGetSize()->pItems[nClass].bNoDurability = 1;
     }
 }
 
+void Welcome() {
+    std::vector<uint8_t> a = {0xec, 6, 0, 22, 0, 101, 0, 1, 0, 0, 1, '1', '.', '0', '.', '0'};
+    a.resize(27);
+    Give(a);
+    Give({0xec, 6, 0, 14, 0, 103, 0, 0, 1, 1, 6, 16, 16, 0, 1, 0, 0, 10, 6});
+    Check(Pages::IsReady(), "the page is not ready");
+}
+
 void Page(const char* szName, const std::function<void()>& fn) {
     Realm(szName, [&] {
         MakeTexts();
-        std::vector<uint8_t> a = {0xec, 6, 0, 22, 0, 101, 0, 1, 0, 0, 1, '1', '.', '0', '.', '0'};
-        a.resize(27);
-        Give(a);
-        Give({0xec, 6, 0, 14, 0, 103, 0, 0, 1, 1, 6, 16, 16, 0, 1, 0, 0, 10, 6});
-        Check(Pages::IsReady(), "the page is not ready");
+        Welcome();
         fn();
     });
 }
@@ -251,6 +262,29 @@ int CasesOfTheBonuses() {
         Lift(100, ITEMFLAG_REMOVED);
         Is(false, {"M:No active charms"}, "all gone");
         Asked("still none", 0, 0);
+    });
+    Page("made anew in another game, though its items have the same numbers, and with the time of day where a bonus goes with it", [] {
+        Charm(100, 0, 0, {{UNITSTAT_strength, 5, 0}});
+        const auto Asked = [](const char* sz, int nWant) {
+            const int nWas = g_nDescribed;
+            Shown(true);
+            Check(g_nDescribed - nWas == nWant, std::string(sz) + ": asked " + std::to_string(g_nDescribed - nWas));
+        };
+        Asked("at first", 1);
+        Asked("nothing new", 0);
+        Pages::Reset();
+        Welcome();
+        Asked("another game", 1);
+        D2Client::GAME::Game::sgpDrlgAct = (D2DrlgActStrc*)&g_nTimeOfDay;  // only looked at by the function below
+        g_nTimeOfDay = 1;
+        Asked("no bonus goes with the time", 0);
+        Row(kPerLevel).descfunc = 17;
+        Charm(101, 1, 0, {{kPerLevel, 8, 0}});
+        Asked("a bonus that does", 2);
+        Asked("the same time", 0);
+        g_nTimeOfDay = 2;
+        Asked("another time", 2);
+        D2Client::GAME::Game::sgpDrlgAct = nullptr;
     });
     Page("no line is too long, and there may be any number of stats", [] {
         const std::u16string sLong(110, u'x');

@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/SkillDesc.h"
 #include "Source/D2Client/Unit/Player.h"
@@ -20,6 +21,7 @@
 #include "Source/D2Common/D2UnitDataItemStrc.h"
 #include "Source/D2Common/D2UnitStrc.h"
 #include "Source/D2Common/DataTbls/ItemStats.h"
+#include "Source/D2Common/Environment.h"
 #include "Source/D2Common/Inventory/CharmPage.h"
 #include "Source/D2Common/Inventory/Inventory.h"
 #include "Source/D2Common/Items/Items.h"
@@ -80,13 +82,28 @@ void EachStat(D2UnitStrc* pItem, Fn fn) {
     }
 }
 
+// A bonus that goes with the time of day has one of these two kinds of line.
+bool IsByTime(const D2StatStrc& tStat) {
+    const D2ItemStatCostTxt* p = D2Common::DATATBLS::ItemStats::ItemStatCostGetLine(static_cast<eD2UnitStat>(tStat.uKey.nPackedStatId >> 16 & 0xffff));
+    return p && (p->descfunc == 17 || p->descfunc == 18);
+}
+
 void WriteDown(const std::vector<Charm>& aCharms, std::vector<int>* pa) {
+    bool bByTime = false;
     for (const Charm& t : aCharms) {
         const size_t nHead = pa->size();
         pa->insert(pa->end(), {0, static_cast<int>(UnitGetId(t.pItem)), static_cast<int>(UnitGetClass(t.pItem)), static_cast<int>(Items::GetItemQuality(t.pItem)),
                                Items::GetItemDataFileIndex(t.pItem), t.nX, t.nY, t.bCounts, t.bIdentified});
-        EachStat(t.pItem, [&](const D2StatStrc& tStat) { pa->insert(pa->end(), {tStat.uKey.nPackedStatId, tStat.nStatValue}); });
+        EachStat(t.pItem, [&](const D2StatStrc& tStat) {
+            pa->insert(pa->end(), {tStat.uKey.nPackedStatId, tStat.nStatValue});
+            bByTime |= IsByTime(tStat);
+        });
         (*pa)[nHead] = static_cast<int>(pa->size() - nHead);
+    }
+    if (bByTime && GAME::Game::sgpDrlgAct) {
+        int32_t nTime = 0;
+        const int32_t nPeriod = D2Common::Environment::DrlgEnvGetPeriodOfDayFromAct(GAME::Game::sgpDrlgAct, &nTime);
+        pa->insert(pa->end(), {nPeriod, nTime});
     }
 }
 
@@ -139,8 +156,12 @@ Text NameOf(D2UnitStrc* pItem) {
     std::vector<uint16_t> a(kLongestName);
     Inv::GetItemName(pItem, a.data(), static_cast<int>(a.size()));
     const std::vector<Text> aLines = LinesFromTheTop(a.data());
-    // Without a suffix the game leaves the blank before it.
-    return aLines.empty() ? Text() : aLines[0].substr(0, aLines[0].find_last_not_of(u' ') + 1);
+    if (aLines.empty()) {
+        return Text();
+    }
+    // Without a prefix or a suffix the game leaves the blank beside it.
+    const size_t nFirst = aLines[0].find_first_not_of(u' ');
+    return aLines[0].substr(nFirst, aLines[0].find_last_not_of(u' ') + 1 - nFirst);
 }
 
 void ListSum(const std::vector<Charm>& aCharms, std::vector<BonusLine>* pa) {
@@ -191,6 +212,12 @@ void ListEach(const std::vector<Charm>& aCharms, std::vector<BonusLine>* pa) {
 }
 
 }  // namespace
+
+void ForgetBonuses() {
+    for (List& t : s_aLists) {
+        t = {};
+    }
+}
 
 int ListBonuses(bool bByCharm, const BonusLine** ppLines) {
     *ppLines = nullptr;

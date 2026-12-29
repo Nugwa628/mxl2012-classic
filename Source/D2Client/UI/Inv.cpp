@@ -2992,6 +2992,8 @@ void __stdcall HandleInventoryRightClick(D2UIMouseMsgStrc * pMsg) {
     int32_t nX = (int32_t)pMsg->uLParam.sMousePos.nMouseX;
 #if D2_BACKEND_POSIX
     if ((ExtraPages::HoldsMouse() || !Panel::CalcBeltSlotIndex(pMsg)) && ExtraPages::Click(nX, nY, ::Win32Posix::Pad::kPointerLeft, false)) {
+      gbInvPanelButtonPressed = 0;
+      gnInvInventoryGold = 0;
       ConsumeInputEvent(pMsg);
       return;
     }

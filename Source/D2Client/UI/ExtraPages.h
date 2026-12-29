@@ -68,6 +68,8 @@ struct BonusLine {
 // The bonus page's lines, not wrapped and without colour codes: the sum of the charms that count, or each charm under its name.
 // Good until the next call of the same kind. Cheap to call each frame. None while the page isn't ready.
 int ListBonuses(bool bByCharm, const BonusLine** ppLines);
+// Reset calls it: the next game's items may have the same numbers, and its player another class.
+void ForgetBonuses();
 // The pointer is a move's own: nothing the player presses may use it.
 bool IsUnderWay();
 // No other command may go out for this item.
