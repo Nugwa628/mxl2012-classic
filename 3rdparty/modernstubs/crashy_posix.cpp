@@ -15,6 +15,9 @@
 // Modern build only: compiled by cmake/mac-modern.cmake (d2_modern_link_deps).
 #if D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -34,7 +37,7 @@ namespace {
 
 // The report directory's parent: the temporary directory's "Blizzard Error", as on Windows.
 std::string ReportRoot() {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(_WIN32)
     char szWinTmp[MAX_PATH] = "";
     DWORD nLen = ::GetTempPathA((DWORD)sizeof(szWinTmp), szWinTmp);
     std::string s;
