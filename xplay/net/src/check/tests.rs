@@ -111,11 +111,13 @@ fn a_ladder_part_stays_inside_the_whole() {
         let numbers = [total, size, offset].map(u16::to_le_bytes).concat();
         realm(cat(&[&[0x11, 0], &numbers, &vec![5; bytes]]))
     };
-    assert!(part(28680, 100, 28580, 100).is_some());
-    assert_eq!(part(28681, 100, 0, 100), None);
-    assert_eq!(part(28680, 100, 28581, 100), None);
-    assert_eq!(part(28680, 101, 0, 100), None);
-    assert_eq!(part(28680, u16::MAX, u16::MAX, 100), None);
+    assert!(part(28672, 100, 28572, 100).is_some());
+    // The engine's buffer ends at 28680, and its last 8 bytes are not for the list.
+    assert_eq!(part(28673, 100, 0, 100), None);
+    assert_eq!(part(28680, 100, 0, 100), None);
+    assert_eq!(part(28672, 100, 28573, 100), None);
+    assert_eq!(part(28672, 101, 0, 100), None);
+    assert_eq!(part(28672, u16::MAX, u16::MAX, 100), None);
     assert_eq!(realm(vec![0x11; 7]), None);
 }
 

@@ -134,10 +134,13 @@ fn game_info(r: &mut Reader<'_>) -> Option<std::ops::Range<usize>> {
     Some(cut)
 }
 
+/// The engine's buffer is 8 bytes longer, but those hold a module's handle.
+const LADDER_ROOM: usize = 28672;
+
 fn ladder(r: &mut Reader<'_>) -> Option<()> {
     r.skip(1)?;
     let (total, part, offset) = (r.u16()?, r.u16()?, r.u16()?);
-    (total <= 28680 && part <= r.left() && offset + part <= total).then_some(())
+    (total <= LADDER_ROOM && part <= r.left() && offset + part <= total).then_some(())
 }
 
 /// Each word of the head must fit a byte, or the engine halts; the last one counts the heroes.
