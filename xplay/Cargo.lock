@@ -1335,8 +1335,11 @@ dependencies = [
 name = "xplay-net"
 version = "0.1.0"
 dependencies = [
+ "d2-gs",
  "d2-transport",
+ "proptest",
  "xplay-core",
+ "xplay-world",
 ]
 
 [[package]]
