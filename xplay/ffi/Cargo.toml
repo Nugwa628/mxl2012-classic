@@ -12,6 +12,11 @@ publish.workspace = true
 name = "d2_xplay_client"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+owner-file = ["xplay-net/owner-file"]
+# TEST ONLY, see xplay-net.
+rig-proof = ["xplay-net/rig-proof"]
+
 [dependencies]
 xplay-core.workspace = true
 xplay-net.workspace = true

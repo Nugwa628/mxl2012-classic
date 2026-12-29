@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Licence and supply-chain policy for the Rust staticlib linked into mxl2012-pocket.
+# Licence and supply-chain policy for the Rust staticlib in the Android app; deny-desktop.toml is for Linux and Windows.
 # Run with:
 #   cargo-deny --manifest-path xplay/Cargo.toml --locked --offline --config android/deny.toml check licenses bans sources
 
@@ -7,10 +7,7 @@
 targets = [
     "aarch64-linux-android",
     "x86_64-linux-android",
-    "x86_64-unknown-linux-gnu",
-    "x86_64-pc-windows-msvc",
 ]
-all-features = true
 
 [licenses]
 allow = [
@@ -37,13 +34,17 @@ unused-allowed-license = "allow"
 # Add additional d2-proto / xplay-* workspace crates here as xplay-net / xplay-items depend on them.
 exceptions = [
     { allow = ["AGPL-3.0-or-later"], crate = "d2-bits" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-bnet" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-gs" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-items" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-mod" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-mpq" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-save" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-tables" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-tickets" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-transport" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-core" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-fakes" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-world" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-net" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-pages" },

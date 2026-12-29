@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from crate_licences import DESKTOP_FEATURES, licence, permission
+
 BEGIN = "<!-- BEGIN RUST CRATE NOTICES -->"
 END = "<!-- END RUST CRATE NOTICES -->"
 EMAIL_RE = re.compile(r"\s*(?:<[^>]*@[^>]*>|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})")
@@ -35,7 +37,7 @@ def render_notice_block(manifest_path: Path, cargo: str, toolchain: str, offline
     cmd = [cargo]
     if toolchain:
         cmd.append(f"+{toolchain}")
-    cmd.extend(["metadata", "--format-version", "1", "--locked"])
+    cmd.extend(["metadata", "--format-version", "1", "--locked", *DESKTOP_FEATURES])
     if offline:
         cmd.append("--offline")
     cmd.extend(["--manifest-path", str(manifest_path)])
@@ -49,15 +51,16 @@ def render_notice_block(manifest_path: Path, cargo: str, toolchain: str, offline
     for pkg in packages:
         name = pkg["name"]
         ver = pkg["version"]
-        lic = pkg.get("license") or pkg.get("license_file") or "UNSPECIFIED"
         repo = pkg.get("repository") or pkg.get("homepage") or ""
         authors = clean_authors(pkg.get("authors") or [])
         is_local = pkg.get("source") is None
-        entry = f"- `{name}` {ver} — {lic}"
+        entry = f"- `{name}` {ver} — {licence(pkg)}"
         if authors:
             entry += f" — {authors}"
         if repo:
             entry += f" ({repo})"
+        if permission(pkg):
+            entry += " — only in the Linux and Windows builds"
         if is_local:
             local_crates.append(entry)
         else:
@@ -69,7 +72,7 @@ def render_notice_block(manifest_path: Path, cargo: str, toolchain: str, offline
         lines.append("### Local / Realm Crates")
         lines.extend(local_crates)
         lines.append("")
-    lines.append("### Third-Party Crates (crates.io)")
+    lines.append("### Third-Party Crates")
     lines.extend(third_party)
 
     block = f"{BEGIN}\n" + "\n".join(lines) + f"\n{END}"

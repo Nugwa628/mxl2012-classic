@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Licence and supply-chain policy for the Rust staticlib in the Linux and Windows builds; deny.toml is for Android.
+# Run with:
+#   cargo-deny --manifest-path xplay/Cargo.toml --locked --offline --config android/deny-desktop.toml check licenses bans sources
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+features = ["xplay-ffi/owner-file"]
+
+[licenses]
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+    "0BSD",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+
+# Our own AGPL-3.0-or-later workspace and realm crates only; never a third-party copyleft crate.
+# Add additional d2-proto / xplay-* workspace crates here as xplay-net / xplay-items depend on them.
+exceptions = [
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-bits" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-bnet" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-gs" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-items" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-mod" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-mpq" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-save" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-tables" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-tickets" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-transport" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-core" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-fakes" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-world" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-net" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-pages" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-ffi" },
+    { allow = ["LicenseRef-none-declared-used-with-the-authors-permission"], name = "bnet-crypt-vm", version = "=0.5.0" },
+]
+
+# The reference names no licence, it stands for: no licence declared by its author; used with the author's permission, as stated by the project owner on 29 Dec 2026
+[[licenses.clarify]]
+name = "bnet-crypt-vm"
+version = "=0.5.0"
+expression = "LicenseRef-none-declared-used-with-the-authors-permission"
+license-files = []
+
+[licenses.private]
+ignore = false
+
+[bans]
+wildcards = "deny"
+allow-wildcard-paths = true
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# cargo-deny does not compare the revision; net/Cargo.toml pins it and crate_licences.py knows no other.
+allow-git = ["https://github.com/5andr0/bnet-crypt-vm"]
+required-git-spec = "rev"

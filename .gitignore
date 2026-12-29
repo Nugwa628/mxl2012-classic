@@ -5,6 +5,7 @@ compile-errors.txt
 sites2.tsv
 /build/
 a.out
+__pycache__/
 /out/
 android/local.properties
 android/.gradle/

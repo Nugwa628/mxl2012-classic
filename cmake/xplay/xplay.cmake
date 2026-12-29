@@ -72,8 +72,13 @@ elseif(D2_XPLAY STREQUAL "rust")
     else()
         set(_verb rustc --crate-type staticlib)
     endif()
+    # The owner's login file is on a PC only; a phone signs in with a link code.
+    set(_features)
+    if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Windows)$")
+        set(_features --features owner-file)
+    endif()
     add_custom_target(d2_xplay_cargo
-        COMMAND "${CMAKE_COMMAND}" -E env ${_env} ${D2_XPLAY_CARGO} ${_verb} --release --locked -p xplay-ffi
+        COMMAND "${CMAKE_COMMAND}" -E env ${_env} ${D2_XPLAY_CARGO} ${_verb} --release --locked -p xplay-ffi ${_features}
             --target "${D2_XPLAY_RUST_TARGET}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/xplay"
         BYPRODUCTS "${_lib}" ${_dll}
