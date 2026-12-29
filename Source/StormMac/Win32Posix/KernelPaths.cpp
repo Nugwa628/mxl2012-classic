@@ -8,11 +8,16 @@
 // install directory, so the game finds its data beside "itself" as on Windows.
 #if D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#if !defined(_WIN32)
 #include <pwd.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,11 +33,40 @@
 
 #include "Source/StormMac/Win32Posix/ModId.h"
 #include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
+#if defined(_WIN32)
+#include <algorithm>
+#include <knownfolders.h>
+#include <shlobj.h>
+#endif
 
 namespace Win32Posix {
 
+#if defined(_WIN32)
+namespace {
+
+// Empty when Windows can't say.
+std::string KnownFolder(const KNOWNFOLDERID& tId) {
+    PWSTR p = nullptr;
+    const HRESULT n = SHGetKnownFolderPath(tId, KF_FLAG_CREATE, nullptr, &p);
+    const std::string s = n == S_OK ? WindowsFiles::FromWide(p) : std::string();
+    CoTaskMemFree(p);
+    return s;
+}
+
+std::string SystemTempDir() {
+    wchar_t aPath[MAX_PATH + 2];
+    const DWORD n = GetTempPathW(MAX_PATH + 2, aPath);
+    return WindowsFiles::FromWide(std::wstring(aPath, n <= MAX_PATH + 1 ? n : 0));
+}
+
+}  // namespace
+#endif
+
 std::string HomeDir() {
-#ifdef __ANDROID__
+#if defined(_WIN32)
+    const std::string s = KnownFolder(FOLDERID_Profile);
+    return s.empty() ? SystemTempDir() : s;
+#elif defined(__ANDROID__)
     const char* szInternal = getenv("D2POCKET_INTERNAL_DIR");
     if (!szInternal || !*szInternal) {
         szInternal = SDL_GetAndroidInternalStoragePath();
@@ -59,6 +93,9 @@ std::string HomeDir() {
 std::string AppSupportDir() {
 #if defined(__APPLE__)
     return HomeDir() + "/Library/Application Support";
+#elif defined(_WIN32)
+    const std::string s = KnownFolder(FOLDERID_LocalAppData);
+    return s.empty() ? HomeDir() + "/AppData/Local" : s;
 #elif defined(__ANDROID__)
     return HomeDir();
 #else
@@ -78,6 +115,9 @@ void MakeDirs(const std::string& sPath) {
 }
 
 std::string StripTrailingSlash(std::string s) {
+#if defined(_WIN32)
+    std::replace(s.begin(), s.end(), '\\', '/');
+#endif
     while (s.size() > 1 && s.back() == '/') {
         s.pop_back();
     }
@@ -140,6 +180,18 @@ std::string Path_ToPosix(const char* szWinPath) {
             c = '/';
         }
     }
+#if defined(_WIN32)  // the drive stays; without one it is the data folder's
+    if (s.compare(0, 4, "//?/") == 0) {
+        s = s.compare(4, 4, "UNC/") == 0 ? "//" + s.substr(8) : s.substr(4);
+    }
+    size_t nRoot = WindowsFiles::RootLength(s);
+    if (nRoot == 0) {
+        s = s[0] == '/' ? InstallDir().substr(0, WindowsFiles::RootLength(InstallDir())) + s : InstallDir() + "/" + s;
+        nRoot = WindowsFiles::RootLength(s);
+    }
+    const std::string sRoot = s.substr(0, nRoot);
+    s = "/" + s.substr(nRoot);
+#else
     if (s.size() >= 2 && s[1] == ':' && ((s[0] | 0x20) >= 'a' && (s[0] | 0x20) <= 'z')) {
         s = s.substr(2);
         if (s.empty() || s[0] != '/') {
@@ -148,10 +200,16 @@ std::string Path_ToPosix(const char* szWinPath) {
     } else if (s.empty() || s[0] != '/') {
         s = InstallDir() + "/" + s;
     }
+#endif
     bool bTrailingSlash = !s.empty() && s.back() == '/';
     std::vector<std::string> aParts = Components(s);
+#if defined(_WIN32)  // the file system matches without case itself
+    std::string sOut = sRoot;
+    bool bResolving = false;
+#else
     std::string sOut;
     bool bResolving = true;
+#endif
     for (size_t i = 0; i < aParts.size(); ++i) {
         std::string sNext = sOut + "/" + aParts[i];
         if (bResolving && !Exists(sNext)) {
@@ -164,6 +222,11 @@ std::string Path_ToPosix(const char* szWinPath) {
         }
         sOut = sNext;
     }
+#if defined(_WIN32)
+    if (aParts.empty()) {
+        return sRoot + "/";
+    }
+#endif
     if (sOut.empty()) {
         sOut = "/";
     } else if (bTrailingSlash) {
@@ -182,6 +245,11 @@ std::string Path_ToPosixForRead(const char* szWinPath) {
     size_t nSlash = sPath.rfind('/');
     std::string sDir = sPath.substr(0, nSlash);
     std::string sLeaf = sPath.substr(nSlash + 1);
+#if defined(_WIN32)
+    if (_stricmp(sDir.c_str(), InstallDir().c_str()) == 0) {
+        sDir = InstallDir();
+    }
+#endif
     if (sDir != InstallDir() || sLeaf.size() < 4 || strcasecmp(sLeaf.c_str() + sLeaf.size() - 4, ".mpq") != 0) {
         return sPath;
     }
@@ -196,7 +264,11 @@ std::string Path_ToPosixForRead(const char* szWinPath) {
 }
 
 std::string Path_ToWindows(const std::string& sPosixPath) {
+#if defined(_WIN32)
+    std::string s = sPosixPath;
+#else
     std::string s = "C:" + sPosixPath;
+#endif
     for (char& c : s) {
         if (c == '/') {
             c = '\\';
@@ -280,6 +352,12 @@ namespace {
 // when the executable runs from a bundle (X.app/Contents/MacOS/X), else the executable's own.
 // Empty when the executable's path is not known.
 std::string ExecutableNeighbourDir() {
+#if defined(_WIN32)
+    std::wstring sSelf(PATH_MAX, L'\0');
+    sSelf.resize(GetModuleFileNameW(nullptr, &sSelf[0], PATH_MAX));
+    const std::string sProgram = WindowsFiles::FromWide(sSelf);
+    return sProgram.substr(0, sProgram.find_last_of('/') == std::string::npos ? 0 : sProgram.find_last_of('/'));
+#else
     char szPath[PATH_MAX];
 #if defined(__APPLE__)
     uint32_t nSize = sizeof(szPath);
@@ -304,6 +382,7 @@ std::string ExecutableNeighbourDir() {
         }
     }
     return s;
+#endif
 }
 #endif
 
@@ -557,6 +636,8 @@ DWORD GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer) {
         sDir = SharedDir() + "/tmp";
         MakeDirs(sDir);
     }
+#elif defined(_WIN32)
+    std::string sDir = StripTrailingSlash(SystemTempDir());
 #else
     const char* szTmp = getenv("TMPDIR");
     std::string sDir = StripTrailingSlash(szTmp && *szTmp ? szTmp : "/tmp");
