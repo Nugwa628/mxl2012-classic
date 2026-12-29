@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use proptest::prelude::*;
-use xplay_items::codec::{Form, Item, flag, read_save, write_save};
+use xplay_items::codec::{Item, flag, read_save, write_save};
 use xplay_items::save::{read, to_legacy, to_native};
 use xplay_items::{Error, Event, Side};
 
@@ -81,33 +81,11 @@ proptest! {
     fn trees_go_to_the_realm_and_back(bytes in prop::collection::vec(any::<u8>(), 0..4000)) {
         let t = tables();
         let mut c = Choices(&bytes);
-        let mut legacy = Vec::new();
-        let mut parent = item(&mut c, Side::Legacy, Form::Save, &t);
-        let mut n = 0;
-        if parent.full().is_some() {
-            // A legacy text number that the runes do not explain would not come back.
-            parent.flags &= !flag::RUNEWORD;
-            n = c.below(7);
-            let f = full_mut(&mut parent);
-            f.runeword = None;
-            f.lists.as_mut().unwrap().runeword = None;
-            f.n_socketed = n as u32;
-        }
-        legacy.extend(write_save(&parent, t.view(Side::Legacy)).unwrap());
-        for _ in 0..n {
-            let mut one = item(&mut c, Side::Legacy, Form::Save, &t);
-            if one.full().is_some() {
-                one.flags &= !flag::RUNEWORD;
-                let f = full_mut(&mut one);
-                f.runeword = None;
-                f.lists.as_mut().unwrap().runeword = None;
-            }
-            legacy.extend(write_save(&one, t.view(Side::Legacy)).unwrap());
-        }
+        let (legacy, n) = saved_tree(&mut c, Side::Legacy, &t);
         let native = to_native(&legacy, &t).unwrap();
         let mut at = 0;
         let records = read(&native, &mut at, t.view(Side::Native)).unwrap();
-        prop_assert_eq!((records.len(), at), (n + 1, native.len()));
+        prop_assert_eq!((records.len(), at), (n, native.len()));
         prop_assert!(records[1..].iter().all(|r| r.parent == Some(0)));
         prop_assert_eq!(to_legacy(&native, &t).unwrap(), (legacy, vec![]));
     }

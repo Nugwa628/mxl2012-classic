@@ -94,9 +94,9 @@ pub fn item_rows() -> Vec<ItemRow> {
 }
 
 /// (string, included, excluded, runes, complete)
-type Recipe = (u16, &'static [u16], &'static [u16], &'static [u8], bool);
+pub type Recipe = (u16, &'static [u16], &'static [u16], &'static [u8], bool);
 
-const RECIPES: [Recipe; 10] = [
+pub const RECIPES: [Recipe; 10] = [
     (100, &[TYPE_WEAPON], &[], &[1, 2], false),
     (101, &[TYPE_WEAPON], &[TYPE_SWORD], &[1, 2], true),
     (102, &[TYPE_SWORD], &[], &[1, 2], true),
@@ -400,4 +400,38 @@ pub fn world(guid: u32, item: &Item, t: &LegacyTables) -> Vec<u8> {
 pub fn child(guid: u32, parent: u32, item: &Item, t: &LegacyTables) -> Vec<u8> {
     let bits = codec::write_wire(item, t.view(Side::Native)).unwrap();
     Frame { opcode: 0x9D, action: 0x13, component: 5, guid, owner: Some((4, parent)), bits: &bits }.encode().unwrap()
+}
+
+/// A generated item with its socketed items in the save form. A legacy runeword's text number that the runes do not
+/// explain would not come back, so these have none.
+pub fn saved_tree(c: &mut Choices, side: Side, t: &LegacyTables) -> (Vec<u8>, usize) {
+    let mut n = 0;
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at <= n {
+        let mut one = item(c, side, Form::Save, t);
+        if one.full().is_some() {
+            one.flags &= !flag::RUNEWORD;
+            if at == 0 {
+                n = c.below(7);
+            }
+            let f = full_mut(&mut one);
+            f.runeword = None;
+            f.lists.as_mut().unwrap().runeword = None;
+            f.n_socketed = if at == 0 { n as u32 } else { 0 };
+        }
+        out.extend(codec::write_save(&one, t.view(side)).unwrap());
+        at += 1;
+    }
+    (out, n + 1)
+}
+
+/// Up to three wrong bits.
+pub fn damage(c: &mut Choices, bytes: &mut [u8]) {
+    for _ in 0..c.below(4) {
+        if !bytes.is_empty() {
+            let at = c.below(bytes.len());
+            bytes[at] ^= 1 << c.below(8);
+        }
+    }
 }

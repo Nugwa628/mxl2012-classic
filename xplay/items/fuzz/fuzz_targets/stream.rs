@@ -5,20 +5,76 @@
 #[path = "../../tests/common/mod.rs"]
 mod common;
 
-use common::{ARMOR, Choices, SWORD, child, plain, rune, runeword, world};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+use common::{ARMOR, Choices, RECIPES, SWORD, TYPE_ARMOR, child, plain, rune, runeword, world};
 use libfuzzer_sys::fuzz_target;
-use xplay_items::codec::{Form, read_wire, write_wire};
+use xplay_items::codec::{Form, flag, read_wire, write_wire};
+use xplay_items::convert::BLANK_NAME;
 use xplay_items::packet::{Frame, LONGEST, is_item};
 use xplay_items::stream::MOST_HELD;
-use xplay_items::{Output, Side, Translator};
+use xplay_items::{Event, LegacyTables, Output, Side, Translator};
 
-fn packet(c: &mut Choices, t: &xplay_items::LegacyTables) -> Vec<u8> {
+/// What the runs reached, printed after 1, 2, 4, ... of them.
+#[derive(Default)]
+struct Reached {
+    runs: AtomicU64,
+    /// Runewords that left with the name their runes make.
+    named: AtomicU64,
+    /// Those that left with the name they had, without their runes.
+    known: AtomicU64,
+    blank: AtomicU64,
+}
+
+static REACHED: Reached =
+    Reached { runs: AtomicU64::new(0), named: AtomicU64::new(0), known: AtomicU64::new(0), blank: AtomicU64::new(0) };
+
+fn count(given: &[Vec<u8>], out: &[Output], t: &LegacyTables) {
+    let one = |counter: &AtomicU64| counter.fetch_add(1, Relaxed);
+    for (at, out) in out.iter().enumerate() {
+        let Output::Item { guid, packet, events } = out else { continue };
+        let shown = read_wire(Frame::parse(packet).unwrap().bits, t.view(Side::Legacy)).unwrap();
+        let Some(text) = shown.full().and_then(|f| f.runeword) else { continue };
+        let unresolved = events.contains(&Event::RunewordUnresolved);
+        assert_eq!(text == u32::from(BLANK_NAME), unresolved);
+        let next = given.get(at + 1).and_then(|p| Frame::parse(p).ok()).and_then(|f| f.socket_parent());
+        one(match (unresolved, next == Some(*guid)) {
+            (true, _) => &REACHED.blank,
+            (false, true) => &REACHED.named,
+            (false, false) => &REACHED.known,
+        });
+    }
+    let runs = one(&REACHED.runs) + 1;
+    if runs.is_power_of_two() {
+        let [named, known, blank] = [&REACHED.named, &REACHED.known, &REACHED.blank].map(|n| n.load(Relaxed));
+        eprintln!("after {runs} runs: {named} runewords named by their runes, {known} by what was known, {blank} blank");
+    }
+}
+
+/// A runeword that a recipe makes, with its runes behind it, or now and then only a part of them.
+fn complete(c: &mut Choices, t: &LegacyTables) -> Vec<Vec<u8>> {
+    let guid = c.below(6) as u32;
+    let recipe = &RECIPES[c.below(RECIPES.len())];
+    let base = if recipe.1.contains(&TYPE_ARMOR) { ARMOR } else { SWORD };
+    let mut item = runeword(base, recipe.3.len() as u32);
+    if c.below(4) == 0 {
+        item.flags |= flag::REMOVED;
+    }
+    let runes = recipe.3.iter().enumerate().map(|(at, n)| child(6 + at as u32, guid, &plain(rune(*n)), t));
+    let mut out: Vec<_> = std::iter::once(world(guid, &item, t)).chain(runes).collect();
+    if c.below(4) == 0 {
+        out.truncate(1 + c.below(out.len()));
+    }
+    out
+}
+
+fn packet(c: &mut Choices, t: &LegacyTables) -> Vec<u8> {
     let guid = c.below(6) as u32;
     let mut packet = match c.below(7) {
         0 => vec![0x8F, 1],
         1 => world(guid, &runeword(SWORD, c.below(7) as u32), t),
         2 => world(guid, &runeword(ARMOR, 1), t),
-        3 | 4 => child(guid, c.below(6) as u32 + 6, &plain(rune(1 + c.below(12) as u8)), t),
+        3 | 4 => child(guid + 6, c.below(6) as u32, &plain(rune(1 + c.below(12) as u8)), t),
         5 => {
             let item = common::item(c, Side::Native, Form::Wire, t);
             let bits = write_wire(&item, t.view(Side::Native)).unwrap();
@@ -57,10 +113,12 @@ fuzz_target!(|data: &[u8]| {
                 translator.reset();
                 assert_eq!((translator.held(), translator.shadows()), (0, 0));
             }
-            _ => {
-                let packet = packet(&mut c, t);
-                translator.push(&packet, &mut out);
-                given.push(packet);
+            n => {
+                let packets = if n < 7 { complete(&mut c, t) } else { vec![packet(&mut c, t)] };
+                for packet in packets {
+                    translator.push(&packet, &mut out);
+                    given.push(packet);
+                }
             }
         }
         assert_eq!(out.len() + translator.held(), given.len());
@@ -68,6 +126,7 @@ fuzz_target!(|data: &[u8]| {
     }
     translator.flush(&mut out);
     assert_eq!(out.len(), given.len());
+    count(&given, &out, t);
     for (given, out) in given.iter().zip(&out) {
         match out {
             Output::Foreign => assert!(!is_item(given)),

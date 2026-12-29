@@ -103,7 +103,8 @@ without a check.
 
     cargo test
     XPLAY_TABLES=tables.tsv cargo test --release --test real_tables -- --ignored --nocapture
-    cargo +nightly fuzz run wire CORPUS_DIR      # also: stream, save
+    cargo run --example fuzz_seeds DIR           # makes DIR/wire, DIR/stream and DIR/save
+    cargo +nightly fuzz run wire DIR/wire        # also: stream, save
 
 The first uses made-up tables. The second takes a table file in the format above, which is not in the repository, and goes
-through every base, stat and runeword. Keep fuzz corpora outside the repository.
+through every base, stat and runeword. The seeds are generated, so keep fuzz corpora outside the repository.
