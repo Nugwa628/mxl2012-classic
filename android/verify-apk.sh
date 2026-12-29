@@ -196,12 +196,88 @@ trap 'rm -rf "${TMPDIR}"' EXIT
 
 LISTING="$(unzip -Z1 "${APK}")"
 
-# Check no game content files exist in the APK.
+# Check no game content files exist in the APK (both by filename AND by magic bytes + assets allowlist).
 GAME_HITS="$(grep -iE '\.(mpq|d2s|d2i|d2x|dc6|dcc|dt1|ds1|cof|tbl|bik|smk|wav|ogg|mp3|d2pstash)$' <<< "${LISTING}" || true)"
 if [[ -z "${GAME_HITS}" ]]; then
-    ok "no game content files in APK"
+    ok "no game content file extensions in APK"
 else
-    bad "unexpected game content in APK: ${GAME_HITS}"
+    bad "unexpected game content filename(s) in APK: ${GAME_HITS}"
+fi
+
+MAGIC_HITS="$(python3 - "${APK}" <<'PY'
+import sys, zipfile
+
+apk_path = sys.argv[1]
+ALLOWED_ASSETS = {
+    "assets/LICENSE-AGPL-3.0.txt",
+    "assets/NOTICE.txt",
+    "assets/SOURCE_OFFER.txt",
+    "assets/THIRD_PARTY_LICENSES.txt",
+    "assets/dexopt/baseline.prof",
+    "assets/dexopt/baseline.profm",
+}
+
+def skip_magic(name: str) -> bool:
+    if name.endswith("/"):
+        return True
+    if name in ("AndroidManifest.xml", "resources.arsc", "DebugProbesKt.bin"):
+        return True
+    if name.startswith("META-INF/") or name.startswith("lib/"):
+        return True
+    if name.startswith("classes") and name.endswith(".dex"):
+        return True
+    if name.startswith("assets/dexopt/"):
+        return True
+    return False
+
+def detect_magic(head: bytes) -> str | None:
+    if len(head) >= 4:
+        # MPQ archive (MPQ\x1a) or user-data (MPQ\x1b) at offset 0 or any 512-byte sector boundary
+        for off in range(0, min(len(head), 4096) - 3, 512):
+            sig = head[off : off + 4]
+            if sig == b"MPQ\x1a":
+                return f"MPQ archive header (MPQ\\x1a at +{off})"
+            if sig == b"MPQ\x1b":
+                return f"MPQ user-data header (MPQ\\x1b at +{off})"
+        if head[:4] == b"\x55\xaa\x55\xaa":
+            return "Diablo II save header (D2S 55aa55aa)"
+        if head[:4] in (b"BIKi", b"BIKb") or head[:3] == b"KB2":
+            return "RAD Bink video header"
+        if head[:4] in (b"SMK2", b"SMK4"):
+            return "RAD Smacker video header"
+        if head[:4] == b"RIFF" and len(head) >= 12 and head[8:12] == b"WAVE":
+            return "WAV audio header"
+        if head[:4] == b"OggS":
+            return "Ogg audio header"
+        if head[:3] == b"ID3":
+            return "MP3 ID3 audio header"
+        if head[:4] in (b"SSS\x00", b"CSTM", b"D2PS"):
+            return "Diablo II shared stash header"
+    if len(head) >= 2 and head[:2] == b"JM" and not all(32 <= b < 127 or b in (9, 10, 13) for b in head[:32]):
+        return "Diablo II item binary header (JM)"
+    return None
+
+hits = []
+with zipfile.ZipFile(apk_path, "r") as zf:
+    for info in zf.infolist():
+        name = info.filename
+        if name.startswith("assets/") and not name.endswith("/") and name not in ALLOWED_ASSETS:
+            hits.append(f"{name}: unexpected file under assets/ (not in allowlist)")
+        if skip_magic(name):
+            continue
+        with zf.open(info, "r") as fh:
+            head = fh.read(4096)
+        found = detect_magic(head)
+        if found:
+            hits.append(f"{name}: {found}")
+
+print("\n".join(hits))
+PY
+)"
+if [[ -z "${MAGIC_HITS}" ]]; then
+    ok "magic-byte scan and assets allowlist found no game archives in APK"
+else
+    bad "game archive magic bytes or unexpected assets detected: ${MAGIC_HITS}"
 fi
 
 # Check bundled legal assets exist and match repo files.
