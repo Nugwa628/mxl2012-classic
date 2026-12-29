@@ -11,5 +11,10 @@ publish.workspace = true
 [dependencies]
 xplay-core.workspace = true
 
+[dev-dependencies]
+# The server's own codec, to compare with. Not a real dependency: it brings toml and serde along.
+d2-mod = { path = "../../../d2-proto/crates/d2-mod", default-features = false }
+proptest = { version = "1.12", default-features = false, features = ["std", "bit-set"] }
+
 [lints]
 workspace = true
