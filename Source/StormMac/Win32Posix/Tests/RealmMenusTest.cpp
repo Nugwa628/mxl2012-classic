@@ -394,6 +394,12 @@ static void TestRefusalWords() {
     Check(RW::RefusalWords(0x46).find("character") != std::string::npos, "0x46: the character");
 }
 
+static void TestOwnerFileFits() {
+    const RW::OwnerFileLayout t = RW::BuildOwnerFileLayout();
+    Check(t.rcStatusBox.nY >= 94 + 2 * RW::kLineHeight, "the status box is below two lines of instructions");
+    Check(t.rcStatusBox.nHeight >= 32 + 2 * RW::kLineHeight, "the status box holds its title and two lines");
+}
+
 static void TestSharedLayoutsAndFlows() {
     // Licences & source URL checks
     const auto aParas = RW::LicencesAndSourceParagraphs("https://example.org/source");
@@ -1116,6 +1122,7 @@ int main() {
     TestErrorsAndPlatformWording();
     TestWarlockPolicy();
     TestRefusalWords();
+    TestOwnerFileFits();
     TestSharedLayoutsAndFlows();
     TestBuildConfigAndPrivateDir();
     TestXplayCAbiBackendAndSizes();

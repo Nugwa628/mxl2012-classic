@@ -1289,7 +1289,8 @@ void DrawOwnerFile() {
                  "Ready to send a one-time proof when you press Sign in");
     } else {
         DrawLine(400, tLay.rcStatusBox.nY + 10, kTextFont, kGold, kCenter, "No file chosen yet");
-        DrawLine(400, tLay.rcStatusBox.nY + 34, kTextFont, kWhite, kCenter, RW::OwnerMissingHint(CurrentPlatform()));
+        DrawWrapped({tLay.rcStatusBox.nX + 12, tLay.rcStatusBox.nY + 32, tLay.rcStatusBox.nWidth - 24, 0}, kWhite, kCenter,
+                    RW::OwnerMissingHint(CurrentPlatform()));
     }
 
     DrawLine(56, tLay.rcAccountField.nY + 11, kTextFont, kGold, kLeft, "Account name");

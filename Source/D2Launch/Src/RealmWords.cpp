@@ -1032,7 +1032,7 @@ InviteCodeLayout BuildInviteCodeLayout(Platform ePlatform) {
 OwnerFileLayout BuildOwnerFileLayout() {
     OwnerFileLayout t;
     t.rcPanel = kWholePanel;
-    t.rcStatusBox = {60, 154, 680, 62};
+    t.rcStatusBox = {60, 144, 680, 82};
     t.rcAccountField = {250, 234, 490, 42};
     t.rcPasswordField = {250, 290, 490, 42};
     t.rcPickFile = {210, 354, 380, 44};
