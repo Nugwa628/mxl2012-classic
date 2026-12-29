@@ -193,6 +193,8 @@
     <string name="about_title">About %1$s</string>
     <string name="about_version">Version %1$s (build %2$d)</string>
     <string name="about_app_id">Application ID: %1$s</string>
+    <string name="about_source_url">Corresponding Source: %1$s</string>
+    <string name="about_source_unconfigured">Corresponding Source: not configured (development build; set D2_SOURCE_URL before release)</string>
     <string name="about_license_summary">Free software under GNU AGPL-3.0-or-later. Preserves MIT notices of D2Pocket and Redivivus, third-party C/C++ libraries, and linked Rust crates. Matching Corresponding Source is offered at no charge under AGPLv3 Sections 6 and 13.</string>
     <string name="about_data_note">%1$s installs beside D2Pocket with its own private data folder. No Blizzard or Median XL game files are included; players supply their own legally owned files.</string>
     <string name="about_source_offer">Source offer</string>

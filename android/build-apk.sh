@@ -122,6 +122,7 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
             -DD2_XPLAY="${D2_XPLAY}" \
             -DSDL3_DIR="${SDL3_DIR}" \
             -DD2_MBEDTLS_DIR="${D2_MBEDTLS_DIR:-}" \
+            -DD2_SOURCE_URL="${D2_SOURCE_URL:-}" \
             ${CCACHE_ARGS[@]+"${CCACHE_ARGS[@]}"}
 
         # d2_modern is EXCLUDE_FROM_ALL and outputs libmain.so.
@@ -139,7 +140,11 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
     done
 fi
 
-(cd "${SCRIPT_DIR}" && export ANDROID_HOME="${ANDROID_SDK_ROOT}" ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" && ./gradlew --no-daemon --console=plain assembleDebug </dev/null)
+GRADLE_ARGS=(--no-daemon --console=plain)
+if [[ -n "${D2_SOURCE_URL:-}" ]]; then
+    GRADLE_ARGS+=(-P "D2_SOURCE_URL=${D2_SOURCE_URL}")
+fi
+(cd "${SCRIPT_DIR}" && export ANDROID_HOME="${ANDROID_SDK_ROOT}" ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" && ./gradlew "${GRADLE_ARGS[@]}" assembleDebug </dev/null)
 
 APK_PATH="${SCRIPT_DIR}/app/build/outputs/apk/debug/app-debug.apk"
 if [[ ! -f "${APK_PATH}" ]]; then

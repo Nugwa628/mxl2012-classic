@@ -14,17 +14,31 @@ if (!appDisplayName || !appApplicationId) {
     throw new GradleException("${identityFile}: must define app.displayName and app.applicationId")
 }
 
+// Single source of truth for AGPL Corresponding Source URL: -P D2_SOURCE_URL -> env D2_SOURCE_URL -> app.sourceUrl.
+def rawSourceUrl = (findProperty("D2_SOURCE_URL")?.toString()
+        ?: System.getenv("D2_SOURCE_URL")
+        ?: appIdentity.getProperty("app.sourceUrl")
+        ?: "").trim()
+if (rawSourceUrl && !(rawSourceUrl ==~ /^https?:\/\/\S+$/)) {
+    throw new GradleException("Invalid D2_SOURCE_URL '${rawSourceUrl}': must be an http:// or https:// URL without spaces")
+}
+def effectiveSourceUrlText = rawSourceUrl ?: "UNCONFIGURED-SOURCE-URL (not for release; set D2_SOURCE_URL)"
+def escapedSourceUrl = rawSourceUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+
 def generatedIdentityResDir = layout.buildDirectory.dir("generated/res/identity")
 def generatedLegalAssetsDir = layout.buildDirectory.dir("generated/assets/legal")
 
 def syncLegalAssets = tasks.register("syncLegalAssets", Copy) {
+    inputs.property("sourceUrl", effectiveSourceUrlText)
     from(file("../../LICENSE")) {
         rename { "LICENSE-AGPL-3.0.txt" }
     }
     from(file("../../NOTICE")) {
         rename { "NOTICE.txt" }
     }
-    from(file("../SOURCE_OFFER.txt"))
+    from(file("../SOURCE_OFFER.txt")) {
+        filter { line -> line.replace("@D2_SOURCE_URL@", effectiveSourceUrlText) }
+    }
     into(generatedLegalAssetsDir)
 }
 
@@ -66,6 +80,7 @@ android {
 
         resValue "string", "app_name", appDisplayName
         buildConfigField "String", "APP_NAME", "\"${appDisplayName}\""
+        buildConfigField "String", "SOURCE_URL", "\"${escapedSourceUrl}\""
 
         ndk {
             abiFilters "arm64-v8a", "x86_64"
@@ -113,6 +128,23 @@ android {
 tasks.named("preBuild").configure {
     dependsOn(generateShortcutsXml)
     dependsOn(syncLegalAssets)
+}
+
+def verifySourceUrlForRelease = tasks.register("verifySourceUrlForRelease") {
+    doLast {
+        if (!rawSourceUrl || !(rawSourceUrl ==~ /^https?:\/\/\S+$/)) {
+            throw new GradleException("Release build requires D2_SOURCE_URL=https://... (AGPL-3.0-or-later Corresponding Source URL)")
+        }
+        def lower = rawSourceUrl.toLowerCase(Locale.ROOT)
+        if (lower.contains("unconfigured") || lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("todo") || lower.contains("placeholder")) {
+            throw new GradleException("Release build refused placeholder/loopback D2_SOURCE_URL: ${rawSourceUrl}")
+        }
+    }
+}
+tasks.configureEach { task ->
+    if (task.name.toLowerCase(Locale.ROOT).contains("release") && task.name != "verifySourceUrlForRelease") {
+        task.dependsOn(verifySourceUrlForRelease)
+    }
 }
 
 dependencies {

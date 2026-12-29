@@ -161,8 +161,7 @@ fi
 
 # Check bundled legal assets exist and match repo files.
 for pair in "assets/LICENSE-AGPL-3.0.txt:${REPO_ROOT}/LICENSE" \
-            "assets/NOTICE.txt:${REPO_ROOT}/NOTICE" \
-            "assets/SOURCE_OFFER.txt:${SCRIPT_DIR}/SOURCE_OFFER.txt"; do
+            "assets/NOTICE.txt:${REPO_ROOT}/NOTICE"; do
     asset="${pair%%:*}"
     src="${pair#*:}"
     if grep -qx "${asset}" <<< "${LISTING}"; then
@@ -176,6 +175,17 @@ for pair in "assets/LICENSE-AGPL-3.0.txt:${REPO_ROOT}/LICENSE" \
         bad "missing bundled legal asset ${asset}"
     fi
 done
+
+if grep -qx "assets/SOURCE_OFFER.txt" <<< "${LISTING}"; then
+    unzip -p "${APK}" "assets/SOURCE_OFFER.txt" > "${TMPDIR}/source_offer.tmp"
+    if grep -q "@D2_SOURCE_URL@" "${TMPDIR}/source_offer.tmp"; then
+        bad "bundled assets/SOURCE_OFFER.txt still contains unexpanded @D2_SOURCE_URL@ token"
+    else
+        ok "bundled assets/SOURCE_OFFER.txt present with @D2_SOURCE_URL@ expanded"
+    fi
+else
+    bad "missing bundled legal asset assets/SOURCE_OFFER.txt"
+fi
 
 # Check debug-key-only signing (CN=Android Debug).
 if [[ -x "${APKSIGNER}" ]]; then

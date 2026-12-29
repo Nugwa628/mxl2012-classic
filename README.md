@@ -40,7 +40,7 @@ Builds are signed with the Android debug key only. The display name and applicat
 `mxl2012-pocket` is free software licensed as a whole under the **GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`); see [`LICENSE`](LICENSE).
 
 - The MIT notices of **D2Pocket** and **Redivivus**, third-party C/C++ libraries, SDL3, Mbed TLS, and all linked Rust crates are preserved in [`NOTICE`](NOTICE).
-- **Corresponding Source:** The complete matching source code and build scripts for every release are offered at no charge under AGPLv3 Sections 6 and 13, and can also be viewed inside the Android app under **About**.
+- **Corresponding Source:** The complete matching source code and build scripts for every release are offered at no charge under AGPLv3 Sections 6 and 13. The public source address is configured from the single `D2_SOURCE_URL` build setting (or `app.sourceUrl` in [`android/app-identity.properties`](android/app-identity.properties) once the repository is public), which populates [`android/SOURCE_OFFER.txt`](android/SOURCE_OFFER.txt), the Android **About** page, and the C++ menus. Release builds refuse to build unless `D2_SOURCE_URL` is set to a valid public URL.
 - Crate license compliance is checked with `cargo deny` using [`android/deny.toml`](android/deny.toml).
 
 Diablo, Diablo II, Lord of Destruction, Diablo II: Resurrected, and Blizzard Entertainment are trademarks of Blizzard Entertainment, Inc. This project is not affiliated with or endorsed by Blizzard Entertainment.

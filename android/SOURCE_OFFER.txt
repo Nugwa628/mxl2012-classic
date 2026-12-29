@@ -10,8 +10,9 @@ Corresponding Source Offer (AGPLv3 Sections 6 & 13)
 The complete, matching Corresponding Source for this build — including
 the Android app, C++ engine code, Rust realm transport/translator crate,
 build scripts, and configuration files — is made available at no charge
-under the GNU AGPL-3.0-or-later from the project's public source
-repository and release source archives alongside each release.
+under the GNU AGPL-3.0-or-later at:
+
+    @D2_SOURCE_URL@
 
 If you interact with a modified network server running this software or
 received a binary copy of this app, you are entitled to receive the

@@ -82,6 +82,12 @@ final class AboutPage {
         card.addView(mScreen.text(
                 mScreen.getString(R.string.about_app_id, BuildConfig.APPLICATION_ID),
                 14, SetupActivity.DIM), mScreen.matchWrap(4));
+        String sourceLine = BuildConfig.SOURCE_URL.isEmpty()
+                ? mScreen.getString(R.string.about_source_unconfigured)
+                : mScreen.getString(R.string.about_source_url, BuildConfig.SOURCE_URL);
+        TextView sourceView = mScreen.text(sourceLine, 14, SetupActivity.TEXT);
+        sourceView.setTextIsSelectable(true);
+        card.addView(sourceView, mScreen.matchWrap(6));
         card.addView(mScreen.text(
                 mScreen.getString(R.string.about_license_summary),
                 15, SetupActivity.TEXT), mScreen.matchWrap(10));
