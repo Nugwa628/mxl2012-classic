@@ -8,6 +8,7 @@
 #include "Source/D2Common/Chat/Ignorelist/IgnoreList.h"
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2MCPClient/D2MCPClient.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Multi/Src/ComCallback.h"
 #include "Source/D2Multi/D2MultiRoot.h"
 #include "Source/D2Multi/OOGUtilities.h"
@@ -4953,7 +4954,8 @@ int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pD2IniConfig) {
         D2MCPClient::McpConnect::SendCancelGameCreate();
         D2MCPClient::McpConnect::SetIsMPCJoinSuccesfull(0);
       }
-      if (!OOGUtilities::D2IniData_multiplayer->szChannel[0]) {
+      // The realm's reader may still bring news after a channel was joined.
+      if (!OOGUtilities::D2IniData_multiplayer->szChannel[0] || D2Net::SRC::RealmLink::IsActive()) {
         pNetworkUnknown->pfnNewsShutdown();
       }
 
