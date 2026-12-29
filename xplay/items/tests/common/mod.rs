@@ -300,7 +300,7 @@ fn full(c: &mut Choices, side: Side, form: Form, t: &LegacyTables, row: &ItemRow
         }),
         book: (quality == 2 && row.is(f::SCROLL | f::BOOK)).then(|| c.bits(5)),
         magic: (quality == 4 && known).then(|| (c.bits(11), c.bits(11))),
-        row: (matches!(quality, 5 | 7) && known).then(|| c.bits(12)),
+        row: (matches!(quality, 5 | 7) && known).then(|| c.below(4095) as u32),
         names: ((rare || quality == 9) && known).then(|| (c.bits(8), c.bits(8))),
         affixes: rare.then(|| std::array::from_fn(|_| c.maybe(11))),
     };

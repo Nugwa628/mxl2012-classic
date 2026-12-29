@@ -607,7 +607,7 @@ pub fn write_save(item: &Item, view: View) -> Result<Vec<u8>, Error> {
 }
 
 /// The record in the short form that 1.14d has for shop items: flags, place and code. It holds the item's place and
-/// id when the rest can't be translated. The item shows as an unidentified plain base.
+/// id when the rest can't be translated. The 1.14d loader makes it an unidentified low quality base of item level 1.
 pub(crate) fn stand_in(bytes: &[u8], from: View, to: View) -> Option<Vec<u8>> {
     let mut b = In(Reader::new(bytes));
     let mut item = read_start(&mut b, Form::Wire).ok()?;

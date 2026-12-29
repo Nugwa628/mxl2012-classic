@@ -13,8 +13,8 @@
 //!
 //! # An item that can't be translated
 //! [`Output::Refused`] says why and carries what 1.14d gets instead. That is a stand-in in 1.14d's own short form,
-//! which keeps the item's id, place and base but no quality, stats or name, so the item still takes up its cells and
-//! can still be moved, removed or sold; the realm acts on its own record. Where not even that is possible (a broken
+//! which keeps the item's id, place and base but no stats or name (1.14d shows an unidentified low quality base), so the
+//! item still takes up its cells and can still be moved, removed or sold; the realm acts on its own record. Where not even that is possible (a broken
 //! frame, an unknown base, an action on which 1.14d stops), the packet is left out.
 //!
 //! # Bounds

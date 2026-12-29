@@ -22,6 +22,8 @@ pub enum Error {
     UnknownStat(u32),
     /// A quality that 1.14d does not load.
     BadQuality(u32),
+    /// A set item without a row, which the 1.14d loader rejects as a whole.
+    NoSetRow,
     /// A name that does not fit the 16 bytes the 1.14d loader has for it.
     NameTooLong,
     TooManySockets(u32),
@@ -65,6 +67,7 @@ impl fmt::Display for Error {
             Self::UnknownCode(c) => write!(f, "unknown item code {:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3]),
             Self::UnknownStat(id) => write!(f, "unknown stat {id}"),
             Self::BadQuality(q) => write!(f, "quality {q}"),
+            Self::NoSetRow => f.write_str("a set item without a row"),
             Self::NameTooLong => f.write_str("a name of 16 or more bytes"),
             Self::TooManySockets(n) => write!(f, "{n} sockets"),
             Self::TooManyStats => f.write_str("too many stats in a list"),

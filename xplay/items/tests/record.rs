@@ -398,6 +398,13 @@ fn what_the_client_would_not_load_is_refused() {
         full_mut(&mut item).quality = quality;
         assert_eq!(refused(&item), Error::BadQuality(quality));
     }
+    let mut item = plain(SWORD);
+    full_mut(&mut item).quality = 5;
+    full_mut(&mut item).details.row = Some(0xFFF);
+    assert_eq!(refused(&item), Error::NoSetRow);
+    // A unique item without one is a plain item with the unique color, and loads.
+    full_mut(&mut item).quality = 7;
+    assert!(convert::to_legacy(&item, &tables(), None, &mut Vec::new()).is_ok());
     let mut item = plain(MARKED);
     item.flags |= flag::RUNEWORD;
     assert_eq!(refused(&item), Error::RunewordWithoutField);

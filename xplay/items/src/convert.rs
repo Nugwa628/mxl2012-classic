@@ -13,6 +13,8 @@ use crate::tables::{LegacyTables, Side, StatLayout};
 pub const BLANK_NAME: u16 = 0x0F9B;
 
 const MOST_SOCKETS: u32 = 6;
+/// The set or unique row of an item that has none.
+const NO_ROW: u32 = 0xFFF;
 const LEVEL_BITS: u32 = 6;
 /// Both engines keep 16 bits of a parameter, whatever the record holds.
 const MOST_PARAM: u32 = 0xFFFF;
@@ -113,6 +115,9 @@ fn check_loadable(item: &Item) -> Result<(), Error> {
     };
     if !(quality::LOW..=quality::TEMPERED).contains(&f.quality) {
         return Err(Error::BadQuality(f.quality));
+    }
+    if f.quality == quality::SET && f.details.row == Some(NO_ROW) {
+        return Err(Error::NoSetRow);
     }
     for n in [Some(f.n_socketed), f.sockets, f.hidden_sockets].into_iter().flatten() {
         if n > MOST_SOCKETS {
