@@ -7,6 +7,7 @@
 #include "Source/D2Net/D2Net.globals.h"
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2Net/Src/Client.data.h"
+#include "Source/D2Net/Src/RealmGame.h"
 #if D2_WIFI_PLAY
 #include "Source/StormMac/Win32Posix/WifiLimits.h"
 #include "Source/StormMac/Win32Posix/WifiPlay.h"
@@ -97,6 +98,12 @@ DWORD __stdcall ServerConnectionThreadLpStartAddress(void * lpThreadParam) {
     // also labelled: sockaddr_in
     static WSADATA gWSAData; D2_STATIC_GUARD_BSS(gWSAData, "D2Net::SRC::Client::ServerConnectionThreadLpStartAddress::gWSAData");
 
+#if D2_HOST_CHECKS
+    if (RealmGame::IsOurs()) {
+      RealmGame::Open();
+      return 1;
+    }
+#endif
     /* LPWSADATA lpWSAData for WSAStartup */ /* WORD wVersionRequired for WSAStartup */ gbClientConnectionShutdown = 0;
     WSAStartup(0x101, &gWSAData);
 #if D2_WIFI_PLAY
@@ -148,6 +155,9 @@ void __stdcall ConnectToServer(eD2GSConnectionType neD2GSConnectionType, char * 
     pPacketsClientBuffer = D2_NEW_AT(D2PacketsClientStrc, ".\\SRC\\Client.cpp", 200);
     memset(pPacketsClientBuffer, 0, sizeof(D2PacketsClientStrc));
     ::D2Net::Game::Server::SetD2GSConnectionType(neD2GSConnectionType);
+#if D2_HOST_CHECKS
+    RealmGame::Begin();
+#endif
     BOOL bSinglePlayer = ::D2Net::Game::Server::CheckIfConnectionTypeIsSinglePlayer();
     if (bSinglePlayer) {
       ::D2Net::Game::Server::SendStartLogon();
@@ -165,6 +175,20 @@ void __stdcall ConnectToServer(eD2GSConnectionType neD2GSConnectionType, char * 
 // @sourcefile .\SRC\Client.cpp
 // 1.14d mac: 002dd1d7
 void __stdcall ShutdownConnection() {
+#if D2_HOST_CHECKS
+    // Its threads end within a second, and nothing they use goes before them.
+    const bool bRealm = RealmGame::IsOurs();
+    if (bRealm) {
+      RealmGame::Close();
+      const HANDLE aThreads[] = {SERVER_THREAD, hClientConnectionThread};
+      for (HANDLE hThread : aThreads) {
+        if (hThread) {
+          WaitForSingleObject(hThread, INFINITE);
+        }
+      }
+      RealmGame::Closed();
+    }
+#endif
     /* LPCRITICAL_SECTION lpCriticalSection for EnterCriticalSection */ EnterCriticalSection(&gNetClientCritSect);
     if (pPacketsClientBuffer) {
       D2_FREE_AT(pPacketsClientBuffer, ".\\SRC\\Client.cpp", 0xda);
@@ -200,6 +224,11 @@ void __stdcall ShutdownConnection() {
     if (bSinglePlayer) {
       return;
     }
+#if D2_HOST_CHECKS
+    if (bRealm) {
+      return;
+    }
+#endif
 
     int nCloseSocketResult = Fog::Src::Safesock::CloseSocket(::D2Net::SRC::Client::CLIENT_SocketToServer);
     ::D2Net::SRC::Client::CLIENT_SocketToServer = -1;
@@ -221,9 +250,40 @@ uint32_t __stdcall ExtractPacketSizeFrom0xAE(char * pBytes, uint32_t nSize) {
     return nPacketSize;
 }
 
-#if D2_WIFI_PLAY
-// Messages the game has not taken yet (0x210 bytes each); in a Wi-Fi game only a broken or hostile host sends more.
+#if D2_HOST_CHECKS
+// Messages the game has not taken yet (0x210 bytes each); in a Wi-Fi or realm game only a broken or hostile server sends more.
 static const uint32_t kMostWaitingPackets = 0x10000;
+
+// Frames of a realm game, each checked: its place among the messages and the time in 0x8F as in sParseReceiveBufferLocked.
+static bool QueueRealmFrames(const RealmGame::Frame* pFrames, int nFrames) {
+    EnterCriticalSection(&gNetClientCritSect);
+    D2OnePacketClientStrc** appTailNext[2] = {&pPacketClient_to_0xAE, &pPacketClient_from_0xAF};
+    uint32_t nWaiting = 0;
+    for (D2OnePacketClientStrc**& ppTailNext : appTailNext) {
+      for (; *ppTailNext; nWaiting++) {
+        ppTailNext = &(*ppTailNext)->pPacketClientNext;
+      }
+    }
+    const bool bRoom = nWaiting <= kMostWaitingPackets;
+    for (int i = 0; bRoom && i < nFrames; i++) {
+      const uint8_t byOpcode = pFrames[i].aBytes[0];
+      D2OnePacketClientStrc* pNewPacket = D2_NEW_AT(D2OnePacketClientStrc, ".\\SRC\\Client.cpp", 300);
+      pNewPacket->nSize = pFrames[i].nSize;
+      pNewPacket->nTickCount = 0;
+      pNewPacket->pPacketClientNext = 0;
+      memcpy(pNewPacket->pBytes, pFrames[i].aBytes, pFrames[i].nSize);
+      if (byOpcode == 0x8f && pFrames[i].nSize >= 0x11) {
+        const DWORD dwNow = GetTickCount();
+        memcpy(pNewPacket->pBytes + 0xd, &dwNow, sizeof(dwNow));
+      }
+      // The charm page's answers keep their place behind the items they belong to.
+      D2OnePacketClientStrc**& ppTailNext = appTailNext[byOpcode >= 0xaf && byOpcode != 0xec];
+      *ppTailNext = pNewPacket;
+      ppTailNext = &pNewPacket->pPacketClientNext;
+    }
+    LeaveCriticalSection(&gNetClientCritSect);
+    return bRoom;
+}
 #endif
 
 // @sourcefile .\SRC\Client.cpp
@@ -358,6 +418,12 @@ void ClearClientConnected() {
 // lpStartAddress parameter of CreateThread
 // 1.14d mac: 002dcd68
 DWORD __stdcall ThreadClientToServer(void * lpThreadParam) {
+#if D2_HOST_CHECKS
+    if (RealmGame::IsOurs()) {
+      RealmGame::Read(QueueRealmFrames);
+      return 0;
+    }
+#endif
     BOOL bCompressedMode = FALSE;
     uint32_t nBuffered = 0;
     uint8_t aCompressedBuf[2496];
@@ -596,6 +662,11 @@ uint32_t __stdcall SendPacketAfterChecks(uint32_t nSize, int32_t Unused, char * 
       return nSendResult;
     }
 
+#if D2_HOST_CHECKS
+    if (RealmGame::IsOurs()) {
+      return RealmGame::Send((const uint8_t*)pBytes, nSize);
+    }
+#endif
     nSendResult = sSendPacketToD2GSOnline(pBytes, nSize);
     return nSendResult;
 }

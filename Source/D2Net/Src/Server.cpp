@@ -7,6 +7,7 @@
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2Net/Src/Server.data.h"
 #include "Source/D2Net/Src/Client.data.h"
+#include "Source/D2Net/Src/RealmGame.h"
 #if D2_WIFI_PLAY
 #include "Source/StormMac/Win32Posix/WifiPlay.h"
 #endif
@@ -234,7 +235,7 @@ int __stdcall CreateThreadClientSocketOrSingleplayer() {
 
     DWORD dwWaitResult = WaitForSingleObject(SERVER_THREAD, 100);
     if (!dwWaitResult) {
-      if (SRC::Client::CLIENT_SocketToServer != -1) {
+      if (SRC::RealmGame::IsOurs() ? SRC::RealmGame::IsOpen() : SRC::Client::CLIENT_SocketToServer != -1) {
         bSinglePlayer = CheckIfConnectionTypeIsSinglePlayer();
         if (!bSinglePlayer) {
           /* LPCRITICAL_SECTION lpCriticalSection for EnterCriticalSection */ EnterCriticalSection(&gNetClientCritSect);

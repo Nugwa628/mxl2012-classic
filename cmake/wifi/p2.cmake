@@ -13,6 +13,8 @@ if(COMMAND d2_modern_game_setup AND TARGET d2_win32posix_kernel)
     set(_p2_game_sources
         "${CMAKE_SOURCE_DIR}/Source/D2Net/Src/Client.cpp"
         "${CMAKE_SOURCE_DIR}/Source/D2Net/Src/D2Net.cpp"
+        "${CMAKE_SOURCE_DIR}/Source/D2Net/Src/RealmGame.cpp"
+        "${CMAKE_SOURCE_DIR}/Source/D2Net/Src/RealmLog.cpp"
         "${CMAKE_SOURCE_DIR}/Source/D2Net/Src/Server.cpp"
         "${CMAKE_SOURCE_DIR}/Source/Fog/Source/SSComp.cpp"
         "${CMAKE_SOURCE_DIR}/Source/Fog/Src/D2Net.cpp"
@@ -27,7 +29,7 @@ if(COMMAND d2_modern_game_setup AND TARGET d2_win32posix_kernel)
         ${_p2_game_sources})
     d2_modern_game_setup(d2_net_receive_test)
     target_compile_options(d2_net_receive_test PRIVATE -ffunction-sections -fdata-sections)
-    target_link_libraries(d2_net_receive_test PRIVATE ${_p2_gc_link} Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_libraries(d2_net_receive_test PRIVATE ${_p2_gc_link} d2_xplay Threads::Threads ${CMAKE_DL_LIBS})
     d2_add_test(d2_net_receive_test d2_net_receive_test)
 
     if(REDIVIVUS_CHECKED STREQUAL "asan" AND EXISTS "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/NetReceiveFuzz.cpp")
@@ -36,9 +38,18 @@ if(COMMAND d2_modern_game_setup AND TARGET d2_win32posix_kernel)
             ${_p2_game_sources})
         d2_modern_game_setup(d2_net_receive_fuzz)
         target_compile_options(d2_net_receive_fuzz PRIVATE -ffunction-sections -fdata-sections -fsanitize=fuzzer-no-link)
-        target_link_libraries(d2_net_receive_fuzz PRIVATE ${_p2_gc_link} -fsanitize=fuzzer Threads::Threads ${CMAKE_DL_LIBS})
+        target_link_libraries(d2_net_receive_fuzz PRIVATE ${_p2_gc_link} d2_xplay -fsanitize=fuzzer Threads::Threads ${CMAKE_DL_LIBS})
         d2_add_test(d2_net_receive_fuzz d2_net_receive_fuzz
             ENV "UBSAN_OPTIONS=halt_on_error=1"
             ARGS -runs=30000 -seed=1 -max_len=4096 -rss_limit_mb=2048 -detect_leaks=0)
     endif()
+
+    # The game on the realm; the test is its library. The last argument: seconds of random frames.
+    add_executable(d2_realm_hooks_net_test EXCLUDE_FROM_ALL
+        "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/RealmHooksGameNet.cpp"
+        ${_p2_game_sources})
+    d2_modern_game_setup(d2_realm_hooks_net_test)
+    target_compile_options(d2_realm_hooks_net_test PRIVATE -ffunction-sections -fdata-sections)
+    target_link_libraries(d2_realm_hooks_net_test PRIVATE ${_p2_gc_link} Threads::Threads ${CMAKE_DL_LIBS})
+    d2_add_test(d2_realm_hooks_net_test d2_realm_hooks_net_test ARGS 60)
 endif()
