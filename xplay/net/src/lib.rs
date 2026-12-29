@@ -6,7 +6,10 @@
 pub mod check;
 mod dial;
 mod ended;
+mod frames;
 mod realm;
+mod session;
+mod sign_in;
 mod stop;
 mod store;
 #[cfg(test)]
@@ -15,6 +18,7 @@ mod testing;
 pub use dial::{Dialer, lookup};
 pub use ended::Ended;
 pub use realm::{Realm, Trust};
+pub use sign_in::{Gateway, SeatKey, SignIn};
 pub use stop::{OnStop, Stop};
 pub use store::FileStore;
 

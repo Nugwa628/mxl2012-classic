@@ -270,6 +270,14 @@ name = "d2-bits"
 version = "0.1.0"
 
 [[package]]
+name = "d2-bnet"
+version = "0.1.0"
+dependencies = [
+ "d2-bits",
+ "d2-transport",
+]
+
+[[package]]
 name = "d2-gs"
 version = "0.1.0"
 dependencies = [
@@ -1555,8 +1563,11 @@ dependencies = [
 name = "xplay-net"
 version = "0.1.0"
 dependencies = [
+ "d2-bnet",
  "d2-gs",
+ "d2-tickets",
  "d2-transport",
+ "getrandom 0.4.4",
  "proptest",
  "rustix",
  "sha2 0.11.3",
