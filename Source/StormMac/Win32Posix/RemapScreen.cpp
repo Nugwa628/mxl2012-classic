@@ -86,9 +86,18 @@ struct Screen {
 
 Screen s_tScreen;
 
+constexpr Option kOptionsAll[] = {
+    kOptPlayers,      kOptLeftDeadZone, kOptRightDeadZone, kOptTriggerPoint, kOptPointerSpeed, kOptSwapSticks,
+    kOptHints,        kOptShowControls, kOptTouchControls, kOptTouchSize,    kOptTouchOpacity, kOptReset,
+};
+constexpr Option kOptionsNoTouch[] = {
+    kOptPlayers,   kOptLeftDeadZone, kOptRightDeadZone, kOptTriggerPoint, kOptPointerSpeed,
+    kOptSwapSticks, kOptHints,       kOptShowControls,  kOptReset,
+};
+
 int RowCount(Tab eTab) {
     if (eTab == kTabOptions) {
-        return kOptItemLabels;
+        return HasTouch() ? (int)SDL_arraysize(kOptionsAll) : (int)SDL_arraysize(kOptionsNoTouch);
     }
     if (eTab == kTabItems) {
         return kOptionCount - kOptItemLabels;
@@ -105,7 +114,12 @@ bool HasOptions(Tab eTab) {
 }
 
 int OptionOfRow(Tab eTab, int nRow) {
-    return eTab == kTabItems ? kOptItemLabels + nRow : nRow;
+    if (eTab == kTabItems) {
+        return kOptItemLabels + nRow;
+    }
+    const Option* pOpts = HasTouch() ? kOptionsAll : kOptionsNoTouch;
+    const int nCount = HasTouch() ? (int)SDL_arraysize(kOptionsAll) : (int)SDL_arraysize(kOptionsNoTouch);
+    return nRow >= 0 && nRow < nCount ? (int)pOpts[nRow] : (int)kOptReset;
 }
 
 const char* OptionTitle(int nOption) {

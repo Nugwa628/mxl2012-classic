@@ -381,6 +381,69 @@ static bool IsPadStandIn(const SDL_Event& tEvent) {
 #endif
 
 static bool s_bRenderReset;
+static bool s_bDesktopFingerDown;
+static SDL_FingerID s_nDesktopFingerId;
+
+static void OnDesktopFinger(const SDL_TouchFingerEvent& tFinger) {
+    SDL_Window* pWindow = tFinger.windowID ? SDL_GetWindowFromID(tFinger.windowID) : nullptr;
+    if (!pWindow) {
+        HWND hMain = MainWindow();
+        pWindow = hMain ? Win32Posix_GetSdlWindow(hMain) : nullptr;
+    }
+    int nWidth = 0, nHeight = 0;
+    if (!pWindow || !SDL_GetWindowSize(pWindow, &nWidth, &nHeight) || nWidth <= 0 || nHeight <= 0) {
+        return;
+    }
+    const SDL_WindowID nWindowId = SDL_GetWindowID(pWindow);
+    const float fX = tFinger.x * (float)nWidth;
+    const float fY = tFinger.y * (float)nHeight;
+    SDL_Event tMove = {};
+    tMove.type = SDL_EVENT_MOUSE_MOTION;
+    tMove.motion.windowID = nWindowId;
+    tMove.motion.x = fX;
+    tMove.motion.y = fY;
+    tMove.motion.xrel = tFinger.dx * (float)nWidth;
+    tMove.motion.yrel = tFinger.dy * (float)nHeight;
+    if (tFinger.type == SDL_EVENT_FINGER_DOWN) {
+        if (s_bDesktopFingerDown) {
+            return;
+        }
+        s_bDesktopFingerDown = true;
+        s_nDesktopFingerId = tFinger.fingerID;
+        TranslateSdlEvent(tMove);
+        SDL_Event tDown = {};
+        tDown.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        tDown.button.windowID = nWindowId;
+        tDown.button.button = SDL_BUTTON_LEFT;
+        tDown.button.down = true;
+        tDown.button.clicks = 1;
+        tDown.button.x = fX;
+        tDown.button.y = fY;
+        TranslateSdlEvent(tDown);
+    } else if (tFinger.type == SDL_EVENT_FINGER_MOTION) {
+        if (!s_bDesktopFingerDown || tFinger.fingerID != s_nDesktopFingerId) {
+            return;
+        }
+        tMove.motion.state = SDL_BUTTON_LMASK;
+        TranslateSdlEvent(tMove);
+    } else {
+        if (!s_bDesktopFingerDown || tFinger.fingerID != s_nDesktopFingerId) {
+            return;
+        }
+        s_bDesktopFingerDown = false;
+        tMove.motion.state = SDL_BUTTON_LMASK;
+        TranslateSdlEvent(tMove);
+        SDL_Event tUp = {};
+        tUp.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        tUp.button.windowID = nWindowId;
+        tUp.button.button = SDL_BUTTON_LEFT;
+        tUp.button.down = false;
+        tUp.button.clicks = 1;
+        tUp.button.x = fX;
+        tUp.button.y = fY;
+        TranslateSdlEvent(tUp);
+    }
+}
 
 void TranslateSdlEvent(const SDL_Event& tEvent) {
     State& g = G();
@@ -432,7 +495,11 @@ void TranslateSdlEvent(const SDL_Event& tEvent) {
     case SDL_EVENT_FINGER_CANCELED:
         // SDL also makes fingers from the mouse and the pen, which arrive as the mouse already.
         if (tEvent.tfinger.touchID != SDL_MOUSE_TOUCHID && tEvent.tfinger.touchID != SDL_PEN_TOUCHID) {
-            OnSdlFinger(tEvent.tfinger);
+            if (Pad::HasTouch()) {
+                OnSdlFinger(tEvent.tfinger);
+            } else {
+                OnDesktopFinger(tEvent.tfinger);
+            }
         }
         return;
     case SDL_EVENT_QUIT: {
@@ -496,6 +563,7 @@ void TranslateSdlEvent(const SDL_Event& tEvent) {
         Pad::ResetPad();
         Pad::ResetTouch();
         Pad::ReleasePointer();
+        s_bDesktopFingerDown = false;
         ResetKeys();
         break;
     case SDL_EVENT_WINDOW_RESIZED:

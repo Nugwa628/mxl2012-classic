@@ -614,6 +614,8 @@ int PickTouchTarget(const PadRect* pTargets, int nTargets, float fX, float fY, f
 
 // ---- touch (TouchControls.cpp) ----
 
+bool HasTouch();
+
 // One step of the touch controls, called by every ReadIntent, also while the pad is active: taps still work then. Pointer fingers are
 // turned into synthetic mouse input in here.
 void ReadTouchIntent(Context eContext, uint64_t nNowMs, Intent* pIntent);

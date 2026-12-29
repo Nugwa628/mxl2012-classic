@@ -19,6 +19,9 @@ struct Screen {
 Screen s_tScreen;
 
 bool ShowsPad() {
+    if (!HasTouch()) {
+        return true;
+    }
     const OverlayView eView = ForcedOverlay();
     return eView == kOverlayControlsPad || (eView != kOverlayControlsTouch && IsPadConnected());
 }

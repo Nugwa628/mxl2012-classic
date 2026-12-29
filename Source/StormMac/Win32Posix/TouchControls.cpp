@@ -233,6 +233,9 @@ void StepPointerFinger(const TouchPointer& tPointer, uint64_t nNowMs) {
 }  // namespace Pad
 
 void OnSdlFinger(const SDL_TouchFingerEvent& tFinger) {
+    if (!Pad::HasTouch()) {
+        return;
+    }
     HWND hWnd = MainWindow();
     SDL_Window* pWindow = hWnd ? Win32Posix_GetSdlWindow(hWnd) : nullptr;
     int nWidth = 0, nHeight = 0;
@@ -264,6 +267,16 @@ void OnSdlFinger(const SDL_TouchFingerEvent& tFinger) {
 }
 
 namespace Pad {
+
+bool HasTouch() {
+#ifdef __ANDROID__
+    return true;
+#else
+    // D2_TEST_TOUCH=1 turns touch controls on for desktop tests only.
+    const char* szEnv = getenv("D2_TEST_TOUCH");
+    return szEnv && szEnv[0] == '1' && szEnv[1] == '\0';
+#endif
+}
 
 // The pixels in a millimetre: an Android display scale is its densityDpi over 160, a desktop one counts from 96 dpi.
 static float PixelsPerMm(SDL_Window* pWindow) {
@@ -328,6 +341,14 @@ bool GetTouchLayout(TouchLayout* pLayout) {
 }
 
 void ReadTouchIntent(Context eContext, uint64_t nNowMs, Intent* pIntent) {
+    if (!HasTouch()) {
+        if (pIntent) {
+            *pIntent = {};
+            pIntent->eDevice = kDeviceMouse;
+            pIntent->eContext = eContext;
+        }
+        return;
+    }
     Touch& t = T();
     // ReadIntent has let go of the button (ReleasePointer).
     if (eContext != t.eContext || ActiveDevice() != t.eDevice) {
@@ -398,11 +419,11 @@ void ReadTouchIntent(Context eContext, uint64_t nNowMs, Intent* pIntent) {
 }
 
 int GetTouchControls(TouchControl* pControls, int nMax) {
-    return !T().bHidden && !IsPadConnected() ? ListTouchControls(T().pLogic, pControls, nMax) : 0;
+    return HasTouch() && !T().bHidden && !IsPadConnected() ? ListTouchControls(T().pLogic, pControls, nMax) : 0;
 }
 
 bool IsTouchInUse() {
-    return !T().bHidden;
+    return HasTouch() && !T().bHidden;
 }
 
 void NoteMouseUse() {
@@ -414,7 +435,7 @@ void NoteMouseUse() {
 }
 
 bool IsTouchPointerDown() {
-    return T().bPointing;
+    return HasTouch() && T().bPointing;
 }
 
 void ResetTouch() {
@@ -455,12 +476,12 @@ const char* TouchSlotName(int nSlot) {
 }
 
 int GetTouchSlot() {
-    return ArmedTouchSlot(T().pLogic);
+    return HasTouch() ? ArmedTouchSlot(T().pLogic) : -1;
 }
 
 bool GetTouchTap(float* pfX, float* pfY, bool bTake) {
     Touch& t = T();
-    if (!t.bTap) {
+    if (!HasTouch() || !t.bTap) {
         return false;
     }
     *pfX = t.aSteps[0].fX;
@@ -473,7 +494,7 @@ bool GetTouchTap(float* pfX, float* pfY, bool bTake) {
 }
 
 bool TakeTouchMove() {
-    return TakeTouchMove(T().pLogic);
+    return HasTouch() && TakeTouchMove(T().pLogic);
 }
 
 }  // namespace Pad

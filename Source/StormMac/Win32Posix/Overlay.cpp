@@ -1626,7 +1626,11 @@ static OverlayView EnvironmentView() {
 
 OverlayView ForcedOverlay() {
     static const OverlayView s_eEnvironment = EnvironmentView();
-    return s_eForced != kOverlayAuto ? s_eForced : s_eEnvironment;
+    const OverlayView eView = s_eForced != kOverlayAuto ? s_eForced : s_eEnvironment;
+    if (!HasTouch() && (eView == kOverlayTouchGame || eView == kOverlayTouchMenu || eView == kOverlayControlsTouch)) {
+        return kOverlayAuto;
+    }
+    return eView;
 }
 
 // ---- hints ----
@@ -1763,12 +1767,15 @@ void DrawOverlay() {
         DrawRemapScreen(pRenderer);
         return;
     }
-    if (IsControlsScreenOpen() || eView == kOverlayControlsPad || eView == kOverlayControlsTouch) {
+    if (IsControlsScreenOpen() || eView == kOverlayControlsPad || (HasTouch() && eView == kOverlayControlsTouch)) {
         DrawControlsScreen(pRenderer);
         return;
     }
     if (eView == kOverlayHints || (eView == kOverlayAuto && ActiveDevice() == kDevicePad)) {
         DrawHints(pRenderer, eView == kOverlayHints);
+        return;
+    }
+    if (!HasTouch()) {
         return;
     }
     TouchControl aControls[kMaxTouchControls];

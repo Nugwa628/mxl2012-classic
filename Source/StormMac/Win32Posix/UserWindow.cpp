@@ -51,12 +51,12 @@ bool EnsureSdl() {
     // moving to a Space takes the window's focus away, which a full-screen game reads as being
     // switched away from (WM_ACTIVATEAPP) and answers by minimising.
     SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #ifdef __ANDROID__
     // The soft keyboard shows only for text entry, while SDL_StartTextInput stays on for physical keyboards; lock landscape, trap Back.
     SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, s_bTextEntry ? "1" : "0");
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
-    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");  // TouchControls.cpp makes the mouse of a finger
 #endif
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         LogSdlError("SDL_InitSubSystem");
