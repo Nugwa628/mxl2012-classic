@@ -11,14 +11,16 @@ owner of an item: the client gets a translated picture of it, and nothing the cl
 | `save` | items in the save form |
 | `codec`, `convert` | one record; one record in the other side's numbers |
 | `tables` | the 1.14d tables, handed over as rows; the table says which engine field each value is |
-| `maps` | id maps and item codes, the only data in the crate |
+| `maps` | what the shared id maps of `core` lack: item codes, and how stats are stored |
 
-`src/maps_data.rs` is made by `tools/gen_maps.py`, which also checks that both table sets agree with the maps.
+Row numbers come from `core::maps::MapBundle` only. Where it shows something else instead (a stand-in), an item drops the
+stat with an event or is refused; only an ear shows the other class, with `class_replaced`. `src/maps_data.rs` holds what
+the bundle lacks and is made by `tools/gen_maps.py`, which also checks that both table sets agree with the bundle.
 
 ## Use
 
 ```rust,ignore
-let tables = LegacyTables::from_rows(&stats, &items, &runes, sizes)?;
+let tables = LegacyTables::from_rows(Arc::new(MapBundle::median()?), &stats, &items, &runes, sizes)?;
 tables.check_realm()?;
 let mut translator = Translator::new(tables);
 

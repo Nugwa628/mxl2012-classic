@@ -2,8 +2,9 @@
 //! Made-up tables, a generator of valid items, and packets around them.
 #![allow(dead_code)]
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
+use xplay_core::maps::{MapBundle, Table};
 use xplay_items::codec::{Body, Compact, Details, EAR_CODE, Ear, Form, Full, Gold, Item, Lists, Place, Stat, flag};
 use xplay_items::packet::Frame;
 use xplay_items::tables::item_flag as f;
@@ -125,6 +126,25 @@ pub fn rune_rows() -> Vec<RuneRow> {
     RECIPES.into_iter().enumerate().map(row).collect()
 }
 
+pub fn bundle() -> Arc<MapBundle> {
+    static MAPS: LazyLock<Arc<MapBundle>> = LazyLock::new(|| Arc::new(MapBundle::median().unwrap()));
+    Arc::clone(&MAPS)
+}
+
+/// (legacy, native) rows that are the same thing, by legacy row.
+pub fn pairs(table: Table) -> impl Iterator<Item = (u32, u32)> {
+    let maps = bundle();
+    (0..maps.classic_rows(table) as u32).filter_map(move |legacy| Some((legacy, maps.to_native(table, legacy)?.into())))
+}
+
+pub fn native_id(table: Table, legacy: u32) -> Option<u32> {
+    maps::exact(&bundle(), table, Side::Native, legacy)
+}
+
+pub fn legacy_id(table: Table, native: u32) -> Option<u32> {
+    maps::exact(&bundle(), table, Side::Legacy, native)
+}
+
 pub const SIZES: TableSizes = TableSizes { set_items: 300, unique_items: 2000 };
 
 pub fn tables() -> LegacyTables {
@@ -133,7 +153,7 @@ pub fn tables() -> LegacyTables {
 
 pub fn shared() -> &'static LegacyTables {
     static TABLES: LazyLock<LegacyTables> =
-        LazyLock::new(|| LegacyTables::from_rows(&stat_rows(), &item_rows(), &rune_rows(), SIZES).unwrap());
+        LazyLock::new(|| LegacyTables::from_rows(bundle(), &stat_rows(), &item_rows(), &rune_rows(), SIZES).unwrap());
     &TABLES
 }
 
@@ -170,16 +190,16 @@ impl Choices<'_> {
 
 fn param(c: &mut Choices, legacy: u32, bits: u32, side: Side) -> u32 {
     // Any row of the table that the field can hold on both sides.
-    let row = |c: &mut Choices, map: maps::IdMap, most: u32| {
-        let rows: Vec<_> = map.pairs().filter(|p| p.0 < most && p.1 < most).collect();
+    let row = |c: &mut Choices, table: Table, most: u32| {
+        let rows: Vec<_> = pairs(table).filter(|p| p.0 < most && p.1 < most).collect();
         let (legacy, native) = rows[c.below(rows.len())];
         if side == Side::Legacy { legacy } else { native }
     };
     match (stat_row(legacy as u16).3, legacy) {
-        (1, _) | (_, 151) => row(c, maps::SKILLS, 1 << bits),
-        (2 | 3, _) => row(c, maps::SKILLS, 1024) << 6 | c.bits(6),
-        (_, 98) => row(c, maps::STATES, 1 << bits),
-        (_, 155) => row(c, maps::MONSTERS, 1 << bits),
+        (1, _) | (_, 151) => row(c, Table::Skills, 1 << bits),
+        (2 | 3, _) => row(c, Table::Skills, 1024) << 6 | c.bits(6),
+        (_, 98) => row(c, Table::States, 1 << bits),
+        (_, 155) => row(c, Table::MonStats, 1 << bits),
         (_, 83) => c.below(7) as u32,
         (_, 188) => (c.below(7) as u32) << 3 | c.below(3) as u32,
         _ => c.bits(bits),
@@ -189,7 +209,7 @@ fn param(c: &mut Choices, legacy: u32, bits: u32, side: Side) -> u32 {
 /// A stat both sides have, with a value both can hold.
 pub fn stat(c: &mut Choices, side: Side, t: &LegacyTables, legacy: u32) -> Stat {
     let (bits, add, param_bits, _) = stat_row(legacy as u16);
-    let id = if side == Side::Legacy { legacy } else { maps::STATS.to_native(legacy).unwrap() };
+    let id = if side == Side::Legacy { legacy } else { native_id(Table::ItemStatCost, legacy).unwrap() };
     if legacy == 326 {
         return Stat { id, ..Stat::default() };
     }
@@ -299,7 +319,7 @@ fn full(c: &mut Choices, side: Side, form: Form, t: &LegacyTables, row: &ItemRow
     let quality = 1 + c.below(9) as u32;
     let (armor, weapon) = (row.is(f::ARMOR), row.is(f::WEAPON));
     let rare = matches!(quality, 6 | 8);
-    let monsters: Vec<_> = maps::MONSTERS.pairs().filter(|p| p.0 < 1024 && p.1 < 1024).collect();
+    let monsters: Vec<_> = pairs(Table::MonStats).filter(|p| p.0 < 1024 && p.1 < 1024).collect();
     let details = Details {
         grade: matches!(quality, 1 | 3).then(|| c.bits(3)),
         charm: (quality == 2 && known && row.is(f::CHARM)).then(|| (c.yes(), c.bits(11))),

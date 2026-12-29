@@ -137,7 +137,7 @@ fn every_real_stat_goes_over() {
     let sword = rows.items.iter().find(|r| r.is(f::WEAPON) && !r.is(f::STACKABLE)).unwrap();
     let (mut moved, mut clamped) = (0, 0);
     for row in &rows.stats {
-        let id = maps::STATS.to_native(row.id.into()).unwrap();
+        let id = common::native_id(xplay_core::maps::Table::ItemStatCost, row.id.into()).unwrap();
         if matches!(row.id, 18 | 49 | 51 | 53 | 55 | 56 | 58 | 59) {
             continue;
         }

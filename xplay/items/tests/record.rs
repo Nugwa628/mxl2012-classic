@@ -8,6 +8,7 @@ use common::*;
 use d2_items::layout::item as oracle;
 use d2_tables::{BaseColumns, SaveTables, StatColumns};
 use proptest::prelude::*;
+use xplay_core::maps::Table;
 use xplay_items::codec::{Body, Form, Item, Lists, Stat, flag, read_save, read_wire, write_save, write_wire};
 use xplay_items::tables::{View, item_flag};
 use xplay_items::{Error, Event, LegacyTables, Side, TableError, TableSizes, convert, maps};
@@ -84,15 +85,15 @@ fn meaning(list: &[Stat], side: Side) -> Vec<(u32, u32, i64, [u32; 2])> {
     };
     list.iter()
         .map(|s| {
-            let stat = if side == Side::Legacy { s.id } else { maps::STATS.to_legacy(s.id).unwrap() };
-            let id = |map: maps::IdMap, id: u32| if side == Side::Legacy { id } else { map.to_legacy(id).unwrap() };
+            let stat = if side == Side::Legacy { s.id } else { legacy_id(Table::ItemStatCost, s.id).unwrap() };
+            let id = |table: Table, id: u32| if side == Side::Legacy { id } else { legacy_id(table, id).unwrap() };
             let param = match stat {
-                97 | 107 | 151 => id(maps::SKILLS, s.param),
+                97 | 107 | 151 => id(Table::Skills, s.param),
                 195..=201 | 204 | 260 | 266 | 277 | 282 | 283 | 284 | 292 | 371 => {
-                    id(maps::SKILLS, s.param / 64) * 64 + s.param % 64
+                    id(Table::Skills, s.param / 64) * 64 + s.param % 64
                 }
-                98 => id(maps::STATES, s.param),
-                155 => id(maps::MONSTERS, s.param),
+                98 => id(Table::States, s.param),
+                155 => id(Table::MonStats, s.param),
                 _ => s.param,
             };
             (stat, param, i64::from(s.raw) - add(stat), s.follow)
@@ -237,7 +238,7 @@ fn every_stat_moves_and_keeps_its_meaning() {
 #[test]
 fn the_formats_own_stats_do_not_move() {
     for stat in [0, 1, 2, 3, 17, 18, 31, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 72, 73, 194, 326, 356] {
-        assert_eq!(maps::STATS.to_native(stat), Some(stat));
+        assert_eq!(native_id(Table::ItemStatCost, stat), Some(stat));
     }
 }
 
@@ -299,12 +300,12 @@ fn parameters_without_a_legacy_number_are_left_out_and_named() {
 #[test]
 fn a_skill_with_level_must_fit_sixteen_bits() {
     let t = tables();
-    let native = maps::SKILLS.pairs().find(|p| p.0 < 1024 && p.1 >= 1024).unwrap();
+    let native = pairs(Table::Skills).find(|p| p.0 < 1024 && p.1 >= 1024).unwrap();
     assert_eq!(
         convert::to_native(&with_stats(SWORD, &[st(195, native.0 << 6 | 1, 7)]), &t),
         Err(Error::Parameter { stat: 195, param: native.0 << 6 | 1 })
     );
-    let legacy = maps::SKILLS.pairs().find(|p| p.0 >= 1024 && p.1 < 1024).unwrap();
+    let legacy = pairs(Table::Skills).find(|p| p.0 >= 1024 && p.1 < 1024).unwrap();
     assert_eq!(
         convert::to_native(&with_stats(SWORD, &[st(195, legacy.0 << 6 | 1, 7)]), &t),
         Err(Error::Parameter { stat: 195, param: legacy.0 << 6 | 1 })
@@ -347,9 +348,9 @@ fn a_body_part_shows_its_monster() {
         full_mut(&mut item).details.monster = Some(monster);
         item
     };
-    let (legacy, native) = maps::MONSTERS.pairs().find(|p| p.0 != p.1 && p.0 < 1024 && p.1 < 1024).unwrap();
+    let (legacy, native) = pairs(Table::MonStats).find(|p| p.0 != p.1 && p.0 < 1024 && p.1 < 1024).unwrap();
     assert_eq!(shown(&part(native)).0.full().unwrap().details.monster, Some(legacy));
-    let gone = maps::MONSTERS.pairs().find(|p| p.0 >= 1024 && p.1 < 1024).unwrap().1;
+    let gone = pairs(Table::MonStats).find(|p| p.0 >= 1024 && p.1 < 1024).unwrap().1;
     for monster in [742, gone] {
         assert_eq!(convert::to_legacy(&part(monster), &tables(), None, &mut Vec::new()), Err(Error::Monster(monster)));
     }
@@ -365,8 +366,8 @@ fn an_ear_of_a_native_class_shows_the_stand_in() {
     }
     let (out, events) = shown(&item);
     let Body::Compact(c) = &out.body else { panic!() };
-    assert_eq!(c.ear.as_ref().unwrap().class, maps::STAND_IN_CLASS);
-    assert_eq!(events, [Event::ClassReplaced { class: 7, shown: maps::STAND_IN_CLASS }]);
+    assert_eq!(c.ear.as_ref().unwrap().class, 2);
+    assert_eq!(events, [Event::ClassReplaced { class: 7, shown: 2 }]);
     assert_eq!(convert::to_native(&item, &tables()), Err(Error::Class(7)));
 }
 
@@ -489,21 +490,21 @@ fn an_unidentified_item_keeps_its_hidden_socket_count() {
 #[test]
 fn table_rows_are_checked() {
     let (mut stats, mut items) = (stat_rows(), item_rows());
-    assert_eq!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap().check_realm(), Ok(()));
+    assert_eq!(LegacyTables::from_rows(bundle(), &stats, &items, &[], SIZES).unwrap().check_realm(), Ok(()));
     for sizes in [TableSizes { set_items: 0, ..SIZES }, TableSizes { unique_items: 0, ..SIZES }] {
-        assert!(LegacyTables::from_rows(&stats, &items, &[], sizes).unwrap().check_realm().is_err());
+        assert!(LegacyTables::from_rows(bundle(), &stats, &items, &[], sizes).unwrap().check_realm().is_err());
     }
     items.push(items[0].clone());
-    assert_eq!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap_err(), TableError::DuplicateCode(SWORD));
+    assert_eq!(LegacyTables::from_rows(bundle(), &stats, &items, &[], SIZES).unwrap_err(), TableError::DuplicateCode(SWORD));
     items.clear();
-    assert!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap().check_realm().is_err());
+    assert!(LegacyTables::from_rows(bundle(), &stats, &items, &[], SIZES).unwrap().check_realm().is_err());
     stats[7].save_add = 32;
-    assert!(LegacyTables::from_rows(&stats, &item_rows(), &[], SIZES).unwrap().check_realm().is_err());
+    assert!(LegacyTables::from_rows(bundle(), &stats, &item_rows(), &[], SIZES).unwrap().check_realm().is_err());
     stats.push(stats[5]);
-    assert_eq!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap_err(), TableError::DuplicateStat(5));
+    assert_eq!(LegacyTables::from_rows(bundle(), &stats, &items, &[], SIZES).unwrap_err(), TableError::DuplicateStat(5));
     stats.pop();
     stats[9].save_bits = 33;
-    assert_eq!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap_err(), TableError::StatWidth(9));
+    assert_eq!(LegacyTables::from_rows(bundle(), &stats, &items, &[], SIZES).unwrap_err(), TableError::StatWidth(9));
 }
 
 /// The 1.14d loader takes a unique item with a row it does not have, and keeps no row.
@@ -535,5 +536,21 @@ fn a_skill_tab_that_no_class_has_is_dropped() {
         assert_eq!(shown.full().unwrap().lists.as_ref().unwrap().own.len(), usize::from(good), "{param}");
         assert_eq!(events, if good { vec![] } else { vec![Event::ParameterDropped { stat: 188, param, raw: 1 }] });
         assert_eq!(convert::to_native(&item, &t).is_ok(), good, "{param}");
+    }
+}
+
+/// Monsters the shared map shows as others: an item names the monster, so it is left out or refused.
+#[test]
+fn a_stand_in_monster_never_gets_into_an_item() {
+    let t = tables();
+    for monster in [742, 743, 744] {
+        let item = with_stats(SWORD, &[Stat { id: 155, param: monster, raw: 1, ..Stat::default() }]);
+        let mut events = Vec::new();
+        let shown = convert::to_legacy(&item, &t, None, &mut events).unwrap();
+        assert_eq!(shown.full().unwrap().lists.as_ref().unwrap().own, []);
+        assert_eq!(events, [Event::ParameterDropped { stat: 155, param: monster, raw: 1 }]);
+        let mut item = plain(BODY);
+        full_mut(&mut item).details.monster = Some(monster);
+        assert_eq!(refused(&item), Error::Monster(monster));
     }
 }

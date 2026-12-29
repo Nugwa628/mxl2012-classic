@@ -4,9 +4,11 @@
 //! Towards 1.14d a loss is an [`Event`] and the item still comes out; an [`Error`] means that 1.14d can't hold or
 //! would reject the record. Towards the realm nothing may get lost, so everything without an exact place is an error.
 
-use crate::codec::{Body, Details, Full, Item, Lists, Stat, flag, quality};
+use xplay_core::maps::{Classic, Table};
+
+use crate::codec::{Body, Details, Ear, Full, Item, Lists, Stat, flag, quality};
 use crate::error::{Error, Event};
-use crate::maps::{self, IdMap};
+use crate::maps;
 use crate::tables::{LegacyTables, Side, StatLayout};
 
 /// The text the 1.14d client itself falls back to when an item has no name part: a blank.
@@ -25,37 +27,33 @@ const MOST_PARAM: u32 = 0xFFFF;
 enum Param {
     /// The same number on both sides.
     Same,
-    Row(IdMap),
+    Row(Table),
     /// A row above six bits of skill level.
-    Levelled(IdMap),
-    Class,
+    Levelled(Table),
     /// Class times 8 plus one of its three tabs.
     Tab,
 }
 
 fn param_kind(legacy_stat: u32, encode: u8) -> Param {
     match (encode, legacy_stat) {
-        (1, _) | (_, 151) => Param::Row(maps::SKILLS),
-        (2 | 3, _) => Param::Levelled(maps::SKILLS),
-        (_, 98) => Param::Row(maps::STATES),
-        (_, 155) => Param::Row(maps::MONSTERS),
-        (_, 83) => Param::Class,
+        (1, _) | (_, 151) => Param::Row(Table::Skills),
+        (2 | 3, _) => Param::Levelled(Table::Skills),
+        (_, 98) => Param::Row(Table::States),
+        (_, 155) => Param::Row(Table::MonStats),
+        (_, 83) => Param::Row(Table::CharStats),
         (_, 188) => Param::Tab,
         _ => Param::Same,
     }
 }
 
-fn convert_param(kind: Param, param: u32, to: Side) -> Option<u32> {
-    let row = |map: IdMap, id| match to {
-        Side::Legacy => map.to_legacy(id),
-        Side::Native => map.to_native(id),
-    };
+fn convert_param(tables: &LegacyTables, kind: Param, param: u32, to: Side) -> Option<u32> {
+    let row = |table, id| tables.exact(table, to, id);
     match kind {
         Param::Same => Some(param),
-        Param::Row(map) => row(map, param),
-        Param::Levelled(map) => Some(row(map, param >> LEVEL_BITS)? << LEVEL_BITS | param & ((1 << LEVEL_BITS) - 1)),
-        Param::Class => (param < maps::CLASSES).then_some(param),
-        Param::Tab => (param >> 3 < maps::CLASSES && param & 7 < TABS).then_some(param),
+        Param::Row(table) => row(table, param),
+        Param::Levelled(table) => Some(row(table, param >> LEVEL_BITS)? << LEVEL_BITS | param & ((1 << LEVEL_BITS) - 1)),
+        Param::Tab if param & 7 < TABS => Some(row(Table::CharStats, param >> 3)? << 3 | param & 7),
+        Param::Tab => None,
     }
 }
 
@@ -69,14 +67,11 @@ fn convert_param(kind: Param, param: u32, to: Side) -> Option<u32> {
 /// `Error::UnknownStat`: the other side has no such stat. `Error::Parameter`: the skill, monster, state or class in the
 /// parameter has no number there, or one of the two parameters needs more than the 16 bits both engines keep.
 pub fn stat_and_param(tables: &LegacyTables, to: Side, stat: u32, param: u32) -> Result<(u32, u32), Error> {
-    let map = match to {
-        Side::Legacy => maps::STATS.to_legacy(stat).map(|legacy| (legacy, legacy)),
-        Side::Native => maps::STATS.to_native(stat).map(|native| (stat, native)),
-    };
-    let (legacy, id) = map.ok_or(Error::UnknownStat(stat))?;
+    let id = tables.exact(Table::ItemStatCost, to, stat).ok_or(Error::UnknownStat(stat))?;
+    let legacy = if to == Side::Legacy { id } else { stat };
     let encode = tables.view(to).stat(id).ok_or(Error::UnknownStat(stat))?.encode;
     // The engine would cut a larger parameter on reading, so the record does not mean what it says.
-    let moved = Some(param).filter(|p| *p <= MOST_PARAM).and_then(|p| convert_param(param_kind(legacy, encode), p, to));
+    let moved = Some(param).filter(|p| *p <= MOST_PARAM).and_then(|p| convert_param(tables, param_kind(legacy, encode), p, to));
     Ok((id, moved.filter(|p| *p <= MOST_PARAM).ok_or(Error::Parameter { stat, param })?))
 }
 
@@ -134,11 +129,19 @@ fn missing_unique(f: &Full, tables: &LegacyTables) -> Option<u32> {
     f.details.row.filter(|&row| f.quality == quality::UNIQUE && row != NO_ROW && row >= tables.sizes().unique_items)
 }
 
-fn move_monster(details: &mut Details, map: impl Fn(u32) -> Option<u32>) -> Result<(), Error> {
+fn move_monster(details: &mut Details, tables: &LegacyTables, to: Side) -> Result<(), Error> {
     if let Some(monster) = &mut details.monster {
-        *monster = map(*monster).filter(|m| *m < 1 << 10).ok_or(Error::Monster(*monster))?;
+        *monster = tables.exact(Table::MonStats, to, *monster).filter(|m| *m < 1 << 10).ok_or(Error::Monster(*monster))?;
     }
     Ok(())
+}
+
+fn ear_mut(item: &mut Item) -> Option<&mut Ear> {
+    match &mut item.body {
+        Body::Short { .. } => None,
+        Body::Compact(c) => c.ear.as_mut(),
+        Body::Full(f) => f.ear.as_mut(),
+    }
 }
 
 fn move_code(item: &mut Item, code: fn([u8; 4]) -> [u8; 4]) {
@@ -155,14 +158,15 @@ pub fn to_legacy(item: &Item, tables: &LegacyTables, runeword: Option<u16>, even
     check_loadable(item, tables)?;
     let mut out = item.clone();
     move_code(&mut out, maps::code_to_legacy);
-    let ear = match &mut out.body {
-        Body::Short { .. } => None,
-        Body::Compact(c) => c.ear.as_mut(),
-        Body::Full(f) => f.ear.as_mut(),
-    };
-    if let Some(ear) = ear.filter(|e| e.class >= maps::CLASSES) {
-        events.push(Event::ClassReplaced { class: ear.class, shown: maps::STAND_IN_CLASS });
-        ear.class = maps::STAND_IN_CLASS;
+    if let Some(ear) = ear_mut(&mut out) {
+        ear.class = match tables.maps().to_classic(Table::CharStats, ear.class) {
+            Classic::Same(class) => class.into(),
+            Classic::StandIn(shown) => {
+                events.push(Event::ClassReplaced { class: ear.class, shown: shown.into() });
+                shown.into()
+            }
+            Classic::Dropped | Classic::Unknown => return Err(Error::Class(ear.class)),
+        };
     }
     if let Body::Full(f) = &mut out.body {
         full_to_legacy(f, tables, runeword, events)?;
@@ -172,7 +176,7 @@ pub fn to_legacy(item: &Item, tables: &LegacyTables, runeword: Option<u16>, even
 }
 
 fn full_to_legacy(f: &mut Full, tables: &LegacyTables, runeword: Option<u16>, events: &mut Vec<Event>) -> Result<(), Error> {
-    move_monster(&mut f.details, |m| maps::MONSTERS.to_legacy(m))?;
+    move_monster(&mut f.details, tables, Side::Legacy)?;
     if let Some(row) = missing_unique(f, tables) {
         events.push(Event::UniqueRowUnknown { row });
         f.details.row = Some(NO_ROW);
@@ -211,16 +215,11 @@ pub fn to_native(item: &Item, tables: &LegacyTables) -> Result<Item, Error> {
     check_loadable(item, tables)?;
     let mut out = item.clone();
     move_code(&mut out, maps::code_to_native);
-    let ear = match &out.body {
-        Body::Short { .. } => None,
-        Body::Compact(c) => c.ear.as_ref(),
-        Body::Full(f) => f.ear.as_ref(),
-    };
-    if let Some(ear) = ear.filter(|e| e.class >= maps::CLASSES) {
-        return Err(Error::Class(ear.class));
+    if let Some(ear) = ear_mut(&mut out) {
+        ear.class = tables.exact(Table::CharStats, Side::Native, ear.class).ok_or(Error::Class(ear.class))?;
     }
     if let Body::Full(f) = &mut out.body {
-        move_monster(&mut f.details, |m| maps::MONSTERS.to_native(m))?;
+        move_monster(&mut f.details, tables, Side::Native)?;
         if missing_unique(f, tables).is_some() {
             return Err(Error::NoUniqueRow);
         }

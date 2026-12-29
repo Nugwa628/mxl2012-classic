@@ -9,6 +9,7 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 
 use serde_json::{Value, json};
 use tsv::{Res, unhex};
+use xplay_core::maps::{MapBundle, Table};
 use xplay_items::{Error, Event, LegacyTables, Output, Translator, maps, save};
 
 const USAGE: &str = "xlate --tables T wire|save-to-native|save-to-legacy IN OUT\nxlate dump-maps";
@@ -153,9 +154,12 @@ fn run(command: &str, tables: &LegacyTables, input: &str, output: &str) -> Res<(
 
 fn dump_maps() -> Res<()> {
     let mut out = BufWriter::new(io::stdout().lock());
-    for map in [maps::STATS, maps::SKILLS, maps::MONSTERS, maps::STATES] {
-        for (legacy, native) in map.pairs() {
-            writeln!(out, "map\t{}\t{legacy}\t{native}", map.name)?;
+    let bundle = MapBundle::median()?;
+    for table in [Table::ItemStatCost, Table::Skills, Table::MonStats, Table::States] {
+        let mut pairs: Vec<_> = maps::pairs(&bundle, table).collect();
+        pairs.sort_unstable();
+        for (legacy, native) in pairs {
+            writeln!(out, "map\t{}\t{legacy}\t{native}", table.name())?;
         }
     }
     for (id, bits, param_bits) in maps::native_only_stats() {

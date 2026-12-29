@@ -4,7 +4,9 @@
 use std::error::Error;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
+use std::sync::Arc;
 
+use xplay_core::maps::MapBundle;
 use xplay_items::{ItemRow, LegacyTables, RuneRow, StatRow, TableSizes};
 
 pub type Res<T> = Result<T, Box<dyn Error>>;
@@ -19,7 +21,7 @@ pub struct Rows {
 
 impl Rows {
     pub fn load(&self) -> Res<LegacyTables> {
-        let tables = LegacyTables::from_rows(&self.stats, &self.items, &self.runes, self.sizes)?;
+        let tables = LegacyTables::from_rows(Arc::new(MapBundle::median()?), &self.stats, &self.items, &self.runes, self.sizes)?;
         tables.check_realm()?;
         Ok(tables)
     }

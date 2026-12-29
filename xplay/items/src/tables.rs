@@ -24,8 +24,10 @@
 //! | | `unique_items` | `nTxtUniqueItemsSize` |
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use d2_tables::DataProfile;
+use xplay_core::maps::{MapBundle, Table};
 
 use crate::error::TableError;
 use crate::maps;
@@ -129,8 +131,9 @@ pub(crate) fn followers(stat: u32) -> u32 {
 }
 
 /// The loaded 1.14d tables and the native layout that follows from them.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct LegacyTables {
+    maps: Arc<MapBundle>,
     legacy_stats: Vec<Option<StatLayout>>,
     native_stats: Vec<Option<StatLayout>>,
     items: Vec<ItemRow>,
@@ -152,8 +155,23 @@ fn put(stats: &mut Vec<Option<StatLayout>>, id: u32, layout: StatLayout) -> bool
 impl LegacyTables {
     /// Takes the rows as the module documentation lists them. Checks only what the record format needs;
     /// [`Self::check_realm`] tells whether they are the tables the id maps belong to.
-    pub fn from_rows(stats: &[StatRow], items: &[ItemRow], runes: &[RuneRow], sizes: TableSizes) -> Result<Self, TableError> {
-        let mut t = Self { stat_rows: stats.len(), sizes, ..Self::default() };
+    pub fn from_rows(
+        maps: Arc<MapBundle>,
+        stats: &[StatRow],
+        items: &[ItemRow],
+        runes: &[RuneRow],
+        sizes: TableSizes,
+    ) -> Result<Self, TableError> {
+        let mut t = Self {
+            maps,
+            legacy_stats: Vec::new(),
+            native_stats: Vec::new(),
+            items: Vec::new(),
+            by_code: HashMap::new(),
+            recipes: HashMap::new(),
+            stat_rows: stats.len(),
+            sizes,
+        };
         for row in stats {
             let id = u32::from(row.id);
             let plain = id <= 3 || followers(id) > 0;
@@ -173,7 +191,7 @@ impl LegacyTables {
             if !put(&mut t.legacy_stats, id, layout) {
                 return Err(TableError::DuplicateStat(row.id));
             }
-            if let Some(native) = maps::STATS.to_native(id) {
+            if let Some(native) = t.exact(Table::ItemStatCost, Side::Native, id) {
                 let add = maps::save_adds().iter().find(|a| a.0 == row.id).map_or(row.save_add, |a| a.2);
                 put(&mut t.native_stats, native, StatLayout { save_add: add, ..layout });
             }
@@ -201,7 +219,11 @@ impl LegacyTables {
     /// translation would be wrong, so a client calls this once after [`Self::from_rows`].
     pub fn check_realm(&self) -> Result<(), TableError> {
         let wrong = |what| Err(TableError::NotTheRealmsTables(what));
-        if self.stat_rows != maps::STATS.pairs().count() || self.legacy_stats.iter().any(Option::is_none) {
+        let stats = (self.maps.classic_rows(Table::ItemStatCost), self.maps.native_rows(Table::ItemStatCost));
+        if stats.1 != stats.0 + maps::native_only_stats().len() {
+            return wrong("the id maps");
+        }
+        if self.stat_rows != stats.0 || self.legacy_stats.iter().any(Option::is_none) {
             return wrong("the number of stats");
         }
         if maps::save_adds().iter().any(|&(id, add, _)| self.view(Side::Legacy).stat(id.into()).map(|s| s.save_add) != Some(add))
@@ -215,6 +237,15 @@ impl LegacyTables {
             return wrong("the number of set or unique items");
         }
         Ok(())
+    }
+
+    /// See [`maps::exact`].
+    pub fn exact(&self, table: Table, to: Side, row: u32) -> Option<u32> {
+        maps::exact(&self.maps, table, to, row)
+    }
+
+    pub fn maps(&self) -> &MapBundle {
+        &self.maps
     }
 
     pub fn sizes(&self) -> TableSizes {
