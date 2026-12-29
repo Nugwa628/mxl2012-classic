@@ -203,7 +203,7 @@ void * __thiscall NewsFreeNewsTable(D2BnNewsTableStrc * pNewsTable, uint8_t bFre
 void __thiscall NewsReallocateNewsTable(D2BnNewsTableStrc * pNewsTable, uint32_t dwNewCapacity) {
     D2BnNewsEntryStrc* pBlock = pNewsTable->pEntries;
     pNewsTable->nCapacity = dwNewCapacity;
-    D2BnNewsEntryStrc* pFallbackAlloc = (D2BnNewsEntryStrc*)Storm::Source::SMem::SMemReAlloc(&pBlock->dwFlags, dwNewCapacity * sizeof(D2BnNewsEntryStrc), gszTypeNameNewsTableItem, -2, 0x10);
+    D2BnNewsEntryStrc* pFallbackAlloc = (D2BnNewsEntryStrc*)Storm::Source::SMem::SMemReAlloc(pBlock, dwNewCapacity * sizeof(D2BnNewsEntryStrc), gszTypeNameNewsTableItem, -2, 0x10);
     pNewsTable->pEntries = pFallbackAlloc;
     if (pFallbackAlloc) {
       return;
