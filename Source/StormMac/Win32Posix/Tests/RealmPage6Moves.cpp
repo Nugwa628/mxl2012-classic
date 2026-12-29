@@ -660,6 +660,18 @@ int CasesOfTheMoves() {
             }
         }
     });
+    Play("another panel takes the left side in the middle of a lift: the charm stays in the bag", true, [](Server& t) {
+        Accept();
+        Has(100, kSmall, 6, 0, 0);
+        const int nSounds = g_nCannot;
+        Check(Pages::IsShown() && Pages::ClickSquare(0, 0), "not lifted");
+        Flag(UI_STATSCREEN) = 1;  // which holds nothing: moves may go on
+        Check(!Pages::IsShown(), "still shown");
+        Pass(t, 10);
+        Check(t.aGot.size() == 1 && g_aThings[100].nPage == 0 && g_nCannot == nSounds, "it comes to the pointer");
+        AtRest("another panel");
+        Flag(UI_STATSCREEN) = 0;
+    });
     Play("the inventory closes while a charm is put down: it gets there", true, [](Server& t) {
         Accept();
         Holds(100, kSmall);
@@ -776,6 +788,7 @@ int CasesOfTheMoves() {
 }  // namespace
 
 int main() {
+    setenv("D2_INSTALL_DIR", "/dev/null/none", 1);  // the panel's settings: none, not those of whoever runs this
     MakeStart();
     const int nFailures = CasesOfTheMoves();
     printf("%d failed\n", nFailures);
