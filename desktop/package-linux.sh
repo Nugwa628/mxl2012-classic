@@ -71,7 +71,6 @@ strip --strip-unneeded "${STAGE}/libSDL3.so.0" 2>/dev/null || true
 cp "${REPO_ROOT}/LICENSE" "${STAGE}/LICENSE"
 cp "${REPO_ROOT}/NOTICE" "${STAGE}/NOTICE"
 cp "${REPO_ROOT}/THIRD_PARTY_LICENSES.txt" "${STAGE}/THIRD_PARTY_LICENSES.txt"
-cp "${REPO_ROOT}/android/SOURCE_OFFER.txt" "${STAGE}/SOURCE_OFFER.txt"
 cp "${REPO_ROOT}/desktop/README-linux.txt" "${STAGE}/README-linux.txt"
 
 IS_STUB=0
@@ -82,6 +81,8 @@ if grep -aFq "stub: a scripted realm" "${STAGE}/diablo2"; then
         exit 1
     fi
 fi
+
+KIND="$("${REPO_ROOT}/desktop/source-offer.sh" "${BUILD_DIR}" "${STAGE}/diablo2" "${STAGE}/SOURCE_OFFER.txt" "${ALLOW_STUB}")"
 
 if grep -aFq "The Wi-Fi game was closed because you were away." "${STAGE}/diablo2"; then
     echo "ERROR: refusing to pack diablo2 built with Wi-Fi play (configure without -DD2_MBEDTLS_DIR)" >&2
@@ -166,6 +167,8 @@ check_ldd "${STAGE}/libSDL3.so.0" 0
 mkdir -p "${OUT_DIR}"
 if [[ "${IS_STUB}" -eq 1 ]]; then
     ZIP_NAME="${APP_NAME}-stub-linux-x86_64.zip"
+elif [[ "${KIND}" != release ]]; then
+    ZIP_NAME="${APP_NAME}-test-linux-x86_64.zip"
 else
     ZIP_NAME="${APP_NAME}-linux-x86_64.zip"
 fi

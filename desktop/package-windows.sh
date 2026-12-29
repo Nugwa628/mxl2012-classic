@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # The Windows zip (no installer) from a build made with cmake/desktop-zig.cmake.
 #   package-windows.sh [--allow-stub] BUILD_DIR OUT_DIR
-# It refuses the scripted realm library (unless --allow-stub, for tests; the zip's name says so then), Wi-Fi play, folders of
+# It takes a release build only (--allow-stub: a test build too, also with the scripted realm library; the name says so), and refuses Wi-Fi play, folders of
 # this computer inside the programs, a console program, and DLLs that neither lie in the zip nor belong to Windows.
 set -euo pipefail
 
@@ -32,7 +32,9 @@ else
     [[ -f "$build/d2_xplay_client.dll" ]] || die "d2_xplay_client.dll does not lie beside $exe"
     cp "$build/d2_xplay_client.dll" "$stage/"
 fi
-cp "$repo/LICENSE" "$repo/NOTICE" "$repo/THIRD_PARTY_LICENSES.txt" "$repo/android/SOURCE_OFFER.txt" "$stage/"
+kind="$("$repo/desktop/source-offer.sh" "$build" "$stage/$exe" "$stage/SOURCE_OFFER.txt" $allow_stub)"
+[[ $kind == release || -n "$suffix" ]] || suffix=-test
+cp "$repo/LICENSE" "$repo/NOTICE" "$repo/THIRD_PARTY_LICENSES.txt" "$stage/"
 sed "s/@NAME@/$name/g" "$repo/desktop/README-windows.txt" > "$stage/README-windows.txt"
 sed -i 's/\r*$/\r/' "$stage"/*.txt "$stage/LICENSE" "$stage/NOTICE"
 
