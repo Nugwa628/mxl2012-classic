@@ -60,7 +60,7 @@ fn hand_on(cx: &mut Cx<'_>, id: u8, message: StateMessage) -> Result<(), Fault> 
                 StateMessage::Set { unit_type, unit_id, state, stats }
             }
         }
-        // Goes out without any state too: it takes the old ones away.
+        // Goes out without any state too, as the server sends it. The engine only adds what is in it.
         StateMessage::All { states, .. } => {
             let mut new = Vec::new();
             for (state, stats) in states {
