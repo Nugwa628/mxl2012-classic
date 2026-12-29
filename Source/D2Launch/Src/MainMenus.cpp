@@ -30,6 +30,7 @@
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 #endif
 #include "Source/D2Launch/Src/RealmScreens.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #if D2_BACKEND_POSIX
 #include "Source/StormMac/Win32Posix/Phone.h"
 #if D2_WIFI_PLAY
@@ -7301,6 +7302,7 @@ void __stdcall UIMenuMainMenu() {
     D2ControlStrc* pCtlBnet;
     D2ControlStrc* pCtlOther;
     char szVersionText[64];
+    Src::RealmScreens::EndSession();
     Launcher::DisconnectFromBnet();
     D2IniData_launcher->szSERVERIP[0] = '\0';
     Launcher::UIMenuMainMenuWithoutMenuButWithDiabloLogo();
@@ -8472,6 +8474,10 @@ void __stdcall PlaysBlizzardNorthCutScene() {
 // Main menu return after BNet flow. Clears gbPasswordChangeInProgress flags, destroys forms, reloads main menu. Handles return from password change, account creation, or login cancellation.
 void __stdcall UIMenuMainMenuAgain() {
     char szLastBnetAccount[1024];
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      Src::RealmScreens::LeaveToTitle();
+      return;
+    }
     gbMainMenuUIActive = 1;
     BOOL bConnected = Launcher::gpBNetCallbacks->pfnIsSocketConnected();
     if (bConnected && !Launcher::IsBnetConnectInProgress()) {
