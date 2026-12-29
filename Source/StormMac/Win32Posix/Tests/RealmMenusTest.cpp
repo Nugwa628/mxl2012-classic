@@ -5,14 +5,21 @@
 
 #include "Source/D2Net/Src/RealmLink.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
 #include <vector>
 
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "Source/D2Launch/Src/RealmWords.h"
 #include "xplay/include/d2_xplay_client.h"
+#if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
+#include "xplay/stub/d2_xplay_stub.h"
+#endif
 
 namespace RW = D2Launch::Src::RealmWords;
 namespace RB = D2Launch::Src::RealmBackend;
@@ -613,6 +620,115 @@ static void TestXplayCAbiBackendAndSizes() {
     }
 }
 
+#if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
+static RB::AuthResult WaitPoll(RB::XplayBackend& tXp, int nMaxMs = 2000) {
+    const auto tEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(nMaxMs);
+    while (std::chrono::steady_clock::now() < tEnd) {
+        RB::AuthResult tRes = tXp.Poll();
+        if (tRes.bDone) {
+            return tRes;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return {};
+}
+
+static void TestRealXplayStubLibrary() {
+    const std::string sDir = "/tmp/d2_realm_menus_stub_test_" + std::to_string(::getpid());
+    ::mkdir(sDir.c_str(), 0700);
+    ::unlink((sDir + "/xplay-stub-login").c_str());
+
+    RB::XplayConfig tCfg;
+    tCfg.sHost = "127.0.0.1:24112";
+    tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
+    tCfg.aTrust.assign(32, 0x11);
+    tCfg.sDataDir = sDir;
+    tCfg.sClientVersion = "1.14d";
+
+    RB::XplayBackend tXp(RB::XpApi::DefaultLinked(), tCfg);
+    Check(xp_stub_script("delay=5") == XP_OK, "real stub accepts delay=5 script");
+    Check(tXp.OpenSession() && D2Net::SRC::RealmLink::IsActive(), "real stub OpenSession succeeds");
+    Check(tXp.BuildInfo().rfind("stub", 0) == 0, "real stub xp_build_info starts with stub", tXp.BuildInfo());
+
+    // 1) Required stub errors: wrong code, banned, realm down (unavailable), version too old, cert, rate limit, new review reasons
+    const struct {
+        const char* szScript;
+        int32_t nExpectReason;
+        const char* szExpectTitleSubstr;
+        bool bExpectRetry;
+    } aStubCases[] = {
+        {"delay=5 sign_in=BAD_CODE", XP_REASON_BAD_CODE, "Code not accepted", true},
+        {"delay=5 sign_in=BANNED", XP_REASON_BANNED, "Account closed", false},
+        {"delay=5 sign_in=UNAVAILABLE", XP_REASON_UNAVAILABLE, "Realm unavailable", true},
+        {"delay=5 sign_in=CLIENT_TOO_OLD", XP_REASON_CLIENT_TOO_OLD, "Update needed", false},
+        {"delay=5 sign_in=CERTIFICATE", XP_REASON_CERTIFICATE, "Connection blocked", false},
+        {"delay=5 sign_in=RATE_LIMITED:45", XP_REASON_RATE_LIMITED, "Too many tries", true},
+        {"delay=5 sign_in=OWNER_FILE_OLD", XP_REASON_OWNER_FILE_OLD, "refresh", true},
+        {"delay=5 sign_in=OTHER_OWNER", XP_REASON_OTHER_OWNER, "Wrong copy", true},
+    };
+    const uint8_t aGoodCode[5] = {0x12, 0x34, 0x56, 0x78, 0x9A};
+    for (const auto& tc : aStubCases) {
+        Check(xp_stub_script(tc.szScript) == XP_OK, "real stub script valid", tc.szScript);
+        tXp.StartLinkCode(aGoodCode, sizeof(aGoodCode), "Phone");
+        const RB::AuthResult tRes = WaitPoll(tXp);
+        Check(tRes.bDone && tRes.nXpReason == tc.nExpectReason, "real stub delivers exact XP_REASON", tc.szScript);
+        const RW::Message tMsg = RW::ErrorWordsFromXpReason(tRes.nXpReason, tRes.nXpDetail, RW::Platform::Desktop);
+        Check(tMsg.sTitle.find(tc.szExpectTitleSubstr) != std::string::npos, "real stub error shows right words", tMsg.sTitle);
+        Check(tMsg.bCanRetry == tc.bExpectRetry, "real stub error retry flag matches", tc.szScript);
+        Check(!RW::ContainsTouchOrPhoneWord(tMsg.sTitle), "real stub desktop error clean", tMsg.sTitle);
+        if (tc.nExpectReason == XP_REASON_RATE_LIMITED) {
+            Check(tRes.nXpDetail == 45 && tMsg.aParagraphs.size() >= 2 &&
+                      tMsg.aParagraphs[1].find("45 seconds") != std::string::npos,
+                  "real stub rate-limit detail seconds shown");
+        }
+    }
+
+    // 2) Hand-typed stub keyword in invite account name triggers exact error
+    Check(xp_stub_script("delay=5") == XP_OK, "real stub reset to default");
+    const uint8_t aInviteCode[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+    tXp.StartInviteRedeem(aInviteCode, sizeof(aInviteCode), "BANNED", "Desktop");
+    const RB::AuthResult tHandErr = WaitPoll(tXp);
+    Check(tHandErr.bDone && tHandErr.nXpReason == XP_REASON_BANNED, "real stub hand keyword BANNED triggers XP_REASON_BANNED");
+
+    // 3) Success sign-in -> real XP_CHANNEL_REALM 0x19 character list with Warlock "Hexer" (class 7)
+    tXp.StartInviteRedeem(aInviteCode, sizeof(aInviteCode), "AureliaAcc", "Desktop");
+    const RB::AuthResult tOk = WaitPoll(tXp);
+    Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "AureliaAcc",
+          "real stub sign-in succeeds", tOk.sAccount);
+    Check(tOk.aCharacters.size() == 4, "real stub returns 4 MCP 0x19 heroes");
+    bool bFoundHexerWarlock = false;
+    bool bFoundStubby = false;
+    for (const RB::RealmCharacter& tCh : tOk.aCharacters) {
+        if (tCh.sName == "Hexer" && RW::IsWarlockClass(tCh.nClassId) && tCh.nLevel == 42) {
+            bFoundHexerWarlock = true;
+            Check(tXp.SelectCharacter(tCh) == RW::RealmError::NotAllowed, "real stub Warlock Hexer blocked on select");
+        }
+        if (tCh.sName == "Stubby" && tCh.nClassId == 1 && tCh.nLevel == 30) {
+            bFoundStubby = true;
+            Check(tXp.SelectCharacter(tCh) == RW::RealmError::None, "real stub Sorceress Stubby allowed");
+        }
+    }
+    Check(bFoundHexerWarlock, "real stub character list contains Warlock Hexer (class 7)");
+    Check(bFoundStubby, "real stub character list contains Sorceress Stubby");
+
+    // 4) Saved login persisted by real stub, works with StartSavedLogin, cleared by SignOut
+    std::string sSaved;
+    Check(tXp.HasSavedLogin(&sSaved) && sSaved == "AureliaAcc", "real stub saved invited login", sSaved);
+    tXp.StartSavedLogin();
+    const RB::AuthResult tSavedOk = WaitPoll(tXp);
+    Check(tSavedOk.bDone && tSavedOk.eError == RW::RealmError::None && tSavedOk.sAccount == "AureliaAcc",
+          "real stub StartSavedLogin succeeds");
+    tXp.SignOut();
+    Check(!tXp.HasSavedLogin(), "real stub SignOut clears saved login");
+
+    tXp.CloseSession();
+    Check(!D2Net::SRC::RealmLink::IsActive(), "real stub CloseSession clears RealmLink");
+    xp_stub_script(nullptr);
+    ::unlink((sDir + "/xplay-stub-login").c_str());
+    ::rmdir(sDir.c_str());
+}
+#endif
+
 int main() {
     TestCrockfordCodes();
     TestSecretHygiene();
@@ -623,6 +739,9 @@ int main() {
     TestAllInputsAndKeyboardHide();
     TestFakeBackendAndStubErrors();
     TestXplayCAbiBackendAndSizes();
+#if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
+    TestRealXplayStubLibrary();
+#endif
     std::printf("RealmMenusTest: %d checks, %d failed\n", gnChecks, gnFailed);
     return gnFailed == 0 ? 0 : 1;
 }

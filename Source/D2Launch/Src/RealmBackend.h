@@ -169,10 +169,13 @@ struct XpApi {
     int32_t (XP_CALL *signed_in)(xp_login_info*) = nullptr;
     int32_t (XP_CALL *saved_login)(xp_login_info*) = nullptr;
     int32_t (XP_CALL *sign_out)(void) = nullptr;
+    int32_t (XP_CALL *open_channel)(int32_t) = nullptr;
     int32_t (XP_CALL *get_channel)(int32_t, xp_channel_info*) = nullptr;
     int32_t (XP_CALL *close_channel)(int32_t) = nullptr;
+    int32_t (XP_CALL *send)(int32_t, const uint8_t*, uint32_t) = nullptr;
+    int32_t (XP_CALL *recv)(int32_t, uint8_t*, uint32_t, uint32_t*, uint32_t) = nullptr;
 
-    static XpApi DefaultLinked();  // Populated when D2_XPLAY is linked, null pointers otherwise.
+    static XpApi DefaultLinked();  // Populated when d2_xplay is linked, null pointers otherwise.
 };
 
 struct XplayConfig {
@@ -218,15 +221,24 @@ public:
     void SetAutoOwnerFile(bool bHas) { m_bAutoOwnerFile = bHas; }
 
 private:
+    enum class AuthStage {
+        Idle,
+        BnetOpening,
+        RealmOpening,
+        RealmWaitingChars,
+        ImmediateError,
+    };
+
     static std::string EncodeCrockford(const uint8_t* pBytes, size_t nLen);
+    static bool ParseCharList19(const uint8_t* pFrame, uint32_t nSize, std::vector<RealmCharacter>* pOut);
     bool EnsureOpen();
+    void PrepareSignInChannel();
     void FailImmediately(int32_t nXpReason);
 
     XpApi m_tApi;
     XplayConfig m_tConfig;
     bool m_bOpen = false;
-    bool m_bPending = false;
-    bool m_bImmediateError = false;
+    AuthStage m_eStage = AuthStage::Idle;
     int32_t m_nImmediateReason = XP_REASON_NONE;
     bool m_bAutoOwnerFile = false;
     uint32_t m_nLastGameOpened = 0;

@@ -8,6 +8,9 @@
 #include <cstring>
 #include <fstream>
 #include <utility>
+#if D2_BACKEND_POSIX
+#include <sys/stat.h>
+#endif
 
 namespace D2Launch::Src::RealmBackend {
 
@@ -177,7 +180,7 @@ void FakeBackend::LeaveRealmGame() {
 
 XpApi XpApi::DefaultLinked() {
     XpApi t{};
-#if defined(D2_XPLAY) && D2_XPLAY
+#if D2_BACKEND_POSIX || (defined(D2_XPLAY_LINKED) && D2_XPLAY_LINKED)
     t.abi_version = xp_abi_version;
     t.build_info = xp_build_info;
     t.open = xp_open;
@@ -186,8 +189,11 @@ XpApi XpApi::DefaultLinked() {
     t.signed_in = xp_signed_in;
     t.saved_login = xp_saved_login;
     t.sign_out = xp_sign_out;
+    t.open_channel = xp_open_channel;
     t.get_channel = xp_get_channel;
     t.close_channel = xp_close_channel;
+    t.send = xp_send;
+    t.recv = xp_recv;
 #endif
     return t;
 }
@@ -258,8 +264,7 @@ bool XplayBackend::OpenSession() {
 }
 
 void XplayBackend::CloseSession() {
-    m_bPending = false;
-    m_bImmediateError = false;
+    m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
     if (m_bOpen && m_tApi.close) {
         m_tApi.close();
@@ -270,10 +275,69 @@ void XplayBackend::CloseSession() {
 #endif
 }
 
+void XplayBackend::PrepareSignInChannel() {
+    if (!m_bOpen || !m_tApi.get_channel || !m_tApi.close_channel) {
+        return;
+    }
+    xp_channel_info tCh{};
+    tCh.struct_size = sizeof(tCh);
+    if (m_tApi.get_channel(XP_CHANNEL_BNET, &tCh) == XP_OK &&
+        (tCh.state == XP_STATE_OPEN || tCh.state == XP_STATE_OPENING)) {
+        m_tApi.close_channel(XP_CHANNEL_BNET);
+    }
+}
+
 void XplayBackend::FailImmediately(int32_t nXpReason) {
-    m_bPending = true;
-    m_bImmediateError = true;
+    m_eStage = AuthStage::ImmediateError;
     m_nImmediateReason = nXpReason;
+}
+
+bool XplayBackend::ParseCharList19(const uint8_t* pFrame, uint32_t nSize, std::vector<RealmCharacter>* pOut) {
+    if (!pFrame || !pOut || nSize < 9 || pFrame[0] != 0x19) {
+        return false;
+    }
+    const uint16_t nSent = static_cast<uint16_t>(pFrame[7] | (static_cast<uint16_t>(pFrame[8]) << 8));
+    uint32_t nPos = 9;
+    pOut->clear();
+    for (uint16_t i = 0; i < nSent; ++i) {
+        if (nPos + 4 >= nSize) {
+            return false;
+        }
+        nPos += 4;  // expire timestamp
+        const uint32_t nNameStart = nPos;
+        while (nPos < nSize && pFrame[nPos] != 0) {
+            ++nPos;
+        }
+        if (nPos >= nSize) {
+            return false;
+        }
+        std::string sName(reinterpret_cast<const char*>(pFrame + nNameStart), nPos - nNameStart);
+        ++nPos;  // skip NUL
+
+        const uint32_t nLooksStart = nPos;
+        while (nPos < nSize && pFrame[nPos] != 0) {
+            ++nPos;
+        }
+        if (nPos >= nSize) {
+            return false;
+        }
+        const uint32_t nLooksLen = nPos - nLooksStart;
+        ++nPos;  // skip NUL
+
+        RealmCharacter tChar;
+        tChar.sName = std::move(sName);
+        if (nLooksLen >= 28) {
+            const uint8_t* pLooks = pFrame + nLooksStart;
+            tChar.nClassId = pLooks[13] > 0 ? static_cast<int>(pLooks[13]) - 1 : 0;
+            tChar.nLevel = static_cast<int>(pLooks[25]);
+            const uint16_t nFlags = static_cast<uint16_t>((pLooks[26] & 0x7fu) | ((pLooks[27] & 0x7fu) << 7));
+            tChar.bHardcore = (nFlags & 0x04u) != 0;
+            tChar.bDead = (nFlags & 0x08u) != 0;
+            tChar.bExpansion = (nFlags & 0x20u) != 0;
+        }
+        pOut->push_back(std::move(tChar));
+    }
+    return true;
 }
 
 bool XplayBackend::HasSavedLogin(std::string* psAccountOut) const {
@@ -305,13 +369,13 @@ void XplayBackend::StartSavedLogin() {
         FailImmediately(XP_REASON_INTERNAL);
         return;
     }
+    PrepareSignInChannel();
     xp_sign_in_request tReq{};
     tReq.struct_size = sizeof(tReq);
     tReq.method = XP_SIGN_IN_SAVED;
     const int32_t rc = m_tApi.sign_in(&tReq);
     if (rc == XP_OK) {
-        m_bPending = true;
-        m_bImmediateError = false;
+        m_eStage = AuthStage::BnetOpening;
     } else {
         FailImmediately(XP_REASON_INTERNAL);
     }
@@ -322,6 +386,7 @@ void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, con
         FailImmediately(XP_REASON_INTERNAL);
         return;
     }
+    PrepareSignInChannel();
     std::string sCode = EncodeCrockford(pCodeBytes, nCodeLen);
     xp_sign_in_request tReq{};
     tReq.struct_size = sizeof(tReq);
@@ -331,8 +396,7 @@ void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, con
     const int32_t rc = m_tApi.sign_in(&tReq);
     RealmWords::SecureClearString(sCode);
     if (rc == XP_OK) {
-        m_bPending = true;
-        m_bImmediateError = false;
+        m_eStage = AuthStage::BnetOpening;
     } else {
         FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_BAD_CODE : XP_REASON_INTERNAL);
     }
@@ -344,6 +408,7 @@ void XplayBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen,
         FailImmediately(XP_REASON_INTERNAL);
         return;
     }
+    PrepareSignInChannel();
     std::string sCode = EncodeCrockford(pCodeBytes, nCodeLen);
     xp_sign_in_request tReq{};
     tReq.struct_size = sizeof(tReq);
@@ -354,8 +419,7 @@ void XplayBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen,
     const int32_t rc = m_tApi.sign_in(&tReq);
     RealmWords::SecureClearString(sCode);
     if (rc == XP_OK) {
-        m_bPending = true;
-        m_bImmediateError = false;
+        m_eStage = AuthStage::BnetOpening;
     } else {
         FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_BAD_CODE : XP_REASON_INTERNAL);
     }
@@ -366,6 +430,7 @@ void XplayBackend::StartOwnerFile(const std::string& sFilePath, const std::strin
         FailImmediately(XP_REASON_INTERNAL);
         return;
     }
+    PrepareSignInChannel();
     std::vector<uint8_t> aFileBytes;
     if (!sFilePath.empty()) {
         std::ifstream f(sFilePath, std::ios::binary | std::ios::ate);
@@ -397,16 +462,14 @@ void XplayBackend::StartOwnerFile(const std::string& sFilePath, const std::strin
         RealmWords::SecureZero(aFileBytes.data(), aFileBytes.size());
     }
     if (rc == XP_OK) {
-        m_bPending = true;
-        m_bImmediateError = false;
+        m_eStage = AuthStage::BnetOpening;
     } else {
         FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_OWNER_FILE_BROKEN : XP_REASON_INTERNAL);
     }
 }
 
 void XplayBackend::SignOut() {
-    m_bPending = false;
-    m_bImmediateError = false;
+    m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
     m_sAccount.clear();
     if (m_bOpen && m_tApi.sign_out) {
@@ -415,8 +478,7 @@ void XplayBackend::SignOut() {
 }
 
 void XplayBackend::Cancel() {
-    m_bPending = false;
-    m_bImmediateError = false;
+    m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
     if (m_bOpen && m_tApi.close_channel) {
         m_tApi.close_channel(XP_CHANNEL_BNET);
@@ -425,12 +487,11 @@ void XplayBackend::Cancel() {
 
 AuthResult XplayBackend::Poll() {
     AuthResult tRes;
-    if (!m_bPending) {
+    if (m_eStage == AuthStage::Idle) {
         return tRes;
     }
-    if (m_bImmediateError) {
-        m_bPending = false;
-        m_bImmediateError = false;
+    if (m_eStage == AuthStage::ImmediateError) {
+        m_eStage = AuthStage::Idle;
         tRes.bDone = true;
         tRes.nXpReason = m_nImmediateReason;
         tRes.eError = RealmWords::RealmErrorFromXpReason(m_nImmediateReason);
@@ -438,27 +499,34 @@ AuthResult XplayBackend::Poll() {
         return tRes;
     }
     if (!m_bOpen || !m_tApi.get_channel) {
-        m_bPending = false;
+        m_eStage = AuthStage::Idle;
         tRes.bDone = true;
         tRes.nXpReason = XP_REASON_INTERNAL;
         tRes.eError = RealmWords::RealmError::RealmDown;
         return tRes;
     }
-    xp_channel_info tCh{};
-    tCh.struct_size = sizeof(tCh);
-    if (m_tApi.get_channel(XP_CHANNEL_BNET, &tCh) != XP_OK) {
-        m_bPending = false;
-        tRes.bDone = true;
-        tRes.nXpReason = XP_REASON_INTERNAL;
-        tRes.eError = RealmWords::RealmError::RealmDown;
-        return tRes;
-    }
-    if (tCh.state == XP_STATE_OPENING) {
-        return tRes;
-    }
-    m_bPending = false;
-    tRes.bDone = true;
-    if (tCh.state == XP_STATE_OPEN) {
+
+    if (m_eStage == AuthStage::BnetOpening) {
+        xp_channel_info tCh{};
+        tCh.struct_size = sizeof(tCh);
+        if (m_tApi.get_channel(XP_CHANNEL_BNET, &tCh) != XP_OK) {
+            m_eStage = AuthStage::Idle;
+            tRes.bDone = true;
+            tRes.nXpReason = XP_REASON_INTERNAL;
+            tRes.eError = RealmWords::RealmError::RealmDown;
+            return tRes;
+        }
+        if (tCh.state == XP_STATE_OPENING) {
+            return tRes;
+        }
+        if (tCh.state != XP_STATE_OPEN) {
+            m_eStage = AuthStage::Idle;
+            tRes.bDone = true;
+            tRes.nXpReason = tCh.reason != XP_REASON_NONE ? tCh.reason : XP_REASON_CLOSED;
+            tRes.nXpDetail = tCh.detail;
+            tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
+            return tRes;
+        }
         if (m_tApi.signed_in) {
             xp_login_info tInfo{};
             tInfo.struct_size = sizeof(tInfo);
@@ -467,14 +535,84 @@ AuthResult XplayBackend::Poll() {
                 m_sAccount = tInfo.account;
             }
         }
+        // If channel I/O is wired (stub/rust), fetch the realm character list over XP_CHANNEL_REALM.
+        if (m_tApi.open_channel && m_tApi.send && m_tApi.recv) {
+            const int32_t rcOpen = m_tApi.open_channel(XP_CHANNEL_REALM);
+            if (rcOpen == XP_OK) {
+                m_eStage = AuthStage::RealmOpening;
+                return tRes;
+            }
+        }
+        m_eStage = AuthStage::Idle;
+        tRes.bDone = true;
         tRes.sAccount = m_sAccount;
         tRes.eError = RealmWords::RealmError::None;
         tRes.nXpReason = XP_REASON_NONE;
         return tRes;
     }
-    tRes.nXpReason = tCh.reason != XP_REASON_NONE ? tCh.reason : XP_REASON_CLOSED;
-    tRes.nXpDetail = tCh.detail;
-    tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
+
+    if (m_eStage == AuthStage::RealmOpening) {
+        xp_channel_info tCh{};
+        tCh.struct_size = sizeof(tCh);
+        if (m_tApi.get_channel(XP_CHANNEL_REALM, &tCh) != XP_OK) {
+            m_eStage = AuthStage::Idle;
+            tRes.bDone = true;
+            tRes.nXpReason = XP_REASON_INTERNAL;
+            tRes.eError = RealmWords::RealmError::RealmDown;
+            return tRes;
+        }
+        if (tCh.state == XP_STATE_OPENING) {
+            return tRes;
+        }
+        if (tCh.state != XP_STATE_OPEN) {
+            m_eStage = AuthStage::Idle;
+            tRes.bDone = true;
+            tRes.nXpReason = tCh.reason != XP_REASON_NONE ? tCh.reason : XP_REASON_CLOSED;
+            tRes.nXpDetail = tCh.detail;
+            tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
+            return tRes;
+        }
+        const uint8_t abLogon[5] = {0x01, 0, 0, 0, 0};
+        const uint8_t abList[5] = {0x19, 8, 0, 0, 0};
+        m_tApi.send(XP_CHANNEL_REALM, abLogon, sizeof(abLogon));
+        m_tApi.send(XP_CHANNEL_REALM, abList, sizeof(abList));
+        m_eStage = AuthStage::RealmWaitingChars;
+        return tRes;
+    }
+
+    if (m_eStage == AuthStage::RealmWaitingChars) {
+        uint8_t abBuf[XP_MAX_REALM_FRAME];
+        uint32_t nGot = 0;
+        for (int nIter = 0; nIter < 8; ++nIter) {
+            const int32_t rc = m_tApi.recv(XP_CHANNEL_REALM, abBuf, sizeof(abBuf), &nGot, 0);
+            if (rc == XP_E_EMPTY) {
+                return tRes;
+            }
+            if (rc != XP_OK) {
+                xp_channel_info tCh{};
+                tCh.struct_size = sizeof(tCh);
+                m_tApi.get_channel(XP_CHANNEL_REALM, &tCh);
+                m_eStage = AuthStage::Idle;
+                tRes.bDone = true;
+                tRes.nXpReason = tCh.reason != XP_REASON_NONE ? tCh.reason : XP_REASON_CLOSED;
+                tRes.nXpDetail = tCh.detail;
+                tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
+                return tRes;
+            }
+            if (nGot > 0 && abBuf[0] == 0x19) {
+                ParseCharList19(abBuf, nGot, &tRes.aCharacters);
+                m_eStage = AuthStage::Idle;
+                tRes.bDone = true;
+                tRes.sAccount = m_sAccount;
+                tRes.eError = RealmWords::RealmError::None;
+                tRes.nXpReason = XP_REASON_NONE;
+                return tRes;
+            }
+        }
+        return tRes;
+    }
+
+    m_eStage = AuthStage::Idle;
     return tRes;
 }
 
@@ -525,13 +663,41 @@ void XplayBackend::LeaveRealmGame() {
     }
 }
 
-#if defined(D2_XPLAY) && D2_XPLAY
+#if D2_BACKEND_POSIX || (defined(D2_XPLAY_LINKED) && D2_XPLAY_LINKED)
+static void EnsureDirExists(const std::string& sDir) {
+#if D2_BACKEND_POSIX
+    for (size_t i = 1; i < sDir.size(); ++i) {
+        if (sDir[i] == '/') {
+            ::mkdir(sDir.substr(0, i).c_str(), 0700);
+        }
+    }
+    ::mkdir(sDir.c_str(), 0700);
+#else
+    (void)sDir;
+#endif
+}
+
+static std::string DefaultXplayDataDir() {
+    if (const char* szDir = std::getenv("D2_XPLAY_DATA_DIR"); szDir && szDir[0] != '\0') {
+        EnsureDirExists(szDir);
+        return szDir;
+    }
+    if (const char* szHome = std::getenv("HOME"); szHome && szHome[0] != '\0') {
+        const std::string sDir = std::string(szHome) + "/.local/share/mxl2012-pocket";
+        EnsureDirExists(sDir);
+        return sDir;
+    }
+    return "/tmp";
+}
+
 static XplayConfig DefaultXplayConfig() {
     XplayConfig tCfg;
     if (const char* szHost = std::getenv("D2_XPLAY_HOST"); szHost && szHost[0] != '\0') {
         tCfg.sHost = szHost;
     }
-    tCfg.sDataDir = ".";
+    tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
+    tCfg.aTrust.assign(32, 0);
+    tCfg.sDataDir = DefaultXplayDataDir();
     tCfg.sClientVersion = "1.14d";
     return tCfg;
 }
@@ -546,7 +712,7 @@ IBackend& ActiveBackend() {
     if (gpActiveBackend) {
         return *gpActiveBackend;
     }
-#if defined(D2_XPLAY) && D2_XPLAY
+#if D2_BACKEND_POSIX || (defined(D2_XPLAY_LINKED) && D2_XPLAY_LINKED)
     return DefaultXplay();
 #else
     return DefaultFake();
