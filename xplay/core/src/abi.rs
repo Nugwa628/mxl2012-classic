@@ -26,7 +26,8 @@ pub const EVENT_BACKGROUND: i32 = 1;
 pub const EVENT_FOREGROUND: i32 = 2;
 pub const EVENT_NETWORK_CHANGED: i32 = 3;
 
-pub const PAGES_CHANNEL: u16 = 1;
+/// Fixed on the engine's side; the server's own number is another one in each game.
+pub const PAGES_CHANNEL: u16 = 6;
 pub const PAGES_HEADER: usize = 5;
 pub const PAGES_MAX_PAYLOAD: usize = 224;
 

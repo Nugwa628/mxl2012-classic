@@ -229,12 +229,17 @@ XP_API int32_t XP_CALL xp_next_log(char* buffer, uint32_t capacity, uint32_t* si
 
 /* ---- the charm page's messages on XP_CHANNEL_GAME, both ways:
  *        EC channel:u16 size:u16 payload[size]
- *      The channel is always XP_PAGES_CHANNEL; the library puts the server's own number in its place. The payload is
- *      that of the server's player-pages, at most 224 bytes. The library says Hello and judges the Welcome itself;
- *      the engine gets Welcome(101), Layout(103) and MoveDone(102), and sends Move(2) only. ---- */
-#define XP_PAGES_CHANNEL      1
+ *      The channel is always XP_PAGES_CHANNEL: the library puts the number that the server gave for this game in its place,
+ *      and no other mod's message gets here. The payload is that of the server's player-pages, at most 224 bytes. The
+ *      library says Hello and judges the Welcome itself; the engine gets Welcome(101), Layout(103) and MoveDone(102), and
+ *      sends Move(2) only. ---- */
+#define XP_PAGES_CHANNEL      6
 #define XP_PAGES_HEADER       5
 #define XP_PAGES_MAX_PAYLOAD  224
+
+/* 1: the server of the game on XP_CHANNEL_GAME has the charm page. 0: it has not or refused it, or no game is OPEN. It is
+ * known from the moment the channel is OPEN; only a refusing Welcome turns 1 into 0 later. Never below 0. */
+XP_API int32_t XP_CALL xp_has_player_pages(void) XP_NOEXCEPT;
 
 #ifdef __cplusplus
 }
