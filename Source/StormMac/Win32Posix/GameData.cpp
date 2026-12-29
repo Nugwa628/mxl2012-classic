@@ -77,6 +77,39 @@ void ShowMessage(SDL_MessageBoxFlags nFlags, const char* szMsg) {
     }
 }
 
+bool AskSameMod(const std::string& sOldId, const std::string& sNewId) {
+    if (const char* szAns = getenv("D2_PICK_SAME_MOD")) {
+        return strcmp(szAns, "same") == 0 || strcmp(szAns, "1") == 0;
+    }
+    if (HasScriptedPicks() || !HasDisplay()) {
+        return false;
+    }
+    const std::string sMsg =
+        "Your previous mod folder is gone. Keeping the previous mod (" + sOldId +
+        ") keeps your characters from before; treating this folder as a different mod (" + sNewId +
+        ") starts a separate character list.\n\nIs this the same mod as before?";
+    SDL_MessageBoxButtonData aButtons[2] = {};
+    aButtons[0].flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+    aButtons[0].buttonID = 1;
+    aButtons[0].text = "Same mod";
+    aButtons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+    aButtons[1].buttonID = 2;
+    aButtons[1].text = "Different mod";
+    SDL_MessageBoxData tData = {};
+    tData.flags = SDL_MESSAGEBOX_INFORMATION;
+    tData.window = nullptr;
+    tData.title = kTitle;
+    tData.message = sMsg.c_str();
+    tData.numbuttons = 2;
+    tData.buttons = aButtons;
+    int nPicked = 0;
+    if (!SDL_ShowMessageBox(&tData, &nPicked)) {
+        fprintf(stderr, "Win32Posix: SDL_ShowMessageBox failed (%s)\n", SDL_GetError());
+        return false;
+    }
+    return nPicked == 1;
+}
+
 FolderChoice AskForFolder(const char* szPrompt) {
     FolderChoice tChoice;
     if (DesktopDialogs::g_tCalls.pfnPickFolder) {
@@ -223,6 +256,7 @@ struct ModPick {
     std::string sArchiveDir;
     std::string sModId;
     std::string sError;
+    bool bKnownPatch = false;
 };
 
 std::string DescribeRefusal(const PhoneSetup::ModVerdict& tVerdict, bool bUnread) {
@@ -434,6 +468,7 @@ bool InspectModFolder(const std::string& sPickedDir, const std::string& sOrigina
     tInc.sPatchSha = sPatchSha;
     ptOut->sArchiveDir = aParentDirs[static_cast<size_t>(nFirstEntry)];
     ptOut->sModId = MakeSlugId(PhoneSetup::SuggestModName(tInc));
+    ptOut->bKnownPatch = PhoneSetup::FindKnownPatch(sPatchSha) != nullptr;
     return true;
 }
 #endif
@@ -540,6 +575,9 @@ bool LocateMod(bool bAskedGame) {
         return true;
     }
 
+    const bool bRememberedGone = !bHasModDirEnv && bHasStoredModDir;
+    const std::string sOldModId = ModId();
+
     fprintf(stderr, "Win32Posix: asking for the mod folder\n");
     if (!HasScriptedPicks() && !SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         fprintf(stderr, "Win32Posix: no folder picker (%s)\n", SDL_GetError());
@@ -568,7 +606,12 @@ bool LocateMod(bool bAskedGame) {
             fprintf(stderr, "Win32Posix: could not keep the mod folder in Win32Posix.ini\n");
         }
         if (szModEnv == nullptr || *szModEnv == '\0') {
-            if (!ModId_Store(tPick.sModId)) {
+            std::string sChosenId = tPick.sModId;
+            if (!tPick.bKnownPatch && bRememberedGone && !sOldModId.empty() && sChosenId != sOldModId &&
+                AskSameMod(sOldModId, sChosenId)) {
+                sChosenId = sOldModId;
+            }
+            if (!ModId_Store(sChosenId)) {
                 fprintf(stderr, "Win32Posix: could not keep the mod id in Win32Posix.ini\n");
             }
         }

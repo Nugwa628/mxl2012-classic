@@ -380,6 +380,53 @@ void TestLongPathAndSymlinks() {
                                 "D2_PICK_FOLDERS=" + sGame + "|" + sSymDirOnly + "|"}, &sErr) == 20);
 }
 
+void TestRenamedModFolder() {
+    const std::string sHome = g_sRoot + "/home_ren";
+    const std::string sXdg = g_sRoot + "/xdg_ren";
+    const std::string sGame = g_sRoot + "/game_ren";
+    const std::string sV1 = g_sRoot + "/Median 1.0";
+    const std::string sV2 = g_sRoot + "/Median 1.1";
+    const std::string sOther = g_sRoot + "/Other Mod";
+    for (const std::string& d : {sHome, sXdg, sGame, sV1, sOther}) {
+        mkdir(d.c_str(), 0755);
+    }
+    WriteFileData(sGame + "/d2data.mpq", TestArchive::Make(2000, 1));
+    WriteFileData(sGame + "/Patch_D2.mpq", TestArchive::Make(2000, 2));
+    WriteFileData(sV1 + "/Patch_D2.mpq", TestArchive::Make(3500, 10));
+    WriteFileData(sOther + "/Patch_D2.mpq", TestArchive::Make(3600, 11));
+
+    std::string sErr;
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg,
+                                "D2_PICK_FOLDERS=" + sGame + "|" + sV1}, &sErr) == 10);
+    CHECK(FieldOf(ReadAll(g_sOut), "modid") == "median-1-0");
+    // Put a character file inside Mods/median-1-0/Save so we confirm it stays untouched and is never moved.
+    const std::string sOldSaveDir = sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/median-1-0/Save";
+    mkdir((sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/median-1-0").c_str(), 0755);
+    mkdir(sOldSaveDir.c_str(), 0755);
+    WriteFileData(sOldSaveDir + "/Hero.d2s", "save-data-1");
+
+    // Rename "Median 1.0" -> "Median 1.1" and answer "same" -> stored id and character folder stay.
+    CHECK(rename(sV1.c_str(), sV2.c_str()) == 0);
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg,
+                                "D2_PICK_FOLDERS=" + sV2, "D2_PICK_SAME_MOD=same"}, &sErr) == 10);
+    const std::string sSame = ReadAll(g_sOut);
+    CHECK(FieldOf(sSame, "modid") == "median-1-0");
+    CHECK(FieldOf(sSame, "modmpq") == sV2);
+    CHECK(FieldOf(sSame, "install") == sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/median-1-0");
+    CHECK(ReadAll(sOldSaveDir + "/Hero.d2s") == "save-data-1");
+    CHECK(access((sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/median-1-1").c_str(), F_OK) != 0);
+
+    // Remove Median 1.1, pick "Other Mod" and answer "new" -> new id, old character folder untouched (never moved/renamed).
+    unlink((sV2 + "/Patch_D2.mpq").c_str());
+    rmdir(sV2.c_str());
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg,
+                                "D2_PICK_FOLDERS=" + sOther, "D2_PICK_SAME_MOD=new"}, &sErr) == 10);
+    const std::string sNew = ReadAll(g_sOut);
+    CHECK(FieldOf(sNew, "modid") == "other-mod");
+    CHECK(FieldOf(sNew, "modmpq") == sOther);
+    CHECK(ReadAll(sOldSaveDir + "/Hero.d2s") == "save-data-1");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -414,6 +461,7 @@ int main(int argc, char** argv) {
     TestModDirPrecedenceAndReadOnly();
     TestFirstStartPickAndRemember();
     TestLongPathAndSymlinks();
+    TestRenamedModFolder();
 
     printf("realm-desktop-paths: %d checks, %d failed\n", g_nChecks, g_nFailures);
     if (g_nFailures == 0) {
