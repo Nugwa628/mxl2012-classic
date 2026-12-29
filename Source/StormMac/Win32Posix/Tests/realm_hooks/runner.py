@@ -1447,6 +1447,8 @@ def run_cut_cases_all_phases(
                             break
                         if case.phase == "realm_open" and case.channel == "realm" and info.get("opened", 0) > prev_opened and info.get("state") == 0:
                             break
+                        if case.phase == "realm_open" and case.channel == "bnet" and not sess.active():
+                            break
                         time.sleep(0.05)
                     time.sleep(0.6)
                     stub_logs = sess.ctl("logs")
@@ -1454,7 +1456,10 @@ def run_cut_cases_all_phases(
                         shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
                     if case.phase == "realm_open":
                         if case.channel == "bnet":
-                            if not _return_to_title_from_error_or_chars(sess):
+                            if not sess.active():
+                                # The drop came after the engine's character list took over: a box on the title tells it.
+                                sess.click(BOX_OK_XY, 0.8)
+                            elif not _return_to_title_from_error_or_chars(sess):
                                 faults.append("did not return to title on realm_open bnet drop")
                         else:
                             sess.click(CHAR_EXIT_XY, 0.8)
