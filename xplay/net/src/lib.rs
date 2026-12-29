@@ -30,6 +30,32 @@ pub use sign_in::{Gateway, Player, SeatKey, SignIn};
 pub use stop::{OnStop, Stop};
 pub use store::FileStore;
 
+#[cfg(feature = "fuzz-hooks")]
+pub mod fuzz_hooks {
+    //! Opt-in fuzzing hooks exposing real internal framing and mod-handshake helpers.
+    use d2_gs::d2r::{ModHandshake, ModManifest, Profile};
+
+    use crate::{Ended, game};
+
+    /// The exact D2RX profile negotiated by `xplay-net`.
+    pub const REALM_PROFILE: Profile = game::PROFILE;
+
+    /// Measures the next S2C game frame using `xplay-net`'s real two-pass framing check.
+    pub fn measure_game_frame(bytes: &[u8]) -> Result<Option<usize>, Ended> {
+        game::measure(bytes)
+    }
+
+    /// Single-pass S2C game frame length measurement (`game::measure_first`).
+    pub fn measure_first_game_frame(bytes: &[u8]) -> Result<Option<usize>, Ended> {
+        game::measure_first(bytes)
+    }
+
+    /// Builds `xplay-net`'s real `0xEA` mod handshake answer and negotiated `(wide_states, pages)` channels.
+    pub fn answer_mod_manifest(manifest: &ModManifest) -> (ModHandshake, Option<u16>, Option<u16>) {
+        game::answer_mods(manifest)
+    }
+}
+
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

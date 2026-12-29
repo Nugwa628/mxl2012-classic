@@ -5,6 +5,8 @@
 
 mod channels;
 mod client;
+#[cfg(feature = "fuzz-hooks")]
+pub mod fuzz_hooks;
 mod line;
 mod log;
 mod network;

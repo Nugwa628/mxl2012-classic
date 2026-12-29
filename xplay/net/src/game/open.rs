@@ -194,7 +194,7 @@ fn verdict(status: ProofStatus) -> Result<(), Ended> {
 }
 
 /// Every mod is named, or the answer is a refusal that names the first one this client can't play with.
-fn answer(manifest: &ModManifest) -> (ModHandshake, Channels) {
+pub(super) fn answer(manifest: &ModManifest) -> (ModHandshake, Channels) {
     let mut channels = Channels::default();
     let mut answer = ModHandshake::default();
     for entry in &manifest.mods {

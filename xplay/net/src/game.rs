@@ -167,7 +167,7 @@ fn protocol(what: &'static str) -> Ended {
 }
 
 /// The length of the message at the front, once it is all there.
-fn measure(bytes: &[u8]) -> Result<Option<usize>, Ended> {
+pub(crate) fn measure(bytes: &[u8]) -> Result<Option<usize>, Ended> {
     let length = measure_first(bytes)?;
     // A length that says less than what it takes to say it.
     if let Some(message) = length.and_then(|length| bytes.get(..length))
@@ -178,7 +178,7 @@ fn measure(bytes: &[u8]) -> Result<Option<usize>, Ended> {
     Ok(length)
 }
 
-fn measure_first(bytes: &[u8]) -> Result<Option<usize>, Ended> {
+pub(crate) fn measure_first(bytes: &[u8]) -> Result<Option<usize>, Ended> {
     let length = match *bytes {
         [] => return Ok(None),
         [MOD_MESSAGE, 0, 0, ..] => return Err(protocol("a mod's message without a mod")),
@@ -371,6 +371,17 @@ impl GameWriter {
         let _ = self.wire.stream.finish_and_drain(call.left().min(PARTING));
         stop.check()
     }
+}
+
+#[cfg(feature = "fuzz-hooks")]
+pub(crate) const PROFILE: d2_gs::d2r::Profile = open::PROFILE;
+
+#[cfg(feature = "fuzz-hooks")]
+pub(crate) fn answer_mods(
+    manifest: &d2_gs::d2r::ModManifest,
+) -> (d2_gs::d2r::ModHandshake, Option<u16>, Option<u16>) {
+    let (handshake, channels) = open::answer(manifest);
+    (handshake, channels.wide_states, channels.pages)
 }
 
 #[cfg(test)]
