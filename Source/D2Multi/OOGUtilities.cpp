@@ -846,6 +846,9 @@ int __stdcall ProcessGameListEntry(D2ControlStrc * pControl) {
     if (!bStatusVisible) {
       return 0;
     }
+    if (D2Net::SRC::RealmLink::IsActive() && !D2MCPClient::McpConnect::HasPeerName()) {
+      return 1;  // the lobby says why the realm ended
+    }
 
     uint16_t* pwszLocaleStr = D2Win::Src::D2WinEditBox::FormsTextInputGetValue(&gpOogGamePasswordEditControl->sControl);
     uint16_t* pwszGameName = D2Win::Src::D2WinEditBox::FormsTextInputGetValue(&gpCtlGameListTop->sControl);
@@ -1825,6 +1828,9 @@ BOOL __stdcall MCPPrepareGameCreatePacket(D2ControlStrc * pControl) {
     char szDifficultyAndDescription[512];
     if (!D2Win::Src::D2WinMain::GetControlVisible(gUIGameListCreateButton)) {
       return 0;
+    }
+    if (D2Net::SRC::RealmLink::IsActive() && !D2MCPClient::McpConnect::HasPeerName()) {
+      return 1;  // the lobby says why the realm ended
     }
 
     uint16_t* pwszGameName = D2Win::Src::D2WinEditBox::FormsTextInputGetValue(&gpOogGameNameEditControl->sControl);

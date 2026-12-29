@@ -996,6 +996,39 @@ void Leaving() {
     BnSend::Disconnect();
 }
 
+// CREATE or JOIN pressed in the frame in which REALM ended: nothing goes to BNET's own games, and nothing waits for them.
+void PressAtTheEnd() {
+    namespace Oog = D2Multi::OOGUtilities;
+    static D2IniConfigStrc tIni{};
+    static D2ControlStrc tSeen{};
+    static D2WinEditBox tName{}, tOther{};
+    tSeen.dwState = 1;
+    for (D2WinEditBox* p : {&tName, &tOther}) p->sControl.neD2FormType = FORM_EditBox;
+    memcpy(tName.wszText, u"walk", sizeof(u"walk"));
+    tIni.pBNetClientCallbacks = Bnclient::GetCallbacks();
+    Oog::D2IniData_multiplayer = &tIni;
+    pNetworkUnknown = tIni.pBNetClientCallbacks;
+    Oog::gUIGameListCreateButton = Oog::gpCtlGameListStatus = &tSeen;
+    Oog::gpOogGameNameEditControl = Oog::gpOogGamePasswordEditControl = &tName;
+    Oog::gUIGameListGameNameEditBox = Oog::gUIGameListGamePasswordEditBox = Oog::gpCtlGameListTop = &tOther;
+    SignIn();
+    OpenRealm();
+    Give(XP_CHANNEL_REALM, RealmFrame(0x0e, Out().Fill(5)));
+    Check(Pump([] { return !Mcp::HasPeerName(); }), "REALM has ended");
+    Check(BnRealm::IsRunning(), "BNET goes on");
+    auto Press = [](const char* sz, uint8_t nId, const std::function<int()>& fn) {
+        { std::lock_guard tLock(g_tSent); g_aSent.clear(); }
+        const DWORD nStart = GetTickCount();
+        Same(fn(), 1, std::string(sz) + ": the press is taken");
+        Check(GetTickCount() - nStart < 1000, std::string(sz) + ": at once");
+        std::lock_guard tLock(g_tSent);
+        for (auto& [nChannel, a] : g_aSent) Check(nChannel != XP_CHANNEL_BNET || a.size() < 2 || a[1] != nId, std::string(sz) + ": no game of BNET's own");
+    };
+    Press("JOIN", 0x09, [] { return Oog::ProcessGameListEntry(nullptr); });
+    Press("CREATE", 0x1c, [] { return Oog::MCPPrepareGameCreatePacket(nullptr); });
+    Check(!tIni.szGAMENAME[0] && !tIni.eArenaFlags, "nothing is kept of the press");
+}
+
 void GameCache() {
     D2Net::SRC::RealmLink::SetActive(true);
     D2McpGameInfoStrc t{};
@@ -1736,6 +1769,7 @@ int main(int argc, char** argv) {
         Case("every chat event", ChatEdges);
         Case("another opening of BNET", OthersOpening);
         Case("leaving the lobby", Leaving);
+        Case("a press as REALM ends", PressAtTheEnd);
         Case("a thousand games", GameCache);
         Case("a full table of news", NewsTable);
         Case("no network", NoNetwork);
