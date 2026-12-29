@@ -26,6 +26,7 @@
 #include <jni.h>
 #endif
 
+#include "Source/StormMac/Win32Posix/DesktopDialogs.h"
 #include "Source/StormMac/Win32Posix/GameStuck.h"
 #include "Source/StormMac/Win32Posix/ModLibrary.h"
 #include "Source/StormMac/Win32Posix/PhoneSetupInternal.h"
@@ -272,6 +273,9 @@ void Open(Page ePage) {
     }
 #else
     fprintf(stderr, "phone: open %s\n", ePage == Page::Mods ? "mods" : "files");
+    if (DesktopDialogs::g_tCalls.pfnOpenPage) {
+        DesktopDialogs::g_tCalls.pfnOpenPage(ePage);
+    }
 #endif
 }
 

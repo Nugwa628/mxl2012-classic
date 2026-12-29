@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
+#include "Source/StormMac/Win32Posix/DesktopDialogs.h"
 #include "Source/StormMac/Win32Posix/ModLibrary.h"
 #include "Source/StormMac/Win32Posix/Phone.h"
 #include "Source/StormMac/Win32Posix/PhoneSetupInternal.h"
@@ -60,40 +62,9 @@ void ShowMessage(SDL_MessageBoxFlags nFlags, const char* szMsg) {
     }
 }
 
-// D2_PICK_FOLDERS="path1|path2" answers folder pickers in order; tests only.
-bool PopScriptedPick(FolderChoice* ptChoice) {
-    const char* szEnv = getenv("D2_PICK_FOLDERS");
-    if (szEnv == nullptr) {
-        return false;
-    }
-    static bool s_bParsed = false;
-    static std::vector<std::string> s_aPicks;
-    static size_t s_nNext = 0;
-    if (!s_bParsed) {
-        s_bParsed = true;
-        const std::string sRaw = szEnv;
-        if (!sRaw.empty()) {
-            size_t nAt = 0;
-            while (nAt <= sRaw.size()) {
-                size_t nBar = sRaw.find('|', nAt);
-                if (nBar == std::string::npos) {
-                    s_aPicks.push_back(sRaw.substr(nAt));
-                    break;
-                }
-                s_aPicks.push_back(sRaw.substr(nAt, nBar - nAt));
-                nAt = nBar + 1;
-            }
-        }
-    }
-    ptChoice->bDone = true;
-    ptChoice->bFailed = false;
-    ptChoice->sFolder = s_nNext < s_aPicks.size() ? s_aPicks[s_nNext++] : "";
-    return true;
-}
-
 FolderChoice AskForFolder(const char* szPrompt) {
     FolderChoice tChoice;
-    if (PopScriptedPick(&tChoice)) {
+    if (DesktopDialogs::PopScriptedPick("D2_PICK_FOLDERS", &tChoice.sFolder)) {
         return tChoice;
     }
     SDL_PropertiesID hProps = SDL_CreateProperties();
@@ -546,7 +517,7 @@ bool LocateMod(bool bAskedGame) {
         if (!sWarning.empty()) {
             ShowMessage(SDL_MESSAGEBOX_WARNING, sWarning.c_str());
         }
-        FolderChoice tChoice = AskForFolder("Choose your Median XL folder");
+        FolderChoice tChoice = AskForFolder(DesktopDialogs::kModFolderQuestion);
         if (tChoice.bFailed) {
             fprintf(stderr, "Win32Posix: the folder picker failed (%s)\n", SDL_GetError());
         }
@@ -576,6 +547,46 @@ bool LocateMod(bool bAskedGame) {
 #endif
 
 }  // namespace
+
+#if !defined(__ANDROID__)
+namespace DesktopDialogs {
+
+const char kModFolderQuestion[] = "Choose your Median XL folder";
+
+bool PopScriptedPick(const char* szEnv, std::string* psPath) {
+    const char* szPicks = getenv(szEnv);
+    if (szPicks == nullptr) {
+        return false;
+    }
+    static std::map<std::string, std::string> s_aLeft;
+    std::string& sLeft = s_aLeft.emplace(szEnv, szPicks).first->second;
+    const size_t nBar = sLeft.find('|');
+    *psPath = sLeft.substr(0, nBar);
+    sLeft.erase(0, nBar == std::string::npos ? nBar : nBar + 1);
+    return true;
+}
+
+bool KeepModForNextStart(const std::string& sFolder, std::string* psWhyNot) {
+    ModPick tPick;
+    if (!InspectModFolder(sFolder, MpqDir(), true, &tPick)) {
+        *psWhyNot = tPick.sError;
+        return false;
+    }
+    std::error_code ec;
+    const std::filesystem::path tReal = std::filesystem::canonical(tPick.sArchiveDir, ec);
+    const std::string sDir = ec ? tPick.sArchiveDir : tReal.generic_string();
+    const char* szModEnv = getenv("D2_MOD");
+    if (!WritePrivateProfileStringA("Paths", "ModDir", sDir.c_str(), POSIX_SettingsFile()) ||
+        ((szModEnv == nullptr || *szModEnv == '\0') &&
+         !WritePrivateProfileStringA("Paths", "ModId", tPick.sModId.c_str(), POSIX_SettingsFile()))) {
+        *psWhyNot = "The choice could not be kept: the settings file could not be written.";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace DesktopDialogs
+#endif
 
 int POSIX_LocateGameData(void) {
     bool bAskedGame = false;
