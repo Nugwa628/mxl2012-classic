@@ -381,6 +381,7 @@ fn refused(item: &Item) -> Error {
 fn what_the_client_would_not_load_is_refused() {
     let mut item = with_stats(SWORD, &[st(0, 0, 110), st(0, 0, 111)]);
     assert_eq!(refused(&item), Error::StrengthTwice);
+    assert_eq!(convert::to_native(&item, &tables()), Err(Error::StrengthTwice));
     // The stat between them is native only.
     full_mut(&mut item).lists.as_mut().unwrap().own.insert(1, st(185, 0, 1));
     assert_eq!(refused(&item), Error::StrengthTwice);

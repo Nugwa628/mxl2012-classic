@@ -135,6 +135,12 @@ fn anything_else_in_between_releases_what_is_held_in_order() {
         assert_eq!(guids(&out), [1, 2, guid]);
         assert!(blank(&out[0]));
     }
+    // Neither of these is one of the runes still missing, so the wait is over.
+    for packet in [rune_in(4, 7, 2), rune_in(2, 1, 1)] {
+        let mut run = Run::new();
+        run.push(&word(1, SWORD, 3)).push(&rune_in(2, 1, 1)).push(&packet);
+        assert_eq!((run.out.len(), run.t.held()), (3, 0));
+    }
     let mut run = Run::new();
     let out = run.push(&word(1, SWORD, 2)).push(&word(5, SWORD, 1)).take();
     assert_eq!((guids(&out), run.t.held()), (vec![1], 1));

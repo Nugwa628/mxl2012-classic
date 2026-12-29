@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use proptest::prelude::*;
 use xplay_items::codec::{Form, Item, flag, read_save, write_save};
-use xplay_items::save::{MOST_RECORDS, read, to_legacy, to_native};
+use xplay_items::save::{read, to_legacy, to_native};
 use xplay_items::{Error, Event, Side};
 
 fn saved(item: &Item, side: Side) -> Vec<u8> {
@@ -71,7 +71,7 @@ fn a_short_form_has_no_place_in_a_save() {
 fn endless_sockets_end() {
     let t = tables();
     let one = saved(&runeword(SWORD, 6), Side::Legacy);
-    assert_eq!(to_native(&one.repeat(MOST_RECORDS + 10), &t), Err(Error::TooManyRecords));
+    assert_eq!(to_native(&one.repeat(100), &t), Err(Error::TooManyRecords));
 }
 
 proptest! {
