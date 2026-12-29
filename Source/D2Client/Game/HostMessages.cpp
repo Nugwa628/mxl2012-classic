@@ -24,6 +24,7 @@
 #include "Source/D2Common/DataTbls/DataTbls.h"
 #include "Source/D2Common/Drlg/Drlg.h"
 #include "Source/D2Common/Dungeon/Dungeon.h"
+#include "Source/D2Common/Inventory/CharmPage.h"
 #include "Source/D2Common/Inventory/Inventory.h"
 #include "Source/D2Common/Items/Items.h"
 #include "Source/D2Common/Skills/Skills.h"
@@ -663,6 +664,7 @@ const char* StoppedBy() { return s_szFault; }
 void Reset() {
     s_szFault = nullptr;
     s_nPets = s_nBodies = s_nPlayers = 0;
+    D2Common::INVENTORY::CharmPage::SetOn(IsRealm());
 }
 
 bool Accepts(const uint8_t* pBytes) {

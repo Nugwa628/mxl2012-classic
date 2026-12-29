@@ -2,6 +2,7 @@
 #include "Source/D2Common/DataTbls/TokTbls.h"
 #include "Source/D2Common/Composit/Composit.h"
 #include "Source/D2Common/DataTbls/DataTbls.h"
+#include "Source/D2Common/Inventory/CharmPage.h"
 #include "Source/D2Common/Inventory/Inventory.h"
 #include "Source/Fog/Fog.h"
 #include "Source/D2Common/D2Common.globals.h"
@@ -22,6 +23,10 @@ static D2InventoryTxt * pTxtInventory = 0; D2_STATIC_GUARD(pTxtInventory, "pTxtI
 
 
 namespace D2Common::DATATBLS::TokTbls {
+
+#if D2_BACKEND_POSIX
+namespace CharmPage = INVENTORY::CharmPage;
+#endif
 
 // Builds the D2BinFieldInputStrc schema describing inventory.txt (the equipment/inventory grid layout panel) and compiles it via DataTbls::CompileTxt into the pTxtInventory table. Fields map per body-location screen rectangles (invLeft/Right/Top/Bottom, gridX/Y, gridBox W/H, and per-slot rArm/torso/lArm/head/neck/rHand/lHand/belt/feet/gloves left/right/top/bottom/width/height). Asserts the produced record count is exactly 0x20 (else fatal Fog error). Called once during table init; allocates from the passed D2PoolManagerStrc.
 // 1.14d mac: 0014228b
@@ -132,6 +137,12 @@ static D2InventoryTxt * __stdcall InventoryGetLine(uint32_t nIndex) {
 
 // 1.14d mac: 0014235a
 void __stdcall GetInvDimensions(int32_t neInventoryPage, int32_t nScreenMode, D2InventoryScreenCoordinates * pOutput) {
+#if D2_BACKEND_POSIX
+    if (neInventoryPage == CharmPage::kRecord) {
+      *pOutput = {0, CharmPage::kColumns * CharmPage::kSquare, 0, CharmPage::kRows * CharmPage::kSquare};
+      return;
+    }
+#endif
     uint32_t nTxtIndex = nScreenMode * 0x10 + neInventoryPage;
     if (!pTxtInventory) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x7f);
@@ -155,6 +166,18 @@ void __stdcall GetInvDimensions(int32_t neInventoryPage, int32_t nScreenMode, D2
 // Fills a D2GridScreenCoordinates struct with grid layout data for the given inventory page and screen mode. Indexes pTxtInventory by (nScreenMode*16 + eInventoryPage) and copies gridX/Y, pixel bounds (left/right/top/bottom), and cell size (width/height). Halts with an internal error if the table is null or index is out of range.
 // 1.14d mac: 00142413
 void __stdcall GetGridDimensions(int32_t neInventoryPage, int32_t nScreenMode, D2GridScreenCoordinates * pOutput) {
+#if D2_BACKEND_POSIX
+    if (neInventoryPage == CharmPage::kRecord) {
+      *pOutput = {};
+      pOutput->nGridCols = CharmPage::kColumns;
+      pOutput->nGridRows = CharmPage::kRows;
+      pOutput->nRight = CharmPage::kColumns * CharmPage::kSquare;
+      pOutput->nBottom = CharmPage::kRows * CharmPage::kSquare;
+      pOutput->nCellWidth = CharmPage::kSquare;
+      pOutput->nCellHeight = CharmPage::kSquare;
+      return;
+    }
+#endif
     uint32_t nTxtIndex = nScreenMode * 0x10 + neInventoryPage;
     if (!pTxtInventory) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x7f);
@@ -174,6 +197,12 @@ void __stdcall GetGridDimensions(int32_t neInventoryPage, int32_t nScreenMode, D
 
 // 1.14d mac: 00142477
 void __stdcall GetBodyDimensions(int32_t neInventoryPage, int32_t nScreenMode, D2InventoryEntryStrc * pOutput, eInventoryBodyLoc eBodyLoc) {
+#if D2_BACKEND_POSIX
+    if (neInventoryPage == CharmPage::kRecord) {
+      *pOutput = {};
+      return;
+    }
+#endif
     D2InventoryEntryStrc* pBodyEntry;
     uint8_t byHeight;
     uint16_t wPadCopy;

@@ -23,6 +23,7 @@
 #include "Source/D2Client/Unit/Player.h"
 #include "Source/D2Client/Unit/PlrSkills.h"
 #include "Source/D2Client/Units.h"
+#include "Source/D2Common/Inventory/CharmPage.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/D2CharStatsTxt.h"
 #include "Source/D2Common/D2InventoryStrc.h"
@@ -186,6 +187,11 @@ static short gnWeaponHandClassId_Right = 0; D2_STATIC_GUARD(gnWeaponHandClassId_
 static short gnWeaponHandClassId_Left = 0; D2_STATIC_GUARD(gnWeaponHandClassId_Left, "gnWeaponHandClassId_Left");
 
 namespace D2Client::UNIT {
+
+#if D2_HOST_CHECKS
+// Its items may come and go in ways the game's own server never uses.
+static bool sIsServerElsewhere() { return GAME::HostMessages::HasForeignHost() || D2Common::INVENTORY::CharmPage::IsOn(); }
+#endif
 
 // Applies a socketed item's (pUnit2) stat mods to its host item (pUnit) and toggles whether those stats are active. If pUnit2 is a gem/rune, looks up its D2ItemsTxt + gem definition (GemsGetLine via dwGemOffset) and applies the rune/gem stats via ApplyRuneAndGemStats (mode 2 gem, 5 rune); otherwise treats it as a set/equip item via ProcessSetItemEquip. Then, unless the item is DISABLED, marks the stats active with SetItemStatActive: for players it accounts for dual-wield (a second equipped weapon stays inactive), and respects the BROKEN flag unless bForceActive is set. Halts via Fog::ErrorManager when a gem/rune host is not a UNIT_ITEM or txt lookups fail.
 // @sourcefile .\UNIT\Item.cpp
@@ -536,6 +542,38 @@ static D2_FORCEINLINE uint32_t FlagBit_D2UnitStrc_eUnitFlags_9(D2UnitStrc * p) {
     return p->eUnitFlags >> 9 & 1;
 }
 
+#if D2_BACKEND_POSIX
+// On the realm a charm's bonuses follow its place: the original gives them when it comes into the bag, and never asks again.
+static void sSettleCharms(D2UnitStrc* pPlayer) {
+    namespace CharmPage = D2Common::INVENTORY::CharmPage;
+    if (!CharmPage::IsOn() || !pPlayer || pPlayer != Player::GetPlayerUnitUI() || !pPlayer->pInventory) {
+      return;
+    }
+
+    // What goes off first may leave another without what it needs, so those that go on come after.
+    for (int nPass = 0; nPass < 2; nPass++) {
+      const bool bOn = nPass == 1;
+      for (D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetFirstItem(pPlayer->pInventory); pItem; pItem = D2Common::INVENTORY::Inventory::GetNextItem(pItem)) {
+        if (D2Common::INVENTORY::Inventory::ItemGetItemDataD2InventoryGridType(pItem) != 1 || !D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Charm)) {
+          continue;
+        }
+        if ((D2Common::Stats::StatsEx::SeverItemGetOwner(pItem, nullptr) != nullptr) == bOn) {
+          continue;
+        }
+        if ((D2Common::ITEMS::Items::IsActiveCharm(pItem, pPlayer) && !CharmPage::IsSpareCopy(pPlayer, pItem)) != bOn) {
+          continue;
+        }
+
+        if (bOn) {
+          sApplySocketableAndEquipStats(pItem, pPlayer, 0);
+        } else {
+          RemoveItemStatsFromOwner(pItem, pPlayer, 1, 0);
+        }
+      }
+    }
+}
+#endif
+
 // Re-evaluates and reapplies every equipped/carried item on a player (or merc-flagged unit) after a stat-affecting change. Saves the unit's skill selections, first (re)enables qualifying active charms applying their stats, then in three passes over the 11 body-location slots: disables items whose equip requirements are no longer met (removing their stats and flagging a gfx reload), iteratively re-enables items that now qualify (up to 100 passes, reapplying socketable/equip stats and updating the primary weapon/swap state), and recalculates set-quality items (quality 5). Restores skill selections, and if anything changed triggers a gfx/COF reload for players or a MonsterMessage(7) for mercs. Pure side effects on pUnit's inventory/stats; no return.
 // @sourcefile .\UNIT\Item.cpp
 // 1.14d mac: 00106007
@@ -555,7 +593,15 @@ static void sRecalcAllEquippedItemsEBX(D2UnitStrc * pUnit) {
     int nSkillState[7];
     BOOL bChanged = FALSE;
     sSaveSkillSelections(pUnit, nSkillState);
+#if D2_BACKEND_POSIX
+    sSettleCharms(pUnit);
+#endif
     for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pInventory); pNode; pNode = D2Common::INVENTORY::Inventory::GetNextItem(pNode)) {
+#if D2_BACKEND_POSIX
+      if (D2Common::INVENTORY::CharmPage::IsOn()) {
+        break;
+      }
+#endif
       D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetCarriedItem(pNode);
       if (pItem && D2Common::INVENTORY::Inventory::ItemGetItemDataD2InventoryGridType(pNode) == 1 && D2Common::ITEMS::Items::IsActiveCharm(pItem, pUnit)
         && !D2Common::Stats::StatsEx::SeverItemGetOwner(pItem, nullptr) && CheckItemEquipRequirements(pUnit, pItem)) {
@@ -1157,7 +1203,7 @@ void __fastcall HandleItemFlagEditPacket(D2SCmdItemSetFlagStrc * pbPacket) {
 // The hand holds one item: another put there would leave the first pointing to an inventory that forgot it.
 static void sSetHandItem(D2InventoryStrc * pInventory, D2UnitStrc * pItem) {
 #if D2_HOST_CHECKS
-    if (GAME::HostMessages::HasForeignHost() && pInventory && pItem) {
+    if (sIsServerElsewhere() && pInventory && pItem) {
       D2UnitStrc* pOld = D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pInventory);
       if (pOld != pItem) {
         D2Common::INVENTORY::Inventory::RemoveItemFromInventory(pItem);
@@ -1462,7 +1508,7 @@ static inline void __stdcall sDropItemToGroundWithMode(D2UnitStrc * pUnit, uint1
 
 #if D2_HOST_CHECKS
     // The item gives back its cells by its place, so before it gets another.
-    if (GAME::HostMessages::HasForeignHost() && pUnit->pUnitData.pUnitDataItem && pUnit->pUnitData.pUnitDataItem->sInvNode.eInventoryGrid) {
+    if (sIsServerElsewhere() && pUnit->pUnitData.pUnitDataItem && pUnit->pUnitData.pUnitDataItem->sInvNode.eInventoryGrid) {
       D2Common::INVENTORY::Inventory::RemoveItemFromInventory(pUnit);
     }
 #endif
@@ -1658,6 +1704,10 @@ static void __stdcall sPlaceItemInContainer(uint16_t nX, uint16_t nY, uint8_t nI
       if (nInvPage == INVPAGE_TRADEGRID1) {
         Sound::SoundPlaySound(SoundGetIdFromUnit(pItem), nullptr, 0, 0, 0);
       } else {
+#if D2_BACKEND_POSIX
+        // On the realm an item also comes to its place without the pointer, which may hold another.
+        if (!D2Common::INVENTORY::CharmPage::IsOn())
+#endif
         sSetHandItem(pInventory, nullptr);
         Cursor::ItemSetItemOnHand(D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pInventory));
       }
@@ -1714,6 +1764,9 @@ void __fastcall HandleItemPutInContainer(uint8_t * pBytes) {
     if (D2Common::ITEMS::Items::IsActiveCharm(pItem, pPlayerUnit_lcl)) {
       sApplySocketableAndEquipStats(pItem, pPlayerUnit_lcl, 0);
     }
+#if D2_BACKEND_POSIX
+    sSettleCharms(pPlayerUnit_lcl);
+#endif
 
     UI::ui::SendMouseMoveMessage();
     RemoveUninterruptableState(pItem);
@@ -1811,6 +1864,10 @@ void __fastcall HandleItemRemoveFromContainer(uint8_t * pBytes) {
         }
       }
     }
+
+#if D2_BACKEND_POSIX
+    sSettleCharms(pOwnerUnit);
+#endif
 
     if (pOwnerUnit == Player::GetPlayerUnitUI()) {
       UI::npcmenu::OnItemRemovedFromContainer(nRemovedGUID); // the original asked the item, which it may have freed above
@@ -2557,6 +2614,9 @@ static void sHandleSwapContainerNewItem(uint8_t * pPacketData, D2UnitDataItemDet
     if (D2Common::ITEMS::Items::IsActiveCharm(pItem, pPlayerUnit_lcl)) {
       sApplySocketableAndEquipStats(pItem, pPlayerUnit_lcl, 0);
     }
+#if D2_BACKEND_POSIX
+    sSettleCharms(pPlayerUnit_lcl);
+#endif
 
     UI::ui::SendMouseMoveMessage();
     RemoveUninterruptableState(pItem);
@@ -3218,6 +3278,9 @@ D2UnitStrc * __fastcall HandleItemUpdateStats(uint8_t * pbPacket) {
       if (D2Common::ITEMS::Items::IsActiveCharm(pItem, pUnit)) {
         sApplySocketableAndEquipStats(pItem, pUnit, 0);
       }
+#if D2_BACKEND_POSIX
+      sSettleCharms(pUnit);
+#endif
 
       UI::ui::SendMouseMoveMessage();
     } else if (nAnimMode == 1) {

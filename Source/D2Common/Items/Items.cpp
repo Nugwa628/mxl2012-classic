@@ -21,6 +21,7 @@
 #include "Source/D2Common/DataTbls/MonsterTbls.h"
 #include "Source/D2Common/Drlg/D2DrlgActStrc.h"
 #include "Source/D2Common/Drlg/Preset.h"
+#include "Source/D2Common/Inventory/CharmPage.h"
 #include "Source/D2Common/Inventory/Inventory.h"
 #include "Source/D2Common/Items/ItemMods.h"
 #include "Source/D2Common/Merc.h"
@@ -5515,9 +5516,15 @@ uint32_t __stdcall IsActiveCharm(D2UnitStrc * pUnit, D2UnitStrc * pUnit2) {
     if (!pUnit->pUnitData.pUnitDataItem) {
       return 0;
     }
+#if D2_BACKEND_POSIX
+    if (pUnit->pUnitData.pUnitDataItem->ePage != INVPAGE_INVENTORY && !INVENTORY::CharmPage::Counts(pUnit)) {
+      return 0;
+    }
+#else
     if (pUnit->pUnitData.pUnitDataItem->ePage != INVPAGE_INVENTORY) {
       return 0;
     }
+#endif
 
     BOOL bMeetsEquipReqs = CheckEquipRequirements(pUnit, pUnit2, 0, nullptr, nullptr, nullptr);
     return (uint32_t)(bMeetsEquipReqs != 0);
