@@ -1563,7 +1563,12 @@ dependencies = [
 name = "xplay-ffi"
 version = "0.1.0"
 dependencies = [
+ "d2-bnet",
+ "d2-tickets",
+ "d2-transport",
  "xplay-core",
+ "xplay-fakes",
+ "xplay-items",
  "xplay-net",
  "xplay-pages",
  "xplay-world",

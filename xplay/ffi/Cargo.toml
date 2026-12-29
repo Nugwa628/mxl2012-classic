@@ -19,9 +19,16 @@ rig-proof = ["xplay-net/rig-proof"]
 
 [dependencies]
 xplay-core.workspace = true
+xplay-items.workspace = true
 xplay-net.workspace = true
 xplay-pages.workspace = true
 xplay-world.workspace = true
+
+[dev-dependencies]
+d2-bnet.workspace = true
+d2-tickets.workspace = true
+d2-transport.workspace = true
+xplay-fakes = { path = "../net/fakes" }
 
 [lints]
 clippy = { unwrap_used = "deny", expect_used = "deny", panic = "deny", indexing_slicing = "deny" }
