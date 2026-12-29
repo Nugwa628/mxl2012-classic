@@ -1,6 +1,6 @@
 //! A game with made-up tables of the right number of rows, for every test file.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#![allow(dead_code)]
+#![allow(dead_code, clippy::unwrap_used, clippy::type_complexity)]
 
 use std::sync::Arc;
 
