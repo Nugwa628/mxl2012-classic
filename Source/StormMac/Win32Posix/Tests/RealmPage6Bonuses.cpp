@@ -98,7 +98,7 @@ void MakeTexts() {
     for (size_t i = 0; i < a.size(); i++) {
         t.pItemStatCostDescPriority[i] = a[i].second;
     }
-    t.pTxtUniqueItems[3].wNameStr = (uint16_t)NewText(u"\u00ffc4Laz\u00ffc;arus Notebook");
+    t.pTxtUniqueItems[3].wNameStr = (uint16_t)NewText(u"\u00ffc4Laz\u00ffc;arus Notebook ");
     for (const int nClass : {kSmall, kTall, kWide}) {
         ItemTbls::ItemsGetSize()->pItems[nClass].wNameStr = (short)NewText(nClass == kSmall ? u"Small Charm" : nClass == kTall ? u"Tall Charm" : u"Wide Charm");
         ItemTbls::ItemsGetSize()->pItems[nClass].bNoDurability = 1;

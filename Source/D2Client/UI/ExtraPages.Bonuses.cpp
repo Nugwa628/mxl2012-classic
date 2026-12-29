@@ -139,7 +139,8 @@ Text NameOf(D2UnitStrc* pItem) {
     std::vector<uint16_t> a(kLongestName);
     Inv::GetItemName(pItem, a.data(), static_cast<int>(a.size()));
     const std::vector<Text> aLines = LinesFromTheTop(a.data());
-    return aLines.empty() ? Text() : aLines[0];
+    // Without a suffix the game leaves the blank before it.
+    return aLines.empty() ? Text() : aLines[0].substr(0, aLines[0].find_last_not_of(u' ') + 1);
 }
 
 void ListSum(const std::vector<Charm>& aCharms, std::vector<BonusLine>* pa) {
