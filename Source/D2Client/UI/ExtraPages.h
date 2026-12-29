@@ -56,7 +56,7 @@ bool TakeHidden();
 bool IsUnderWay();
 // No other command may go out for this item.
 bool IsWaiting(D2UnitStrc* pItem);
-// For the test steps alone (Input/PadTestCall.cpp): plays the page's server in a game that has none, and gets what is sent to it. Null: no more.
+// For the test steps alone (Input/PadTestCall.cpp): plays the page's server in a game that has none, and gets every command of a move. Null: no more.
 using TestServer = void (*)(const uint8_t* pBytes, int nBytes);
 void SetTestServer(TestServer pfn);
 

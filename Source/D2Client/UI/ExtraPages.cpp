@@ -5,6 +5,7 @@
 #if D2_BACKEND_POSIX
 
 #include <stdio.h>
+#include <string.h>
 
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.h"
@@ -141,6 +142,14 @@ void Send(const uint8_t* pBytes, int nBytes) {
     }
 }
 
+// 0x18, 0x19 and 0x1F, which the game's own server takes too.
+void SendCommand(uint8_t nId, int nNumbers, int32_t n1, int32_t n2 = 0, int32_t n3 = 0, int32_t n4 = 0) {
+    const int32_t an[] = {n1, n2, n3, n4};
+    uint8_t a[17] = {nId};
+    memcpy(a + 1, an, static_cast<size_t>(nNumbers) * 4);
+    Send(a, 1 + nNumbers * 4);
+}
+
 bool MaySendMove() { return s_tMoves.HasRoom() && s_tPace.May(Tick()); }
 
 void SendMove(D2UnitStrc* pItem, int nPage, Rules::Square tTo) {
@@ -220,12 +229,12 @@ bool PutDown(D2UnitStrc* pHand, int nColumn, int nRow) {
     if (ePlace == kPlaceSwap) {
         D2UnitStrc* pUnder = nullptr;
         CountUnder(pHand, nColumn, nRow, &pUnder);
-        GAME::Msg::D2GSSendIntIntIntInt(0x1f, nHand, UnitGetId(pUnder), nColumn, nRow);
+        SendCommand(0x1f, 4, nHand, static_cast<int32_t>(UnitGetId(pUnder)), nColumn, nRow);
         s_nHopItem = nHand;
         s_nHopUnder = static_cast<int>(UnitGetId(pUnder));
         s_tHop.ToSwap(Tick());
     } else {
-        GAME::Msg::D2GSSendIntIntIntInt(0x18, nHand, tBag.nX, tBag.nY, kMoveBag);
+        SendCommand(0x18, 4, nHand, tBag.nX, tBag.nY, kMoveBag);
         s_nHopItem = nHand;
         s_tHopTo = {nColumn, nRow};
         s_tHop.ToPage(Tick());
@@ -263,7 +272,7 @@ void StepHop() {
             break;
         case Rules::kHopSendLift:
             if (Inv::CheckActionThrottle()) {
-                GAME::Msg::D2GSSendInt(0x19, s_nHopItem);
+                SendCommand(0x19, 1, s_nHopItem);
                 s_tHop.Lifted(Tick());
             }
             break;
