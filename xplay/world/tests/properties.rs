@@ -75,6 +75,8 @@ fn sensible_messages_arrive_as_the_id_maps_say() {
             0x7A | 0x7F => assert_seen(&seen, id, &[Outcome::Same, Outcome::Moved]),
             0x60 | 0x9E..=0xA2 | 0xAC => assert_seen(&seen, id, &[Outcome::Same, Outcome::Left]),
             0x28 | 0xA7 | 0xA9 => assert_seen(&seen, id, &[Outcome::Same]),
+            // A long list seldom comes out unchanged; `every_row` has short ones that do.
+            0x94 => assert_seen(&seen, id, &[Outcome::Left]),
             0x98 | 0xA4 => assert_seen(&seen, id, &[Outcome::Same, Outcome::Moved]),
             _ if PLACES.iter().any(|place| place.0 == id) => assert_seen(&seen, id, &[Outcome::Same]),
             _ => assert_eq!(seen[usize::from(id)][1..], [0, 0], "0x{id:02X} only passes"),
