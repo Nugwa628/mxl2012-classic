@@ -868,11 +868,14 @@ void Win32Posix_KeepClose(bool bKeep) {
     (void)bKeep;
 #else
     s_bKeepClose = bKeep;
-    State& g = G();
-    for (uint32_t i = g.nQueue; bKeep && i-- > 0;) {  // one that came just before waits too
-        if (g.aQueue[i].message == kWmClose) {
-            RemoveAt(i);
-            s_bKeptClose = true;
+    if (bKeep) {  // one that came just before waits too
+        State& g = G();
+        Lock tGuard;
+        for (uint32_t i = g.nQueue; i-- > 0;) {
+            if (g.aQueue[i].message == kWmClose) {
+                RemoveAt(i);
+                s_bKeptClose = true;
+            }
         }
     }
     if (!bKeep && s_bKeptClose) {
