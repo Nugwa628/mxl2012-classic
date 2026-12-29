@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "Source/D2MCPClient/Src/McpRealm.h"
+
+#if D2_BACKEND_POSIX
+
+#include <atomic>
+#include <cstring>
+
+#include "Source/D2MCPClient/Src/McpConnect.data.h"
+#include "Source/D2MCPClient/Src/McpConnect.h"
+#include "xplay/include/d2_xplay_client.h"
+
+namespace D2MCPClient::McpRealm {
+namespace {
+
+constexpr uint32_t kReadWaitMs = 100, kPollMs = 10, kAnswerWaitMs = 15000;
+constexpr uint32_t kFailed = 2;                                        // D2GSJoinResult: no connection
+constexpr uint32_t kGameName = 31, kGameText = 32, kInfoText = 31;     // D2McpGameInfoStrc
+constexpr uint32_t kPlayers = 16, kPlayerName = 15, kHeadWord = 0xff, kLeastLooks = 33;
+constexpr uint32_t kLooksClass = 13, kClasses = 8;                     // from 1, the Warlock is the last
+constexpr uint32_t kLadderRoom = 28680;                                // gMCPGameListBuffer
+constexpr uint32_t kListDone = 0xfffffffe, kNoGame = 0xffffffff;
+
+std::atomic<bool> g_bBegun{false}, g_bStop{false}, g_bReady{false}, g_bLastPoll{false}, g_bUnsent{false};
+std::atomic<int32_t> g_nReason{XP_REASON_NONE};
+std::atomic<uint32_t> g_nDetail{0};
+
+int32_t State(xp_channel_info* pInfo) {
+    *pInfo = {};
+    pInfo->struct_size = sizeof(*pInfo);
+    return xp_get_channel(XP_CHANNEL_REALM, pInfo) == XP_OK ? pInfo->state : XP_STATE_CLOSED;
+}
+
+void NoteEnd() {
+    xp_channel_info tInfo;
+    if (State(&tInfo) == XP_STATE_ENDED) {
+        g_nReason = tInfo.reason;
+        g_nDetail = tInfo.detail;
+    }
+}
+
+void EndBroken(uint8_t nId) {
+    g_nReason = XP_REASON_PROTOCOL;
+    g_nDetail = nId;
+    xp_close_channel(XP_CHANNEL_REALM);
+}
+
+class Frame {
+public:
+    Frame(uint8_t* p, uint32_t n) : m_p(p), m_pEnd(p + n) {}
+
+    bool Good() const { return m_bGood; }
+    uint32_t Left() const { return (uint32_t)(m_pEnd - m_p); }
+    uint8_t* At() const { return m_p; }
+
+    uint32_t Number(uint32_t nBytes) {
+        uint32_t n = 0;
+        if (!Skip(nBytes)) return 0;
+        for (uint32_t i = 0; i < nBytes; ++i) n |= (uint32_t)m_p[(int32_t)i - (int32_t)nBytes] << (8 * i);
+        return n;
+    }
+    bool Skip(uint32_t nBytes) {
+        if (!m_bGood || Left() < nBytes) return m_bGood = false;
+        m_p += nBytes;
+        return true;
+    }
+    // Its length; not good without an end or outside the limits.
+    uint32_t Text(uint32_t nLeast, uint32_t nMost) {
+        const void* pZero = m_bGood ? memchr(m_p, 0, Left()) : nullptr;
+        const uint32_t n = pZero ? (uint32_t)((uint8_t*)pZero - m_p) : 0;
+        if (!pZero || n < nLeast || n > nMost) {
+            m_bGood = false;
+            return 0;
+        }
+        m_p += n + 1;
+        return n;
+    }
+
+private:
+    uint8_t *m_p, *m_pEnd;
+    bool m_bGood = true;
+};
+
+bool CheckHeroes(uint8_t nId, Frame& t) {
+    uint32_t nEntries = 0;
+    for (int i = 0; i < 4; ++i) {
+        nEntries = t.Number(2);
+        if (nEntries > kHeadWord) return false;
+    }
+    for (uint32_t i = 0; i < nEntries && t.Good(); ++i) {
+        if (nId == 0x19) t.Skip(4);
+        t.Text(1, kPlayerName);
+        const uint8_t* pLooks = t.At();
+        t.Text(kLeastLooks, XP_MAX_REALM_FRAME);
+        if (t.Good() && pLooks[kLooksClass] > kClasses) return false;
+    }
+    return t.Good();
+}
+
+bool CheckGameInfo(uint8_t* pFrame, uint32_t* pnSize, Frame& t) {
+    t.Skip(2);
+    const uint32_t nToken = t.Number(4);
+    t.Skip(7);
+    const uint32_t nPlayers = t.Number(1);
+    if (!t.Good() || nToken == kListDone || nToken == kNoGame) return t.Good();
+    t.Skip(2 * kPlayers);
+    uint8_t* szText = t.At();
+    const uint32_t nText = t.Text(0, XP_MAX_REALM_FRAME);
+    if (!t.Good() || nPlayers > kPlayers) return false;
+    if (nText > kInfoText) {
+        uint32_t nKept = kInfoText;
+        while (nKept && (szText[nKept] & 0xc0) == 0x80) --nKept;
+        const uint32_t nRest = t.Left();
+        memmove(szText + nKept + 1, t.At(), nRest);
+        szText[nKept] = 0;
+        *pnSize = (uint32_t)(szText - pFrame) + nKept + 1 + nRest;
+        t = Frame(szText + nKept + 1, nRest);
+    }
+    for (uint32_t i = 0; i < nPlayers; ++i) t.Text(0, kPlayerName);
+    return t.Good();
+}
+
+bool CheckLadder(Frame& t) {
+    t.Skip(1);
+    const uint32_t nTotal = t.Number(2), nPart = t.Number(2), nOffset = t.Number(2);
+    return t.Good() && nTotal <= kLadderRoom && nPart <= t.Left() && nOffset + nPart <= nTotal;
+}
+
+// A lost connection answers what the lobby still waits for, so its windows close with the engine's own message.
+void FailWhatWaits() {
+    McpConnect::SetD2GSJoinResult(kFailed);
+    McpConnect::D2GSRequestId = nMcpPacketSequence;
+}
+
+}  // namespace
+
+int32_t EndReason(uint32_t* pnDetail) {
+    if (pnDetail) *pnDetail = g_nDetail;
+    return g_nReason;
+}
+
+Verdict CheckFrame(uint8_t* pFrame, uint32_t* pnSize) {
+    if (!*pnSize || *pnSize > XP_MAX_REALM_FRAME) return Verdict::Broken;
+    Frame t(pFrame + 1, *pnSize - 1);
+    switch (pFrame[0]) {
+    case 0x01: case 0x02: case 0x07: case 0x0b: case 0x0c: case 0x0d: case 0x0f: case 0x14: case 0x18:
+        t.Skip(4);
+        break;
+    case 0x03:
+        t.Skip(10);
+        break;
+    case 0x04:
+        t.Skip(18);
+        break;
+    case 0x05: {
+        t.Skip(7);
+        const uint32_t nToken = t.Number(4);
+        if (nToken != kListDone && nToken != kNoGame) t.Text(0, kGameName), t.Text(0, kGameText);
+        break;
+    }
+    case 0x06:
+        return CheckGameInfo(pFrame, pnSize, t) ? Verdict::Use : Verdict::Broken;
+    case 0x0a:
+        t.Skip(6);
+        break;
+    case 0x0e:  // its name overflows g_szMCPGameName
+        return Verdict::Broken;
+    case 0x10:
+        t.Skip(16);
+        break;
+    case 0x11:
+        return CheckLadder(t) ? Verdict::Use : Verdict::Broken;
+    case 0x12:
+        t.Skip(1);
+        t.Text(0, XP_MAX_REALM_FRAME);
+        break;
+    case 0x17: case 0x19:
+        return CheckHeroes(pFrame[0], t) ? Verdict::Use : Verdict::Broken;
+    default:  // 0x08 and 0x09: nothing asks for them; the rest has no handler
+        return Verdict::Drop;
+    }
+    return t.Good() ? Verdict::Use : Verdict::Broken;
+}
+
+void Begin() {
+    g_nReason = XP_REASON_NONE;
+    g_nDetail = 0;
+    g_bLastPoll = false;
+    g_bReady = false;
+    g_bUnsent = false;
+    g_bStop = false;
+    g_bBegun = true;
+}
+
+void Close() {
+    if (!g_bBegun && !D2Net::SRC::RealmLink::IsActive()) return;
+    if (g_bReady && g_nReason == XP_REASON_NONE) NoteEnd();
+    g_bStop = true;
+    xp_close_channel(XP_CHANNEL_REALM);
+}
+
+void Closed() {
+    g_bBegun = false;
+    g_bReady = false;
+    g_bLastPoll = false;
+}
+
+uint32_t Connect(uint32_t* pState) {
+    auto Fail = [] {
+        if (g_nReason == XP_REASON_NONE) NoteEnd();
+        xp_close_channel(XP_CHANNEL_REALM);
+        McpConnect::SetD2GSJoinResult(kFailed);
+        return 0u;
+    };
+    McpConnect::SetD2GSJoinResult(0);
+    if (xp_open_channel(XP_CHANNEL_REALM) != XP_OK) return Fail();
+    xp_channel_info tInfo;
+    while (!g_bStop && State(&tInfo) == XP_STATE_OPENING) Sleep(kPollMs);
+    if (g_bStop || State(&tInfo) != XP_STATE_OPEN) return Fail();
+    if (McpConnect::SendStartUp((int*)pState) < 0) return Fail();
+
+    const DWORD nStart = GetTickCount();
+    while (!g_bStop && GetTickCount() - nStart < kAnswerWaitMs) {
+        uint8_t aFrame[XP_MAX_REALM_FRAME];
+        uint32_t nSize = 0;
+        const int32_t nResult = xp_recv(XP_CHANNEL_REALM, aFrame, sizeof(aFrame), &nSize, kReadWaitMs);
+        if (nResult == XP_E_EMPTY || nResult == XP_E_BUSY) continue;
+        if (nResult != XP_OK) return Fail();
+        const Verdict eVerdict = CheckFrame(aFrame, &nSize);
+        if (eVerdict == Verdict::Broken) {
+            EndBroken(aFrame[0]);
+            return Fail();
+        }
+        if (eVerdict == Verdict::Use && aFrame[0] == 0x01) {
+            McpConnect::SocketCallbackDispatch(aFrame, (int)nSize, nullptr);
+            g_bReady = true;
+            return (uint32_t)!McpConnect::GetD2GSJoinResult();
+        }
+    }
+    if (!g_bStop) g_nReason = XP_REASON_NO_ANSWER;
+    return Fail();
+}
+
+bool IsConnected() {
+    xp_channel_info tInfo;
+    return State(&tInfo) == XP_STATE_OPEN || g_bLastPoll;
+}
+
+bool ReadOne() {
+    g_bLastPoll = false;
+    if (g_bUnsent.exchange(false)) {
+        FailWhatWaits();
+        return g_bLastPoll = true;
+    }
+    if (!g_bReady) return false;
+    uint8_t aFrame[XP_MAX_REALM_FRAME];
+    uint32_t nSize = 0;
+    const int32_t nResult = xp_recv(XP_CHANNEL_REALM, aFrame, sizeof(aFrame), &nSize, 0);
+    if (nResult == XP_E_EMPTY || nResult == XP_E_BUSY) return true;
+    if (nResult == XP_OK) {
+        switch (CheckFrame(aFrame, &nSize)) {
+        case Verdict::Use:
+            McpConnect::HandleIncomingPacket((char*)aFrame, nSize);
+            return true;
+        case Verdict::Drop:
+            return true;
+        case Verdict::Broken:
+            EndBroken(aFrame[0]);
+            break;
+        }
+    } else {
+        NoteEnd();
+    }
+    g_bReady = false;
+    FailWhatWaits();
+    g_bLastPoll = true;
+    return true;
+}
+
+int32_t Send(const char* pFrame, uint32_t nSize) {
+    const int32_t nResult = xp_send(XP_CHANNEL_REALM, (const uint8_t*)pFrame, nSize);
+    // Create and join: their windows wait for an answer.
+    if (nResult != XP_OK && (pFrame[0] == 0x03 || pFrame[0] == 0x04)) g_bUnsent = true;
+    return nResult == XP_OK ? (int32_t)nSize : nResult;
+}
+
+}  // namespace D2MCPClient::McpRealm
+
+#endif  // D2_BACKEND_POSIX
