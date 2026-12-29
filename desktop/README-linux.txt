@@ -38,5 +38,5 @@ To also remove your settings and saves, delete ~/.local/share/mxl2012-pocket.
 
 Licence
 -------
-Licensed under the GNU AGPL-3.0-or-later. See LICENSE, NOTICE, and
-SOURCE_OFFER.txt in this folder. No Blizzard or mod files are included.
+Licensed under the GNU AGPL-3.0-or-later. See LICENSE, NOTICE,
+THIRD_PARTY_LICENSES.txt and SOURCE_OFFER.txt in this folder. No Blizzard or mod files are included.

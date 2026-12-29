@@ -31,7 +31,7 @@ else
     [[ -f "$build/d2_xplay_client.dll" ]] || die "d2_xplay_client.dll does not lie beside $exe"
     cp "$build/d2_xplay_client.dll" "$stage/"
 fi
-cp "$repo/LICENSE" "$repo/NOTICE" "$repo/android/SOURCE_OFFER.txt" "$stage/"
+cp "$repo/LICENSE" "$repo/NOTICE" "$repo/THIRD_PARTY_LICENSES.txt" "$repo/android/SOURCE_OFFER.txt" "$stage/"
 sed "s/@NAME@/$name/g" "$repo/desktop/README-windows.txt" > "$stage/README-windows.txt"
 sed -i 's/\r*$/\r/' "$stage"/*.txt "$stage/LICENSE" "$stage/NOTICE"
 
