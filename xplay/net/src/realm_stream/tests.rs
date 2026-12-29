@@ -150,6 +150,9 @@ fn a_warlock_is_refused_here() {
     let list = client.read();
     assert_eq!(list, frame(0x19, &heroes(&[("Hero", 3), ("Other", 7)])), "the menus show it");
     assert_eq!(client.send(0x07, &logon("oTHER")), Some(vec![7, 0x7a, 0, 0, 0]));
+    let stop = Stop::new();
+    stop.stop();
+    assert!(client.writer.send(&frame(0x07, &logon("Other")), &stop, limit()).unwrap_err().is_stopped());
     assert_eq!(client.send(0x07, &logon("Hero")), None);
     assert_eq!(client.read(), [7, 0, 0, 0, 0]);
     assert_eq!(gate_end(client, gate), logon("Hero"));
@@ -230,6 +233,7 @@ fn a_place_that_is_still_taken_is_waited_for() {
         if reader.busy > busy {
             fastest = fastest.min(started.elapsed());
         }
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(fastest < BUSY_PAUSE, "a refusal took {fastest:?} of a reader without time");
     // Goes out with the next stream.
@@ -242,14 +246,17 @@ fn a_place_that_is_still_taken_is_waited_for() {
     assert_eq!(gate.join().unwrap(), ((1, vec![2, 3]), (0x12, vec![]), (0x12, vec![]), None));
 }
 
-/// A gateway that never lets go of the first realm stream, and a client that has met its refusal on another one.
+/// A gateway that never lets go of the first realm stream, and a client that has met its refusal on another one. A message to
+/// the gateway makes it close the connection with 7.
 fn without_a_place() -> (RealmReader, RealmWriter, crate::Gateway, mpsc::Sender<()>, thread::JoinHandle<()>) {
     let (free, taken) = mpsc::channel();
     let (gateway, gate) = signed_in(move |gate| {
         let mut first = Lobby::accept(&gate);
         assert_eq!(first.read(), None);
         first.0.shutdown(Shutdown::Both).unwrap();
-        assert!(taken.recv_timeout(Duration::from_secs(20)).is_err());
+        if taken.recv_timeout(Duration::from_secs(20)).is_ok() {
+            gate.conn.close(7, b"");
+        }
     });
     let stop = Stop::new();
     drop(gateway.player.open_realm(&stop, limit()).unwrap());
@@ -278,6 +285,65 @@ fn more_than_can_be_said_again_ends_a_stream_without_a_place() {
     assert_eq!(sent.unwrap().unwrap_err().reason, Reason::Unavailable);
     assert_eq!(reader.read(&mut Vec::new(), &Stop::new(), limit()).unwrap_err().reason, Reason::Unavailable);
     drop(free);
+    gate.join().unwrap();
+}
+
+#[test]
+fn a_wait_for_another_stream_is_no_refusal() {
+    let (mut reader, writer, _gateway, free, gate) = without_a_place();
+    let conn = reader.shared.conn.clone();
+    // Takes the room for another stream, and the gateway doesn't see it.
+    let held = open_stream(&conn, Call { stop: &Stop::new(), until: limit() }).unwrap();
+    let started = Instant::now();
+    while started.elapsed() < 3 * BUSY_PAUSE {
+        assert_eq!(reader.read(&mut Vec::new(), &Stop::new(), Instant::now() + Duration::from_millis(20)), Ok(false));
+    }
+    assert_eq!(reader.busy, 1);
+    let limited = Instant::now();
+    reader.limit = Some(limited + Duration::from_millis(20));
+    let ended = reader.read(&mut Vec::new(), &Stop::new(), limit()).unwrap_err();
+    assert!(limited.elapsed() < Duration::from_secs(5), "it waited for the caller's deadline");
+    assert_eq!(ended.reason, Reason::NoAnswer);
+    assert_eq!(writer.send(&[0x12], &Stop::new(), limit()).unwrap_err(), ended);
+    drop((held, free));
+    gate.join().unwrap();
+}
+
+#[test]
+fn a_writer_without_a_stream_hears_of_the_end() {
+    let (mut reader, writer, _gateway, free, gate) = without_a_place();
+    let stop = Stop::new();
+    stop.stop();
+    assert!(writer.send(&[0x12], &stop, limit()).unwrap_err().is_stopped());
+    free.send(()).unwrap();
+    let ended = reader.read(&mut Vec::new(), &Stop::new(), limit()).unwrap_err();
+    assert_eq!((ended.reason, ended.detail), (Reason::Closed, 7));
+    assert_eq!(writer.send(&[0x12], &Stop::new(), limit()).unwrap_err(), ended);
+    gate.join().unwrap();
+}
+
+#[test]
+fn a_gateway_that_takes_nothing_is_lost_for_both_sides() {
+    let (hold, held) = mpsc::channel::<()>();
+    let (gateway, gate) = signed_in(move |gate| {
+        let lobby = Lobby::accept(&gate);
+        // Nobody reads it.
+        let _ = held.recv();
+        drop(lobby);
+    });
+    let Client { mut reader, writer, gateway } = Client::new(gateway);
+    let read = thread::spawn(move || reader.read(&mut Vec::new(), &Stop::new(), limit()));
+    let (writer, stop, started) = (lock(&writer.0.out).writer.clone(), Stop::new(), Instant::now());
+    let long = mcp_frame(0x12, &[0; 8000]).unwrap();
+    let ended = loop {
+        assert!(started.elapsed() < Duration::from_secs(20), "it all went somewhere");
+        if let Err(ended) = writer.send(&long, Call { stop: &stop, until: Instant::now() + Duration::from_millis(300) }) {
+            break ended;
+        }
+    };
+    assert_eq!(ended.reason, Reason::Lost);
+    assert_eq!(read.join().unwrap().unwrap_err().reason, Reason::Lost);
+    drop((hold, gateway));
     gate.join().unwrap();
 }
 

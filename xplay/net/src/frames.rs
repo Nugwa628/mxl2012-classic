@@ -3,6 +3,7 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,9 @@ use crate::{Dialer, Ended, OnStop, Stop, lock};
 
 /// The transport takes no wait of zero, and what has already come should still be read at the deadline.
 pub(crate) const LEAST_WAIT: Duration = Duration::from_millis(1);
+
+/// How often a wait for a stream looks for a stop.
+const STOP_LOOK: Duration = Duration::from_millis(50);
 
 /// How long a call may take: until `until`, or until `stop`.
 #[derive(Clone, Copy)]
@@ -42,6 +46,8 @@ pub(crate) struct Line {
     stream: QuicStream,
     /// The connection ends with the last of these.
     dialer: Dialer,
+    /// This side ended the stream; its reader then sees the same as at the other side's good end.
+    given_up: Arc<AtomicBool>,
 }
 
 /// Why a connection that has ended did so.
@@ -59,6 +65,20 @@ pub(crate) fn busy() -> Ended {
 
 pub(crate) fn is_busy(ended: &Ended) -> bool {
     ended.reason == Reason::Unavailable && ended.detail == MCP_BUSY_ERROR_CODE
+}
+
+/// Opens a stream when the server lets it.
+pub(crate) fn open_stream(conn: &QuicConn, call: Call<'_>) -> Result<QuicStream, Ended> {
+    // Not on a thread of its own: a stream that opens when nobody waits any more would take the place and say nothing.
+    loop {
+        call.stop.check()?;
+        match conn.open_bi_timeout(call.left().clamp(LEAST_WAIT, STOP_LOOK)) {
+            Ok(stream) => return Ok(stream),
+            Err(_) if conn.is_closed() => return Err(gone(conn)),
+            Err(_) if call.left().is_zero() => return Err(Ended::new(Reason::NoAnswer, "the gateway takes no stream")),
+            Err(_) => {}
+        }
+    }
 }
 
 /// Empties a buffer that held a secret, also behind its end.
@@ -92,7 +112,8 @@ fn write_until(
 impl Line {
     fn twin(&self) -> Result<Self, Ended> {
         let stream = self.stream.try_clone().map_err(|_| Ended::new(Reason::Internal, "sharing a stream"))?;
-        Ok(Self { kind: self.kind, conn: self.conn.clone(), stream, dialer: self.dialer.clone() })
+        let (conn, dialer, given_up) = (self.conn.clone(), self.dialer.clone(), Arc::clone(&self.given_up));
+        Ok(Self { kind: self.kind, conn, stream, dialer, given_up })
     }
 
     /// Never waits.
@@ -115,11 +136,14 @@ impl Line {
         if stop.is_stopped() {
             return Ended::stopped();
         }
+        if self.conn.close_code().is_some() {
+            return gone(&self.conn);
+        }
         let code = self.stream.peer_error_code();
         if code == Some(MCP_BUSY_ERROR_CODE.into()) {
             return busy();
         }
-        if self.conn.close_code().is_none() && (finished || code.is_some()) {
+        if code.is_some() || (finished && !self.given_up.load(Ordering::SeqCst)) {
             let code = code.map_or(0, |code| u32::try_from(code).unwrap_or(u32::MAX));
             return Ended::new(Reason::Closed, "the server closed the stream").with_detail(code);
         }
@@ -137,6 +161,7 @@ impl Line {
 
     fn give_up(&self, stop: &Stop) -> Ended {
         let ended = self.over(stop, false);
+        self.given_up.store(true, Ordering::SeqCst);
         self.end();
         ended
     }
@@ -285,7 +310,7 @@ impl Writer {
 
 /// The two halves of a stream, for two threads.
 pub(crate) fn halves(kind: Kind, conn: QuicConn, stream: QuicStream, dialer: Dialer) -> Result<(Reader, Writer), Ended> {
-    let line = Line { kind, conn, stream, dialer };
+    let line = Line { kind, conn, stream, dialer, given_up: Arc::default() };
     let out = Out { line: line.twin()?, tail: Vec::new() };
     Ok((Reader { line, part: Vec::new(), have: 0 }, Writer(Arc::new(Mutex::new(out)))))
 }

@@ -17,7 +17,7 @@ use xplay_core::login::{OwnerProof, OwnerProofParts, ProofBinding, ProofPurpose,
 
 use crate::chat::{ChatReader, Tokens};
 use crate::dial::wait_beside;
-use crate::frames::{Call, Kind, Writer, halves};
+use crate::frames::{Call, Kind, Writer, halves, open_stream};
 use crate::{Dialer, Ended, Realm};
 
 const LOGON: u8 = 0x3a;
@@ -102,15 +102,7 @@ impl Session {
         let dialer = Dialer::new()?;
         let conn = realm.connect(&dialer, call.stop, call.until)?;
         let exporter = conn.channel_binding().map_err(internal("binding to the connection"))?;
-        let stream = {
-            let twin = conn.clone();
-            let _wake = call.stop.on_stop(move || twin.close(0, b""))?;
-            conn.open_bi_timeout(call.left())
-        };
-        let stream = stream.map_err(|_| match call.stop.check() {
-            Err(stopped) => stopped,
-            Ok(()) => Ended::new(Reason::NoAnswer, "the gateway takes no stream"),
-        })?;
+        let stream = open_stream(&conn, call)?;
         let (frames, writer) = halves(Kind::Chat, conn.clone(), stream, dialer.clone())?;
         let mut token = [0; 4];
         getrandom::fill(&mut token).map_err(|_| Ended::new(Reason::Internal, "the system gives no random numbers"))?;

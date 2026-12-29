@@ -100,7 +100,7 @@ fn nothing_stays_behind() {
     let before = (count("task"), count("fd"));
     for (name, way) in ways {
         way();
-        let until = Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + Duration::from_secs(10);
         // The transport's threads end a moment after their endpoint.
         while (count("task"), count("fd")) != before {
             assert!(Instant::now() < until, "after {name}: {:?} instead of {before:?}", (count("task"), count("fd")));

@@ -16,7 +16,7 @@ use xplay_core::abi::{Channel, Reason};
 use xplay_core::login::Secret;
 
 use crate::check::{Pass, engine_frame, realm_frame};
-use crate::frames::{Call, Kind, LEAST_WAIT, OWN_MESSAGES, Reader, Writer, busy, gone, halves, is_busy, wipe};
+use crate::frames::{Call, Kind, OWN_MESSAGES, Reader, Writer, busy, halves, is_busy, open_stream, wipe};
 use crate::{Dialer, Ended, Stop, lock};
 
 const CREATE: u8 = 0x02;
@@ -34,8 +34,8 @@ const GAME_ADDRESS: [u8; 4] = [198, 18, 0, 1];
 /// The gateway frees the place of the last realm stream a moment after its end, and closes everything after 16 tries in vain.
 const BUSY_TRIES: u32 = 15;
 const BUSY_PAUSE: Duration = Duration::from_millis(200);
-/// How often a wait for another stream looks for a stop.
-const STOP_LOOK: Duration = Duration::from_millis(50);
+/// How long the reader tries to get a place, from the first refusal.
+const BUSY_LIMIT: Duration = Duration::from_secs(15);
 /// The engine sends one short frame before the first answer.
 const MAX_OPENING: usize = 1024;
 
@@ -105,6 +105,8 @@ struct Out {
     said: Option<Vec<u8>>,
     /// The reader opens another stream, and sends there what is said until then.
     reopening: bool,
+    /// Why the reader ended. The engine hears the same from the writer.
+    over: Option<Ended>,
 }
 
 pub struct RealmReader {
@@ -114,21 +116,14 @@ pub struct RealmReader {
     busy: u32,
     /// When to open another stream, after one that got no place.
     again: Option<Instant>,
+    /// When to try no more.
+    limit: Option<Instant>,
 }
 
 pub struct RealmWriter(Arc<Shared>);
 
 fn connect(conn: &QuicConn, dialer: &Dialer, call: Call<'_>) -> Result<(Reader, Writer), Ended> {
-    // Not on a thread of its own: a stream that opens when nobody waits any more would take the place and say nothing.
-    let stream = loop {
-        call.stop.check()?;
-        match conn.open_bi_timeout(call.left().clamp(LEAST_WAIT, STOP_LOOK)) {
-            Ok(stream) => break stream,
-            Err(_) if conn.is_closed() => return Err(gone(conn)),
-            Err(_) if call.left().is_zero() => return Err(Ended::new(Reason::NoAnswer, "the gateway takes no other stream")),
-            Err(_) => {}
-        }
-    };
+    let stream = open_stream(conn, call)?;
     let (reader, writer) = halves(Kind::Realm, conn.clone(), stream, dialer.clone())?;
     writer.send(&[PROTOCOL_BNCS], call)?;
     Ok((reader, writer))
@@ -144,11 +139,11 @@ pub(crate) fn open(
     let shared = Arc::new(Shared {
         conn: conn.clone(),
         dialer: dialer.clone(),
-        out: Mutex::new(Out { writer, said: Some(Vec::new()), reopening: false }),
+        out: Mutex::new(Out { writer, said: Some(Vec::new()), reopening: false, over: None }),
         book: Mutex::default(),
         joined: joined.clone(),
     });
-    Ok((RealmReader { frames, shared: Arc::clone(&shared), busy: 0, again: None }, RealmWriter(shared)))
+    Ok((RealmReader { frames, shared: Arc::clone(&shared), busy: 0, again: None, limit: None }, RealmWriter(shared)))
 }
 
 impl RealmReader {
@@ -182,11 +177,12 @@ impl RealmReader {
                 None => self.frames.next(frame, call),
             };
             match got {
-                Err(ended) if (is_busy(&ended) || ended.reason == Reason::NoAnswer) && self.tries_again() => {}
+                Err(ended) if is_busy(&ended) && self.tries_again() => {}
                 Ok(true) if self.again.take().is_some() => {}
                 Ok(false) => return Ok(false),
                 end => {
-                    lock(&self.shared.out).said = None;
+                    let mut out = lock(&self.shared.out);
+                    (out.said, out.over) = (None, end.as_ref().err().cloned());
                     return end;
                 }
             }
@@ -201,7 +197,9 @@ impl RealmReader {
         }
         out.reopening = true;
         self.busy += 1;
-        self.again = Some(Instant::now() + BUSY_PAUSE);
+        let now = Instant::now();
+        self.again = Some(now + BUSY_PAUSE);
+        self.limit.get_or_insert(now + BUSY_LIMIT);
         true
     }
 
@@ -211,7 +209,14 @@ impl RealmReader {
         if Instant::now() < due {
             return Ok(false);
         }
-        let (frames, writer) = connect(&self.shared.conn, &self.shared.dialer, call)?;
+        let until = self.limit.map_or(call.until, |limit| limit.min(call.until));
+        let (frames, writer) = match connect(&self.shared.conn, &self.shared.dialer, Call { until, ..call }) {
+            // The gateway lets no stream open yet. That is no refusal, and the next call goes on with it.
+            Err(ended) if ended.reason == Reason::NoAnswer && self.limit.is_some_and(|limit| Instant::now() < limit) => {
+                return Ok(false);
+            }
+            opened => opened?,
+        };
         let mut sent = 0;
         loop {
             let more = {
@@ -314,6 +319,7 @@ impl RealmWriter {
         let internal = |what| Ended::new(Reason::Internal, what);
         engine_frame(Channel::Realm, frame).map_err(|_| internal("a realm message that may not go out"))?;
         let (id, body) = frame.split_first().ok_or_else(|| internal("an empty realm message"))?;
+        stop.check()?;
         if !self.may_go(*id, body) {
             let mut refusal = vec![LOGON];
             refusal.extend_from_slice(&server::result::LOGON_FAILED.to_le_bytes());
@@ -323,6 +329,9 @@ impl RealmWriter {
         let call = Call { stop, until };
         let (writer, kept) = {
             let mut out = lock(&self.0.out);
+            if let Some(ended) = &out.over {
+                return Err(ended.clone());
+            }
             if let Some(said) = &mut out.said {
                 said.extend_from_slice(&frame);
             }

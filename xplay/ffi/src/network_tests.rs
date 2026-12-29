@@ -401,5 +401,11 @@ fn a_close_ends_an_open_game_and_the_server_s_end_is_told() {
     // The chat server goes on.
     assert_eq!(way.channels.info(Channel::Bnet).state, State::Open);
     way.close();
-    good(node, gate);
+    gate.join().unwrap();
+    // The close may come before the answer to the server's goodbye.
+    match Arc::into_inner(node).unwrap().finish().as_slice() {
+        [Ok(())] => {}
+        [Err(error)] if error.kind() == std::io::ErrorKind::ConnectionAborted => {}
+        ends => panic!("{ends:?}"),
+    }
 }
