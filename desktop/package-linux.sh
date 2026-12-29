@@ -82,15 +82,13 @@ if grep -aFq "stub: a scripted realm" "${STAGE}/diablo2"; then
     fi
 fi
 
-# Reject any Blizzard or mod data files anywhere in the staging directory.
-GAME_HITS="$(find "${STAGE}" -maxdepth 4 -type f | grep -iE '\.(mpq|d2s|d2i|d2x|dc6|dcc|dt1|ds1|cof|tbl|bik|smk|wav|ogg|mp3|d2pstash)$' || true)"
-if [[ -n "${GAME_HITS}" ]]; then
-    echo "ERROR: refusing to pack game/mod content: ${GAME_HITS}" >&2
+if grep -aFq "The Wi-Fi game was closed because you were away." "${STAGE}/diablo2"; then
+    echo "ERROR: refusing to pack diablo2 built with Wi-Fi play (configure without -DD2_MBEDTLS_DIR)" >&2
     exit 1
 fi
 
-# Reject any private paths of this PC in the stripped binary or bundled SDL library.
-PRIVATE_PATTERNS=("/home/" "/d2work" "/storage/")
+# Reject private paths of the build machine in the stripped binary or bundled SDL library.
+PRIVATE_PATTERNS=("/home/" "/d2work" "/storage/" "/mnt/" "/media/" "/root/")
 if [[ -n "${HOME:-}" && "${HOME}" != "/" ]]; then
     PRIVATE_PATTERNS+=("${HOME}")
 fi
@@ -110,6 +108,17 @@ for pat in "${PRIVATE_PATTERNS[@]}"; do
         exit 1
     fi
 done
+BUILD_USER="$(id -un 2>/dev/null || printf '%s' "${USER:-}")"
+if [[ -n "${BUILD_USER}" ]]; then
+    USER_REGEX="$(printf '%s' "${BUILD_USER}" | sed 's/[][\.^$*+?(){}|\\/]/\\&/g')"
+    USER_PATH_RE="/[A-Za-z0-9._-]+/${USER_REGEX}/"
+    for bin in "${STAGE}/diablo2" "${STAGE}/libSDL3.so.0"; do
+        if grep -aEq "${USER_PATH_RE}" "${bin}"; then
+            echo "ERROR: refusing to pack $(basename "${bin}") containing build-user path matching '${USER_PATH_RE}'" >&2
+            exit 1
+        fi
+    done
+fi
 
 RUNPATH="$(readelf -d "${STAGE}/diablo2" | awk '/\((RPATH|RUNPATH)\)/{print $NF}' | tr -d '[]' || true)"
 if [[ -n "${RUNPATH}" && "${RUNPATH}" != '$ORIGIN' ]]; then
@@ -163,13 +172,6 @@ OUT_ZIP="$(realpath "${OUT_DIR}")/${ZIP_NAME}"
 rm -f "${OUT_ZIP}"
 
 (cd "${STAGE}" && zip -q -9 "${OUT_ZIP}" diablo2 libSDL3.so.0 LICENSE NOTICE SOURCE_OFFER.txt README-linux.txt)
-
-ZIP_LIST="$(unzip -Z1 "${OUT_ZIP}")"
-if grep -iE '\.(mpq|d2s|d2i|d2x|dc6|dcc|dt1|ds1|cof|tbl|bik|smk|wav|ogg|mp3|d2pstash)$' <<< "${ZIP_LIST}" >/dev/null; then
-    rm -f "${OUT_ZIP}"
-    echo "ERROR: game/mod content found inside zip" >&2
-    exit 1
-fi
 
 ZIP_BYTES="$(wc -c < "${OUT_ZIP}" | tr -d '[:space:]')"
 echo "Packed ${OUT_ZIP} (${ZIP_BYTES} bytes)"

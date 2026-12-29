@@ -10,6 +10,13 @@ No installer is needed.
    - Your Median XL folder containing its Patch_D2.mpq.
    Your game and mod files are only read and are never copied or modified.
    The next start remembers both folders and opens straight into the game.
+   To switch to a different mod folder later, choose MODS in the title menu.
+
+System requirements
+-------------------
+- Linux x86_64 with glibc 2.38 or newer (GLIBC_2.38) and libstdc++ (GLIBCXX_3.4.30)
+- OpenGL (libGL.so.1) and libGLU (libGLU.so.1)
+  (libSDL3.so.0 is bundled in this archive.)
 
 Settings and saves
 ------------------
