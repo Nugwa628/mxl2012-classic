@@ -10,7 +10,7 @@ from pathlib import Path
 
 BEGIN = "<!-- BEGIN RUST CRATE NOTICES -->"
 END = "<!-- END RUST CRATE NOTICES -->"
-EMAIL_RE = re.compile(r"\s*<[^>]*@[^>]*>")
+EMAIL_RE = re.compile(r"\s*(?:<[^>]*@[^>]*>|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})")
 
 
 def clean_authors(authors):

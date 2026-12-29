@@ -34,24 +34,14 @@ confidence-threshold = 0.93
 unused-allowed-license = "allow"
 
 # Our own AGPL-3.0-or-later workspace and realm crates only; never a third-party copyleft crate.
+# Add additional d2-proto / xplay-* workspace crates here as xplay-net / xplay-items depend on them.
 exceptions = [
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-bits" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-gs" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-items" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-mpq" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-realm" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-save" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-tables" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-bnet" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-compat" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-mod" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-realm-tls" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-transport" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-tickets" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-link" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2-xplay-client" },
-    { allow = ["AGPL-3.0-or-later"], crate = "d2_xplay_client" },
-    { allow = ["AGPL-3.0-or-later"], crate = "bnet-crypt-vm" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-core" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-world" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-net" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-pages" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-ffi" },
 ]
 
 [licenses.private]
