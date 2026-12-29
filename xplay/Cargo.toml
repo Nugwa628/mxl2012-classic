@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [workspace]
 resolver = "3"
-members = ["core", "ffi", "net", "pages", "world"]
+members = ["core", "ffi", "net", "net/fakes", "pages", "world"]
+# Not the fakes: they turn on the servers' test features, which must never get into a library for players.
+default-members = ["core", "ffi", "net", "pages", "world"]
 # items joins by adding itself; its fuzz targets need a nightly compiler.
 exclude = ["items/fuzz", "world/fuzz"]
 
