@@ -34,6 +34,13 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client2UI2ui17CloseActivePanelsEii
         -Wl,--wrap=_ZN8D2Client4UNIT5CUnit14GetCurrentRoomEv
         -Wl,--wrap=_ZN5D2gfx5D2GFX10BeginSceneEijjj
+        -Wl,--wrap=_ZN5D2Win3Src9D2WinFont20SetAndReturnLastFontEi
+        -Wl,--wrap=_ZN5D2Win3Src9D2WinFont9DrawText0EPt
+        -Wl,--wrap=_ZN5D2Win3Src9D2WinFont20GetCurrentFontHeightEv
+        -Wl,--wrap=_ZN5D2Win3Src9D2WinFont17D2WinFontDrawTextEPtiiii
+        -Wl,--wrap=_ZN5D2Win3Src12D2WinPalette26GetColorFromCurrentPalleteEhhh
+        -Wl,--wrap=_ZN5D2gfx5D2GFX18DrawSolidRectAlphaEiiiijj
+        -Wl,--wrap=_ZN8D2Launch3Src10RealmWords22ErrorWordsFromXpReasonEijNS1_8PlatformE
         -Wl,--wrap=_ZN5Storm21SMsgBreakHandlerChainEPv)
     set_target_properties(d2_realm_hooks_ends_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
     d2_add_test(d2_realm_hooks_ends_test d2_realm_hooks_ends_test)

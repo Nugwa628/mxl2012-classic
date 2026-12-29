@@ -286,6 +286,10 @@ void Draw() {
         D2Win::Src::D2WinFont::SetAndReturnLastFont(5);
         return D2Win::Src::D2WinFont::DrawText0(Wide(s).data());
     };
+    auto fnTitleWidth = [](const std::string& s) {
+        D2Win::Src::D2WinFont::SetAndReturnLastFont(2);
+        return D2Win::Src::D2WinFont::DrawText0(Wide(s).data());
+    };
 
     if (gBox.eShown == Shown::Panel) {
         DrawCenteredLine(nCenterX, nTop + 20, 2, 7, "Online Realm");
@@ -308,8 +312,12 @@ void Draw() {
         DrawCenteredLine(nCenterX, nBottom - 40, 5, 7, CurrentPlatform() == RW::Platform::Phone ? "Tap to go back." : "Press Escape or Return to go back.");
     } else {
         const RW::Message tMsg = RW::ErrorWordsFromXpReason(gBox.tEnd.nReason, gBox.tEnd.nDetail, CurrentPlatform());
-        DrawCenteredLine(nCenterX, nTop + 20, 2, 1, tMsg.sTitle);
-        int nY = nTop + 68;
+        int nY = nTop + 20;
+        for (const std::string& s : RW::WrapLines(tMsg.sTitle, nMaxTextW, fnTitleWidth)) {
+            DrawCenteredLine(nCenterX, nY, 2, 1, s);
+            nY += 26;
+        }
+        nY += 22;
         for (const std::string& sP : tMsg.aParagraphs) {
             for (const std::string& s : RW::WrapLines(sP, nMaxTextW, fnWidth)) {
                 if (nY + 22 < nBottom - 46) {

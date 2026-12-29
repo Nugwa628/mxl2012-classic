@@ -487,7 +487,7 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
         case XP_REASON_NOT_TRANSLATABLE:
             return {"Unexpected realm reply",
                     {"The realm sent something this version of mxl2012-pocket could not understand.",
-                     "Check for an app update or try again later."},
+                     "Look for a newer version of mxl2012-pocket, or try again later."},
                     "TRY AGAIN",
                     true};
         case XP_REASON_CLOSED:
@@ -511,7 +511,7 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
             // ABI.md / d2_xplay_client.h: never offer to go on!
             return {"Connection blocked for safety",
                     {"The realm server could not be verified as genuine.",
-                     "For your safety, sign-in was stopped. Check your network or app update and do not share codes here."},
+                     "For your safety, sign-in was stopped. Check your network, look for a newer version of mxl2012-pocket, and do not share codes here."},
                     "",
                     false};
         case XP_REASON_CLASSIC_OFF:

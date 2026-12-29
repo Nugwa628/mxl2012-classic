@@ -31,6 +31,7 @@
 #include <functional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace Game = D2Client::GAME::Game;
@@ -39,6 +40,7 @@ namespace Boxes = D2Client::UI::RealmBoxes;
 namespace Client = D2Net::SRC::Client;
 namespace RealmGame = D2Net::SRC::RealmGame;
 namespace Pad = Win32Posix::Pad;
+namespace RW = D2Launch::Src::RealmWords;
 using namespace std::chrono_literals;
 
 namespace {
@@ -53,6 +55,16 @@ void* s_pRoom = nullptr;
 std::vector<D2UIFlagInitStrc> s_aHandlers;
 uint64_t s_nTouchScreen = 0;
 std::function<void()> s_fnEachTurn;
+
+struct Drawn {
+    int nFont, nLeft, nRight, nTop, nBottom;
+    std::string sText;
+};
+std::vector<Drawn> s_aDrawn;
+int s_nFont = 0;
+int s_nWords = 0;  // the reason whose words the box is to show, 0: its own
+RW::Platform s_ePlatform = RW::Platform::Desktop;
+int FontHeight() { return s_nFont == 2 ? 18 : 16; }
 
 void Check(bool bOk, const char* szWhat) {
     s_nChecks++;
@@ -105,6 +117,28 @@ void __wrap__ZN8D2Client2UI2ui17CloseActivePanelsEii(int32_t, int32_t) { s_nPane
 void* __wrap__ZN8D2Client4UNIT5CUnit14GetCurrentRoomEv() { return s_pRoom; }
 BOOL __wrap__ZN5D2gfx5D2GFX10BeginSceneEijjj(BOOL, uint32_t, uint32_t, uint32_t) { return FALSE; }
 BOOL __wrap__ZN5Storm21SMsgBreakHandlerChainEPv(void*) { return TRUE; }
+
+// No game files, so no fonts: about as wide as the original's are at their widest.
+int32_t __wrap__ZN5D2Win3Src9D2WinFont20SetAndReturnLastFontEi(int32_t nFont) { return std::exchange(s_nFont, nFont); }
+int32_t __wrap__ZN5D2Win3Src9D2WinFont9DrawText0EPt(uint16_t* p) {
+    int32_t n = 0;
+    while (p[n]) n++;
+    return n * (s_nFont == 2 ? 16 : 9);
+}
+uint32_t __wrap__ZN5D2Win3Src9D2WinFont20GetCurrentFontHeightEv() { return (uint32_t)FontHeight(); }
+void __wrap__ZN5D2Win3Src9D2WinFont17D2WinFontDrawTextEPtiiii(uint16_t* p, int32_t nX, int32_t nY, int32_t, BOOL) {
+    const int32_t nWidth = __wrap__ZN5D2Win3Src9D2WinFont9DrawText0EPt(p);
+    s_aDrawn.push_back({s_nFont, nX, nX + nWidth, nY - FontHeight(), nY, std::string(p, p + std::char_traits<char16_t>::length((const char16_t*)p))});
+}
+uint8_t __wrap__ZN5D2Win3Src12D2WinPalette26GetColorFromCurrentPalleteEhhh(uint8_t, uint8_t, uint8_t) { return 0; }
+void __wrap__ZN5D2gfx5D2GFX18DrawSolidRectAlphaEiiiijj(int32_t, int32_t, int32_t, int32_t, DWORD, DWORD) {}
+RW::Message __real__ZN8D2Launch3Src10RealmWords22ErrorWordsFromXpReasonEijNS1_8PlatformE(int32_t, uint32_t, RW::Platform);
+RW::Message __wrap__ZN8D2Launch3Src10RealmWords22ErrorWordsFromXpReasonEijNS1_8PlatformE(int32_t nReason, uint32_t nDetail, RW::Platform ePlatform) {
+    const int nWords = std::exchange(s_nWords, 0);  // it calls itself
+    const RW::Message tMsg = __real__ZN8D2Launch3Src10RealmWords22ErrorWordsFromXpReasonEijNS1_8PlatformE(nWords ? nWords : nReason, nDetail, nWords ? s_ePlatform : ePlatform);
+    s_nWords = nWords;
+    return tMsg;
+}
 
 // No game files, so no tables: RealmHooksTables.cpp is about them.
 bool __wrap__ZN8D2Client4GAME11RealmTables4SendEv() { return true; }
@@ -290,6 +324,44 @@ void Early(const char* szCase, const char* szScript, int32_t nReason) {
     const int nScreens = s_nEndScreens;
     Leave(nReason);
     Check(s_nEndScreens == nScreens + 1 && Now() - fStart < 3, "one end screen, soon");
+}
+
+// The box that is up, with the words of every reason: all of them are there, inside the frame, one below the other.
+void WordsFit() {
+    const int nOldX = D2Client::UI::ui::ScreenSizeX, nOldY = D2Client::UI::Inv::ScreenSizeY;
+    const int aSizes[][2] = {{640, 480}, {800, 600}, {1068, 600}};
+    int nLongTitles = 0;
+    for (const auto& t : aSizes) {
+        D2Client::UI::ui::ScreenSizeX = t[0];
+        D2Client::UI::Inv::ScreenSizeY = t[1];
+        const RW::Rect rc = Boxes::ComputeBoxRect(t[0], t[1]);
+        for (int i = 1; i <= XP_REASON_PAGE * 2; i++) {
+            s_nWords = (i + 1) / 2;
+            s_ePlatform = i % 2 ? RW::Platform::Desktop : RW::Platform::Phone;
+            const RW::Message tMsg = RW::ErrorWordsFromXpReason(s_nWords, 0, s_ePlatform);
+            s_aDrawn.clear();
+            Boxes::Draw();
+            std::string sTitle, sBody, sWant;
+            int nEnd = rc.nY + 2;
+            for (size_t n = 0; n < s_aDrawn.size(); n++) {
+                const Drawn& d = s_aDrawn[n];
+                const bool bFits = d.nLeft >= rc.nX + 20 && d.nRight <= rc.nX + rc.nWidth - 20 && d.nTop >= nEnd && d.nBottom <= rc.nY + rc.nHeight - 2;
+                Check(bFits, "the line fits into the box");
+                if (!bFits) fprintf(stderr, "      reason %d at %dx%d: %s\n", s_nWords, t[0], t[1], d.sText.c_str());
+                nEnd = d.nBottom;
+                if (n + 1 < s_aDrawn.size()) (d.nFont == 2 ? sTitle : sBody) += d.sText + " ";
+            }
+            for (const std::string& s : tMsg.aParagraphs) sWant += s + " ";
+            Check(!tMsg.sTitle.empty() && sTitle == tMsg.sTitle + " ", "the whole title");
+            Check(sBody == sWant, "all of the words");
+            if (sBody != sWant) fprintf(stderr, "      reason %d at %dx%d: %s\n", s_nWords, t[0], t[1], sBody.c_str());
+            nLongTitles += tMsg.sTitle.size() * 16 > (size_t)rc.nWidth - 40;
+        }
+    }
+    Check(nLongTitles > 0, "one of the titles needs two lines");
+    s_nWords = 0;
+    D2Client::UI::ui::ScreenSizeX = nOldX;
+    D2Client::UI::Inv::ScreenSizeY = nOldY;
 }
 
 void Tests() {
@@ -483,6 +555,7 @@ void Tests() {
     Check(Boxes::StepEndScreen(0) == 0, "the end screen");
     const uint64_t nScreen = Boxes::ScreenNumber();
     Check(Wait([] { return RealmGame::GetEnd().nReason == XP_REASON_REVOKED; }) && Boxes::StepEndScreen(0) == 0 && Boxes::ScreenNumber() != nScreen, "the better reason is shown");
+    WordsFit();
     Leave(XP_REASON_REVOKED);
     // Nothing that is sent gets taken.
     Begin("a full queue", "delay=5");
