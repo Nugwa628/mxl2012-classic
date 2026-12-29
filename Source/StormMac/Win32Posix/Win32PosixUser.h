@@ -3,7 +3,7 @@
 // Win32Posix.h.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 // MessageBox styles and results.
 #define MB_OKCANCEL 0x00000001
@@ -269,4 +269,4 @@ bool Win32Posix_TakeShotRequest(char* szPath, size_t nSize);
 // The same for a "wshot" step: the whole window's drawable as presented, bars included.
 bool Win32Posix_TakeWindowShotRequest(char* szPath, size_t nSize);
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -4,7 +4,7 @@
 // can make it fail; the full disk is RLIMIT_FSIZE. The files lie under the current directory, on a real disk for the times.
 //
 //   ninja -C <modern build> d2_safe_write_test && <modern build>/d2_safe_write_test
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <errno.h>
 #include <fcntl.h>
@@ -1353,4 +1353,4 @@ int main(int argc, char** argv) {
     return g_nFailures ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

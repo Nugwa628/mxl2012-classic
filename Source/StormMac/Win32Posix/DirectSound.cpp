@@ -40,7 +40,7 @@
 //
 // D2_DSOUND_WAV names a file that receives the mixed output as a 16-bit stereo WAV, from the
 // first callback on (a debugging aid: nothing is written when it is unset).
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/StormMac/Win32Posix/DirectSoundMixer.h"
@@ -1632,4 +1632,4 @@ int MixRate(IDirectSound* pDirectSound) {
 
 }  // namespace Win32PosixDirectSound
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -1,7 +1,7 @@
 // The quick move between the bag and the cube or the original stash: where an item goes, and when its second step may be sent. No game header here.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdint.h>
 
@@ -160,4 +160,4 @@ private:
 
 }  // namespace D2Client::UI
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

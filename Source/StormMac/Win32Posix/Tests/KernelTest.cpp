@@ -6,7 +6,7 @@
 //
 // It runs in a fresh temporary install directory (D2_INSTALL_DIR) with its own registry file
 // (D2_REGISTRY), and exits nonzero when a check fails.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -737,4 +737,4 @@ int main() {
     return g_nFailures ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

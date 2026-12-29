@@ -29,7 +29,7 @@
 #if !defined(_WIN32) && D2_MAC_CARBON
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 #endif
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/StormMac/Win32Posix/Phone.h"
 #if D2_WIFI_PLAY
 #include "Source/D2Launch/Src/WifiScreens.h"
@@ -4710,7 +4710,7 @@ void __stdcall FormsFreeLists() {
     CharSel::FreeAllCharEntries();
     CharSel::FreeCachedRealmData();
     D2Win::Src::D2WinMain::SetCursorVisible(1);
-#if D2_WIFI_PLAY && !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_WIFI_PLAY && D2_BACKEND_POSIX
     Win32Posix::Pad::ShowTouchMenuKeys(true);  // WifiScreens.cpp takes them away
 #endif
 }
@@ -5655,7 +5655,7 @@ BOOL __stdcall SaveFileFindAllSaveFiles() {
     char szSearchPattern[1024];
     char szSavePath[1024];
     _WIN32_FIND_DATAA findData;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     Launcher::FinishSaves();  // it can bring the first character
 #endif
     Fog::Source::SFile::GetAndCreateSavePath(szSavePath, 0x400);
@@ -7133,7 +7133,7 @@ void __stdcall PlayD2Intro() {
     UIMenuMainScreenBeforeMenu();
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Redivivus: the phone's title menu (Phone.h) has these two buttons in place of the ones for the network.
 static BOOL __stdcall sOnPressMods(D2ControlMsg * /*pControlMsg*/) {
     Phone::Open(Phone::Page::Mods);
@@ -7296,7 +7296,7 @@ void __stdcall UIMenuMainMenu() {
     D2IniData_launcher->szSERVERIP[0] = '\0';
     Launcher::UIMenuMainMenuWithoutMenuButWithDiabloLogo();
     BOOL bIsExpansion = Fog::D2CheckExpansionGame();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     const bool bPhoneMenu = Phone::HasLibrary();
     if (bPhoneMenu) {
       sCreatePhoneMenu(bIsExpansion);
@@ -7317,7 +7317,7 @@ void __stdcall UIMenuMainMenu() {
     }
 
     uint32_t hArchive = D2Win::Src::D2WinArchive::GetArchiveHandle();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (bPhoneMenu) {
       hArchive = 0;
     }
@@ -7338,7 +7338,7 @@ void __stdcall UIMenuMainMenu() {
     }
 
     D2Win::Src::D2WinTextBox::SetTextFromAnsi(pCtlVersionText, szVersionText, 0);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     Phone::NoteMenu();
     sShowCharacterTrouble();
 #if D2_WIFI_PLAY
@@ -8701,7 +8701,7 @@ int32_t __fastcall AppModeLauncherReturnAppModeCaller(D2IniConfigStrc * pD2IniDa
       Launcher::InitNetworkLobbyQueue(D2IniData_launcher);
       OogCurrentCharSelectionMode = CHAR_SELECTION_TCP_IP;
       D2Win::D2GFX::SetVideoMode(1);
-#if D2_WIFI_PLAY && !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_WIFI_PLAY && D2_BACKEND_POSIX
       if (!Src::WifiScreens::AfterGame())
 #endif
       UIMenuTCPIPOptions();
@@ -8997,7 +8997,7 @@ int __stdcall OnPressBackToMainMenu(int nValue) {
 
 // 1.14d mac: 002c37a0
 BOOL __stdcall OnPressCommitNewCharacterAndStartGame(D2ControlMsg * pControlMsg) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (OogCurrentCharSelectionMode != CHAR_SELECTION_BNET && !Launcher::MayChangeCharacter((D2IniData_launcher->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Hardcore) != 0, true)) {
       return 1;
     }
@@ -9078,7 +9078,7 @@ BOOL __stdcall OnPressCreateHeroSinglePlayer(D2ControlMsg * pControlMsg) {
 void __stdcall UIMenuConfirmCreateCharacter() {
     uint16_t* wszCharName;
     char szCharNameUtf8[256];
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (OogCurrentCharSelectionMode != CHAR_SELECTION_BNET && !Launcher::MayChangeCharacter((D2IniData_launcher->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Hardcore) != 0, true)) {
       return;
     }

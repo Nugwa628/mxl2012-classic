@@ -15,7 +15,7 @@
 //     writable, with SO_ERROR set); done here on poll();
 //   - the option and ioctl numbers, and Winsock's DWORD millisecond timeouts and 16-bit linger;
 //   - a write to a closed connection fails with WSAECONNRESET and never raises SIGPIPE.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #if defined(INVALID_SOCKET)
 #error "SocketsBsd.cpp reads the BSD socket headers: build it without the forced d2_platform.h"
@@ -896,4 +896,4 @@ uint32_t InetAddr(const char* szText) {
 
 }  // namespace Win32PosixBsd
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

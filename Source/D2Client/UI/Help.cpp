@@ -382,7 +382,7 @@ void __stdcall DrawHelpButton() {
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // The large touch button lies over it.
     if (Win32Posix::Pad::IsTouchMainShown()) {
       gpHelpScrollButtonUp = 1;

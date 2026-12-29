@@ -1,7 +1,7 @@
 // The mouse pointer in the world: with the pad or touch in use nothing points with it, so it and the labels under it are left out of the picture.
 #include "Source/D2Client/Input/HidePointer.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.h"
@@ -105,4 +105,4 @@ void EndLabelDraw() {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

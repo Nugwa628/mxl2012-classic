@@ -7,7 +7,7 @@
 #include "Source/Fog/Src/QServer/QServerNT.h"
 #include "Source/Fog/Src/Safesock.h"
 #include "Source/D2Headers/d2_platform.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include <map>
 #include <mutex>
 #include <set>
@@ -26,7 +26,7 @@ struct QServer;
 
 namespace Fog::Src::QServer::QServer98 {
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // A closed connection whose last bytes still go out: closing at once, with something unread, would throw them away.
 struct EndingConnection {
     SOCKET hSocket;
@@ -315,7 +315,7 @@ DWORD __stdcall sServerThread(D2QServerStrc * pQServer) {
           sExceptSet.fd_array[sExceptSet.fd_count++] = pQServer->aListenSockets[0];
         }
       }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       sStepAllEnding(&sReadSet);
 #endif
       int nSelected = select(64, &sReadSet, nullptr, &sExceptSet, &tvTimeout);
@@ -338,7 +338,7 @@ DWORD __stdcall sServerThread(D2QServerStrc * pQServer) {
       LeaveCriticalSection(&pQServer->csClientLifecycle);
       if (bStop) {
         OutputDebugStringA("Server thread close #1\n");
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         sCloseAllEnding();
 #endif
         ErrorManager::UnregisterThread(0);
@@ -411,7 +411,7 @@ DWORD __stdcall sServerThread(D2QServerStrc * pQServer) {
               } else {
                 sLoseClient(pQServer, pClient->nClientToken);
               }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
             } else if (sWouldBlock()) {
 #endif
             } else {

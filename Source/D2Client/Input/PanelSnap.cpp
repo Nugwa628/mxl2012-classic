@@ -1,7 +1,7 @@
 // The panels under the pad: the places the pointer jumps to.
 #include "Source/D2Client/Input/PadGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <algorithm>
 
@@ -1181,4 +1181,4 @@ int ListPanelItems(Pad::SnapItem* pItems, int nMax) {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

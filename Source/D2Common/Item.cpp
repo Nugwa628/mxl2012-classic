@@ -130,7 +130,7 @@ BOOL __fastcall UpdateSetItemStates(D2UnitStrc * pUnit, uint32_t nEquippedMask) 
       }
       case 2: {
         int nCount = ItemCountSetPieces(nEquippedMask) - 1;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (nCount < 0) {
           nCount = 0;
         }

@@ -5,7 +5,7 @@
 // Win32Posix.h.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 // ---- the shell ----
 // Opens lpFile: a URL in the user's browser, an executable started with lpParameters (split at
@@ -64,4 +64,4 @@ const char* POSIX_SettingsFile(void);
 // PreInitApplication as WinMain does. The taskbar has no POSIX counterpart: D2gfx keeps
 // empty bodies for it (D2GFX.cpp).
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

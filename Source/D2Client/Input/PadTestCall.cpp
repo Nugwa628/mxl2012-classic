@@ -2,7 +2,7 @@
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/Input/Background.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/D2ClientStrc.h"
@@ -2867,4 +2867,4 @@ void PadTestCall() {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

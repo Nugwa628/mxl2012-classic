@@ -562,7 +562,7 @@ void StaticInitFramesTimeBetweenFrames();
 #endif // D2_MODULE_D2Game
 // 16 internal functions (defined in .cpp)
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Redivivus: the save D2Client/Input/Background.cpp asks for when the app goes to the background.
 enum eSinglePlayerSave {
     SP_SAVE_DONE,

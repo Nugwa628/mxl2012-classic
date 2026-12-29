@@ -1606,7 +1606,7 @@ void __fastcall QSrvCloseRemoteConnection(D2QServerStrc * pQServer, int nClientI
     }
 
     pClient->bClosePending = 1;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     int nCloseRc = pQServer->bUseNtLocalMode ? Safesock::CloseSocket(pClient->socket) : QServer::QServer98::EndConnection(pClient->nClientToken, pClient->socket);
 #else
     int nCloseRc = Safesock::CloseSocket(pClient->socket);

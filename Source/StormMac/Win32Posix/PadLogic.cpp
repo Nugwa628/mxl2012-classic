@@ -1,7 +1,7 @@
 // Win32Posix: pure pad logic - dead zones, bindings, layers, repeats and capture.
 #include "Source/StormMac/Win32Posix/Win32PosixPad.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <cmath>
 
@@ -556,4 +556,4 @@ CaptureResult StepCapture(CaptureState* pCapture, const PadState& tState, const 
 
 }  // namespace Win32Posix::Pad
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

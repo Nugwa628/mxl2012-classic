@@ -18,7 +18,7 @@
 // Not redirected: remove, which the C++ library's algorithm of the same name makes unsafe to
 // macro, and which the shared code does not call (it deletes through DeleteFileA).
 // The text mode's CR LF translation is not done: a file is written as the host writes it.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 // Read twice by a unit that wants the redirects after Win32PosixHost.h (which reads
 // d2_platform.h with them off, so the kernel's own fopen and stat stay the host's): the
@@ -110,4 +110,4 @@ void _makepath(char* szPath, const char* szDrive, const char* szDir, const char*
 #define rename(szOld, szNew) Win32Posix_rename(szOld, szNew)
 #endif
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

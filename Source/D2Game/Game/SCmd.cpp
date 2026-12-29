@@ -1375,7 +1375,7 @@ void __fastcall SendAllyPartyInfo0x90PartyAutoMapInfo(D2ClientStrc * pClient, D2
     }
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // An item too large for a packet goes as the same item not yet identified: whole, but without its properties. The caller puts the item's flags back.
 static int32_t sSerializeItemForPacket(D2UnitStrc * pItem, uint8_t * pBitStream, int32_t nMaxSize, BOOL bIsCrude) {
     int32_t nSize = D2Common::ITEMS::Items::SerializeItem(pItem, pBitStream, 0xf4, nullptr, 0, bIsCrude);
@@ -1427,7 +1427,7 @@ void __fastcall SendItemUnitEx(D2ClientStrc * pClient, D2UnitStrc * pUnit, D2Uni
 
     eD2ItemFlag eSavedItemFlag = D2Common::ITEMS::Items::GetItemDataD2ItemFlag(pItem);
     D2Common::ITEMS::Items::EditItemDataItemFlag(pItem, eItemFlag, 1);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     int32_t nSerializedLen = sSerializeItemForPacket(pItem, sPacket.aBitStream, 0xfc - 0xd, bSerializeFull);
 #else
     int32_t nSerializedLen = D2Common::ITEMS::Items::SerializeItem(pItem, sPacket.aBitStream, 0xf4, nullptr, 0, bSerializeFull);
@@ -2599,7 +2599,7 @@ void __fastcall SendItemEx(D2ClientStrc * pClient, D2UnitStrc * pUnit, uint8_t n
       eSavedItemFlags = D2Common::ITEMS::Items::GetItemDataD2ItemFlag(pUnit);
       D2Common::ITEMS::Items::EditItemDataItemFlag(pUnit, eItemFlag, 1);
       memset(sPacket.aBitStream, 0, sizeof(sPacket.aBitStream));
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       nLine = sSerializeItemForPacket(pUnit, (uint8_t*)sPacket.aBitStream, 0xfc - 8, bIsCrude);
 #else
       nLine = D2Common::ITEMS::Items::SerializeItem(pUnit, (uint8_t*)sPacket.aBitStream, 0xf4, nullptr, 0, bIsCrude);

@@ -1,7 +1,7 @@
 // Which target the pad picks and what kind a skill is: the arithmetic, on plain numbers. Read through PadGame.h; no game header here.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdint.h>
 
@@ -126,4 +126,4 @@ int PickInteractable(const Candidate* pCandidates, int nCandidates, const ScoreI
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

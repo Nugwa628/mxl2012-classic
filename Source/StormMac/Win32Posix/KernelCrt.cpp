@@ -1,7 +1,7 @@
 // Win32Posix: the Microsoft C runtime's path functions (fopen, stat, _access, _mkdir,
 // _findfirst ...) over the kernel's path mapping; see Win32PosixCrt.h. Each call maps its path
 // as the matching Win32 file call does, then makes the host's call on the POSIX path.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <dirent.h>
 #include <errno.h>
@@ -441,4 +441,4 @@ void _makepath(char* szPath, const char* szDrive, const char* szDir, const char*
     memcpy(szPath, s.c_str(), s.size() + 1);
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

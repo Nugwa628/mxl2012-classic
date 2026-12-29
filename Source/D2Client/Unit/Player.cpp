@@ -212,7 +212,7 @@ typedef void (__fastcall *fpStatListExChangeCb)(::SGAMEDATA * pGame, D2UnitStrc 
 
 static BOOL gbPlayerInTown = 0; D2_STATIC_GUARD(gbPlayerInTown, "gbPlayerInTown");
 static BOOL bRecursionClick = 0; D2_STATIC_GUARD(bRecursionClick, "bRecursionClick");
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // D2UnderMouseStrc::flags, set only by PadSkill and PadInteract: the click came from the pad, so the cursor's place means nothing.
 constexpr uint32_t kUnderMousePad = 0x200;
 #endif
@@ -394,7 +394,7 @@ static void sUpdateUnitRoomPops(D2UnitStrc * pUnit) {
     int32_t nX = D2Common::Units::GetXPosFromDynamicPathUnitInline(pUnit);
     int32_t nY = D2Common::Units::GetYPosFromDynamicPathUnitInline(pUnit);
     D2RoomStrc* pRoom = D2Common::Units::UnitGetRoom(pUnit);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pRoom) {
       return;  // the host has taken the room away already
     }
@@ -789,7 +789,7 @@ BOOL __fastcall PlayerMessage(int32_t nMessageType, D2UnitStrc * pUnit, D2Server
 
 // Dispatches a buffered skill command (pSkillCmd) to the appropriate ExecuteSkillAction overload based on click type and modifier flags. Ignores input if the mouse is below the bottom UI panel. For unit-targeted commands (nActionContext==1) resolves target GUID and unit type from pSkillCmd[2], then picks left/right x normal/shift/run variants (UNITMODEACTION_LEFTSKILL_UNIT 1-4, RIGHTSKILL_UNIT 1-4). For ground-targeted commands uses LEFTSKILL_COORD/RIGHTSKILL_COORD variants with pSkillCmd[3]/[4] as X/Y.
 static void __stdcall sExecuteModeBasedAction(int32_t nActionContext, D2UnderMouseStrc * pUnderMouse) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!(pUnderMouse->flags & kUnderMousePad))
 #endif
     if (Cursor::GetMouseY() > UI::ui::DrawGetBottomPanelY()) {
@@ -1672,7 +1672,7 @@ static BOOL sInputHandleLeftClickRepeat(D2UnderMouseStrc * pUnderMouse) {
 
       pCursorItem_lcl = D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pUnderMouse->pPlayer->pInventory);
       /* Drop item */ if (pCursorItem_lcl) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (UI::QuickMove::IsUnderWay()) {
           return 0;
         }
@@ -1938,7 +1938,7 @@ int __fastcall ClickMap(int32_t clickType, int32_t nX, int32_t nY, uint16_t mous
     }
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The pad's entries beside ClickMap (D2Client/Input/PadGame.h).
 
 // The player, when a click on the world would count now: a game is loaded, the character is in a room and the Esc menu is closed.

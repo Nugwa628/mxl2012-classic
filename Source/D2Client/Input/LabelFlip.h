@@ -1,7 +1,7 @@
 // When a press of the label button or of the game's Alt key flips the item labels, and what they show then: no game header here.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/Win32PosixPad.h"
 
@@ -99,4 +99,4 @@ struct LabelSteps {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

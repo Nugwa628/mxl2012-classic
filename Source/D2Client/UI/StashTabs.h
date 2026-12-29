@@ -11,7 +11,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/StashWire.h"
 #include "Source/StormMac/Win32Posix/Win32PosixPad.h"
@@ -103,4 +103,4 @@ uint32_t SharedGold();
 
 }  // namespace D2Client::UI::StashTabs
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -1,7 +1,7 @@
 // Saving and standing still in a Wi-Fi game when the app goes to the background: which side of the gate is asked, and SDL's event watch.
 #include "Source/D2Client/Input/WifiBackground.h"
 
-#if D2_WIFI_PLAY && !defined(_WIN32) && D2_BACKEND_POSIX && !D2_TARGET_SERVER
+#if D2_WIFI_PLAY && D2_BACKEND_POSIX && !D2_TARGET_SERVER
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>

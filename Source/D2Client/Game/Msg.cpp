@@ -160,7 +160,7 @@ void __stdcall SendPing() {
     packet.nWardenOrZero = nWardenChecksum * -0x49bf21bf;
 #endif
     D2Net::SRC::Client::SendPacketAfterChecks(0xd, 0, (char*)&packet);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     UI::QuickMove::PingSent();
 #endif
     gnD2GSBytesSentTotal += 0xd;

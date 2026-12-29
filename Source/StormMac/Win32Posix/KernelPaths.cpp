@@ -6,7 +6,7 @@
 // Manager. Here the game sees the POSIX path itself, Windows-spelled: /Users/x/f is
 // "C:\Users\x\f" (see Win32PosixKernelPriv.h). The process's module is Game.exe in the
 // install directory, so the game finds its data beside "itself" as on Windows.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <dirent.h>
 #include <errno.h>
@@ -539,4 +539,4 @@ char* _fullpath(char* szAbsPath, const char* szRelPath, size_t nMaxLength) {
     return szAbsPath;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

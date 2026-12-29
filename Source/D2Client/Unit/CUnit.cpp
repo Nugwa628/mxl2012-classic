@@ -270,7 +270,7 @@ static D2UnitStrc * __stdcall UnitGetFromClientId(D2UnitStrc * * ppUnitHashTable
 
 // 1.14d mac: 000fc5ec
 D2UnitStrc * __fastcall UnitGetFromId(int32_t nUnitGUID, eD2UnitType eUnitType) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if ((uint32_t)eUnitType >= UNIT_COUNT) {
       return nullptr;  // a message of places (0x0F) can carry a command that takes a unit
     }
@@ -686,7 +686,7 @@ BOOL __fastcall IsPlayerOrMonster(D2UnitStrc * pUnit) {
 
 // 1.14d mac: 000ff7e0
 void __fastcall SetTargetByTypeAndGUID(D2UnitStrc * pUnit, eD2UnitType eUnitType, int32_t nTargetGUID) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     D2UnitStrc* pTargetUnit = UnitGetFromId(nTargetGUID, eUnitType);
 #else
     D2UnitStrc* pTargetUnit = UnitGetFromClientId(ServerSideUnitHashTables[eUnitType], nTargetGUID & 0x7f, eUnitType, nTargetGUID);

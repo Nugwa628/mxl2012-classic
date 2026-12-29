@@ -40,7 +40,7 @@
 // look, append). At most kMaxSteps steps are kept. The input goes through the same translation
 // as SDL's own events, so it reaches the game as the window messages a person's would. The pad
 // is attached to SDL on its first step, so its events are SDL's own.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
@@ -487,4 +487,4 @@ bool Win32Posix_TakeWindowShotRequest(char* szPath, size_t nSize) {
     return true;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

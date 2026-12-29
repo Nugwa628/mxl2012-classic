@@ -3,7 +3,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/UI/StashTabs.h"
 
@@ -24,4 +24,4 @@ void CancelPress();
 
 }  // namespace D2Client::UI::StashCube
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

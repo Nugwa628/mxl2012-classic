@@ -4,7 +4,7 @@
 // clipboard owns, as Windows does; it is freed when the clipboard is emptied or read again.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <string.h>
 
@@ -101,4 +101,4 @@ HANDLE SetClipboardData(UINT uFormat, HANDLE hMem) {
     return bSet ? hMem : nullptr;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

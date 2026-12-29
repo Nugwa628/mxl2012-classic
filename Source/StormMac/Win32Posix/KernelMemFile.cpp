@@ -4,7 +4,7 @@
 // A mapping holds a duplicate of its file's descriptor and the size; a view is an mmap of it,
 // shared when the mapping is writable and private otherwise. A mapping of INVALID_HANDLE_VALUE
 // is anonymous memory of the size given, not shared between views.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <errno.h>
 #include <sys/mman.h>
@@ -144,4 +144,4 @@ BOOL UnmapViewOfFile(LPCVOID lpBaseAddress) {
     return TRUE;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

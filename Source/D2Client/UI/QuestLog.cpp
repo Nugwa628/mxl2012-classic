@@ -35,7 +35,7 @@
 #include "Source/D2Client/UI/QuestLog.data.h"
 #include "Source/D2Client/UI/ui.data.h"
 #include "Source/D2Headers/D2UnitAccess.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PanelTravel.h"
 #endif
 
@@ -2877,7 +2877,7 @@ static void * keep_004a18e0 = (0 ? (SetQuestLogActiveAct(*(uint32_t *)0), (void 
 static void * keep_004a1930 = (0 ? (FindQuestIndexByQuestId(*(int32_t *)0), (void *)0) : (void *)0);
 static void * keep_004a3070 = (0 ? (GetQuestIdByIcon(*(int32_t *)0), (void *)0) : (void *)0);
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static bool sPadIsActOpen(int nAct, bool bIsExpansion) {
     static const eD2Quests aeGates[] = {QUEST_AbleGoToAct2, QUEST_AbleGoToAct3, QUEST_AbleGoToAct4, QUEST_TerrorsEnd};
     D2BitBufferStrc* pQuests = npcmenu::GetQuestInfo();

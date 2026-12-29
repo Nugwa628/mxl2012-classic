@@ -1,5 +1,5 @@
 // What a joining player sends to the host, up to its character: CCmd.cpp, Clients.cpp and PlayerSave2.cpp are the real ones, the game around them the stand-ins below. Every case is a process of its own.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -928,4 +928,4 @@ int main() {
     return g_nFailedCases ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

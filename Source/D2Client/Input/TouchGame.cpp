@@ -1,7 +1,7 @@
 // The game's side of touch input: fingers in the world, the remapping screen, the screen keyboard for the chat line, skills assigned by touch.
 #include "Source/D2Client/Input/PadGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <string.h>
 
@@ -414,4 +414,4 @@ void StepCongratz(uint32_t nTurn, bool bOver) {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

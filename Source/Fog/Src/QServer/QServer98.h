@@ -44,7 +44,7 @@ BOOL __fastcall SendToClientOnline(struct D2QServerStrc * pQServer, struct D2QSe
 DWORD __stdcall sServerThread(struct D2QServerStrc * pQServer);
 BOOL __fastcall CreateSocketOnline(struct D2QServerStrc * pQServer, u_short nPort);
 #endif // D2_MODULE_Fog
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #if !defined(D2_MODULE_LIBRARIES) || defined(D2_MODULE_Fog)
 // Closes the socket once what was sent has gone out; never waits. What CloseSocket gives.
 int EndConnection(uint32_t nClientToken, SOCKET hSocket);

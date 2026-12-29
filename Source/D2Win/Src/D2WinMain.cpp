@@ -950,7 +950,7 @@ void __stdcall HandleActivation(D2UIMouseMsgStrc * pMsg) {
       }
 
       gbWindowDeactivated = 1;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       // Full screen on Win32Posix is a window over the desktop in the desktop's mode, with no display
       // mode to give back, so losing the focus is handled as the windowed game handles it: the
       // window stays shown. Reporting it would minimise the window and pause the renderer.
@@ -1332,7 +1332,7 @@ BOOL __stdcall MessagePump(pfnFramePump pfnFrameCallback)
         /* MSG * lpMsg for TranslateMessage */ TranslateMessage(&windowMsg);
         /* MSG * lpMsg for DispatchMessageA */ DispatchMessageA(&windowMsg);
       } else {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         PadForms::Frame();
 #endif
         dwSleepMs = GetTickCount();
@@ -1370,7 +1370,7 @@ BOOL __stdcall MessagePump(pfnFramePump pfnFrameCallback)
       }
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     PadForms::Leave();
 #endif
     RendererDrawOutOfGameScene();
@@ -1525,7 +1525,7 @@ void __stdcall InputFormMouseHandler(D2UIMouseMsgStrc * pMsg) {
 
       case 0x205:
         gbMouseButtonDown = 0;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         PadForms::OnMouseUp((uint32_t)pMsg->nWParam);
 #endif
       for (; pControl; pControl = pControl->pNext) {

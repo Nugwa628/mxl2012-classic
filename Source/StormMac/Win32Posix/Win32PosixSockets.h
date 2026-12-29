@@ -4,7 +4,7 @@
 // translates to BSD sockets. Read through Win32Posix.h.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 // Winsock's in_addr: the S_un union, the shapes Storm's Mac layer gives it (Win32MacSockets.h),
 // whose member names the shared code spells.
@@ -186,4 +186,4 @@ int listen(SOCKET s, int backlog);
 void WSASetLastError(int iError);
 }  // namespace _Wrappers
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

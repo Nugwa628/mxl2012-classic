@@ -8,7 +8,7 @@
 //
 // Modern build only, and only when FFmpeg's headers are absent at configure time: otherwise
 // cmake/mac-modern.cmake builds the FFmpeg-backed Bink of Redivivus/x64 (d2_modern_media).
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Headers/d2_platform.h"
 
@@ -64,4 +64,4 @@ void* __stdcall BinkOpenDirectSound(uint32_t dwParam) {
 
 }  // extern "C"
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

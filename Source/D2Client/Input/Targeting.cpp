@@ -1,7 +1,7 @@
 // Which unit or place a skill or an interaction from the pad goes to.
 #include "Source/D2Client/Input/PadGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <algorithm>
 #include <math.h>
@@ -518,4 +518,4 @@ void SelectForClick(bool bRightHand) {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

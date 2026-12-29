@@ -243,7 +243,7 @@
 #if D2_WIFI_PLAY
 #include "Source/StormMac/Win32Posix/WifiPlay.h"
 #endif
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/StormMac/Win32Posix/Phone.h"
 #include "Source/StormMac/Win32Posix/StashFile.h"
@@ -491,7 +491,7 @@ static D2NET_CLIENT_D2GS_ServerToClient NET_D2GS_CLIENT_INCOMING[] = {
         /* .fpIncomingHandlerUnit = */ nullptr
     },
     /* [0x2B] */ {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         /* .fpIncomingHandler = */ [](char* pBytes) { D2Client::UI::StashTabs::HandlePacket((const uint8_t*)pBytes); },
         /* .nExpectedSize = */ StashWire::kPacketSize,
 #else
@@ -1245,7 +1245,7 @@ void __stdcall SaveCharacter() {
 
     Fog::Source::SFile::GetAndCreateSavePath(szFilePath, 0x400);
     sprintf(szFullPath, "%s%s.d2s", szFilePath, D2Game::Save::szSaveCharacterName);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     StashFile::Seen::NoteWrite(StashFile::Lock(szFilePath, Win32Posix::ModId()), D2Game::Save::szSaveCharacterName,
                                StashFile::Bytes(D2Game::Save::pRawSaveBuffer, D2Game::Save::pRawSaveBuffer + D2Game::Save::nRawSaveBufferSize));
     Phone::NoteSaved(Win32Posix_ReplaceSave(szFullPath, D2Game::Save::pRawSaveBuffer, D2Game::Save::nRawSaveBufferSize), D2Game::Save::szSaveCharacterName);
@@ -1411,7 +1411,7 @@ void __fastcall SCmdConnectionState(uint8_t * pBytes, uint32_t nSize) {
         sDownloadSave((char*)pBytes);
         return;
       case 0xb4:
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) {
           // The client's reason for the server's 4 is 3; the menu tells no other two apart.
           Phone::NoteRefused(*(uint32_t*)(pBytes + 1) == 4 ? 3 : 9);
@@ -3756,7 +3756,7 @@ void __fastcall D2GSPacketHandleTo0xAF(char * pBytes, uint32_t nSize) {
               eUnitType = (eD2UnitType)(uint8_t)pPacket[1];
               break;
           }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           // 0x6E to 0x72 are a byte alone: what was read as their unit is not theirs.
           D2UnitStrc* pUnit = nLength >= 6 && eUnitType < UNIT_COUNT ? UNIT::CUnit::UnitGetFromId(nUnitId, eUnitType) : nullptr;
 #else

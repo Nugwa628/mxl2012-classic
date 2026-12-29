@@ -5,7 +5,7 @@
 // asked for the folder once, and the choice is kept in Win32Posix.ini for the next launch. The
 // folder found is the game's InstallPath (InstallPath_Record), as the install folder is on Windows.
 // A mod (D2_MOD) starts only when it is installed whole, on top of the same originals.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -143,4 +143,4 @@ int POSIX_LocateGameData(void) {
     return 1;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

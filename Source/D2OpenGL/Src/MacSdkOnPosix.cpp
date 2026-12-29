@@ -9,7 +9,7 @@
 // the input queue, the Bink file, and the GL entry points beyond the system library's export
 // list, from SDL_GL_GetProcAddress.
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2OpenGL/Src/MacSdkOnWin32.h"
@@ -414,4 +414,4 @@ int SetRect(void *pRect, int nLeft, int nTop, int nRight, int nBottom)
 
 }  // namespace D2OpenGL
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

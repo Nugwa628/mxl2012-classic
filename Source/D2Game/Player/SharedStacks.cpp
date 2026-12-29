@@ -1,7 +1,7 @@
 // The stacks of the shared stash (SharedStacks.h).
 #include "Source/D2Game/Player/SharedStacks.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <algorithm>
 #include <vector>
@@ -552,4 +552,4 @@ int StoreAll(SGAMEDATA* pGame, D2UnitStrc* pPlayer) {
 
 }  // namespace D2Game::PLAYER::SharedStacks
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

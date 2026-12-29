@@ -19,7 +19,7 @@
 #include "Source/Fog/Fog.h"
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Headers/d2_platform.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include <algorithm>
 #include "Source/D2Client/Input/PagePlaces.h"
 #include "Source/D2Client/UI/Inv.data.h"
@@ -83,7 +83,7 @@ void __stdcall DrawTradePrompt() {
         }
 
         GAME::Msg::D2GSSendShortShortShort(0x4f, 2, 0, 0);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         Trade::g_nTradeWindowState = 0;  // first: while a player who has accepted waits (7), the reset leaves the screen's frame and handlers behind
 #endif
         SetUIFlag(UI_MPTRADE, UI_RESET, 0);
@@ -254,7 +254,7 @@ void __stdcall CloseTrade() {
     g_nTradeWindowState = 7;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static uint32_t s_nOffer;
 
 uint32_t PadOfferNumber() {
@@ -264,7 +264,7 @@ uint32_t PadOfferNumber() {
 
 // 1.14d mac: 000f3f90
 void __fastcall SCmdTradeRequest(uint8_t * pBytes) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     s_nOffer += pBytes[1] == 6 || pBytes[1] == 0xe;
 #endif
     switch (pBytes[1]) {
@@ -292,7 +292,7 @@ void __fastcall SCmdTradeRequest(uint8_t * pBytes) {
 
       case 0:
         if (!g_nTradeWindowState) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           if (Dialog::GetDialogCounter()) {  // as for the one who is asked
             GAME::Msg::D2GSSendShortShortShort(0x4f, 2, 0, 0);
             return;
@@ -337,7 +337,7 @@ void __fastcall SCmdTradeRequest(uint8_t * pBytes) {
             return;
           }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           if (QuickMove::IsPending()) {
             GAME::Msg::D2GSSendShortShortShort(0x4f, 2, 0, 0);
             return;
@@ -376,7 +376,7 @@ void __fastcall SCmdTradeRequest(uint8_t * pBytes) {
         }
 
         gdwTradeThrottleTimestamp = -1;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (Inv::g_nCurrentInventoryPage != 0xb) {  // on the open page it would wipe the player's own press on Accept
           Inv::InitTradeMode(1);
         }
@@ -482,7 +482,7 @@ void StaticInitGwszTradePartnerName() {
     memset(gwszTradePartnerName, 0, sizeof(gwszTradePartnerName));
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 int PadListTrade(::Win32Posix::Pad::SnapItem* pItems, int nMax) {
     D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
     if (!pItems || !ui::GetUIFlag(UI_MPTRADE) || g_nTradeWindowState < 3 || !pPlayer || D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pPlayer->pInventory)) {

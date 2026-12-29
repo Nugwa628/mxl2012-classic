@@ -4,7 +4,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 namespace D2OpenGL::oglMac {
 
@@ -16,4 +16,4 @@ BOOL OGL_SdlPreferOpenGL(BOOL bAsked);
 
 }  // namespace D2OpenGL::oglMac
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

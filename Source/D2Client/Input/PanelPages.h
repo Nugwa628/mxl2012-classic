@@ -3,7 +3,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/Win32PosixPad.h"
 
@@ -38,4 +38,4 @@ void LeavePages();
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

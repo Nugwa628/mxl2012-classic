@@ -2365,7 +2365,7 @@ static int32_t sCountContainerItems(D2UnitStrc * pItem) {
     return nCount;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Reads a name to its end and keeps what fits.
 static void sReadItemName(D2BitBufferStrc * pBitBuffer, char * szName) {
     int nLength = 0;
@@ -2398,7 +2398,7 @@ static int __stdcall sDeserializeItemHeader(int32_t bIsOnGround, uint32_t nFileV
       char* szName = GetItemDataPlayerName(pItem);
       SetItemDataFileIndex(pItem, BitManipReadInline(pBitBuffer, 3));
       SetItemDataEarLevel(pItem, (uint8_t)BitManipReadInline(pBitBuffer, 7));
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       sReadItemName(pBitBuffer, szName);
 #else
       do {
@@ -3197,7 +3197,7 @@ D2RuneTableStrc * __stdcall CalcRunewordByItem(D2UnitStrc * pItem) {
         return nullptr;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       if (nSocketedItemCount >= (int)_countof(anSocketedClassIds)) {
         return nullptr;
       }
@@ -3230,7 +3230,7 @@ D2RuneTableStrc * __stdcall CalcRunewordByItem(D2UnitStrc * pItem) {
         if (nRune <= 0) {
           break;
         }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (nSocketedItemCount <= nRuneSlot || anSocketedClassIds[nRuneSlot] != nRune) {
 #else
         if (nSocketedItemCount < nRuneSlot || anSocketedClassIds[nRuneSlot] != nRune) {
@@ -4000,7 +4000,7 @@ static int32_t __stdcall DeserializeFromBitBuffer(D2UnitStrc * pUnit, D2BitBuffe
       szPlayerName = GetItemDataPlayerName(pUnit);
       SetItemDataFileIndex(pUnit, BitManipReadInline(pBitBuffer, 3));
       SetItemDataEarLevel(pUnit, BitManipReadInline(pBitBuffer, 7));
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       sReadItemName(pBitBuffer, szPlayerName);
 #else
       do {
@@ -4010,7 +4010,7 @@ static int32_t __stdcall DeserializeFromBitBuffer(D2UnitStrc * pUnit, D2BitBuffe
 #endif
     } else if (ITEM_GetItemData_eD2ItemFlagInline(pUnit) & ITEMFLAG_PLAYERNAME) {
       szPlayerName = GetItemDataPlayerName(pUnit);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       sReadItemName(pBitBuffer, szPlayerName);
 #else
       do {
@@ -5053,7 +5053,7 @@ int32_t __fastcall CalcTransactionCost(D2UnitStrc * pUnit, D2UnitStrc * pItem, i
       return 0x7fffffff;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // SaveCorpseItems asks with 3, one past the tables.
     nDifficulty = min(max(nDifficulty, 0), (int)_countof(D2NpcTxt::maxBuy) - 1);
 #endif
@@ -5101,7 +5101,7 @@ int32_t __fastcall CalcTransactionCost(D2UnitStrc * pUnit, D2UnitStrc * pItem, i
       nBuyPrice = nSellPrice;
     } else if (ITEMSIsA(pItem, ITEMTYPE_Book)) {
       D2BooksTxt* pBooksTxt = DATATBLS::ItemTbls::BooksGetLine(GetMagicSuffix(pItem, 0));
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       nSellPrice = (pBooksTxt ? pBooksTxt->costpercharge * nQuantity : 0) + pItemsTxt->dwCost;
 #else
       if (!pBooksTxt) {

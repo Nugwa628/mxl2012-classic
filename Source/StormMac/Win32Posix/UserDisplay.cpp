@@ -10,7 +10,7 @@
 #include "Source/StormMac/Win32Posix/GameStuck.h"
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <string.h>
@@ -349,4 +349,4 @@ extern "C" int MessageBoxA(HWND hWnd, LPCSTR lpText, LPCSTR lpCaption, UINT uTyp
     return nPressed;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

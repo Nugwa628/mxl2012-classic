@@ -3,7 +3,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 namespace Win32Posix::Pad {
 struct Hint;
@@ -33,4 +33,4 @@ void OnMouseUp(uint32_t nWParam);
 
 }  // namespace D2Win::PadForms
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

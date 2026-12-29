@@ -158,7 +158,7 @@ int __stdcall GetNewSkillPointsCount() {
 
 // 1.14d mac: 000bf6c1
 void __stdcall InputStatScreenButtonDown(D2UIMouseMsgStrc * pMsg) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (Win32Posix::Pad::IsTouchCommandShown(Win32Posix::Pad::kCmdCharacter)) {
       pMsg->bHandled = 0;
       return;
@@ -204,7 +204,7 @@ void __stdcall InputStatScreenButtonDown(D2UIMouseMsgStrc * pMsg) {
 
 // 1.14d mac: 000bf7a0
 void __stdcall InputSkillTreeButtonDown(D2UIMouseMsgStrc * pMsg) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (Win32Posix::Pad::IsTouchCommandShown(Win32Posix::Pad::kCmdSkillTree)) {
       pMsg->bHandled = 0;
       return;
@@ -402,7 +402,7 @@ void __stdcall DrawLevelUpButtonLeft() {
 
 // 1.14d mac: 000bfb96
 void __stdcall DrawNewStatPointsII() {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // The touch controls have a larger one.
     if (Win32Posix::Pad::IsTouchCommandShown(Win32Posix::Pad::kCmdCharacter)) {
       gbUIStatButtonHovered = 0;
@@ -510,7 +510,7 @@ void __stdcall DrawLevelUpButtonRight() {
 
 // 1.14d mac: 000bffb2
 void __stdcall DrawUINewStatPoints() {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (Win32Posix::Pad::IsTouchCommandShown(Win32Posix::Pad::kCmdSkillTree)) {
       gbUISkillButtonHovered = 0;
       return;

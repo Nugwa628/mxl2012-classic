@@ -12,7 +12,7 @@
 // archives' codec), not by Storm's, so a decoder fault cannot hide behind a matching encoder
 // fault. Round trips through SCompCompress cover Storm's deflate besides. Exits nonzero when a
 // check fails.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>

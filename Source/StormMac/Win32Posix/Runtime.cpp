@@ -1,7 +1,7 @@
 // Win32Posix: the Microsoft C++ runtime's helpers the shared code calls by name, which no POSIX
 // runtime has (Redivivus/d2_crt_impl.cpp holds the same two for the Windows builds that lack
 // them). Built with the forced d2_platform.h, which declares them.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 // MSVC's array construct and destruct helpers: nCount elements of nElementSize bytes, each
 // handed to the constructor or destructor. The CRT's constructor also destroys the elements
@@ -31,4 +31,4 @@ extern "C" void __stdcall _eh_vector_destructor_iterator_(void* pArray, uint32_t
     }
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

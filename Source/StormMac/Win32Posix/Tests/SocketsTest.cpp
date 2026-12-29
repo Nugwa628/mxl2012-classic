@@ -5,7 +5,7 @@
 // Built with the forced d2_platform.h, as a game unit is, and linked with the two layer units
 // and the kernel: the d2_sockets_test target (cmake/mac-modern.cmake).
 // Exits 0 when every check passes.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -368,4 +368,4 @@ int main() {
     return gnFailures ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

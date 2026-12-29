@@ -18,7 +18,7 @@
 #include "Source/D2gfx/Src/D2GFX.h"
 #endif
 #include "Source/D2Win/D2WinScrollbar.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Headers/D2SaveSize.h"
 #include "Source/StormMac/Win32Posix/Phone.h"
 #include "Source/StormMac/Win32Posix/PhoneSetupInternal.h"
@@ -716,7 +716,7 @@ void __fastcall MarkCharacterHardcore(int32_t bHardcore) {
     SAVEFILE.dwCharacterStatus |= 2;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static std::vector<std::string> gaSaveBoxes;       // to be told, one after the other
 static bool gbRestoreTold = false;                 // that it was put aside, in gaSaveBoxes; stays while the note can't be changed
 static size_t gnKeptSavesTold = 0;                 // of KeptSaves, those that were in gaSaveBoxes
@@ -894,7 +894,7 @@ uint32_t __fastcall WriteSaveFileToD2s(char * szCharacterName) {
     uint32_t dwBytesWritten;
     Fog::Source::SFile::GetAndCreateSavePath(szSavePathBuffer, 0x400);
     sprintf(szFullFilePath, "%s%s.d2s", szSavePathBuffer, szCharacterName);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // Never over another character, whoever calls. 2: no such file, the only answer that is free.
     if (sFinishSaves().aszWhyNot[(SAVEFILE.dwCharacterStatus & PLAYERSTATUS_Hardcore) != 0]
         || GetFileAttributesA(szFullFilePath) != (DWORD)-1 || GetLastError() != 2) {
@@ -937,13 +937,13 @@ void __fastcall DeleteCharacterFiles(D2CharSelStrc * pCharSel, char * szSubdirec
       Storm::Source::SSTR::SStrCopy(szSavePath, szSubdirPath, sizeof(szSavePath));
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!szSubdirectory || *szSubdirectory == '\0') {
       StashFile::Seen::Forget(sSaveLock(), pCharSel->szCharname);
     }
 #endif
     sprintf(szSearchPattern, "%s%s.*", szSavePath, pCharSel->szCharname);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // The search takes any spelling, and here "aldric.d2s" can lie beside another character's "Aldric.d2s".
     bool bOwnSpelling = false;
     HANDLE hSpelling = FindFirstFileA(szSearchPattern, &findData);
@@ -962,7 +962,7 @@ void __fastcall DeleteCharacterFiles(D2CharSelStrc * pCharSel, char * szSubdirec
 
     do {
       sprintf(szFullFilePath, "%s%s", szSavePath, findData.cFileName);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       // A character called SharedStash: the lock is not its file.
       const bool bKeep = GetFileAttributesA(szFullFilePath) & 0x10 || strcasecmp(findData.cFileName, "SharedStash.lock") == 0
           || (bOwnSpelling && strncmp(findData.cFileName, pCharSel->szCharname, strlen(pCharSel->szCharname)) != 0);
@@ -1081,7 +1081,7 @@ close_file:
     return nResult;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Empty when it is more than D2_SAVE_FILE_MAX.
 static std::vector<uint8_t> sReadWholeSave(HANDLE hFile) {
     std::vector<uint8_t> aSave(D2_SAVE_FILE_MAX + 1);
@@ -1131,7 +1131,7 @@ BOOL __fastcall UpdateSaveFileToExpansion(char * szCharname) {
       }
 
       __frame0.dwExpansionFlag = *(uint32_t*)((char*)&sSaveFile.sHeader.szCharacterName + 4) | 0x20;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       std::vector<uint8_t> aSave = sReadWholeSave(hFile);
       bWriteSuccess = 0;
       if (aSave.size() >= 0x82) {
@@ -1147,7 +1147,7 @@ BOOL __fastcall UpdateSaveFileToExpansion(char * szCharname) {
         return 0;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       std::vector<uint8_t> aSave = sReadWholeSave(hFile);
       bWriteSuccess = 0;
       if (aSave.size() >= sizeof(D2SaveFileHeaderStrc)) {

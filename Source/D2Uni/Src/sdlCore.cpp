@@ -22,7 +22,7 @@
 // asserted below.
 //
 // Win32Posix build only.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <SDL3/SDL.h>
 #include <stdarg.h>
@@ -546,4 +546,4 @@ BOOL SdlInputPending() {
     return bPressed;
 }
 
-#endif // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif // D2_BACKEND_POSIX

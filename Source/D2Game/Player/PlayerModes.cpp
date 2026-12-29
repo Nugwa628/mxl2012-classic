@@ -573,7 +573,7 @@ static void __stdcall sPlrModesDropAllEquipmentAndGold(::SGAMEDATA * pGame, D2Un
       }
 
       if (pItem) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (!ITEMS::Items::Drop::CanDuplicate(pGame, pItem)) {
           continue;
         }
@@ -703,7 +703,7 @@ D2UnitStrc * __fastcall PlrModesCreateDeadBody(::SGAMEDATA * pGame, D2UnitStrc *
         continue;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       if (!ITEMS::Items::Drop::CanDuplicate(pGame, pItem)) {
         continue;
       }
@@ -829,7 +829,7 @@ void __fastcall PlrModesPickupCorpse(::SGAMEDATA * pGame, D2UnitStrc * pUnit, D2
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // Every item from the corpse empties the hand: what is in it would be lost.
     if (D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pUnit->pInventory)) {
       UNIT::SUnit::InitUpdateEventAttachEventSound(pUnit, 0x13, pUnit);
@@ -1684,7 +1684,7 @@ static D2_FORCEINLINE void PLRMODES_ClearPendingInteract(D2UnitStrc * pUnit) {
     }
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 void __fastcall DropBegunAction(::SGAMEDATA * pGame, D2UnitStrc * pUnit) {
     PLRMODES_ClearPendingInteract(pUnit);
     switch (UnitGetMode(pUnit)) {
@@ -1710,7 +1710,7 @@ int32_t __fastcall PlrModesModeCallbackWalkRunBlock(::SGAMEDATA * pGame, D2UnitS
     }
 
     int32_t nPathResult = UNIT::SUnit::ProcessUnitMovement(pGame, pUnit);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     PlayerTrade::EndBrokenTrades(pGame);
 #endif
     const DWORD dwTickCount = GetTickCount();

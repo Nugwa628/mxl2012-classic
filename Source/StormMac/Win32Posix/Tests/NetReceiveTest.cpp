@@ -1,4 +1,4 @@
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdint.h>
 #include <stdio.h>

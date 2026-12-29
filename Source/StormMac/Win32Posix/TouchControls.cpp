@@ -1,7 +1,7 @@
 // Win32Posix: SDL fingers and the touch controls of the main window.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 namespace Win32Posix {
 
@@ -480,4 +480,4 @@ bool TakeTouchMove() {
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

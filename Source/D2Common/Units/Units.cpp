@@ -346,7 +346,7 @@ uint8_t __stdcall GetDirection(D2UnitStrc * pUnit) {
     switch (UnitGetType(pUnit)) {
       case UNIT_OBJECT:
         case UNIT_ITEM:
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         case UNIT_WARP:
 #endif
           {
@@ -1156,7 +1156,7 @@ int32_t __stdcall GetInventoryRecordId(D2UnitStrc * pUnit, uint8_t nInvPage, BOO
               /* Lod/Classic inventory sizes decide */ return bLoD != 0 ? 0xcU : 0x8U;
             case '\x03':
               return 9;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
             case '\x05': // the shared stash (SharedStash.h): 10x10, and nobody's else
               return INVPAGE_Monster;
 #endif

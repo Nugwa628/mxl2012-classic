@@ -19,13 +19,11 @@
 // Declarations only: the implementations (SDL3 and POSIX) are to come, and until they do
 // nothing here links.
 //
-// Every file here compiles to nothing unless D2_BACKEND_POSIX, and each guard is spelled
-// `#if !defined(_WIN32) && D2_BACKEND_POSIX`: the VC8 oracle's translator reads every header in
-// the tree for its cross-file facts and skips only `!defined(_WIN32)` blocks, and this layer
-// declares Win32 entry points that would otherwise change how Windows TUs are translated.
+// Every file here compiles to nothing unless D2_BACKEND_POSIX. The original 32-bit Windows build
+// leaves that undefined; a Windows build on this layer (SDL3) sets it.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stddef.h>
 #include <stdint.h>
@@ -625,4 +623,4 @@ typedef const CERT_CONTEXT* PCCERT_CONTEXT;
 #include "Source/StormMac/Win32Posix/Win32PosixDirectSound.h"
 #include "Source/StormMac/Win32Posix/Win32PosixShell.h"
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

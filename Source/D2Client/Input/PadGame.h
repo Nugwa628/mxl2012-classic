@@ -3,7 +3,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/Input/PanelLogic.h"
 #include "Source/D2Client/Input/TargetScore.h"
@@ -339,4 +339,4 @@ int PadListEscMenu(::Win32Posix::Pad::SnapItem* pItems, int nMax);
 int PadGetEscMenuItem(const void** ppPage);
 }  // namespace D2Client::UI::EscMenu
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

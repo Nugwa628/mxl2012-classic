@@ -1,6 +1,6 @@
 // LoadHardSkills (PlayerSave2.cpp, the real one) at the end of a save: the skills' bytes have to be there. The game around it
 // is the stand-ins below. Built with ASan, a byte read past the end is also reported.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <string.h>
@@ -67,4 +67,4 @@ int main() {
     return g_nFailures ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

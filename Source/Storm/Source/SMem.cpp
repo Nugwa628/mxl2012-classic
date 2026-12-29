@@ -1064,7 +1064,7 @@ HSHEAP __stdcall SMemHeapCreate(int32_t nReserved, uint32_t nMaxSize, uint32_t d
       nMaxSize = 0x1000;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     do {
       // The id is taken from the shared counter in one atomic step, and the heap is made and
       // returned under that id with the bucket's lock held throughout: the Windows body

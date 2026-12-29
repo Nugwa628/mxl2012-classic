@@ -7,7 +7,7 @@
 // game the same 32-bit values a 32-bit one does.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 // SDL only: the C++ library's containers and threads read <sys/types.h>, whose u_long and
 // fd_set are not Winsock's (Win32PosixSockets.h).
@@ -402,4 +402,4 @@ size_t Utf8ToAnsi(const char* szUtf8, char* szOut, size_t nOut);
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

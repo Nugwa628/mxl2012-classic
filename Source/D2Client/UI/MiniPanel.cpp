@@ -865,7 +865,7 @@ static void * keep_0047e770 = (0 ? (sDrawBackground(*(int32_t *)0), (void *)0) :
 
 } // namespace D2Client::UI::MiniPanel
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
 
 namespace D2Client::UI::MiniPanel {

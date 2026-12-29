@@ -1,7 +1,7 @@
 // The arithmetic behind Targeting.cpp. Pure: numbers in, an index or a direction out.
 #include "Source/D2Client/Input/TargetScore.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <initializer_list>
 #include <math.h>
@@ -216,4 +216,4 @@ int PickInteractable(const Candidate* pCandidates, int nCandidates, const ScoreI
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -9,7 +9,7 @@
 // for every other type (with its number, hex(3):...). The default value is named @. A key
 // exists when its section or a subkey's does. The file is read once and written back on every
 // change, so a crash loses nothing.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -345,4 +345,4 @@ LSTATUS RegFlushKey(HKEY hKey) {
     return r.tIni.Save(r.sPath) ? 0 : kAccessDenied;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

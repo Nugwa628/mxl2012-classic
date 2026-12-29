@@ -2922,7 +2922,7 @@ static void __stdcall sRemoveSkill(D2UnitStrc * pUnitStrc, eD2Skills eSkill, BOO
         pSkillList->pFirstSkill = pSkillToRemove->pNext;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       // The attack that stands in for a removed skill may be the one removed.
       if (pSkillList->pLeftSkill == pSkillToRemove) {
         pSkillList->pLeftSkill = nullptr;

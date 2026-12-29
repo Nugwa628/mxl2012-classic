@@ -119,7 +119,7 @@ char __fastcall D2FileVerifyFileSignature(LPCSTR szText) {
 }
 #endif
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // POSIX: the executable is started through the shell call, which does not wait for it, as
 // CreateProcessA's caller above does not.
 bool __fastcall D2FileCreateProcess(LPCSTR szText) {

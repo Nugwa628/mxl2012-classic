@@ -14,7 +14,7 @@
 // VirtualQuery and the IsBad*Ptr probes read the task's own map (mach_vm_region; on Linux
 // /proc/self/maps) for memory the layer did not reserve; __PAGEZERO (on Linux the kernel's
 // lowest 64 KB) is reported reserved, as it is.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <errno.h>
 #if defined(__APPLE__)
@@ -501,4 +501,4 @@ BOOL IsBadCodePtr(FARPROC lpfn) {
     return !RangeAccessible((const void*)lpfn, 1, VM_PROT_READ);
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

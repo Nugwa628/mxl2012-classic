@@ -8,7 +8,7 @@
 //
 // The ANSI code page is Windows-1252 (GetACP); CP_UTF8 is UTF-8. Conversions follow the SDK's
 // counting: -1 counts the terminator in, a zero output size asks for the size.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <ctype.h>
 #include <stdio.h>
@@ -467,4 +467,4 @@ extern "C" char* _strrev(char* szString) {
     return szString;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

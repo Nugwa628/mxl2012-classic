@@ -33,7 +33,7 @@
 #include "Source/Fog/Fog.h"
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Headers/d2_platform.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/UI/QuickMove.h"
 #endif
@@ -492,7 +492,7 @@ void __stdcall DrawHealthOrb() {
     }
 
     int nPercentHideFromBottom = nLife * 0x50 / nMaxLife;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     nPercentHideFromBottom = nPercentHideFromBottom < 0 ? 0 : nPercentHideFromBottom > 0x50 ? 0x50 : nPercentHideFromBottom;
 #endif
     if (nPercentHideFromBottom >= 0x1 && nPercentHideFromBottom <= 0x2) {
@@ -551,7 +551,7 @@ void __stdcall DrawManaOrb() {
     }
 
     int nPercentHideFromBottom = nMana * 0x50 / nMaxMana;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     nPercentHideFromBottom = nPercentHideFromBottom < 0 ? 0 : nPercentHideFromBottom > 0x50 ? 0x50 : nPercentHideFromBottom;
 #endif
     memset(&sGfxData, 0, sizeof(sGfxData));
@@ -1455,7 +1455,7 @@ static int32_t __stdcall sGetBeltBoxAtPoint(int32_t nMouseY, int32_t nMouseX) {
 
 // 1.14d mac: 000d2683
 static void __stdcall sClickBelt(D2InventoryStrc * pInventory, int32_t nMouseX, int32_t nMouseY) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (QuickMove::IsUnderWay()) {
       return;
     }
@@ -2278,7 +2278,7 @@ D2UiPartyStrc * __fastcall FindUiParty(int32_t nRosterGUID) {
 
 static void * keep_00498c10 = (0 ? (CmdUseBeltSlot(*(int *)0), (void *)0) : (void *)0);
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 int PadListBeltBoxes(::Win32Posix::Pad::SnapItem* pItems, int nMax) {
     if (!pItems || nMax <= 0 || !UNIT::Player::GetPlayerUnitUI() || GAME::Game::GetExitFlag3() || UNIT::Player::IsPlayerDead()) {
       return 0;

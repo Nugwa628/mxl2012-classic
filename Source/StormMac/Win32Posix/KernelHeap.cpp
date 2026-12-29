@@ -5,7 +5,7 @@
 // handle, as Win32Mac's are: GlobalLock answers the block, and a GMEM_MOVEABLE block never
 // moves. The clipboard (Win32PosixUser) takes such a block from SetClipboardData and owns it
 // from then on, as Windows does.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdlib.h>
 
@@ -71,4 +71,4 @@ HGLOBAL GlobalFree(HGLOBAL hMem) {
     return nullptr;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

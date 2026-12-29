@@ -1,7 +1,7 @@
 // The bigger stash on the screen (StashTabs.h), drawn from the pictures in the player's own game files.
 #include "Source/D2Client/UI/StashTabs.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -1254,4 +1254,4 @@ uint32_t SharedGold() { return s_pVisit ? s_pVisit->nGold : 0; }
 
 }  // namespace D2Client::UI::StashTabs
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

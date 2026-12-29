@@ -1,7 +1,7 @@
 // Win32Posix: the pad's and the fingers' mouse and keys, and the menu driver shared by the front end and the panels.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <math.h>
 #include <stdio.h>
@@ -448,4 +448,4 @@ void StepMenu(const Intent& tIntent, const MenuView& tView, uint64_t nNowMs) {
 
 }  // namespace Win32Posix::Pad
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

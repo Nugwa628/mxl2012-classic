@@ -1,7 +1,7 @@
 // When auto-refill may pick something up: the belt, the stacks and one pickup at a time, on plain numbers. No game header here.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdint.h>
 
@@ -116,4 +116,4 @@ private:
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

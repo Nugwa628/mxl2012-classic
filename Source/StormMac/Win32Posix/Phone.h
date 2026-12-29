@@ -7,7 +7,7 @@
 // too; the other files are a mod's alone (ModId() is not empty), and Diablo II's own start touches no file of a mod.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stddef.h>
 #include <stdint.h>
@@ -79,4 +79,4 @@ void NoteOpened();
 
 }  // namespace Phone
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

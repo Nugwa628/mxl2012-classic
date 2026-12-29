@@ -8,7 +8,7 @@
 // Every live block is mirrored in a shadow table with a fill byte, and every block's bytes,
 // size and heap are checked after each round, so a corrupt free list (a block handed out
 // twice, or one overlapping another) shows as a changed byte. Exits nonzero when a check fails.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -48,7 +48,7 @@ using namespace D2OpenGL::MacDisplayDevice;
 
 // Win 0 / Mac 0
 BOOL __fastcall Initialize(HINSTANCE hInstance) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // D2gfx makes the game window after this: on POSIX it must be made for a GL context.
     D2OpenGL::POSIX_PrepareGameWindowForGL();
 #endif

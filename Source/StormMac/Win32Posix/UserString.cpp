@@ -2,7 +2,7 @@
 // titles, message boxes, text input, the clipboard). A character 1252 lacks becomes '?'.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 namespace Win32Posix {
 
@@ -87,4 +87,4 @@ size_t Utf8ToAnsi(const char* szUtf8, char* szOut, size_t nOut) {
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

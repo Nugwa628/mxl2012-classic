@@ -4,7 +4,7 @@
 // non-Windows build (ReadFile, CreateFileA, SetFilePointer ...) over these types.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #define HKEY_CURRENT_USER ((HKEY)(uintptr_t)0x80000001)
 #define HKEY_LOCAL_MACHINE ((HKEY)(uintptr_t)0x80000002)
@@ -232,4 +232,4 @@ char* _strlwr(char* szString);
 char* _strupr(char* szString);
 char* _fullpath(char* szAbsPath, const char* szRelPath, size_t nMaxLength);
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

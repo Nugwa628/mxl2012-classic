@@ -22,7 +22,7 @@
 #include "Source/D2gfx/D2gfx.public.h"
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Headers/d2_platform.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
 #endif
 #include "Source/D2Client/Game/Game.data.h"
@@ -447,7 +447,7 @@ void __fastcall DrawSkillIconWithQuantity(DC6 * pDC6, short * pSkillId, int32_t 
     }
 
     uint32_t nIconCel = pSkillDescTxt->iconcel;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pDC6 || nIconCel >= (uint32_t)pDC6->nFrames) {
       return;  // drawing a picture the file doesn't have halts
     }
@@ -554,7 +554,7 @@ void __fastcall DrawSkillIcon(short * pSkillId, int32_t nSlotIndex, int32_t nSki
     }
 
     int nFrame = pSkillDescTxt->iconcel;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pSkillArchive || (uint32_t)nFrame >= (uint32_t)pSkillArchive->nFrames) {
       return;
     }
@@ -591,7 +591,7 @@ void __fastcall DrawSkillIcon(short * pSkillId, int32_t nSlotIndex, int32_t nSki
 }
 
 static int32_t __stdcall sRegisterSkillSlot(int32_t nSlotX, int32_t bLeftHand, int32_t nGridY, D2SkillStrc * pSkill, int32_t nSlotIndex) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (gSpellSelGridRegion.sGridIndex[0] >= _countof(gSpellSelGridRegion.aSkillGrid)) {
       return bLeftHand ? nSlotX + 0x30 : nSlotX - 0x30;  // drawn, but the pointer can't choose it
     }
@@ -2152,7 +2152,7 @@ void __stdcall SPELLSEL_ResetAndLayoutGrids() {
 }
 #endif
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 int PadListSkillTree(::Win32Posix::Pad::SnapItem* pItems, int nMax) {
     if (!pItems || nMax <= 0 || !ui::GetUIFlag(UI_SKILLTREE)) {
       return 0;

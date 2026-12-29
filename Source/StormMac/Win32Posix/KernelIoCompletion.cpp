@@ -6,7 +6,7 @@
 // GetQueuedCompletionStatus takes one, first in first out. CreateIoCompletionPort on a handle
 // (a socket, by its value) records the port and key the Sockets units post its completions
 // with.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <deque>
 
@@ -129,4 +129,4 @@ BOOL PostQueuedCompletionStatus(HANDLE CompletionPort, DWORD dwNumberOfBytesTran
     return TRUE;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

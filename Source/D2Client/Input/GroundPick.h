@@ -1,7 +1,7 @@
 // When the right stick steps from one item name on the ground to the next, and which way: no game header here.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <math.h>
 
@@ -61,4 +61,4 @@ struct PickStick {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

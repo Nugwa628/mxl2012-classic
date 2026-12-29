@@ -7,7 +7,7 @@
 // It reads the host's headers, then the Win32 surface, then Win32PosixCrt.h last - the order
 // d2_platform.h gives the game's units - so the names it calls are the redirected ones. It
 // exits nonzero when a check fails.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <dirent.h>
 #include <limits.h>
@@ -276,4 +276,4 @@ int main() {
     return g_nFailures ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

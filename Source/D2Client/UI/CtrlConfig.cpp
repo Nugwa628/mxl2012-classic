@@ -23,7 +23,7 @@
 #include "Source/D2Win/Src/D2WinFont.h"
 #include "Source/D2gfx/Src/D2GFX.h"
 #include "Source/Storm/Storm.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PagePlaces.h"
 #endif
 
@@ -1541,7 +1541,7 @@ void StaticInitGnUICtrlConfigScrollPosition() {
     gnUICtrlConfigScrollPosition = (WindowSizeY - 0x1a4) / 2 + 0x2f;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 int PadListKeyConfig(::Win32Posix::Pad::SnapItem* pItems, int nMax) {
     if (!pItems || !GetUIFlag(UI_CONFIG)) {
       return 0;

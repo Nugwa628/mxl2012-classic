@@ -14,7 +14,7 @@
 // The test reads one pool region as 1-byte slots based exactly 2^32 bytes below a tracked block,
 // so the truncated quotient names slot 0 (in use), and checks that ReAlloc and Free still treat
 // the block as tracked: ReAlloc keeps all its bytes, Free leaves the pool slot alone. Exits nonzero when a check fails.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>

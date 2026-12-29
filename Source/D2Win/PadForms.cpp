@@ -1,7 +1,7 @@
 // The front end under the pad: the places its controls accept a click, and the character list's arrow keys.
 #include "Source/D2Win/PadForms.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <string.h>
 
@@ -833,4 +833,4 @@ void OnMouseUp(uint32_t nWParam) {
 
 }  // namespace D2Win::PadForms
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

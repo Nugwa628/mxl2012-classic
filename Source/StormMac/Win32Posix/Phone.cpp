@@ -1,5 +1,5 @@
 // The phone's side of the game (Phone.h). No SDL outside __ANDROID__: the server library has this unit too.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/Phone.h"
 
@@ -475,4 +475,4 @@ extern "C" JNIEXPORT void JNICALL Java_com_d2pocket_app_D2PocketActivity_nativeN
 }
 #endif
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

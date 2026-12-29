@@ -18,7 +18,7 @@
 // The test links D2Uni, D2CMP's CelCmp and FastCmp (the sprite blitter the slots call), the CELLIST
 // table's template members and D2CMP's globals, and the Win32Posix layer; the few game calls those reach on the tested paths are supplied here, and
 // every other symbol they reference is a stub that halts if it is ever reached.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -798,4 +798,4 @@ int main(int argc, char ** argv) {
     return s_nFailures ? 1 : 0;
 }
 
-#endif // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif // D2_BACKEND_POSIX

@@ -26,7 +26,7 @@
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2Client/D2ClientRoot.h"
 #include "Source/D2Client/UI/EscMenu.data.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58653,7 +58653,7 @@ static DC6 * gpEscMenuOptSkullDC6 = 0; D2_STATIC_GUARD(gpEscMenuOptSkullDC6, "gp
 static int SizeCurrentSelectedEscMenuItem = 0; D2_STATIC_GUARD(SizeCurrentSelectedEscMenuItem, "SizeCurrentSelectedEscMenuItem");
 
 namespace D2Client::UI::EscMenu {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The main page with one to three lines of ours on top: copies of the original table, which stays as it is.
 static D2EscMenuHeaderStrc gaPadMainHeaders[3];
 static D2EscMenuItemStrc gaPadMainTables[3][6];
@@ -59119,7 +59119,7 @@ static int32_t sGetItemIndexFromMouseY(int32_t nParam) {
     int nItemCount = gpEscMenuItemCount->nItemCount;
     int nHalfHeight = gpEscMenuItemCount->nVerticalSpacing * nItemCount / 2;
     int nCenterY = (Inv::ScreenSizeY - 0x50) / 2;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     nCenterY = PadCenterY();
 #endif
     int32_t nFoundIndex = -1;
@@ -59603,7 +59603,7 @@ void __fastcall ShowMenu(int32_t bHideUI, int32_t nMenuIndex) {
       gpEscMenuCurrentTable = gaEscMenuMainTable;
       break;
       case 1:
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         StashUseOptions();
 #else
         gpEscMenuItemCount = &gaEscMenuHeaderOptions;
@@ -59714,7 +59714,7 @@ void __stdcall DrawEscMenu() {
     int nMouseX = Cursor::GetMouseX();
     int nMouseY = Cursor::GetMouseY();
     int nMenuTopY = (Inv::ScreenSizeY - 0x50) / 2 - gpEscMenuItemCount->nVerticalSpacing * gpEscMenuItemCount->nItemCount / 2;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (::Win32Posix::Pad::IsControlsScreenOpen()) {
       return;  // its words would show between the lit buttons
     }
@@ -59758,7 +59758,7 @@ void __stdcall DrawEscMenu() {
       switch (gpEscMenuCurrentTable[nItemIndex].nMenuItemType) {
         case -1:
         case 0:
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           if (nItemIndex < PadOwnLines()) {
             PadDrawOwnLine(nItemIndex, nItemBottomY);
             break;
@@ -59767,7 +59767,7 @@ void __stdcall DrawEscMenu() {
           D2Win::Src::D2WinFont::ImageDrawDC6ImageOnScreen(gpEscMenuCurrentTable[nItemIndex].pDC6Main, ui::ScreenSizeX / 2, nItemBottomY, 1, eDrawMode, -1);
           break;
         case 1:
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           if (StashDrawOptionLine(&gpEscMenuCurrentTable[nItemIndex], nItemBottomY, eDrawMode)) {
             break;
           }
@@ -59807,7 +59807,7 @@ void __stdcall DrawEscMenu() {
 // 1.14d mac: 000dbe5b
 void __fastcall SwitchToMainMenu(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc * pMsg) {
     ui::SetUIFlag(UI_ESCMENU, UI_SET, 0);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     StashUseOptions();
     gnEscMenuSelectedIndex = gpEscMenuItemCount->nItemCount - 1;
 #else
@@ -59883,7 +59883,7 @@ void __fastcall SwitchToMainMenuAlt(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc 
 // 1.14d mac: 000dc11c
 void __fastcall SwitchToOptionsMenu(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc * pMsg) {
     ui::SetUIFlag(UI_ESCMENU, UI_SET, 0);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     StashUseOptions();
     gnEscMenuSelectedIndex = gpEscMenuItemCount->nItemCount - 1;
 #else
@@ -59958,7 +59958,7 @@ void __fastcall ESCMENU_CancelQuitToDesktop(D2EscMenuItemStrc * pItem, D2UIMouse
 }
 #endif
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static void __fastcall PadClickOwnLine(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc * pMsg) {
     const int nLine = static_cast<int>(pItem - gpEscMenuCurrentTable) - WifiLines();
 #if D2_WIFI_PLAY

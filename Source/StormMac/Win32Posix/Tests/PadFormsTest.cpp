@@ -1,7 +1,7 @@
 // PadForms.cpp on form lists made here: a virtual gamepad and SDL mouse events go in, and the real D2WinButton.cpp says what was
 // pressed. Win32Posix is real; the rest of the game is the stand-ins below. Part of d2_user_test: UserPadTest.cpp's main runs it in a
 // process of its own.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -1301,7 +1301,7 @@ static void TestHookCalls() {
         "void __stdcall InputFormMouseHandler(D2UIMouseMsgStrc * pMsg) {",
         "case 0x202:",
         "case 0x205:",
-        "#if !defined(_WIN32) && D2_BACKEND_POSIX",
+        "#if D2_BACKEND_POSIX",
         "PadForms::OnMouseUp((uint32_t)pMsg->nWParam);",
         "#endif",
         "pControl->fpMouse((D2ControlMsg*)pMsg);",
@@ -1393,4 +1393,4 @@ int RunFormsTests() {
     return s_nFailures != 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

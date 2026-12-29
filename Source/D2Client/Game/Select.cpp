@@ -171,7 +171,7 @@
 #include "Source/D2Game/Monster/Ai/AI.h"
 #include "Source/D2Game/Skills/SkillAss.h"
 #include "Source/D2Headers/D2UnitAccess.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
 #endif
 
@@ -606,7 +606,7 @@ static D2UnitStrc * __stdcall sSkillFindTargetInRange(D2SkillStrc * pSkill, D2Un
     for (nFindFlags = 0; nFindFlags < sUnitFindData.nCountedUnits; nFindFlags++) {
       int32_t nDistToUnit;
       pFoundUnit = sUnitFindData.pUnitsArray->aFoundUnitsList[nFindFlags];
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       if (Input::IsItemHidden(pFoundUnit)) {
         continue;
       }
@@ -882,7 +882,7 @@ void __stdcall UpdateSelectedUnit() {
     }
 
     D2UnitStrc* pSelectedUnit = GetSelectedUnit();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (Input::IsItemHidden(pSelectedUnit)) {
       pSelectedUnit = nullptr;
     }
@@ -947,7 +947,7 @@ void __stdcall UpdateSelectedUnit() {
         if (pUnit && UnitGetType(pUnit) == UNIT_ITEM && gbSuppressItemSelection) {
           continue;
         }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (Input::IsItemHidden(pUnit)) {
           continue;
         }

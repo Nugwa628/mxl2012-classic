@@ -14,7 +14,7 @@
 //
 // The test maps one page more than 2^32 bytes away from the stack and formats pointer and number
 // arguments between the two in both directions. Exits nonzero when a check fails.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>

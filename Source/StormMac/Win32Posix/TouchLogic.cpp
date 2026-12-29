@@ -1,7 +1,7 @@
 // Win32Posix: fingers to controls, commands and the pointer. Pure: no SDL, no clock.
 #include "Source/StormMac/Win32Posix/Win32PosixPad.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <math.h>
 #include <initializer_list>
@@ -1817,4 +1817,4 @@ int ListTouchControls(const TouchLogic* pLogic, TouchControl* pControls, int nMa
 
 }  // namespace Win32Posix::Pad
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

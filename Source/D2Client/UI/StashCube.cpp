@@ -1,7 +1,7 @@
 // The Horadric Cube below the stacks (StashCube.h).
 #include "Source/D2Client/UI/StashCube.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <string.h>
 
@@ -370,4 +370,4 @@ void CancelPress() { s_bPressed = false; }
 
 }  // namespace D2Client::UI::StashCube
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

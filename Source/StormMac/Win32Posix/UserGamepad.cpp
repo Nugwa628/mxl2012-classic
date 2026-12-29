@@ -1,7 +1,7 @@
 // Win32Posix: SDL gamepads, the device last used, and the intent the game reads.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 
@@ -505,4 +505,4 @@ void GetButtonLabel(PadButton eButton, ButtonLabel* pLabel) {
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

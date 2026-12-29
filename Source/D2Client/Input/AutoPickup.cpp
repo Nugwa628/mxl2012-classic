@@ -1,7 +1,7 @@
 // Automatic pickup of what lies near the player: gold, and what refills a book, a stack or the belt.
 #include "Source/D2Client/Input/PadGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Game/Msg.h"
@@ -413,4 +413,4 @@ void StepAutoPickup(uint32_t nTick, bool bBusy) {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

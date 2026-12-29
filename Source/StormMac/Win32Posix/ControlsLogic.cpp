@@ -1,7 +1,7 @@
 // Win32Posix: what the Controls screen says and where it says it. Pure: no SDL, no clock.
 #include "Source/StormMac/Win32Posix/Win32PosixControls.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <ctype.h>
 #include <math.h>
@@ -1118,4 +1118,4 @@ bool StepFirstTime(FirstTimeWait* pWait, const FirstTimeView& tView, const Setti
 
 }  // namespace Win32Posix::Pad
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

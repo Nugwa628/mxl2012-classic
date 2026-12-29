@@ -3744,7 +3744,7 @@ uint16_t __fastcall FindNextUnhandledMessage(int16_t nMsgTypeToFind) {
     }
 
     D2SCmdPresetTalkMessageListStrc* pOverheadText = Text::GetOverheadGlobalPointer();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pOverheadText) {
       return 0xffff;
     }
@@ -3849,7 +3849,7 @@ int __stdcall ShowSelectedDialogOption() {
       int nMessageIndex = Dialog::GetSelectedIndex(gNpcMenuState.pGossipDialog) - nDialogBaseOffset;
       pOverheadText = Text::GetOverheadGlobalPointer();
       if (!pOverheadText) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         return 0;  // its texts are gone while the menu was open
 #endif
         Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x710);
@@ -4072,7 +4072,7 @@ int __stdcall CainIdentifyOptionCallback() {
       gNpcMenuState.pInteractionDialog = 0;
     }
     if (gNpcMenuState.pTransactionWaitDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       return 1;  // it is open already
 #endif
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0xa2d);
@@ -4428,7 +4428,7 @@ void __stdcall ExecuteShopTransaction(int32_t bSkipConfirm, uint8_t byMode) {
     }
 
     if (gNpcMenuState.pTransactionWaitDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       return;  // it is open already
 #endif
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x11b6);
@@ -4733,7 +4733,7 @@ int __stdcall ConfirmTransactionReturn() {
 // 1.14d mac: 000c80e7
 void __stdcall ShowTransactionConfirmDialog() {
     if (gNpcMenuState.pTransactionConfirmDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       return;  // it is open already
 #endif
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x151b);
@@ -4965,7 +4965,7 @@ void __fastcall ClearHireListAndStopNpcSound(int32_t nNpcGuid) {
 
 // 1.14d mac: 000c778e
 int __fastcall ShopAction(D2UnitStrc * pUnit, D2UnitStrc * pItem, DWORD dwSell, DWORD unk, DWORD dwItemCost, DWORD dwMode, DWORD _2, DWORD _3) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (QuickMove::IsUnderWay()) {
       return 0;
     }
@@ -5636,7 +5636,7 @@ int __stdcall TradeDrawCallback() {
 // 1.14d mac: 000c92be
 void __stdcall OpenInteractionDialog() {
     if (gNpcMenuState.pInteractionDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       return;  // it is open already
 #endif
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0xc74);
@@ -5774,7 +5774,7 @@ int __stdcall NpcmenuGetCurrentMenuId() {
       UI::npcmenu::OpenInteractionDialog();
       return 1;
     }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (UI::npcmenu::gNpcMenuState.nTransactionType == 6 || UI::npcmenu::gNpcMenuState.eNpcUiState == 8) {  // the original halts
       UI::npcmenu::CloseAndResetAll();
       return 1;
@@ -5807,7 +5807,7 @@ void __stdcall ShowMainMenuDialog() {
       return;
     }
     if (gNpcMenuState.pMainMenuDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       return;  // it is open already
 #endif
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0xd69);
@@ -6275,7 +6275,7 @@ void __stdcall ShowTalkDialog(uint16_t nTitleStringId, int32_t nSpeechIdx) {
     int32_t nAddStringEnabled;
     int32_t nErrorLine;
     if (gNpcMenuState.pGossipDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       return;  // it is open already
 #endif
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x76f);
@@ -6358,7 +6358,7 @@ void __stdcall ShowTalkDialog(uint16_t nTitleStringId, int32_t nSpeechIdx) {
 void __stdcall ShowNpcActionConfirmDialog(uint16_t nTitleStringId) {
     POINT sDialogPos;
     if (gNpcMenuState.pActionConfirmDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       return;  // it is open already
 #endif
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x7d7);
@@ -6432,7 +6432,7 @@ int __stdcall BuildMercHireMenu() {
       return 0;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (Dialog::GetDialogCounter()) {
       return 0;
     }
@@ -6486,7 +6486,7 @@ int __stdcall BuildMercHireMenu() {
         if (nNameStringId == 0x421) {
           nNameStringId = 0x2b0d;
         }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         D2Lang::Unicode::UNISYS::strncpy(wszText, D2Lang::StrTable::strtable::GetLocaleString(nNameStringId), 40);  // the host names any text
 #else
         D2Lang::Unicode::UNISYS::strcpy(wszText, D2Lang::StrTable::strtable::GetLocaleString(nNameStringId));

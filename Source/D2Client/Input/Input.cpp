@@ -1,7 +1,7 @@
 // The controller and touch input's one call a frame, and the choice between game and menu.
 #include "Source/D2Client/Input/PadGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.h"
@@ -227,4 +227,4 @@ bool IsTextEntryActive() {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

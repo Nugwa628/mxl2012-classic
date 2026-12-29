@@ -23,7 +23,7 @@
 //   is still there and the place is still on it.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -356,4 +356,4 @@ void Win32Posix_MacMenuCommand(int nCommand) {
 }
 #endif
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

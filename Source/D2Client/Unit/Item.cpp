@@ -1299,7 +1299,7 @@ void __fastcall RemoveClientSide(D2UnitStrc * pUnit) {
 // Returns a full 32-bit value: every return path writes all of EAX (MOV EAX,imm32 / XOR EAX,EAX / MOVZX EAX,<narrow>).
 // 1.14d mac: 00105b3e
 BOOL __fastcall PlayerIsUnInterruptable(D2UnitStrc * pUnit) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (UI::QuickMove::IsWaiting(pUnit)) {
       return TRUE;
     }
@@ -1444,7 +1444,7 @@ void __fastcall HandleUnsocketItems(D2UnitStrc * pUnit) {
         continue;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       // The call below forgets the item in the hand, and the item would go on naming this inventory.
       if (pInventory->pCursorItem) {
         D2Common::INVENTORY::Inventory::RemoveItemFromInventory(pInventory->pCursorItem);

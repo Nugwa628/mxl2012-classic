@@ -40,7 +40,7 @@
 #include "Source/D2Game/Game/Server.data.h"
 #include "Source/D2Game/Objects/Objects.data.h"
 #include "Source/D2Headers/D2UnitAccess.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Game/Player/SharedStash.h"
 #endif
 #if D2_WIFI_PLAY
@@ -137,7 +137,7 @@ static BOOL gbServerYoungGameRule = TRUE;
 
 namespace D2Game::GAME::Server {
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static void sCloseRefused(int32_t nClientId, int nSeat, const char * szRule);
 static void sRefuseJoin(int32_t nClientId, int nReason, const char * szRule);
 #endif
@@ -905,7 +905,7 @@ uint32_t __fastcall IsClientAllowedToLeave(uint32_t nClientId) {
     return (uint32_t)(bIsAllowed != 0);
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Once more when the last save of a player was refused and the stash is still not on the disk.
 static void sSaveLastAgain(::SGAMEDATA * pGame, D2UnitStrc * pUnit, D2ClientStrc * pClient) {
     if (PLAYER::SharedStash::HasChanged(pUnit)) {
@@ -932,11 +932,11 @@ void __fastcall SavePlayerOnCleanUp(D2ClientStrc * pClient, ::SGAMEDATA * pGame)
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     PLAYER::SharedStash::Leave(pGame, pPlayer);
 #endif
     BOOL bSaveSuccess = PLAYER::PlayerSave::SaveGameAllGameTypes(pGame, pPlayer, Clients::GetCharName(pClient), 1);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     sSaveLastAgain(pGame, pPlayer, pClient);
 #endif
     if (!bSaveSuccess) {
@@ -988,7 +988,7 @@ void __fastcall SaveAllPlayers(::SGAMEDATA * pGame) {
     }
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The single player game, locked, and its player's client. Unlock it when it is not NULL.
 static ::SGAMEDATA * sLockSinglePlayerGame(D2ClientStrc * * ppClient) {
     for (int i = 0; i < (int)_countof(gaQServerGameTokens); i++) {
@@ -1594,7 +1594,7 @@ void __fastcall ServerGameLoop(::SGAMEDATA * pGame) {
     sUpdatePerformanceMetrics(pGame);
     sInitNewRooms(pGame);
     Event::DispatchAllTimers(pGame);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     for (D2ClientStrc* pClient = pGame->pClient; pClient; pClient = pClient->pNext) {
       PLAYER::SharedStash::LeaveIfAway(pGame, Clients::ClientGetControlUnit(pClient, 0));
     }
@@ -2278,11 +2278,11 @@ void __stdcall QServerShutdownAllGames() {
           pNextClient = pClient->pNext;
           ServerCmd::SendConnectionTerminated(pClient->nClientNo);
           pUnit = Clients::ClientGetControlUnit(pClient, 0);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           PLAYER::SharedStash::Leave(pGame, pUnit);
 #endif
           PLAYER::PlayerSave::SaveGameAllGameTypes(pGame, pUnit, Clients::GetCharName(pClient), 1);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           sSaveLastAgain(pGame, pUnit, pClient);
 #endif
           if (!SendPendingSaveFile(pGame, pClient)) {
@@ -2944,7 +2944,7 @@ void __fastcall SrvJoinGame(int32_t nClientId, uint16_t nGameToken, uint8_t byCh
 
     /* LPCRITICAL_SECTION lpCriticalSection for LeaveCriticalSection */ LeaveCriticalSection(&gQServerGameListCs);
     if (!nToken) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       sRefuseJoin(nClientId, 6, "joins a game that is not there");
 #endif
       return;
@@ -2953,7 +2953,7 @@ void __fastcall SrvJoinGame(int32_t nClientId, uint16_t nGameToken, uint8_t byCh
     ::SGAMEDATA* pGame = QServerFindAndLockGame(nToken);
     if (!pGame) {
       SrvLog(6, "[JOIN]  SrvJoinGame: ERROR cannot loc game - Game(%d), ClientID(%d), Player(%s)", nGameTokenLocal, nClientId, szPlayerName);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       sRefuseJoin(nClientId, 6, "joins a game that is not there");
 #endif
       return;
@@ -3211,7 +3211,7 @@ void __fastcall SrvJoinAct(int32_t nClientId) {
           Clients::CleanUpClient(pGame, nClientId, 1);
           D2Net::Game::Server::AddClientToHackList(nClientId, ".\\GAME\\Game.cpp", 0x672);
           Server::Unlock(pGame);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           sCloseRefused(nClientId, -1, "");
 #endif
           return;
@@ -3227,7 +3227,7 @@ void __fastcall SrvJoinAct(int32_t nClientId) {
     }
 
     SrvLog(6, "[JOIN]  SrvJoinAct: No game found for client(%d)", nClientId);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     sRefuseJoin(nClientId, 6, "enters a game that is not there");
 #endif
 }
@@ -3665,7 +3665,7 @@ static bool gbWifiOver = false;
 static std::chrono::steady_clock::time_point gtWifiEnd;
 #endif
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // After the client has been told and, if it was in the game, taken out of it. nSeat: read before that, -1 without one.
 static void sCloseRefused(int32_t nClientId, int nSeat, const char * szRule) {
     if (BattleNetServerService) {

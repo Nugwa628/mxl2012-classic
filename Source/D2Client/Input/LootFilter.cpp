@@ -1,7 +1,7 @@
 // The loot filter's side of the game: what an item on the ground is, and which ones the player dropped.
 #include "Source/D2Client/Input/PadGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdlib.h>
 
@@ -201,4 +201,4 @@ void ResetDropped() {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

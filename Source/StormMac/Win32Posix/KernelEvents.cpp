@@ -1,7 +1,7 @@
 // Win32Posix: events (Win32Mac's Win32_Events.cpp). An event is a waitable object; SetEvent
 // wakes every waiter, and a wait that an auto-reset event satisfies resets it (KernelHandles.cpp).
 // A named event is not shared between processes: there is only the one game process.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
 
@@ -52,4 +52,4 @@ BOOL ResetEvent(HANDLE hEvent) {
     return SetEventState(hEvent, false);
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -1,7 +1,7 @@
 // Saves and stands still when the app goes to the background. Ours, not reconstructed; no game header, so that it is tested without a game.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <chrono>
 #include <condition_variable>
@@ -158,4 +158,4 @@ void EndBackground();
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

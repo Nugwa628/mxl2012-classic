@@ -1,7 +1,7 @@
 // Saves and stands still in a Wi-Fi game when the app goes to the background (Background.h does it in single player).
 #pragma once
 
-#if D2_WIFI_PLAY && !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_WIFI_PLAY && D2_BACKEND_POSIX
 
 #include <mutex>
 #include <optional>

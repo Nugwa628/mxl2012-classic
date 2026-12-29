@@ -7,7 +7,7 @@
 // The d2_directsound_test target (cmake/mac-modern.cmake). Run with SDL's dummy audio driver:
 // SDL_AUDIO_DRIVER=dummy ./d2_directsound_test (it sets it when the variable is unset). Exits 0
 // when every check passes.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/DirectSoundMixer.h"
 
@@ -648,4 +648,4 @@ int main() {
     return gnFailures ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

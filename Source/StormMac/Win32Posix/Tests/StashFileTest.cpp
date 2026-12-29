@@ -4,7 +4,7 @@
 //   ninja -C <modern build> d2_stash_file_test && <modern build>/d2_stash_file_test [seconds of random bytes]
 //
 // It kills and fails at a sample of the steps, in every start and every row. With D2_STASH_TEST_FULL=1 in the environment at each one.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <dirent.h>
 #include <dlfcn.h>
@@ -2631,4 +2631,4 @@ int main(int nArgs, char** aszArgs) {
     return g_nFailures ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

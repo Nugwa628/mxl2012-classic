@@ -9,7 +9,7 @@
 // WSAGetLastError reads; the errno values are mapped to WSAE* codes here.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdint.h>
 
@@ -54,4 +54,4 @@ uint32_t InetAddr(const char* szText);
 
 }  // namespace Win32PosixBsd
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

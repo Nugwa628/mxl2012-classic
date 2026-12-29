@@ -3,7 +3,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/Win32PosixPad.h"
 
@@ -35,4 +35,4 @@ int PadListTrade(::Win32Posix::Pad::SnapItem* pItems, int nMax);
 uint32_t PadOfferNumber();
 }  // namespace D2Client::UI::Trade
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

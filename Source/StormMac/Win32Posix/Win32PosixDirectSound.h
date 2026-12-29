@@ -5,7 +5,7 @@
 // Read through Win32Posix.h.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #define DS_OK 0
 #define DSERR_NODRIVER ((HRESULT)0x88780078)
@@ -13,4 +13,4 @@
 extern "C" int32_t DirectSoundCreate(const GUID* pcGuidDevice, struct IDirectSound** ppDS, struct IUnknown* pUnkOuter);
 extern "C" int32_t DirectSoundEnumerateA(BOOL (*pCallback)(int, char*, char*, DWORD), void* pContext);
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

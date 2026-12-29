@@ -17,7 +17,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <string>
 
@@ -116,4 +116,4 @@ void NoteTaken(D2UnitStrc* pPlayer);
 
 }  // namespace D2Game::PLAYER::SharedStash
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

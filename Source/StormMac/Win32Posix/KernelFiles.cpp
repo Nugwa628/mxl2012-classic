@@ -12,7 +12,7 @@
 // as NTFS matches them ("*.*" is every name), in name order. "." and ".." are listed as on
 // Windows. There is one drive, C:, the root; it is a fixed disk, and its size is that of the install
 // directory's volume.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <ctype.h>
 #include <dirent.h>
@@ -641,4 +641,4 @@ BOOL GetVolumeInformationA(LPCSTR lpRootPathName, LPSTR lpVolumeNameBuffer, DWOR
     return TRUE;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

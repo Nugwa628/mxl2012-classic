@@ -1,7 +1,7 @@
 // The game's side of the Controls screen: our lines in the Esc menu, and when the screen opens and closes.
 #include "Source/D2Client/Input/ControlsGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/D2ClientRoot.h"
@@ -120,4 +120,4 @@ void StepControls(const Pad::Intent& tIntent, bool bPlaying, bool bWasOpen, uint
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

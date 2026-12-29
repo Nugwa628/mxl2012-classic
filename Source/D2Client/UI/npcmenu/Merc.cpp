@@ -165,7 +165,7 @@ void __stdcall ResurrectMerc() {
 
 // 1.14d mac: 000ca934
 int __stdcall ShowMercResurrectDialog() {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!gNpcMenuState.pMercListBox || !gNpcMenuState.pMercListDialog) {
       return 0;
     }

@@ -1,7 +1,7 @@
 // Players 1-8 from the options (Settings::nPlayers), as /players sets it. A typed one lasts until the option changes or another game starts.
 #include "Source/D2Client/Input/PadGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Game/Player/Player.h"
@@ -39,4 +39,4 @@ void StepPlayersOption(bool bPlaying) {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

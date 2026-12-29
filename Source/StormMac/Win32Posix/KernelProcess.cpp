@@ -9,7 +9,7 @@
 // The locale is the user's (LC_ALL, LC_MESSAGES, LANG), as a Windows LCID; the layer's ANSI code
 // page is 1252 in every locale (KernelString.cpp). The executable carries no PE resources, so
 // the resource calls find nothing.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #if defined(__APPLE__)
 #include <crt_externs.h>
@@ -726,4 +726,4 @@ LANGID GetSystemDefaultLangID(void) {
     return (LANGID)UserLocale().lcid;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

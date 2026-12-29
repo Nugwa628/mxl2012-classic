@@ -458,7 +458,7 @@ int32_t __stdcall CheckItemCanEquipToHireling(int32_t bPlaySound) {
     return bCanEquip;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static bool s_bFingerTapped;
 
 static bool sIsFingerOnMercenary(const D2UIMouseMsgStrc * pMsg) {
@@ -486,7 +486,7 @@ void __stdcall InputHireableHireClick(D2UIMouseMsgStrc * pMsg) {
     }
 
     pMsg->bHandled = 0;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     const bool bFinger = sIsFingerOnMercenary(pMsg);
     if (bFinger && !GetPlayerCursorItem()) {
       s_bFingerTapped = true;  // the page opens once the finger is up: its release would be a click on what is worn there
@@ -501,7 +501,7 @@ void __stdcall InputHireableHireClick(D2UIMouseMsgStrc * pMsg) {
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (QuickMove::IsUnderWay()) {
       if (bFinger) {
         sTakeMessage(pMsg);
@@ -511,7 +511,7 @@ void __stdcall InputHireableHireClick(D2UIMouseMsgStrc * pMsg) {
 #endif
     int32_t bCanEquip = CheckItemCanEquipToHireling(1);
     if (!bCanEquip) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       if (bFinger) {
         sTakeMessage(pMsg);  // the world would take the tap and drop the item
       }
@@ -606,7 +606,7 @@ void __stdcall InputHireableLongPress(D2UIMouseMsgStrc * pMsg) {
     }
 
     pMsg->bHandled = 0;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (sIsFingerOnMercenary(pMsg)) {
       InputHireableHireClick(pMsg);
       return;
@@ -943,7 +943,7 @@ D2HireablesListStrc * gpHireablesList = 0; D2_GLOBAL_GUARD(gpHireablesList, "D2C
 
 } // namespace D2Client::UI::Hireables
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 namespace D2Client::UI::Hireables {
 
 // While DrawHireableIcons draws it. The click code tests the edges too (IsMouseOverMercIcon), so it is a pixel larger than the picture.

@@ -4445,7 +4445,7 @@ DWORD __stdcall CdThreadProc(void * lpThreadParam) {
     return 0;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Ours: exit()'s handlers free the pools this thread reads into (Fog's ExitAtExit, registered earlier), so it stops first.
 static void SFILE_StopCdThreadAtExit() {
     if (!(ghAsyncIOThread && ghAsyncIOEvent) || GetCurrentThreadId() == gdwCdThreadId) {
@@ -4468,7 +4468,7 @@ void __stdcall CreateCdThread() {
     /* LPCSTR lpName for CreateEventA */ /* BOOL bInitialState for CreateEventA */ /* BOOL bManualReset for CreateEventA */ /* LPSECURITY_ATTRIBUTES lpEventAttributes for CreateEventA */ ghAsyncIOEvent = CreateEventA((LPSECURITY_ATTRIBUTES)0x0, 0, 0, (LPCSTR)0x0);
     /* LPDWORD lpThreadId for CreateThread */ /* DWORD dwCreationFlags for CreateThread */ /* LPVOID lpParameter for CreateThread */ /* LPTHREAD_START_ROUTINE lpStartAddress for CreateThread */ /* SIZE_T dwStackSize for CreateThread */ /* LPSECURITY_ATTRIBUTES lpThreadAttributes for CreateThread */ ghAsyncIOThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)CdThreadProc, (LPVOID)0x0, 0, (LPDWORD)&gdwCdThreadId);
     /* int nPriority for SetThreadPriority */ /* HANDLE hThread for SetThreadPriority */ SetThreadPriority(ghAsyncIOThread, 1);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     atexit(SFILE_StopCdThreadAtExit);
 #endif
 }

@@ -1,5 +1,5 @@
 // Tests of PadPointer.cpp on SDL's dummy video driver: the messages it makes, taken off the real queue. Part of d2_user_test.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -516,4 +516,4 @@ int main(int argc, char** argv) {
     return nResult ? nResult : !(bPointer && bForms);
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

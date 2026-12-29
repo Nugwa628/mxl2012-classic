@@ -253,7 +253,7 @@ int __fastcall GetBlizzardAppDataPath(char * szOutPath, uint32_t nMaxLen) {
 }
 #endif
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The POSIX twin of the body above, with the Mac's folder (FOG_MacGetBlizzardSupportPath,
 // ErrorManager.cpp): the user's application data directory - the one Win32Posix keeps the
 // install directory in, ~/Library/Application Support on macOS - with "Blizzard\" appended,

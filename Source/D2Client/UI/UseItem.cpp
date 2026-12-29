@@ -156,7 +156,7 @@ void __stdcall InputUseItemClick(D2UIMouseMsgStrc * pMsg) {
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (QuickMove::IsUnderWay()) {
       return;
     }

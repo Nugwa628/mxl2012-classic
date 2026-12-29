@@ -22,7 +22,7 @@
 // Backspace, Tab, Enter, Escape and the control characters.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <string.h>
 
@@ -470,4 +470,4 @@ BOOL ImmIsIME(HKL hKL) {
     return FALSE;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -24,7 +24,7 @@
 #include "Source/D2Client/UI/Help.data.h"
 #include "Source/D2Client/UI/Party.data.h"
 #include "Source/D2Common/Units/Units.inline.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PagePlaces.h"
 #include "Source/D2Client/D2DialogStrc.h"
 #include "Source/D2Client/UI/Dialog.h"
@@ -63,7 +63,7 @@ DC6 * pMenu_partybar = 0; D2_GLOBAL_GUARD(pMenu_partybar, "D2Client::UI::Party::
 static int gpPartyAcceptButton = 0; D2_STATIC_GUARD(gpPartyAcceptButton, "gpPartyAcceptButton");
 namespace D2Client::UI::Party {
 static uint8_t cRed = 0; D2_STATIC_GUARD(cRed, "cRed");
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 constexpr int kLeaveHeight = 0x14;  // as it is drawn; the original takes a click on the lower half only
 #else
 constexpr int kLeaveHeight = 0xb;
@@ -118,7 +118,7 @@ static void __stdcall sDrawPartyButtonFrame(DC6 * pDC6, int32_t nX, int32_t nFra
     D2gfx::D2GFX::DrawImage(&sGfxData, Inv::gnPanelOffsetX + nX, nY - Inv::gnPanelOffsetY, -1, DRAW_SOLID, nullptr);
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static D2DialogStrc* s_pHostileBox;
 static int s_nHostileGUID;  // whom it asks about
 
@@ -136,7 +136,7 @@ static void CloseHostileBox() {
 
 // 1.14d mac: 000d3048
 void __stdcall FreeAllUiParty() {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!ui::GetUIFlag(UI_PARTYSCREEN) || !GAME::Roster::GetRosterByGUID(s_nHostileGUID)) {
       CloseHostileBox();
     }
@@ -1018,7 +1018,7 @@ static inline void ShowPartyButtonPressed(D2UiPartyStrc * pUiParty, int32_t nBut
     }
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 enum { kPlaceNone = -1, kPlaceClose = -2, kPlaceLeave = -3 };
 
 // What a click hits: a player's button (its nButtonType), or one of the screen's own.
@@ -1126,7 +1126,7 @@ void __stdcall InputPartyScreenLeftClick(D2UIMouseMsgStrc * pMsg) {
     D2UnitStrc* pUnit = UNIT::Player::GetPlayerUnitUI();
     int nCursorX = Cursor::GetMouseX();
     int nCursorY = Cursor::GetMouseY();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     s_tPressed = PlaceUnderMouse();
     if (s_tPressed.nButton == kPlaceNone) {
       pRow = nullptr;
@@ -1218,7 +1218,7 @@ void __stdcall InputPartyScreenMouseUp(D2UIMouseMsgStrc * pMsg) {
     D2UiPartyStrc* pUiParty = Party::pUiParty;
     gpPartyAcceptButton = 0;
     D2UnitStrc* pUnit = UNIT::Player::GetPlayerUnitUI();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // Only the button that was pressed acts: while it was held, a player who left can have moved another one's row under the pointer.
     const PartyPlace tPressed = s_tPressed;
     s_tPressed = {};
@@ -1466,7 +1466,7 @@ void __stdcall DrawPartyWindow() {
     DrawPartyWindowII();
     HandlePartyButtonTooltips();
     SetEachPlayerRosterGlobalPartyId();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (IsHostileBoxOpen()) {
       Engine::Gfx::DrawSolidRectExBySize(s_pHostileBox->pCoords2.x, s_pHostileBox->pCoords2.y, s_pHostileBox->nBackgroundWidth, s_pHostileBox->nBackgroundHeight, 0, DRAW_SOLID);
       Dialog::DrawBackground(s_pHostileBox);
@@ -1486,7 +1486,7 @@ void __stdcall DrawPartyWindow() {
     D2Win::Src::D2WinFont::TextTooltipSetAttributes(D2Lang::StrTable::strtable::GetLocaleString(0x102f), nMouseX, nMouseY, nTooltipFlag, nTooltipFlag2);
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 bool PadIsAskingHostility() {
     return IsHostileBoxOpen();
 }

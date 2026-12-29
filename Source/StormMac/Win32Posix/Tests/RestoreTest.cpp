@@ -3,7 +3,7 @@
 // fail or end the process at it. Each open, read, listing and look too, counted apart: these can only fail.
 //
 //   ninja -C <modern build> d2_restore_test && <modern build>/d2_restore_test
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <dirent.h>
 #include <errno.h>

@@ -3,7 +3,7 @@
 // Plain arithmetic on the SDK's records, which d2_platform.h (forced ahead of the unit) declares:
 // no window state, so the headless layer (UserHeadless.cpp) links it too.
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 void SetRect(LPRECT lprc, int left, int top, int right, int bottom) {
     if (lprc) {
@@ -98,4 +98,4 @@ BOOL UnionRect(LPRECT lprcDst, const RECT* lprcSrc1, const RECT* lprcSrc2) {
     return TRUE;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -1039,7 +1039,7 @@ static HANDLE sGetKeyFileHandle(DWORD dwDesiredAccess, DWORD dwCreationDispositi
     return hFile;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Writes the key file where sGetKeyFileHandle opens it: the realm's folder first, then the save folder.
 static BOOL sReplaceKeyFile(const void * pBytes, uint32_t nSize) {
     char szPath[260] = "";
@@ -1063,7 +1063,7 @@ static BOOL sReplaceKeyFile(const void * pBytes, uint32_t nSize) {
 // Serializes the global key-bindings table (g_KeyBindingsTable, 0x474 bytes, 0x11d entries) to two files: the user's active key file (via GetKeyFileHandle) and the install-directory "default.key" fallback. Writes a header with signature 0x5357 and version 0x25 before the binding data.
 // 1.14d mac: 000a1f1e
 void __stdcall WriteKeyFile() {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     D2KeyFileStrc sKeyFile;
     sKeyFile.wVersion = 0x25;
     memcpy(sKeyFile.aBindings, g_KeyBindingsTable, sizeof(sKeyFile.aBindings));

@@ -124,7 +124,7 @@ BOOL __fastcall FindSeatByName(const char * szCharName, int32_t * pnClientNo, ui
 // Appends an incoming save-data chunk to the client's in-progress save buffer. Looks up the client by nClientId in the QServer bucket table (under critical section), allocates pSaveGame on the first chunk, memcpys the chunk, advances nSaveOpenSize. When nSaveOpenSize reaches nTotalSize the save is complete: sets fClientFlags bit 3, runs PLAYERSAVE_CRC32MissileTable, and returns 1. Returns 0 if the QServer tables are uninitialised or the client is not found.
 // @sourcefile .\GAME\Clients.cpp
 int __fastcall AccumulateSaveData(uint32_t nClientId, void * buffer, uint32_t size, uint32_t nTotalSize, uint32_t dwSaveFlags, uint32_t dwParam1, uint32_t dwParam2);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // This client did something impossible. Nothing is freed inside the call, so it is safe in every handler: in Wi-Fi play its seat goes to Host::Fault, any other client waits for RemoveFaulty. Any thread.
 void Fault(int32_t nClientId, const char * szRule);
 // Takes the clients that Fault noted out of the game and closes their connections. Server thread, no lock and no client or unit pointer held; CCmd calls it after every message.

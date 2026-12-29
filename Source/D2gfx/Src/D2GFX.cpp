@@ -1094,7 +1094,7 @@ void ResetViewport() {
 }
 
 #endif
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // No taskbar or app bars off Windows: nothing to hide, nothing to restore.
 void __stdcall DrawHideTaskbarAppBars() {
 }

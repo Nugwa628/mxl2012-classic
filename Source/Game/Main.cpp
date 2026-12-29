@@ -27,7 +27,7 @@ static_assert(sizeof(void*) != 4 || sizeof(D2IniConfigStrc) == 0x3cd, "D2IniConf
 #else
 #error "Main.cpp: define exactly one of D2_TARGET_CLIENT or D2_TARGET_SERVER"
 #endif
-#if !defined(_WIN32) && D2_BACKEND_POSIX && D2_OS_LINUX && D2_RENDERER_OPENGL && D2_TARGET_CLIENT
+#if D2_BACKEND_POSIX && D2_OS_LINUX && D2_RENDERER_OPENGL && D2_TARGET_CLIENT
 #include "Source/D2OpenGL/Src/oglSdl.h"
 #endif
 
@@ -1818,7 +1818,7 @@ void __fastcall PreInitApplication(int32_t argc, char * * argv) {
 #else
     pD2IniData.bOPENGL = false;
 #endif
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // Win32Posix has no Direct3D: full screen is D2Uni (mode 2) or OpenGL, never mode 6. With
     // bD3D set, RendererD3D makes the client's engine 6, so DrawFloorTile, dRoofDraw
     // and the wall pass build 6x6 vertex light grids, while D2Uni lights through D2gfx's
@@ -1908,7 +1908,7 @@ extern "C" int32_t __stdcall WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstanc
 }
 #endif
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX && D2_TARGET_CLIENT
+#if D2_BACKEND_POSIX && D2_TARGET_CLIENT
 #include "Source/D2Launch/Launcher.h"
 #ifdef __ANDROID__
 #include <SDL3/SDL_main.h>

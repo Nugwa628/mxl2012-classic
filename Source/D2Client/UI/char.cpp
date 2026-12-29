@@ -245,7 +245,7 @@
 #include "Source/D2Lang/Unicode/UNISYS.inline.h"
 #include "Source/D2Launch/Src/MainMenus.h"
 #include "Source/D2Headers/D2UnitAccess.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PagePlaces.h"
 #endif
 
@@ -1338,7 +1338,7 @@ void __stdcall DrawStatWindowI() {
     }
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 int PadListStatScreen(::Win32Posix::Pad::SnapItem* pItems, int nMax) {
     D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
     if (!pItems || !pPlayer || !GetUIFlag(UI_STATSCREEN)) {

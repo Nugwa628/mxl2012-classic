@@ -9,7 +9,7 @@
 // CreateThread can return it without waiting for the thread. A critical section is re-entrant, as on Windows and in Win32Mac: a
 // recursive pthread mutex, which the SDK record holds in LockSemaphore. A section the game
 // zero-initialises and enters without InitializeCriticalSection gets its mutex on first use.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <errno.h>
 #include <pthread.h>
@@ -317,4 +317,4 @@ extern "C" void DeleteCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
     }
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

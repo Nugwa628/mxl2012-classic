@@ -3,7 +3,7 @@
 
 #include "Source/StormMac/Win32Posix/Win32PosixPad.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 namespace Win32Posix::Pad {
 
@@ -148,4 +148,4 @@ void LeaveControlsScreen();
 
 }  // namespace Win32Posix::Pad
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

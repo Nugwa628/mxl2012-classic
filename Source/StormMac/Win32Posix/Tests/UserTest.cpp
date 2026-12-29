@@ -7,7 +7,7 @@
 // Live:     ./d2_user_test --live   (a real window; type, click, resize, close it)
 //
 // Built as d2_user_test (cmake/mac-modern.cmake, cmake/linux-modern.cmake), on the kernel and the rest of the layer.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -3789,4 +3789,4 @@ int main(int argc, char** argv) {
     return nResult;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

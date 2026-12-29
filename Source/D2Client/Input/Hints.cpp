@@ -1,7 +1,7 @@
 // The button hints in a game: what the pad's buttons do now, beside what the game draws.
 #include "Source/D2Client/Input/PadGame.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <string.h>
 
@@ -379,4 +379,4 @@ void StepHints(bool bPlaying) {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

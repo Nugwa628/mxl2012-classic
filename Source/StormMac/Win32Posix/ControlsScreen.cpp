@@ -1,7 +1,7 @@
 // Win32Posix: the Controls screen, which shows what the pad's buttons or the touch controls do.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 
@@ -148,4 +148,4 @@ void LeaveControlsScreen() {
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

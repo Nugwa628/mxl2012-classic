@@ -6122,7 +6122,7 @@ int __stdcall CloseMessageLogDialog() {
     return 1;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static int __stdcall WriteMessage() {
     ui::SetUIFlag(UI_CHATBOX, UI_SET, 0);
     if (!ui::GetUIFlag(UI_CHATBOX)) {
@@ -6134,7 +6134,7 @@ static int __stdcall WriteMessage() {
 
 // 1.14d mac: 000f36c3
 void __stdcall OpenMessageLogDialog() {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!gTextState.pDialogHandle && Dialog::gnDialogCounter_b) {
       Draw::GFX_bShowUIFlag.MessageLog = 0;  // a second dialog halts
       return;
@@ -6144,7 +6144,7 @@ void __stdcall OpenMessageLogDialog() {
       gTextState.pDialogHandle = Dialog::AllocDialogStrc(5, 0x1e, CloseMessageLogDialog, nullptr, 0, 0, 0, ui::ScreenSizeX - 0x14, Inv::ScreenSizeY - 0x82, 0, 0);
       Dialog::SetHighlightStyle(gTextState.pDialogHandle, 1);
       Dialog::AddStringData(gTextState.pDialogHandle, D2Lang::StrTable::strtable::GetLocaleString(0xfc3), 0x15, 0, 4, 1, 0, 0);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       int nWriteHeight = 0;
       const eD2GSGameType eType = GAME::Game::GetD2GSGameType();
       if (eType != GAMETYPE_SINGLEPLAYER && eType != GAMETYPE_SINGLEPLAYER_UNCAPPED) {
@@ -6278,7 +6278,7 @@ static D2_FORCEINLINE const uint16_t * TEXT_ReadTextLine(TextLineCharStrc * pLin
 
 // 1.14d mac: 000f3a86
 D2TextLineStrc * __stdcall ParseMultilineString(uint16_t * wszText, int * pnLineCount, uint16_t * pnScrollRate) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     uint16_t wszLineBuf[101] = {};  // a line of 100 letters fills what the reader clears
 #else
     uint16_t wszLineBuf[100];
@@ -6375,7 +6375,7 @@ void __stdcall FreeEverything() {
 
     if (gpStaticTextPopup) {
       FreeTextBox(gpStaticTextPopup);
-#if defined(_WIN32) || !D2_BACKEND_POSIX  // FreeTextBox has freed it
+#if !D2_BACKEND_POSIX  // FreeTextBox has freed it
       D2_FREE_AT(gpStaticTextPopup, ".\\UI\\text.cpp", 0x6e4);
 #endif
       gpStaticTextPopup = 0;
@@ -6503,7 +6503,7 @@ int __stdcall HandleEscapeKey() {
       }
 
       FreeTextBox(gpStaticTextPopup);
-#if defined(_WIN32) || !D2_BACKEND_POSIX  // FreeTextBox has freed it
+#if !D2_BACKEND_POSIX  // FreeTextBox has freed it
       D2_FREE_AT(gpStaticTextPopup, ".\\UI\\text.cpp", 0x949);
 #endif
       gpStaticTextPopup = 0;

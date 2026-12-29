@@ -1,7 +1,7 @@
 // Win32Posix: button hints and touch controls, drawn over the finished frame.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <math.h>
 #include <stdio.h>
@@ -1795,4 +1795,4 @@ void DrawOverlay() {
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

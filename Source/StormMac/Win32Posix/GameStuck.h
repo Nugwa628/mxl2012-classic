@@ -2,7 +2,7 @@
 // leaves. All of it in this header, so that no test of the layer has to link Phone.cpp.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdint.h>
 
@@ -39,4 +39,4 @@ inline bool IsGameStuck(int64_t nMs) {
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

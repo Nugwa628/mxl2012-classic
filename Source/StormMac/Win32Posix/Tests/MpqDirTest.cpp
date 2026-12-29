@@ -8,7 +8,7 @@
 // No window, no SDL.
 //
 //   ninja -C <modern build> d2_mpqdir_test && <modern build>/d2_mpqdir_test
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <limits.h>
 #if defined(__APPLE__)
@@ -503,4 +503,4 @@ int main(int argc, char** argv) {
     return g_nFailures ? 1 : 0;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

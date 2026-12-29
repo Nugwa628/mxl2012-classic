@@ -13,7 +13,7 @@
 // game spells every path, and is mapped by the kernel layer.
 //
 // Modern build only: compiled by cmake/mac-modern.cmake (d2_modern_link_deps).
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <errno.h>
 #include <fcntl.h>
@@ -203,4 +203,4 @@ uint32_t __stdcall IsDebuggerPresent() {
 
 }  // namespace Fog::_3rdparty::crashy
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -2,7 +2,7 @@
 #include "Source/D2Client/Input/Background.h"
 #include "Source/D2Client/Input/WifiBackground.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Game/Game.data.h"
@@ -188,4 +188,4 @@ JNIEXPORT void JNICALL Java_com_d2pocket_app_D2PocketActivity_nativeWaitSaved(JN
 }  // extern "C"
 #endif
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

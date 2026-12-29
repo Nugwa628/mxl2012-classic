@@ -372,7 +372,7 @@ void __stdcall UnderMousePrimaryClick(D2UIMouseMsgStrc * pMsg) {
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     Input::SelectForClick(false);
 #endif
     gQueuedPrimaryClick = 1;
@@ -457,7 +457,7 @@ void __stdcall ProcessPrimaryClickImmediate() {
 // WM_LBUTTONUP handler: forwards to ProcessPrimaryClickImmediate.
 // 1.14d mac: 00072064
 void __stdcall InputHandlePrimaryClickUp(D2UIMouseMsgStrc * pMsg) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // A press that was taken away is only forgotten: the character does not go on to the cursor.
     if (pMsg->nWParam & Win32Posix::Pad::kOwnCancelFlag) {
       gnPrimaryClickState = 0x10;
@@ -511,7 +511,7 @@ void __stdcall InputHandleRightClick(D2UIMouseMsgStrc * pMsg) {
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     Input::SelectForClick(true);
 #endif
     gQueuedSecondaryClick = 1;
@@ -950,7 +950,7 @@ void __fastcall InGameDraw(int32_t bSkipCursor) {
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     Input::BeginPointerDraw();
 #endif
     D2Win::Src::D2WinPalette::DrawSetOrReloadPalleteMain();
@@ -966,7 +966,7 @@ void __fastcall InGameDraw(int32_t bSkipCursor) {
 #endif
     D2Win::Src::D2WinMain::RendererDrawOutOfGameScene();
     UI::ui::Unknown4(10, 10);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     bSkipCursor |= !Input::EndPointerDraw();
 #endif
     if (!bSkipCursor) {
@@ -1140,7 +1140,7 @@ void __stdcall SendPeriodicPing() {
 
 // 1.14d mac: 0006f41e
 void __fastcall SCmdHeartbeatPing(char * pBytes) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     UI::QuickMove::PingAnswered();
 #endif
     gClientGameData.gdwWardenResponseTickPart4 = *(uint32_t*)(pBytes + 1);
@@ -2174,7 +2174,7 @@ void __stdcall SendExitGameRequest(D2UIMouseMsgStrc * pMsg) {
     pMsg->dwResult = 0;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The own player outlives the act it leaves, and messages may ask for its act before it is placed again.
 static void MoveUnitsToAct(D2DrlgActStrc* pOldAct, D2DrlgActStrc* pNewAct) {
     for (auto& aBuckets : UNIT::CUnit::ServerSideUnitHashTables) {
@@ -2192,7 +2192,7 @@ static void MoveUnitsToAct(D2DrlgActStrc* pOldAct, D2DrlgActStrc* pNewAct) {
 // 1.14d mac: 0006e6ae
 void __fastcall AllocAct(uint8_t nActNo, int32_t nMapSeed, int32_t nAutomap, eD2LevelId eLevel) {
     LoadActTiles(nActNo);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     D2DrlgActStrc* const pOldAct = sgpDrlgAct;
 #endif
     if (sgpDrlgAct) {
@@ -2200,7 +2200,7 @@ void __fastcall AllocAct(uint8_t nActNo, int32_t nMapSeed, int32_t nAutomap, eD2
     }
 
     sgpDrlgAct = D2Common::DUNGEON::Dungeon::AllocAct(nActNo, nMapSeed, 1, nullptr, CLIENT_nDifficulty, nullptr, eLevel, UI::Automap::RevealRoomCallback, (fTownAutoMap)UI::Automap::AutoMapAddTown);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     MoveUnitsToAct(pOldAct, sgpDrlgAct);
 #endif
     if (gbActInitExpansionFlag != '\0' && nActNo == 1 && sgpDrlgAct) {
@@ -2240,7 +2240,7 @@ void __stdcall InitClientSide() {
     gLevelLoadInProgress = 0;
     gClickModifierDown = 0;
     memset(&gClientGameData, 0, sizeof(gClientGameData));
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     UI::QuickMove::NewGame();
 #endif
     Fog::Memory::InitPoolSystem(&gClientGameData.gpClientPoolManager, "Client Pool System", 0x40000, 0x1000);
@@ -2581,7 +2581,7 @@ uint32_t __stdcall DrawCongratz(uint32_t dwUnused) {
     return 0;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // DrawCongratz with the touch and pad step before it. None once the screen is closing: what the step sends would reach the main menu.
 static uint32_t __stdcall DrawCongratzWithInput(uint32_t nTurn) {
     if (!gCongratzOkClicked) {
@@ -2707,7 +2707,7 @@ uint32_t __stdcall GameLoopFrame(uint32_t dwUnused) {
 #if D2_WIFI_PLAY
     UI::WifiBoxes::Frame();
 #endif
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     Input::Frame();
 #endif
     int32_t didTick = 0;
@@ -3065,7 +3065,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), &g_UIFlagInitGameDataPanel1, 1);
     _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), g_UIFlagInitGameDataPanel2, 2);
     _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), g_UIFlagInitGameDataPanel3, 2);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     Input::StartGame();
 #endif
     if (geGameType == GAMETYPE_BNET || geGameType == GAMETYPE_OBNET_JOIN || geGameType == GAMETYPE_LAN_JOIN) {
@@ -3117,7 +3117,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     }
 
     _Message::MessageGameLoop((::fpGameLoopFunction)GameLoopFrame);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // The loop ends within a frame: one more, with the game over, lets go of what the input still holds.
     const BOOL bExit = D2CLIENT_ExitVar3;
     D2CLIENT_ExitVar3 = 1;
@@ -3157,7 +3157,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
         ClearInGameUIFlags();
         ClientModeInGame::SetScreenResolution(0);
         _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), g_UIFlagInitGameDataPanel4, 9);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         Win32Posix::Pad::HoldBack();  // a Back from before the screen
         _Message::MessageGameLoop((::fpGameLoopFunction)DrawCongratzWithInput);
 #else
@@ -3197,7 +3197,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
         ClearInGameUIFlags();
         ClientModeInGame::SetScreenResolution(2);
         _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), g_UIFlagInitGameDataPanel4, 9);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         Win32Posix::Pad::HoldBack();  // a Back from before the screen
         _Message::MessageGameLoop((::fpGameLoopFunction)DrawCongratzWithInput);
 #else

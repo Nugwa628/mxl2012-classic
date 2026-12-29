@@ -2,7 +2,7 @@
 // path (the fatal-signal handler, the backtrace writer, the halt report) - Win32PosixShell.h.
 // Storm's Mac layer has the same pieces in Win32MacUser.h (STORM_LaunchURL) and MacShell (the
 // Mach exception server).
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #if !D2_WIN32POSIX_HEADLESS
 #include <SDL3/SDL_misc.h>
@@ -420,4 +420,4 @@ extern "C" void D2CRASH_ReportHalt(int nLine, void * nAddress) {
     fflush(stderr);
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

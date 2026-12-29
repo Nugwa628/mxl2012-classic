@@ -282,7 +282,7 @@ static void __stdcall sSerializeAndDeactivateItem(::SGAMEDATA * pGame, D2UnitStr
     D2InventoryStrc* pInventory;
     sRecord.nPlayerGUID = D2Common::ITEMS::Items::GetItemDataPlayerGUID(pUnit);
     sRecord.pNext = 0;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // As large as nItemDataSize can say: more than any item of a character's file.
     uint8_t* pItemData = (uint8_t*)D2_ALLOC_POOL_AT(pGame->pMemoryPool, 0xffff, ".\\UNIT\\SUnitInactive.cpp", 0x1e2);
     int32_t nSerializedLen = D2Common::ITEMS::Items::SerializeItem(pUnit, pItemData, 0xffff, (D2StatListExStrc*)0x1, 1, 0);
@@ -293,7 +293,7 @@ static void __stdcall sSerializeAndDeactivateItem(::SGAMEDATA * pGame, D2UnitStr
     sRecord.nDespawnTimer = ITEMS::Items::Drop::CalcDespawnTimer(pGame, pUnit);
     const uint32_t nRecordSize = (uint16_t)sRecord.nItemDataSize + sizeof(D2InactiveItemRecordStrc);
     D2InactiveItemRecordStrc* pNewInactiveRecord = (D2InactiveItemRecordStrc*)D2_ALLOC_POOL_AT(pGame->pMemoryPool, nRecordSize, ".\\UNIT\\SUnitInactive.cpp", 0x1e2);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     memcpy(pNewInactiveRecord, &sRecord, offsetof(D2InactiveItemRecordStrc, itemData));
     memcpy(pNewInactiveRecord->itemData, pItemData, (uint16_t)sRecord.nItemDataSize);
     D2_FREE_POOL_AT(pGame->pMemoryPool, pItemData, ".\\UNIT\\SUnitInactive.cpp", 0x1e2);

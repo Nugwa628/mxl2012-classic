@@ -8,7 +8,7 @@ namespace D2Client::UI {
 
 // What to add to an x of the 800-wide layout to centre it in the in-game picture; 0 unless that is wide.
 inline int WideArtOffsetX() {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     return Inv::nScreenMode == 1 ? (ui::ScreenSizeX - 800) / 2 : 0;
 #else
     return 0;

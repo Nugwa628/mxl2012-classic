@@ -735,7 +735,7 @@ void __stdcall InitSystem() {
 
 // 1.14d mac: 000a3201
 void __stdcall ShutdownSystem() {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (gnDialogCounter_b) {  // InitSystem may have run with one open
       gnDialogStructAllocCount = 1;
       gnDialogCounter_b = 0;
@@ -772,7 +772,7 @@ static void InitDialog(D2DialogStrc * pDialog) {
 
 // 1.14d mac: 000a32a7
 void __fastcall AllocDialogSub(D2DialogStrc * pDialog, void * pVtable, int32_t nParam2, int32_t nParam3) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pDialog) {
       return;
     }
@@ -821,7 +821,7 @@ D2DialogStrc * __fastcall AllocDialogStrcWithBackground(int32_t nX, int32_t nY, 
     char szBgPath[260];
     D2GfxDataStrc sBgGfxData;
     LONG nDialogY = nY;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (nfpDialogFunc && gnDialogCounter_b) {
       return nullptr;
     }
@@ -897,7 +897,7 @@ D2DialogStrc * __fastcall AllocDialogStrcWithBackground(int32_t nX, int32_t nY, 
 
 // 1.14d mac: 000a364d
 D2DialogStrc * __fastcall AllocDialogStrc(int32_t nX, int32_t nY, fpDialogFunc fpDialogFunc1, fpDialogFunc fpDialogFunc2, int32_t nExtraParam1, int32_t nLayoutMode, int32_t nAutoLayout, int32_t nWidth, int32_t nHeight, int32_t nExtraParam2, int32_t nExtraParam3) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (fpDialogFunc1 && gnDialogCounter_b) {  // the original halts; now the second dialog stays shut and its owner holds none
       return nullptr;
     }
@@ -956,7 +956,7 @@ D2DialogStrc * __fastcall AllocDialogStrc(int32_t nX, int32_t nY, fpDialogFunc f
 
 // 1.14d mac: 000a3807
 void __fastcall FreeDialogStrc(D2DialogStrc * pDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pDialog) {
       return;
     }
@@ -998,7 +998,7 @@ void __fastcall FreeDialogStrc(D2DialogStrc * pDialog) {
 }
 
 void __fastcall DrawBackground(D2DialogStrc * pDialog) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pDialog) {
       return;
     }
@@ -1086,7 +1086,7 @@ void __fastcall DrawBackground(D2DialogStrc * pDialog) {
 
 // 1.14d mac: 000a3be3
 void __fastcall SetSelectedLine(D2DialogStrc * pDialog, int32_t nSubIndex) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pDialog || nSubIndex >= pDialog->nSubCounter) {
       return;
     }
@@ -1123,7 +1123,7 @@ void __fastcall SetSelectedLine(D2DialogStrc * pDialog, int32_t nSubIndex) {
 // Sets D2DialogStrc::nHighlightStyle (0x5C): 1=text highlight color, 2=animated cursor icons flanking selected line
 // 1.14d mac: 000a3ce0
 void __fastcall SetHighlightStyle(D2DialogStrc * pDialog, int32_t nStyle) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pDialog) {
       return;
     }
@@ -1184,7 +1184,7 @@ void __fastcall RecalculateLayout(D2DialogStrc * pDialog) {
       pDialog->pCoords2.y = pDialog->pCoords.y - nHeight / 3;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (nMaxTextWidth > ui::ScreenSizeX - 0x50) {  // the original halts
       nMaxTextWidth = ui::ScreenSizeX - 0x50;
     }
@@ -1260,7 +1260,7 @@ int __stdcall GetDialogCounter() {
 
 // 1.14d mac: 000a3d21
 void __fastcall AddStringData(D2DialogStrc * pDialog, uint16_t * szString, uint32_t nYPos, uint32_t nColor, int32_t nLineType, uint32_t nFont, fpDialogFunc pfnOnClick, int32_t nCallbackParam) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pDialog || pDialog->nSubCounter >= 10) {
       return;
     }

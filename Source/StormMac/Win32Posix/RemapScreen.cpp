@@ -1,7 +1,7 @@
 // Win32Posix: the screen that changes the pad's bindings and the touch settings.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <math.h>
 #include <stdio.h>
@@ -1147,4 +1147,4 @@ void TapRemapScreen(float fX, float fY) {
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

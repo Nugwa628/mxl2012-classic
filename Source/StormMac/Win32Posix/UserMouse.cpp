@@ -10,7 +10,7 @@
 // client. TrackMouseEvent(TME_LEAVE) gets WM_MOUSELEAVE once when the pointer leaves.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <math.h>
 #include <string.h>
@@ -466,4 +466,4 @@ BOOL Win32Posix_SetRelativeMouse(HWND hWnd, BOOL bRelative) {
     return TRUE;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

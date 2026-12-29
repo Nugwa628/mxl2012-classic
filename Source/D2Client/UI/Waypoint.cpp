@@ -27,7 +27,7 @@ extern int gWaypointPhasePad0, gWaypointPhasePad1, gWaypointPhasePad2, gWaypoint
 #include "Source/D2gfx/D2gfx.public.h"
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Headers/d2_platform.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/Input/PanelTravel.h"
 #endif
@@ -666,7 +666,7 @@ void __stdcall InputWaypointMouseDown(D2UIMouseMsgStrc * pMsg) {
 
 static void * keep_0049c470 = (0 ? (IsOnCloseButton(*(int *)0, *(int *)0), (void *)0) : (void *)0);
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static bool sPadIsActUnlocked(int nAct, bool bIsExpansion) {
     if (nAct == 0 || nAct == (int)WaypointCurrentSelectedAct) {
       return true;

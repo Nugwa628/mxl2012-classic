@@ -1,7 +1,7 @@
 // The panels without items under the pad: character sheet, skills, quests, waypoint, text and the like.
 #include "Source/D2Client/Input/PanelPages.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/Input/PagePlaces.h"
@@ -474,4 +474,4 @@ uint64_t PageKey(bool bTabs) {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -887,7 +887,7 @@ bool __fastcall CrashFillupCrashTxt(char * szSummary, char * szReason, char * * 
 }
 #endif
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The POSIX twin of the two bodies above: Crash.txt through crashy's report file
 // (3rdparty/modernstubs/crashy_posix.cpp) - the process record, the summary, the line, the
 // calling thread's stack from the POSIX crash path (Win32PosixShell.h) and the attachments -
@@ -5387,7 +5387,7 @@ void FOG_InitErrorManager(void* pUnused, char* szText, int bStoreStartupInfo) {
 }
 #endif
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The POSIX crash path: a fatal signal (Win32PosixShell.h) is written to the log and to
 // Crash.txt (CrashFillupCrashTxt), the log is flushed, and the process ends, as the Mac's
 // crash callback ends in CRASHY_Exit. Registers, other threads and the module list are the

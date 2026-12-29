@@ -7,7 +7,7 @@
 // There are no windows here: IsWindow is FALSE for every handle, the queue is always empty and
 // no key is ever down. A message box writes its text to stderr and takes its default button,
 // as the SDL layer does on the dummy video driver.
-#if !defined(_WIN32) && D2_BACKEND_POSIX && D2_WIN32POSIX_HEADLESS
+#if D2_BACKEND_POSIX && D2_WIN32POSIX_HEADLESS
 
 #include <stdio.h>
 
@@ -99,4 +99,4 @@ extern "C" int MessageBoxA(HWND hWnd, LPCSTR lpText, LPCSTR lpCaption, UINT uTyp
     return nDefaultId;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX && D2_WIN32POSIX_HEADLESS
+#endif  // D2_BACKEND_POSIX && D2_WIN32POSIX_HEADLESS

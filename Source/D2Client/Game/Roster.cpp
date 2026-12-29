@@ -502,7 +502,7 @@ static void sMoveRosterPlayerToFront(int32_t nRosterGUID) {
         pPrev->pNext = pCur->pNext;
         pCur->pNext = gpRosterPlayers;
         gpRosterPlayers = pCur;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         return;  // a second one of this number would change places with it for ever
 #endif
       }

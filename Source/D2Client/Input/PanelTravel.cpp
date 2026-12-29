@@ -1,7 +1,7 @@
 // The waypoint panel and the quest log under the pad: rows, quests and act tabs.
 #include "Source/D2Client/Input/PanelTravel.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/UI/ui.h"
@@ -69,4 +69,4 @@ bool StepTravelTab(int nStep) {
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

@@ -158,7 +158,7 @@ void __fastcall SpawnGoldPiles(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit, u
 void __fastcall DropEarOnPvpDeath(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit);
 // Two explicit GuardStack tails: GuardStack((int)pClonedItem) on success, GuardStack(0) on failure. Returns the cloned item unit or NULL.
 struct D2UnitStrc * __fastcall DuplicateFromSerializedData(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit, struct D2UnitStrc * pSourceItem, BOOL bCloneSockets);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Asked before an original is taken away for its copy.
 bool CanDuplicate(::SGAMEDATA * pGame, struct D2UnitStrc * pItem);
 #endif

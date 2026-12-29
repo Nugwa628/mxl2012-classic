@@ -137,7 +137,7 @@
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2Lang/Unicode/UNISYS.inline.h"
 #include "Source/D2Headers/D2UnitAccess.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
 #include <algorithm>
 #endif
@@ -148,7 +148,7 @@
 
 static int gItemDrawFlags = 0; D2_STATIC_GUARD(gItemDrawFlags, "gItemDrawFlags");
 static D2GroundItemLabelStrc gaGroundItemLabels[32] = {}; D2_STATIC_GUARD(gaGroundItemLabels, "gaGroundItemLabels");
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 static int s_anLabelGUIDs[32];
 #endif
 
@@ -219,7 +219,7 @@ static D2_FORCEINLINE uint32_t FlagBit_D2UnitStrc_eUnitFlagsEx_7(D2UnitStrc * p)
     return p->eUnitFlagsEx >> 7 & 1;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // A gold frame around the plate, where DrawTextWithBackgroundRect puts it.
 static void DrawPickedFrame(D2GroundItemLabelStrc& tLabel) {
     constexpr int kFrame = 2;
@@ -270,7 +270,7 @@ void __stdcall DrawAltItems() {
         if (!FlagBit_D2UnitStrc_eUnitFlagsEx_7(pItem) || UnitGetType(pItem) != UNIT_ITEM || gItemDrawFlags >= 0x20) {
           continue;
         }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (Input::IsItemHidden(pItem)) {
           continue;
         }
@@ -358,7 +358,7 @@ void __stdcall DrawAltItems() {
           GAME::Select::UpdateUnitSelection(pItem);
           bFoundMatch = TRUE;
         } else if (!bFoundMatch && pItem == pSelectedUnit
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
                    && !Input::IsStickPicked(pItem)
 #endif
         ) {
@@ -406,7 +406,7 @@ void __stdcall DrawAltItems() {
           pLabel->nTextColor = nColorIdx;
         }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         s_anLabelGUIDs[gItemDrawFlags] = (int)UnitGetId(pItem);
         if (Input::IsStickPicked(pItem)) {
           pLabel->nColorKey = (uint32_t)bColorKey;
@@ -421,7 +421,7 @@ void __stdcall DrawAltItems() {
       D2GroundItemLabelStrc* pLabel = &gaGroundItemLabels[i];
       D2Win::Src::D2WinFont::DrawTextWithBackgroundRect(pLabel->wszName, pLabel->nLeft, pLabel->nBottom, pLabel->nColorKey, pLabel->nDrawPosition, pLabel->nTextColor);
     }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     for (int i = 0; i < gItemDrawFlags; i++) {
       if (Input::IsStickPicked(gaGroundItemLabels[i].pItem)) {
         DrawPickedFrame(gaGroundItemLabels[i]);
@@ -461,7 +461,7 @@ void StaticFiniUnknown1() {
 
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The area DrawAltItems selects by.
 bool IsPointerOnLabel(const D2UnitStrc* pItem) {
     const int nMouseX = Cursor::GetMouseX();

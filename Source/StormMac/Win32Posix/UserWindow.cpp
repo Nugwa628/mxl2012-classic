@@ -8,7 +8,7 @@
 // the size the game asks for is the size its client gets.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <string.h>
@@ -1335,4 +1335,4 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_d2pocket_app_D2PocketActivity_nat
 }
 #endif
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

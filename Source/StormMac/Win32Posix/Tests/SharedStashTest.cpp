@@ -1,5 +1,5 @@
 // The shared stash in a running game (SharedStash.h): the real server, its own packets and a real stash in town. Needs the game's tables.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>

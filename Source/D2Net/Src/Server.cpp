@@ -63,7 +63,7 @@ int NET_D2GS_CLIENT_INCOMING_SIZE[181] = {
     0x67,
     0x61,
     0xf,
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     0x10, // StashWire::kPacketId
 #else
     0x0,

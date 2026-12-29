@@ -1,5 +1,5 @@
 // Items a stranger can bring that no honest game makes. The server code is the real one, its tables are made up here. Every case is a process of its own.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,5 +1,5 @@
 // Play messages no honest game sends, given to the server's real handlers. The tables are made up here. Every case is a process of its own.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -9,7 +9,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <vector>
 
@@ -67,4 +67,4 @@ int StoreAllInto(SGAMEDATA* pGame, D2UnitStrc* pPlayer, StashFile::Stash& tStash
 
 }  // namespace D2Game::PLAYER::SharedStacks
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

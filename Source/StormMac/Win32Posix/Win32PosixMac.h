@@ -3,7 +3,7 @@
 // C++ side reads no AppKit.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX && D2_OS_MAC
+#if D2_BACKEND_POSIX && D2_OS_MAC
 
 // The commands of the menu bar and of their Command-key shortcuts (UserMac.cpp runs them).
 enum {
@@ -40,4 +40,4 @@ void Win32Posix_MacMenuCommand(int nCommand);
 }
 #endif
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX && D2_OS_MAC
+#endif  // D2_BACKEND_POSIX && D2_OS_MAC

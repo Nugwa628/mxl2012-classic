@@ -1209,7 +1209,7 @@ BOOL __fastcall BuyItem(::SGAMEDATA * pGame, D2UnitStrc * pPlayer, D2UnitStrc * 
     }
 
     D2UnitStrc* pStoreItem = SUnit::FindUnitFromTable(pGame, UNIT_ITEM, nItemGUID);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     // The two ways to buy: in every other one nobody would ask whose item it is.
     if (nBuyMode != 0 && nBuyMode != 2) {
       pStoreItem = nullptr;
@@ -2276,7 +2276,7 @@ eD2ServerIncomingStatus __fastcall SellItem(::SGAMEDATA * pGame, D2UnitStrc * pP
             return SERVERSTATUS_BAD_PARAMS;
           }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           int nTraderIndex;
           if (!D2Common::DATATBLS::MonsterTbls::NpcGetLine(UnitGetClass(pNpc)) || !sunitproxy::GetGameNpcByUnit(pGame, pNpc, &nTraderIndex)) {
             return SERVERSTATUS_BAD_TARGET;
@@ -2286,7 +2286,7 @@ eD2ServerIncomingStatus __fastcall SellItem(::SGAMEDATA * pGame, D2UnitStrc * pP
           BOOL bResellable = 1;
           if (D2Common::ITEMS::Items::GetItemQuality(pItem) == QUALITY_LOW) {
             D2LowQualityItemsTxt* pLowQualityTxt = D2Common::DATATBLS::ItemTbls::LowQualityItemsGetLine(D2Common::ITEMS::Items::GetItemDataFileIndex(pItem));
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
             if (!pLowQualityTxt || !_stricmp(pLowQualityTxt->Name, "Cracked")) {
 #else
             if (!_stricmp(pLowQualityTxt->Name, "Cracked")) {
@@ -2347,7 +2347,7 @@ eD2ServerIncomingStatus __fastcall SellItem(::SGAMEDATA * pGame, D2UnitStrc * pP
                   const int32_t nResaleGUID = GetGUIDInline(pResaleItem);
                   if (!ITEMS::ItemMode::ItemToInventory(".\\UNIT\\SUNITNPC.CPP", 0x55e, pGame, pNpc, nResaleGUID, D2Common::Units::GetXPosFromDynamicPathUnit(pResaleItem), D2Common::Units::GetYPosFromDynamicPathUnit(pResaleItem), 1, 1, 0)) {
                     ITEMS::Items::Drop::DeleteItemAndFreeUnit(pGame, pResaleItem);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
                     pResaleItem = nullptr;
 #endif
                   } else {
@@ -2363,7 +2363,7 @@ eD2ServerIncomingStatus __fastcall SellItem(::SGAMEDATA * pGame, D2UnitStrc * pP
                   }
                 } else {
                   ITEMS::Items::Drop::DeleteItemAndFreeUnit(pGame, pResaleItem);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
                   pResaleItem = nullptr;
 #endif
                 }
@@ -2383,7 +2383,7 @@ eD2ServerIncomingStatus __fastcall SellItem(::SGAMEDATA * pGame, D2UnitStrc * pP
 
           if (nMode == 0) {
             if (D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Scroll)) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
               if (D2BooksTxt* pBooksTxt = D2Common::DATATBLS::ItemTbls::BooksGetLine(D2Common::ITEMS::Items::GetMagicSuffix(pItem, 0))) {
                 ApplyScrollSkill(pPlayer, pBooksTxt->scrollskill, 1);
               }
@@ -2393,7 +2393,7 @@ eD2ServerIncomingStatus __fastcall SellItem(::SGAMEDATA * pGame, D2UnitStrc * pP
             } else if (D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Book)) {
               const int32_t nQuantity = D2Common::Stats::StatsEx::StatsGetCurrentStat(pItem, UNITSTAT_quantity, 0);
               if (nQuantity >= 0) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
                 if (D2BooksTxt* pBooksTxt = D2Common::DATATBLS::ItemTbls::BooksGetLine(D2Common::ITEMS::Items::GetMagicSuffix(pItem, 0))) {
                   ApplyScrollSkill(pPlayer, pBooksTxt->bookskill, nQuantity);
                 }
@@ -2411,7 +2411,7 @@ eD2ServerIncomingStatus __fastcall SellItem(::SGAMEDATA * pGame, D2UnitStrc * pP
             ITEMS::ItemMode::DeleteItemFromInventory(pGame, pPlayer, pItem, 0);
           } else if (nMode == 4) {
             if (!ITEMS::ItemMode::RemoveItemIfOnCursor(pGame, pPlayer, pItem)) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
               if (pResaleItem) {
                 ITEMS::Items::Drop::DeleteItemAndFreeUnit(pGame, pResaleItem);
               }
@@ -2632,7 +2632,7 @@ int __fastcall UseMenu(::SGAMEDATA * pGame, D2UnitStrc * pUnit, eD2QuestState pQ
         return 0;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       // The new item is made after the old one is gone, and a classic game makes none of the expansion's.
       const D2ItemsTxt* pImbueTxt = D2Common::DATATBLS::ItemTbls::ItemsGetLine(D2Common::Units::GetClassIdInline(pItem));
       if (!D2Common::ITEMS::Items::IsValidImbumeItem(pItem) || !pImbueTxt || (!pGame->bExpansion && (uint16_t)pImbueTxt->wVersion >= 100)) {
@@ -2798,7 +2798,7 @@ int __fastcall UseMenu(::SGAMEDATA * pGame, D2UnitStrc * pUnit, eD2QuestState pQ
         return 0;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       ITEMS::Items::Drop::DeleteItemAndFreeUnit(pGame, pSocketed);
 #endif
       sPacket.nUIType = 7;
@@ -2841,7 +2841,7 @@ int __fastcall UseMenu(::SGAMEDATA * pGame, D2UnitStrc * pUnit, eD2QuestState pQ
         sPacket.nUIType = 7;
         GAME::SCmd::SendItemAccept(pClient, &sPacket);
         ITEMS::ItemMode::DropItemFromPlayer(pGame, pUnit, nGuid);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         return 0;
 #endif
       }
@@ -2869,7 +2869,7 @@ int __fastcall UseMenu(::SGAMEDATA * pGame, D2UnitStrc * pUnit, eD2QuestState pQ
         return 0;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       ITEMS::Items::Drop::DeleteItemAndFreeUnit(pGame, pNamed);
 #endif
       sPacket.nUIType = 7;

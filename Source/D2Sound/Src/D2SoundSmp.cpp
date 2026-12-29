@@ -937,7 +937,7 @@ DWORD __stdcall SoundUpdateThreadProc(void * lpThreadParam) {
     return 0;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Ours, in neither 1.14d build. exit() runs the C runtime's exit handlers while this thread
 // still runs, and Fog's ExitAtExit (registered at Fog's start, so run after this one) frees the
 // memory pools gpSoundSampleList and the music sample live in (Memory::FreeMemoryPool): the
@@ -974,7 +974,7 @@ void __stdcall CreateSoundThread() {
 #else
     /* LPDWORD lpThreadId for CreateThread */ /* DWORD dwCreationFlags for CreateThread */ /* LPVOID lpParameter for CreateThread */ /* LPTHREAD_START_ROUTINE lpStartAddress for CreateThread */ /* SIZE_T dwStackSize for CreateThread */ /* LPSECURITY_ATTRIBUTES lpThreadAttributes for CreateThread */ ghSoundThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)SoundUpdateThreadProc, (LPVOID)0x0, 0, &dwThreadId);
 #endif
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     static bool bStopAtExitRegistered = false;
     gdwSoundThreadId = dwThreadId;
     if (!bStopAtExitRegistered) {

@@ -7,7 +7,7 @@
 // With no section name the call lists the sections, with no key the section's keys, each
 // terminated and the list closed by a second terminator, as Windows lists them. Every call reads
 // the file afresh, so an edit made while the game runs is seen.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -289,4 +289,4 @@ BOOL WritePrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpStr
     return TRUE;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

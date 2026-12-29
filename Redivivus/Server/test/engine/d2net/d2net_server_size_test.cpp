@@ -164,7 +164,7 @@ const OpSize kServerFixed[] = {
 
 // Server-to-client opcodes 1.14d does not use: their size entry is 0. Off Windows 0x2b is the bigger stash's (StashWire.h).
 const uint8_t kServerUnknown[] = {
-#if defined(_WIN32) || !D2_BACKEND_POSIX
+#if !D2_BACKEND_POSIX
     0x2b,
 #endif
     0x17, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,

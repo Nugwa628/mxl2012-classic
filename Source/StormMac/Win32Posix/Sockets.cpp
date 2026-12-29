@@ -9,7 +9,7 @@
 // A SOCKET is the file descriptor, widened to the pointer-sized SOCKET as Windows' socket
 // handles are; INVALID_SOCKET is ~0. The shared code keeps sockets only in SOCKET-typed
 // fields, so nothing narrows them.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/StormMac/Win32Posix/SocketsBsd.h"
@@ -319,4 +319,4 @@ char* inet_ntoa(in_addr in) {
     return tl_szNtoa;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

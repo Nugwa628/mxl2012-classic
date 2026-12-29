@@ -14,7 +14,7 @@
 
 #include "Source/D2Headers/D2Arch.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include <cxxabi.h>
 #include <dlfcn.h>
 #include <string.h>

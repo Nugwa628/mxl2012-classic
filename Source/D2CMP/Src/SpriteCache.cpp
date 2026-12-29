@@ -1599,7 +1599,7 @@ void __stdcall GfxInitCelDataCache(D2PoolManagerStrc * nFlags, uint32_t dwCacheB
 #endif
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Hands every built DCC frame record to the renderer's pixel-data free callback, as
 // UnlinkCacheEntry does for one entry. Leaving a game shuts the cache down without
 // releasing it (bReleaseMemory 0) and then frees the client pool the records live in. D2OpenGL
@@ -1641,7 +1641,7 @@ static void SPRITECACHE_ReleaseRendererRecords() {
 #endif
 
 void __stdcall Shutdown(int32_t bReleaseMemory) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!bReleaseMemory) {
       SPRITECACHE_ReleaseRendererRecords();
     }

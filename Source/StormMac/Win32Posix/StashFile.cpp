@@ -1,5 +1,5 @@
 // The shared stash on the disk (StashFile.h). Section 5 of the design has the tables this follows.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/StashFile.h"
 
@@ -1526,4 +1526,4 @@ bool SetOn(const std::string& sGame, bool bOn) {
 
 }  // namespace StashFile
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

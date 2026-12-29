@@ -6,7 +6,7 @@
 // Windows reuses handle values. The waits run on one condition variable: every state change
 // of every waitable object wakes all waiters, which recheck their own objects. Win32Mac polls
 // a multiple-object wait with yields; this blocks.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <errno.h>
 #include <chrono>
@@ -243,4 +243,4 @@ extern "C" DWORD WaitForMultipleObjects(DWORD nCount, const HANDLE* lpHandles, B
     return WaitOn(nCount, lpHandles, bWaitAll, dwMilliseconds);
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

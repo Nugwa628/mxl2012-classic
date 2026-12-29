@@ -1,7 +1,7 @@
 // Which items on the ground the loot filter shows: the kinds, the two presets and the texts, on plain numbers. No game header here.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdint.h>
 
@@ -231,4 +231,4 @@ constexpr bool IsLootShown(const LootItem& tItem, LootFilter eFilter, const Loot
 
 }  // namespace D2Client::Input
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

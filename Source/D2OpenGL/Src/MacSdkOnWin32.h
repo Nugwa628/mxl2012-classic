@@ -327,7 +327,7 @@ void glTextureRangeAPPLE(GLenum eTarget, GLsizei nLength, void *pPointer);
 void glFinishObjectAPPLE(GLenum eObject, GLint nName);
 void glActiveTexture(GLenum eTexture);
 GLubyte *glGetString(GLenum eName);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Before D2gfx makes the game window: the window is made for an OpenGL context.
 void POSIX_PrepareGameWindowForGL(void);
 // The fixed-function texturing state the renderer sets, passed on to GL and to the shader

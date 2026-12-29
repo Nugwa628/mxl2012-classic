@@ -13,7 +13,7 @@
 // reach <sys/types.h> on their own.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <sys/types.h>
 #include <sys/select.h>
@@ -57,4 +57,4 @@
 #pragma pop_macro("FD_ZERO")
 #pragma pop_macro("FD_SETSIZE")
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

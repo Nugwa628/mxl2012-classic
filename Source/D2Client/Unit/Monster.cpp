@@ -1357,7 +1357,7 @@ void __fastcall SpawnBloodParticles(D2UnitStrc * pUnit, int nDefaultCount, int n
     static int INT_ARRAY_006da5f0[8] = { 0x2, 0x1, 0x0, -0x1, -0x2, -0x1, 0x0, 0x1 }; D2_STATIC_GUARD(INT_ARRAY_006da5f0, "D2Client::UNIT::Monster::SpawnBloodParticles::INT_ARRAY_006da5f0");
     static int INT_ARRAY_006da610[8] = { 0x0, -0x1, -0x2, -0x1, 0x0, 0x1, 0x2, 0x1 }; D2_STATIC_GUARD(INT_ARRAY_006da610, "D2Client::UNIT::Monster::SpawnBloodParticles::INT_ARRAY_006da610");
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (!pUnit || UnitGetType(pUnit) == UNIT_OBJECT || UnitGetType(pUnit) == UNIT_ITEM || UnitGetType(pUnit) == UNIT_WARP) {
       return;  // their path has no speed
     }

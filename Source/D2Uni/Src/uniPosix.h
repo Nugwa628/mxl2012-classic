@@ -10,7 +10,7 @@
 // Ours, not an Apple or RAD header. See Source/D2Uni/README.md.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stddef.h>
 #include <stdint.h>
@@ -144,4 +144,4 @@ enum {
     SMACKTRACKS = 0x000FE000,
 };
 
-#endif // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif // D2_BACKEND_POSIX

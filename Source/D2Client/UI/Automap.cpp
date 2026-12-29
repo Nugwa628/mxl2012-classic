@@ -926,7 +926,7 @@ HANDLE __stdcall GetMapFileHandle() {
     return Fog::Source::SFile::CreateFileAThunk(szFileName, 0xc0000000, 0, (LPSECURITY_ATTRIBUTES)0x0, 4, 0x80, (HANDLE)0x0);
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // What a .maN file holds: 100 offsets, one list for each layer, then the entries. An entry is the offset of the next one,
 // the first 0x1c bytes of D2AutomapFileEntryStrc, and the four blocks of cells.
 static constexpr uint32_t kMapTableSize = 400;
@@ -1033,7 +1033,7 @@ static void sAppendLayerEntry(HANDLE hFile, const D2AutomapFileEntryStrc * pEntr
 #endif
 
 static void sSaveLayerToFile(D2AutomapFileEntryStrc * pEntry) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     HANDLE hFile = GetMapFileHandle();
     if (hFile == (HANDLE)-1) {
       return;
@@ -1260,7 +1260,7 @@ void __stdcall LoadLayerFromFile() {
       uint32_t nWord;
       while (nNextOffset) {
         D2AutomapFileEntryStrc sFileEntry = {0};
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         uint32_t nEntryEnd;
         if (!sReadWholeEntry(hFile, (uint32_t)nNextOffset, (uint32_t*)&nNextOffset, &nEntryEnd, &sFileEntry)) {
           break;
@@ -1286,7 +1286,7 @@ void __stdcall LoadLayerFromFile() {
           nWordCount = sFileEntry.dwFloorDataSize / 2;
           Fog::Source::SFile::ReadFileThunk(hFile, pCellData, sFileEntry.dwFloorDataSize, &dwBytesRead, (LPOVERLAPPED)0x0);
           if (dwBytesRead != sFileEntry.dwFloorDataSize) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
             D2_FREE_AT(pCellData, ".\\UI\\automap.cpp", 0x586);
             break;
 #else
@@ -1312,7 +1312,7 @@ void __stdcall LoadLayerFromFile() {
           nWordCount = sFileEntry.dwWallDataSize / 2;
           Fog::Source::SFile::ReadFileThunk(hFile, pCellData, sFileEntry.dwWallDataSize, &dwBytesRead, (LPOVERLAPPED)0x0);
           if (dwBytesRead != sFileEntry.dwWallDataSize) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
             D2_FREE_AT(pCellData, ".\\UI\\automap.cpp", 0x59b);
             break;
 #else
@@ -1339,7 +1339,7 @@ void __stdcall LoadLayerFromFile() {
             nWordCount = sFileEntry.dwObjectDataSize / 2;
             Fog::Source::SFile::ReadFileThunk(hFile, pCellData, sFileEntry.dwObjectDataSize, &dwBytesRead, (LPOVERLAPPED)0x0);
             if (dwBytesRead != sFileEntry.dwObjectDataSize) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
               D2_FREE_AT(pCellData, ".\\UI\\automap.cpp", 0x5b3);
               break;
 #else
@@ -1368,7 +1368,7 @@ void __stdcall LoadLayerFromFile() {
           nWordCount = sFileEntry.dwExtraDataSize / 2;
           Fog::Source::SFile::ReadFileThunk(hFile, pCellData, sFileEntry.dwExtraDataSize, &dwBytesRead, (LPOVERLAPPED)0x0);
           if (dwBytesRead != sFileEntry.dwExtraDataSize) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
             D2_FREE_AT(pCellData, ".\\UI\\automap.cpp", 0x5ce);
             break;
 #else

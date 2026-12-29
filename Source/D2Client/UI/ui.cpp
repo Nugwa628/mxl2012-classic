@@ -53,7 +53,7 @@
 #include "Source/D2Client/UI/UseItem.h"
 #include "Source/D2Client/UI/Waypoint.h"
 #include "Source/D2Client/UI/WideLayout.h"
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/StormMac/Win32Posix/StashFile.h"
 #endif
@@ -4307,7 +4307,7 @@ int GoldInputOnEnterCallback() {
     return 0;
 }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The gold dialog was opened for the shared gold, on the Shared tab. A change of the tab closes it.
 static bool s_bSharedGoldDialog;
 
@@ -4338,7 +4338,7 @@ int __stdcall GoldDialogScrollCallback() {
     } else {
       uMaxGoldAvailable = D2Common::Stats::StatsEx::StatsGetCurrentStat(UNIT::Player::GetPlayerUnitUI(), UNITSTAT_gold, nLayer);
     }
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (s_bSharedGoldDialog) {
       uMaxGoldAvailable = sSharedGoldRoom(gnGoldDialogTransactionType);
     }
@@ -4379,7 +4379,7 @@ int GoldDialogConfirmCallback() {
       return 1;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (s_bSharedGoldDialog) {
       const int32_t nRoom = sSharedGoldRoom(gnGoldDialogTransactionType);
       const uint32_t nGold = (uint32_t)(gnGoldDialogTransactionMode < nRoom ? gnGoldDialogTransactionMode : nRoom);
@@ -4450,7 +4450,7 @@ void __fastcall ShowGoldTransactionDialog(int32_t nTransactionType) {
       return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     s_bSharedGoldDialog = (nTransactionType == 3 || nTransactionType == 4) && StashTabs::IsShown() && StashTabs::CurrentTab() == StashWire::kTabShared;
     if (s_bSharedGoldDialog && StashTabs::ClosedReason() != StashWire::kTextNone && StashTabs::ClosedReason() != StashWire::kTextOtherTables) {
       return;
@@ -4493,7 +4493,7 @@ void __fastcall ShowGoldTransactionDialog(int32_t nTransactionType) {
         return;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (s_bSharedGoldDialog) {
       pnCurrentGold = sSharedGoldRoom(nTransactionType);
     }
@@ -5579,7 +5579,7 @@ DWORD __fastcall SetUIFlag(eD2UIvars eUI, eD2UIvarsSetType neD2UIvarsSetType, DW
       return 0;
     }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     if (eUI == UI_MPTRADE && nValue2 && neD2UIvarsSetType != UI_SET && Trade::g_nTradeWindowState == 7) {
       if (!GAME::Game::GetExitFlag3()) {
         Trade::CloseTrade();  // the server may be completing the trade: only its answer closes the window
@@ -6452,11 +6452,11 @@ void __fastcall DrawUI(D2GameViewStrc * pGameView) {
     if (GFX_bShowUIFlag.AltShowItems) {
       eBorderType = Path::DrawGetTypeOfBorder();
       if (eBorderType != 3) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         Input::BeginLabelDraw();
 #endif
         ShowItems::DrawAltItems();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         Input::EndLabelDraw();
 #endif
         eGameType = GAME::Game::GetD2GSGameType();
@@ -6479,7 +6479,7 @@ void __fastcall DrawUI(D2GameViewStrc * pGameView) {
     ui::DrawStoredTooltip();
     ui::DrawUnitUModsUnderCursor();
     ui::DrawArenaKillCount();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     StashTabs::DrawOnTop();
 #endif
     ui::DrawDeathMessage();

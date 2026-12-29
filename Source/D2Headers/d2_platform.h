@@ -68,7 +68,7 @@ extern "C" void* _AddressOfReturnAddress(void);
 // Core type aliases MUST come before system headers to prevent
 // std::byte (C++17) from shadowing our byte typedef
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX && defined(__linux__)
+#if D2_BACKEND_POSIX && defined(__linux__)
 // glibc's <sys/types.h> and <sys/select.h>, which <cstdlib> reaches under _GNU_SOURCE (macOS's
 // C library does not), define u_long (64 bits) and fd_set (a bit set), two names the Win32
 // surface defines as Winsock has them (Win32Posix.h, Win32PosixSockets.h). They are read here
@@ -1223,7 +1223,7 @@ typedef uint8_t D2Row_uint8_t_32768[32768];
 // Shared enum constants (SOUND_NONE, UNIT_PLAYER, SKILL_Attack, etc.)
 #include "Source/D2Headers/d2_enums.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // The Microsoft CRT's path calls over Win32Posix's path mapping; after every system header,
 // since it redirects names the host C library declares.
 #  include "Source/StormMac/Win32Posix/Win32PosixCrt.h"

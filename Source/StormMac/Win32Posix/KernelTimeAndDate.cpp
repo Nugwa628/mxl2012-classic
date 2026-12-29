@@ -6,7 +6,7 @@
 // Windows 10, so its LowPart wraps in minutes as the game expects of it, not in seconds. A
 // FILETIME is 100 ns units from 1601-01-01 UTC; the calendar arithmetic is the proleptic
 // Gregorian one Windows uses, so it does not depend on the range of time_t.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <string.h>
@@ -336,4 +336,4 @@ int GetDateFormatA(LCID Locale, DWORD dwFlags, const SYSTEMTIME* lpDate, LPCSTR 
     return nNeeded;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

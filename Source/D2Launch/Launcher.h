@@ -68,7 +68,7 @@ void __fastcall DeleteCharacterFiles(struct D2CharSelStrc * pCharSel, char * szS
 // Loads character appearance data from a .d2s save file for display in character selection. Reads up to 8KB from the save file, validates the magic number (0xaa55aa55), extracts equipment and visual data based on save file version (pre-0x5c vs 0x5c-0x60), and writes encoded appearance info to output buffer including class, level, and equipped items. Returns 1 on success, 0 on failure.
 uint32_t __fastcall LoadCharacterAppearanceFromD2s(char * szCharacterName, uint8_t * pOutputBuffer);
 BOOL __fastcall UpdateSaveFileToExpansion(char * szCharname);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 // Redivivus: finishes a restore or a save that was cut off (StashFile.h), before anybody looks which characters there are.
 void FinishSaves();
 // After the list is drawn: tells once which unfinished saves were put aside.

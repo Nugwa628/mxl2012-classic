@@ -14,7 +14,7 @@
 // The movies are the player's (d2video.mpq), never in the tree: with none, or without FFmpeg's
 // libraries, the test prints SKIP and exits 0. SDL_AUDIO_DRIVER defaults to dummy; set it to
 // coreaudio to run the real device. Exit 0 when every check passes.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Redivivus/x64/d2_media.h"  // D2FFmpeg_Get, and the file constants Win32Posix leaves out
 #include "Redivivus/x64/d2_x64deps.h"

@@ -7,7 +7,7 @@
 // thread may post; a SendMessageA from another thread waits for the owner to deliver it.
 #include "Source/StormMac/Win32Posix/UserInternal.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdio.h>
 #include <string.h>
@@ -846,4 +846,4 @@ BOOL KillTimer(HWND hWnd, UINT_PTR uIDEvent) {
     return FALSE;
 }
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

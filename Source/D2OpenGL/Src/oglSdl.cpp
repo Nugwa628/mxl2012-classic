@@ -41,7 +41,7 @@
 // is used on virgl, or as D2_OPENGL_SHADER asks (1 always, 0 never).
 //
 // Win32Posix build only.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -856,4 +856,4 @@ void glAlphaFunc(GLenum eFunc, GLclampf fRef) {
 
 }  // namespace D2OpenGL
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

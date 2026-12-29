@@ -1220,7 +1220,7 @@ BOOL __stdcall SelectCharHandler(D2ControlMsg * pControlMsg) {
         return 1;
       }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       if (MainMenus::OogCurrentCharSelectionMode != CHAR_SELECTION_BNET && !Launcher::MayChangeCharacter((pSelectedChar->nCharacterFlags & PLAYERSTATUS_Hardcore) != 0)) {
         return 1;
       }
@@ -1988,7 +1988,7 @@ void __fastcall LoadCharList(char * szText) {
           AddCreateNewEntry();
         }
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         Launcher::FinishSaves();
 #endif
         EnumLocalSaves();
@@ -1997,7 +1997,7 @@ void __fastcall LoadCharList(char * szText) {
 
     UpdateSelectedCharDisplay();
     DrawLocalCharsInSelectionScreen0();
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
     Launcher::ShowSavesPutAside();
 #endif
 }
@@ -2266,7 +2266,7 @@ BOOL __stdcall HandleUpdateToExpansion(D2ControlMsg * pControlMsg) {
 
           pwszCommandString = pSelectedCharacter->szCommandStringTable;
           if (!pwszCommandString || !*(short int*)pwszCommandString) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
             if (!MayChangeCharacter((pSelectedCharacter->nCharacterFlags & PLAYERSTATUS_Hardcore) != 0)) {
               return 1;
             }
@@ -2332,7 +2332,7 @@ BOOL __stdcall StartGameWithSelectedCharacter(D2ControlMsg * pControlMsg) {
 
     if (pCharSel) {
       char* pbCommandAnsi = pCharSel->szCommandStringTable;
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
       if ((!pbCommandAnsi || !*(short int*)pbCommandAnsi) && !MayChangeCharacter((pCharSel->nCharacterFlags & PLAYERSTATUS_Hardcore) != 0)) {
         return 1;
       }

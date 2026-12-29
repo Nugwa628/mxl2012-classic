@@ -1,5 +1,5 @@
 // Win32Posix: the pad and touch settings and bindings, kept in Win32Posix.ini. No SDL: the server build compiles it too.
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <ctype.h>
 #include <math.h>
@@ -908,4 +908,4 @@ const char* ButtonName(PadButton eButton) {
 
 }  // namespace Win32Posix::Pad
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

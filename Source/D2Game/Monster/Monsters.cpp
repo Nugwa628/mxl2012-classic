@@ -2719,7 +2719,7 @@ void __fastcall StealPotionFromBelt(::SGAMEDATA * pGame, D2UnitStrc * pUnit, uin
         }
 
         D2UnitStrc* pClonedItem = ITEMS::Items::Drop::DuplicateFromSerializedData(pGame, pBeltItem, pTargetPlayer, 1);
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
         if (!pClonedItem) {
           return;
         }
@@ -2729,7 +2729,7 @@ void __fastcall StealPotionFromBelt(::SGAMEDATA * pGame, D2UnitStrc * pUnit, uin
         POINT ptDropPos;
         D2RoomStrc* pDropRoom = ITEMS::Items::Drop::FindBestSpotToSpawnItem(D2Common::Units::UnitGetRoom(pTargetPlayer), &ptOwnerPos, &ptDropPos, 1, 1);
         if (!pDropRoom) {
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
           ITEMS::Items::Drop::DeleteItemAndFreeUnit(pGame, pClonedItem);
           return;
 #else

@@ -12,7 +12,7 @@
 
 #include "Source/D2Headers/d2_platform.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <string.h>
 #include <strings.h>
@@ -59,4 +59,4 @@ inline void Get(int * pnWidth, int * pnHeight) {
 
 } // namespace D2gfx::InGameSize
 
-#endif // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif // D2_BACKEND_POSIX

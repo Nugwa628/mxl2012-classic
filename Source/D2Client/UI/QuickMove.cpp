@@ -1,7 +1,7 @@
 // The quick move for the cube and the original stash (QuickMove.h).
 #include "Source/D2Client/UI/QuickMove.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.h"
@@ -252,4 +252,4 @@ void NewGame() { s_tPings.Reset(); }
 
 }  // namespace D2Client::UI::QuickMove
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

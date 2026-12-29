@@ -14,7 +14,7 @@
 // A unit reads the host headers it needs first, then this (see Win32PosixHost.h).
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/Win32PosixHost.h"
 
@@ -158,4 +158,4 @@ bool CompletionPort_Lookup(HANDLE hFile, HANDLE* phPort, ULONG_PTR* pnKey);
 
 }  // namespace Win32Posix
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

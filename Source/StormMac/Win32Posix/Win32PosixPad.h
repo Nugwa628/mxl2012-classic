@@ -1,7 +1,7 @@
 // Win32Posix: controller and touch input - the declarations the pad, touch, overlay and game units share. No SDL and no game types.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <stdint.h>
 
@@ -757,4 +757,4 @@ void HoldBack();  // a game has ended: Back does nothing until the front end spe
 
 }  // namespace Win32Posix::Pad
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

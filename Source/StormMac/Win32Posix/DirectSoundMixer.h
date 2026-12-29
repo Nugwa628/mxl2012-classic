@@ -3,7 +3,7 @@
 // with the audio device paused, so the mixed samples can be checked.
 #pragma once
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 struct IDirectSound;
 
@@ -23,4 +23,4 @@ void Spatialise(const float aRelative[3], float fMinDistance, float fMaxDistance
 
 }  // namespace Win32PosixDirectSound
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX

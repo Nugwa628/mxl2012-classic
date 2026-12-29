@@ -2,7 +2,7 @@
 // or with the player.
 #include "Source/D2Game/Player/SharedStash.h"
 
-#if !defined(_WIN32) && D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX
 
 #include <errno.h>
 #include <stdio.h>
@@ -1029,4 +1029,4 @@ StashFile::Written Save(SGAMEDATA* pGame, D2UnitStrc* pPlayer) {
 
 }  // namespace D2Game::PLAYER::SharedStash
 
-#endif  // !defined(_WIN32) && D2_BACKEND_POSIX
+#endif  // D2_BACKEND_POSIX
