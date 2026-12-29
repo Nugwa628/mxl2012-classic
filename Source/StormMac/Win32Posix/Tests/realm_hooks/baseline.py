@@ -60,12 +60,19 @@ def parse_ctest_output(text: str) -> dict[str, dict]:
 
 
 def run_ctest_suite(build_dir: pathlib.Path, xdg_home: pathlib.Path, label: str = "unit", jobs: int = 6) -> dict:
-    xdg_home.mkdir(parents=True, exist_ok=True)
+    xdg_home = xdg_home.resolve()
+    data_dir = xdg_home / "data"
+    config_dir = xdg_home / "config"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    config_dir.mkdir(parents=True, exist_ok=True)
     listed = list_ctest_names(build_dir, label=label)
     missing_req = verify_required_ctests_present(listed)
     env = dict(os.environ)
-    env["XDG_DATA_HOME"] = str(xdg_home)
-    env["XDG_CONFIG_HOME"] = str(xdg_home / "config")
+    env["HOME"] = str(xdg_home)
+    env["XDG_DATA_HOME"] = str(data_dir)
+    env["XDG_CONFIG_HOME"] = str(config_dir)
+    env["D2_REGISTRY"] = str(xdg_home / "Registry.ini")
+    env["D2_MOD"] = ""
     t0 = time.monotonic()
     proc = subprocess.run(
         ["ctest", "--test-dir", str(build_dir), "-L", label, f"-j{jobs}", "--timeout", "600", "--output-on-failure"],
@@ -91,12 +98,25 @@ def run_ctest_suite(build_dir: pathlib.Path, xdg_home: pathlib.Path, label: str 
     }
 
 
-def run_wifi_python_suite(wifi_dir: pathlib.Path) -> dict:
+def run_wifi_python_suite(wifi_dir: pathlib.Path, scratch_dir: pathlib.Path | None = None) -> dict:
     t0 = time.monotonic()
+    env = dict(os.environ)
+    if scratch_dir is not None:
+        scratch_dir = scratch_dir.resolve()
+        data_dir = scratch_dir / "data"
+        config_dir = scratch_dir / "config"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        config_dir.mkdir(parents=True, exist_ok=True)
+        env["HOME"] = str(scratch_dir)
+        env["XDG_DATA_HOME"] = str(data_dir)
+        env["XDG_CONFIG_HOME"] = str(config_dir)
+        env["D2_REGISTRY"] = str(scratch_dir / "Registry.ini")
+        env["D2_MOD"] = ""
     proc = subprocess.run(
         [sys.executable, "-m", "unittest", "discover", "-s", str(wifi_dir), "-p", "test_*.py", "-v"],
         capture_output=True,
         text=True,
+        env=env,
     )
     elapsed = round(time.monotonic() - t0, 2)
     combined = proc.stdout + "\n" + proc.stderr

@@ -16,6 +16,7 @@ import baseline
 import phases
 import runner
 import strace_check
+import walks
 
 
 class StraceCheckTests(unittest.TestCase):
@@ -176,12 +177,43 @@ class SanitizerFilterTests(unittest.TestCase):
 
     def test_allows_only_documented_upstream_function_casts(self) -> None:
         log = "\n".join([
-            "Source/StormMac/Win32Posix/Runtime.cpp:19:9: runtime error: call to function foo through pointer to incorrect function type 'void (*)(void *)'",
+            "Source/StormMac/Win32Posix/Runtime.cpp:19:9: runtime error: call to function Fog::Src::LogManager::InitCriticalSection(void*) through pointer to incorrect function type 'void (*)(void *)'",
             "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/StormMac/Win32Posix/Runtime.cpp:19:9",
+            "Source/D2Launch/Src/MainMenus.cpp:6252:65: runtime error: call to function Bnclient::BnSend::BnetLoadAndReturn() through pointer to incorrect function type 'void *(*)()'",
+            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Launch/Src/MainMenus.cpp:6252:65",
         ])
         hits, upstream = runner.filter_sanitizer_hits(log)
         self.assertEqual(hits, [])
-        self.assertEqual(len(upstream), 2)
+        self.assertEqual(len(upstream), 4)
+
+    def test_catches_new_incorrect_function_type_cast(self) -> None:
+        log = "\n".join([
+            "Source/D2Net/Src/RealmGame.cpp:50:5: runtime error: call to function FooBar() through pointer to incorrect function type 'void (*)(void *)'",
+            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Net/Src/RealmGame.cpp:50:5",
+        ])
+        hits, upstream = runner.filter_sanitizer_hits(log)
+        self.assertEqual(len(hits), 2)
+        self.assertEqual(upstream, [])
+
+    def test_catches_realm_tables_failure_unfiltered(self) -> None:
+        log = "Realm: tables: kind 3: missing rows\n"
+        hits, upstream = runner.filter_sanitizer_hits(log)
+        self.assertEqual(hits, ["Realm: tables: kind 3: missing rows"])
+        self.assertEqual(upstream, [])
+
+
+class WalkCatalogTests(unittest.TestCase):
+    def test_all_32_walk_cases_present(self) -> None:
+        expected = {
+            "exit_offline", "chooser_back", "round_trip", "bnet_ends_in_game", "bnet_lost_in_game",
+            "world_ends", "bnet_ends_at_chars", "realm_ends_at_chars", "bnet_ends_in_lobby",
+            "bnet_closed_in_lobby", "bnet_lost_in_lobby", "bnet_ends_before_list", "realm_ends_in_lobby",
+            "create_refused", "join_refused", "create_unanswered", "join_unanswered", "realm_ends_loading",
+            "realm_refused", "realm_hangs", "hero_refused", "panel_after_chars", "owner_hint",
+            "owner_hint_640", "warlock", "phone_twice", "unknown_device", "old_reason", "warlock_select",
+            "realm_silent_loading_exit", "game_ends_join_wait", "two_ends_then_game",
+        }
+        self.assertEqual(set(walks.CASES.keys()), expected)
 
 
 if __name__ == "__main__":

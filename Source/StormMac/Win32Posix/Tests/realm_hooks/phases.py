@@ -75,7 +75,7 @@ class BrokenFrameCase:
     description: str
     frame_hex: str
     expected_reason: str = "PROTOCOL"
-    waits_for: tuple[str, ...] = ("hooks", "hooksb", "lobby")
+    waits_for: tuple[str, ...] = ()
 
 
 def _bnet_open_cases() -> list[CutCase]:
@@ -242,22 +242,20 @@ def _realm_open_cases() -> list[CutCase]:
 
 
 def _lobby_and_game_cut_cases() -> list[CutCase]:
-    wait_bnet = ("hooksb", "lobby")
-    wait_all = ("hooks", "hooksb", "lobby")
     cases: list[CutCase] = [
-        CutCase("char_list_drop_realm", "char_list", "realm", "drop", "delay=20 drop_realm=600:LOST", "LOST", XP_REASONS["LOST"][1], True, False, wait_bnet),
-        CutCase("char_list_drop_bnet", "char_list", "bnet", "drop", "delay=20 drop_bnet=600:REVOKED", "REVOKED", XP_REASONS["REVOKED"][1], False, False, wait_bnet),
-        CutCase("char_list_mcp07_warlock", "char_list", "realm", "reason", "delay=20 mcp07=0x7a", "NOT_ALLOWED", XP_REASONS["NOT_ALLOWED"][1], False, False, wait_bnet),
-        CutCase("create_bad_name", "create_game", "realm", "reason", "delay=20 mcp03=0x1e", "NOT_ALLOWED", XP_REASONS["NOT_ALLOWED"][1], True, False, wait_bnet),
-        CutCase("create_exists", "create_game", "realm", "reason", "delay=20 mcp03=0x1f", "NOT_ALLOWED", XP_REASONS["NOT_ALLOWED"][1], True, False, wait_bnet),
-        CutCase("create_drop_realm", "create_game", "realm", "drop", "delay=20 drop_realm=800:CLOSED", "CLOSED", XP_REASONS["CLOSED"][1], True, False, wait_bnet),
-        CutCase("create_drop_bnet", "create_game", "bnet", "drop", "delay=20 drop_bnet=800:LOST", "LOST", XP_REASONS["LOST"][1], True, False, wait_bnet),
-        CutCase("join_no_such_game", "join_game", "realm", "reason", "delay=20 mcp04=0x2a", "GAME_OVER", XP_REASONS["GAME_OVER"][1], True, False, wait_bnet),
-        CutCase("join_wrong_password", "join_game", "realm", "reason", "delay=20 mcp04=0x29", "NOT_ALLOWED", XP_REASONS["NOT_ALLOWED"][1], True, False, wait_bnet),
-        CutCase("join_game_full", "join_game", "realm", "reason", "delay=20 mcp04=0x2b", "GAME_FULL", XP_REASONS["GAME_FULL"][1], True, False, wait_bnet),
-        CutCase("join_drop_realm", "join_game", "realm", "drop", "delay=20 drop_realm=800:LOST", "LOST", XP_REASONS["LOST"][1], True, False, wait_bnet),
-        CutCase("join_drop_bnet", "join_game", "bnet", "drop", "delay=20 drop_bnet=800:LOST", "LOST", XP_REASONS["LOST"][1], True, False, wait_bnet),
-        CutCase("game_open_hang", "game_open", "game", "hang", "delay=20 hang=game limit=1500", "NO_ANSWER", XP_REASONS["NO_ANSWER"][1], True, False, wait_all),
+        CutCase("char_list_drop_realm", "char_list", "realm", "drop", "delay=20 drop_realm=600:LOST", "LOST", XP_REASONS["LOST"][1], True, True),
+        CutCase("char_list_drop_bnet", "char_list", "bnet", "drop", "delay=20 drop_bnet=600:REVOKED", "REVOKED", XP_REASONS["REVOKED"][1], False, True),
+        CutCase("char_list_mcp07_warlock", "char_list", "realm", "reason", "delay=20 mcp07=0x7a", "NOT_ALLOWED", XP_REASONS["NOT_ALLOWED"][1], False, True),
+        CutCase("create_bad_name", "create_game", "realm", "reason", "delay=20 mcp03=0x1e", "NOT_ALLOWED", XP_REASONS["NOT_ALLOWED"][1], True, True),
+        CutCase("create_exists", "create_game", "realm", "reason", "delay=20 mcp03=0x1f", "NOT_ALLOWED", XP_REASONS["NOT_ALLOWED"][1], True, True),
+        CutCase("create_drop_realm", "create_game", "realm", "drop", "delay=20 drop_realm=800:CLOSED", "CLOSED", XP_REASONS["CLOSED"][1], True, True),
+        CutCase("create_drop_bnet", "create_game", "bnet", "drop", "delay=20 drop_bnet=800:LOST", "LOST", XP_REASONS["LOST"][1], True, True),
+        CutCase("join_no_such_game", "join_game", "realm", "reason", "delay=20 mcp04=0x2a", "GAME_OVER", XP_REASONS["GAME_OVER"][1], True, True),
+        CutCase("join_wrong_password", "join_game", "realm", "reason", "delay=20 mcp04=0x29", "NOT_ALLOWED", XP_REASONS["NOT_ALLOWED"][1], True, True),
+        CutCase("join_game_full", "join_game", "realm", "reason", "delay=20 mcp04=0x2b", "GAME_FULL", XP_REASONS["GAME_FULL"][1], True, True),
+        CutCase("join_drop_realm", "join_game", "realm", "drop", "delay=20 drop_realm=800:LOST", "LOST", XP_REASONS["LOST"][1], True, True),
+        CutCase("join_drop_bnet", "join_game", "bnet", "drop", "delay=20 drop_bnet=800:LOST", "LOST", XP_REASONS["LOST"][1], True, True),
+        CutCase("game_open_hang", "game_open", "game", "hang", "delay=20 hang=game limit=1500", "NO_ANSWER", XP_REASONS["NO_ANSWER"][1], True, True),
     ]
     game_open_reasons = [
         "NO_ENDPOINT", "TICKET", "WARLOCK", "AREA", "MODS", "SEAT_PROOF",
@@ -275,25 +273,24 @@ def _lobby_and_game_cut_cases() -> list[CutCase]:
                 expected_reason=reason,
                 expected_title=XP_REASONS[reason][1],
                 allow_retry=reason not in ("CERTIFICATE", "WARLOCK", "AREA", "PAGE", "MODS", "REVOKED", "NEEDS_EXPANSION"),
-                runnable_today=False,
-                waits_for=wait_all,
+                runnable_today=True,
             )
         )
     cases.extend([
-        CutCase("game_wait_af00_drop_lost", "game_wait_af00", "game", "drop", "delay=20 drop_game=0:LOST", "LOST", XP_REASONS["LOST"][1], True, False, wait_all),
-        CutCase("game_wait_af00_drop_closed", "game_wait_af00", "game", "drop", "delay=20 drop_game=0:CLOSED", "CLOSED", XP_REASONS["CLOSED"][1], True, False, wait_all),
-        CutCase("game_loading_drop_lost", "game_loading", "game", "drop", "delay=20 drop_game=80:LOST", "LOST", XP_REASONS["LOST"][1], True, False, wait_all),
-        CutCase("game_loading_drop_revoked", "game_loading", "game", "drop", "delay=20 drop_game=80:REVOKED", "REVOKED", XP_REASONS["REVOKED"][1], False, False, wait_all),
-        CutCase("game_playing_drop_lost", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:LOST", "LOST", XP_REASONS["LOST"][1], True, False, wait_all),
-        CutCase("game_playing_drop_closed", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:CLOSED", "CLOSED", XP_REASONS["CLOSED"][1], True, False, wait_all),
-        CutCase("game_playing_drop_revoked", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:REVOKED", "REVOKED", XP_REASONS["REVOKED"][1], False, False, wait_all),
-        CutCase("game_playing_drop_game_over", "game_playing", "game", "drop", "delay=20 seconds=2", "GAME_OVER", XP_REASONS["GAME_OVER"][1], True, False, wait_all),
-        CutCase("game_playing_drop_too_slow", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:TOO_SLOW", "TOO_SLOW", XP_REASONS["TOO_SLOW"][1], True, False, wait_all),
-        CutCase("game_playing_drop_not_translatable", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:NOT_TRANSLATABLE", "NOT_TRANSLATABLE", XP_REASONS["NOT_TRANSLATABLE"][1], True, False, wait_all),
-        CutCase("game_playing_stall_full", "game_playing", "game", "drop", "delay=20 seconds=60 stall=1", "LOST", XP_REASONS["LOST"][1], True, False, wait_all, notes="XP_E_FULL ends game"),
-        CutCase("game_playing_bnet_drop_survives", "game_playing", "bnet", "drop", "delay=20 seconds=60 drop_bnet=2500:LOST", "NONE", "", True, False, wait_all, notes="BNET end must not end GAME"),
-        CutCase("game_background_lost", "game_background", "game", "drop", "delay=20 seconds=60", "LOST", XP_REASONS["LOST"][1], True, False, wait_all, notes="xp_notify(bg) + drop_game + xp_notify(fg)"),
-        CutCase("game_leaving_drop_no_hang", "game_leaving", "game", "drop", "delay=20 seconds=60", "CLOSED", XP_REASONS["CLOSED"][1], True, False, wait_all, notes="drop during 0x69 leave must not hang 10s"),
+        CutCase("game_wait_af00_drop_lost", "game_wait_af00", "game", "drop", "delay=20 drop_game=0:LOST", "LOST", XP_REASONS["LOST"][1], True, True),
+        CutCase("game_wait_af00_drop_closed", "game_wait_af00", "game", "drop", "delay=20 drop_game=0:CLOSED", "CLOSED", XP_REASONS["CLOSED"][1], True, True),
+        CutCase("game_loading_drop_lost", "game_loading", "game", "drop", "delay=20 drop_game=80:LOST", "LOST", XP_REASONS["LOST"][1], True, True),
+        CutCase("game_loading_drop_revoked", "game_loading", "game", "drop", "delay=20 drop_game=80:REVOKED", "REVOKED", XP_REASONS["REVOKED"][1], False, True),
+        CutCase("game_playing_drop_lost", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:LOST", "LOST", XP_REASONS["LOST"][1], True, True),
+        CutCase("game_playing_drop_closed", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:CLOSED", "CLOSED", XP_REASONS["CLOSED"][1], True, True),
+        CutCase("game_playing_drop_revoked", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:REVOKED", "REVOKED", XP_REASONS["REVOKED"][1], False, True),
+        CutCase("game_playing_drop_game_over", "game_playing", "game", "drop", "delay=20 seconds=2", "GAME_OVER", XP_REASONS["GAME_OVER"][1], True, True),
+        CutCase("game_playing_drop_too_slow", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:TOO_SLOW", "TOO_SLOW", XP_REASONS["TOO_SLOW"][1], True, True),
+        CutCase("game_playing_drop_not_translatable", "game_playing", "game", "drop", "delay=20 seconds=60 drop_game=2500:NOT_TRANSLATABLE", "NOT_TRANSLATABLE", XP_REASONS["NOT_TRANSLATABLE"][1], True, True),
+        CutCase("game_playing_stall_full", "game_playing", "game", "drop", "delay=20 seconds=60 stall=1", "LOST", XP_REASONS["LOST"][1], True, True, notes="XP_E_FULL ends game"),
+        CutCase("game_playing_bnet_drop_survives", "game_playing", "bnet", "drop", "delay=20 seconds=60 drop_bnet=2500:LOST", "NONE", "", True, True, notes="BNET end must not end GAME"),
+        CutCase("game_background_lost", "game_background", "game", "drop", "delay=20 seconds=60", "LOST", XP_REASONS["LOST"][1], True, True, notes="xp_notify(bg) + drop_game + xp_notify(fg)"),
+        CutCase("game_leaving_drop_no_hang", "game_leaving", "game", "drop", "delay=20 seconds=60", "CLOSED", XP_REASONS["CLOSED"][1], True, True, notes="drop during 0x69 leave must not hang 10s"),
     ])
     return cases
 

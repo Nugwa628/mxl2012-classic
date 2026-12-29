@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Headless runner for 1.14d realm hooks verification: baseline, strace, cuts, broken frames, and play loop."""
+"""Headless runner for 1.14d realm hooks verification: walks, play-loop, cuts, broken frames, strace, and baseline."""
 
 from __future__ import annotations
 
 import argparse
+import atexit
 import concurrent.futures
 import json
 import os
@@ -16,6 +17,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -32,28 +34,83 @@ import strace_check
 MEM_LIMIT_MB = 4000
 MEM_LIMIT_BYTES = MEM_LIMIT_MB * 1000 * 1000
 
-# Desktop 800x600 title and RealmScreens coordinates.
+# Desktop 800x600 coordinates matching PATH.md and walks.py.
 TITLE_SPLASH_XY = (465, 307)
 TITLE_SINGLE_PLAYER_XY = (400, 307)
-TITLE_ONLINE_REALM_XY = (400, 355)
-REALM_CHOOSER_LINK_XY = (400, 213)
-REALM_CHOOSER_SAVED_LINK_XY = (400, 202)
-REALM_CHOOSER_SAVED_SIGNOUT_XY = (709, 116)
+TITLE_MULTIPLAYER_XY = (400, 355)
+TITLE_ONLINE_REALM_XY = (400, 396)
+REALM_CHOOSER_LINK_XY = (400, 185)
+REALM_CHOOSER_SAVED_XY = (330, 112)
+REALM_CHOOSER_OWNER_XY = (400, 350)
+REALM_CHOOSER_PHONE_OWNER_XY = (400, 398)
 REALM_BACK_XY = (84, 557)
 REALM_NEXT_XY = (644, 557)
-REALM_CHAR_ROW0_XY = (400, 116)
-REALM_CHAR_ROW3_XY = (400, 362)
+CHAR_STUBBY_XY = (170, 150)
+CHAR_HEXER_XY = (350, 220)
+CHAR_OK_XY = (690, 555)
+CHAR_EXIT_XY = (98, 555)
+CHAR_NEW_XY = (117, 490)
+BOX_OK_XY = (400, 322)
+LOBBY_CREATE_XY = (592, 460)
+LOBBY_JOIN_XY = (711, 460)
+LOBBY_QUIT_XY = (733, 480)
+LOBBY_GAMENAME_XY = (520, 151)
+LOBBY_GO_XY = (680, 419)
+LOBBY_FIRSTGAME_XY = (480, 230)
 ESC_SAVE_EXIT_XY = (400, 260)
 
 SANITIZER_ERROR_RE = re.compile(
     r"AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:|\[CRASH\]|Assertion .* failed",
     re.I,
 )
-# Allow pre-existing upstream 1.14d Clang-19 sanitizer lines (D2WinFont 4B read, D2GFX pal ptr, function casts).
+REALM_TABLES_ERROR_RE = re.compile(r"Realm: tables: kind \d+:")
+
+# Narrowed to exact pre-existing upstream 1.14d Clang-19 sanitizer lines from worker 3's report and walk.py KNOWN.
 UPSTREAM_SANITIZER_ALLOW_RE = re.compile(
-    r"(D2Win/Src/D2WinFont\.cpp:(398|404|461|467):|D2gfx/Src/D2GFX\.cpp:1372:|through pointer to incorrect function type)",
+    r"(?:"
+    r"D2Win/Src/D2WinFont\.cpp:(?:398|404|461|467):"
+    r"|D2WinFont::sDrawWideString"
+    r"|AllocTxtEverythingItems"
+    r"|CODEC_ReadBitsExpanded"
+    r"|D2gfx/Src/D2GFX\.cpp:1372:"
+    r"|D2Launch/Src/MainMenus\.cpp:(?:6250|6252|7942|7964):\d+: runtime error: call to function Bnclient::BnSend::BnetLoadAndReturn\(\) through pointer to incorrect function type"
+    r"|D2Launch/Src/RealmScreens\.cpp:(?:439|476):\d+: runtime error: call to function D2Win::Src::D2WinImage::Draw\(D2WinImage\*\) through pointer to incorrect function type"
+    r"|D2Win/Src/D2WinFont\.cpp:(?:228|404|467):\d+: runtime error: call to function D2Win::Src::D2WinFont::FontGetCharWidthCallback\(unsigned short\) through pointer to incorrect function type"
+    r"|D2Win/Src/D2WinMain\.cpp:(?:649|688|1504):\d+: runtime error: call to function D2Win::(?:Src::D2WinTimer::DrawEx|Src::D2WinImage::Draw|HitTest)\([^)]*\) through pointer to incorrect function type"
+    r"|Storm/3rdparty/PKWARE/explode\.cpp:(?:492|546|575|698):\d+: runtime error: call to function Storm::Source::SComp::PkwareBuffer(?:Read|Write)\([^)]*\) through pointer to incorrect function type"
+    r"|Storm/Source/SEVT\.cpp:1003:\d+: runtime error: call to function D2Win::Src::D2WinMain::MouseCaptureMousePosition\(D2UIMouseMsgStrc\*\) through pointer to incorrect function type"
+    r"|StormMac/Win32Posix/Runtime\.cpp:19:\d+: runtime error: call to function Fog::Src::LogManager::InitCriticalSection\(void\*\) through pointer to incorrect function type"
+    r")",
     re.I,
 )
+
+_ACTIVE_LOCK = threading.Lock()
+_ACTIVE_SESSIONS: set[RealmSession] = set()
+
+
+def _cleanup_active_sessions() -> None:
+    with _ACTIVE_LOCK:
+        sessions = list(_ACTIVE_SESSIONS)
+    for sess in sessions:
+        try:
+            sess.stop(clean_exit=False)
+        except Exception:
+            pass
+
+
+def _install_signal_cleanup() -> None:
+    def _on_signal(signum, _frame):
+        _cleanup_active_sessions()
+        raise SystemExit(128 + signum)
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, _on_signal)
+        except ValueError:
+            pass
+
+
+atexit.register(_cleanup_active_sessions)
 
 
 def is_asan_binary(program: pathlib.Path) -> bool:
@@ -65,6 +122,11 @@ def is_asan_binary(program: pathlib.Path) -> bool:
     except OSError:
         return False
     return False
+
+
+def max_parallel_games(binary: pathlib.Path, requested: int = 2) -> int:
+    limit = 1 if is_asan_binary(binary) else 2
+    return max(1, min(requested, limit))
 
 
 def _bmp_complete(path: pathlib.Path) -> bool:
@@ -145,19 +207,26 @@ def _limit_preexec(asan: bool):
 
 
 def filter_sanitizer_hits(log_text: str) -> tuple[list[str], list[str]]:
-    """Splits sanitizer/crash lines into fatal hits vs documented upstream 1.14d Clang-19 notices."""
+    """Splits sanitizer/crash/table-failure lines into fatal hits vs narrowed upstream 1.14d Clang-19 notices."""
     hits: list[str] = []
     upstream: list[str] = []
     lines = log_text.splitlines()
     for i, line in enumerate(lines):
+        if REALM_TABLES_ERROR_RE.search(line):
+            hits.append(line.strip())
+            continue
         if not SANITIZER_ERROR_RE.search(line):
             continue
         if UPSTREAM_SANITIZER_ALLOW_RE.search(line):
             upstream.append(line.strip())
             continue
         if "SUMMARY: UndefinedBehaviorSanitizer:" in line:
-            prev_window = "\n".join(lines[max(0, i - 40) : i])
-            if UPSTREAM_SANITIZER_ALLOW_RE.search(prev_window):
+            last_err = None
+            for prev in reversed(lines[max(0, i - 40) : i]):
+                if "runtime error:" in prev:
+                    last_err = prev
+                    break
+            if last_err is not None and UPSTREAM_SANITIZER_ALLOW_RE.search(last_err):
                 upstream.append(line.strip())
                 continue
         if "ERROR: AddressSanitizer:" in line:
@@ -169,7 +238,27 @@ def filter_sanitizer_hits(log_text: str) -> tuple[list[str], list[str]]:
     return hits, upstream
 
 
-@dataclass
+def _parse_info_reply(reply: str) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for tok in reply.split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            try:
+                out[k] = int(v)
+            except ValueError:
+                pass
+    return out
+
+
+def _with_strict(script: str, strict: bool) -> str:
+    if not strict:
+        return script
+    if "strict=" in script:
+        return script
+    return (script + " strict=1").strip()
+
+
+@dataclass(eq=False)
 class RealmSession:
     binary: pathlib.Path
     mpq_dir: pathlib.Path
@@ -177,6 +266,7 @@ class RealmSession:
     use_ctl: bool = False
     stub_script: str | None = None
     strace_path: pathlib.Path | None = None
+    registry_text: str | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
     proc: subprocess.Popen | None = None
     log_fp: object = None
@@ -193,7 +283,9 @@ class RealmSession:
         self.ctl_out = pathlib.Path(f"{self.ctl_prefix}.out")
         self.game_dir = self.run_dir / "game"
         self.data_dir = self.run_dir / "data"
+        self.config_dir = self.run_dir / "config"
         self.xplay_dir = self.run_dir / "xplay_data"
+        self.registry_path = self.run_dir / "Registry.ini"
         self.is_asan = is_asan_binary(self.binary)
 
     def start(self, seed: int = 12345, extra_args: tuple[str, ...] = ()) -> None:
@@ -201,7 +293,10 @@ class RealmSession:
             shutil.rmtree(self.run_dir)
         self.run_dir.mkdir(parents=True, exist_ok=True)
         (self.data_dir / "Diablo II" / "Save").mkdir(parents=True, exist_ok=True)
+        self.config_dir.mkdir(parents=True, exist_ok=True)
         self.xplay_dir.mkdir(parents=True, exist_ok=True)
+        if self.registry_text is not None:
+            self.registry_path.write_text(self.registry_text, encoding="ascii")
         link_mpqs_readonly(self.mpq_dir, self.game_dir)
         self.script_path.write_text("", encoding="ascii")
         if self.use_ctl:
@@ -213,7 +308,10 @@ class RealmSession:
         env.update(
             HOME=str(self.run_dir),
             XDG_DATA_HOME=str(self.data_dir),
-            XDG_CONFIG_HOME=str(self.run_dir / "config"),
+            XDG_CONFIG_HOME=str(self.config_dir),
+            D2_REGISTRY=str(self.registry_path),
+            D2_MOD="",
+            D2_XPLAY_HOST="127.0.0.1:24990",
             D2_INSTALL_DIR=str(self.data_dir / "Diablo II"),
             D2_MPQ_DIR=str(self.game_dir),
             D2_POSIX_SCRIPT=str(self.script_path),
@@ -256,6 +354,8 @@ class RealmSession:
             stdout=self.log_fp,
             stderr=subprocess.STDOUT,
         )
+        with _ACTIVE_LOCK:
+            _ACTIVE_SESSIONS.add(self)
         if self.use_ctl:
             reply = self._read_ctl_line(timeout=15.0)
             if reply != "READY":
@@ -305,6 +405,30 @@ class RealmSession:
             fp.flush()
         return self._read_ctl_line(timeout=timeout)
 
+    def info(self, channel: str) -> dict[str, int]:
+        return _parse_info_reply(self.ctl(f"info {channel}"))
+
+    def active(self) -> bool:
+        return self.ctl("active") == "ACTIVE 1"
+
+    def wait_channel_state(self, channel: str, want_state: int, timeout: float = 20.0) -> dict[str, int]:
+        deadline = time.monotonic() + timeout
+        last: dict[str, int] = {}
+        while time.monotonic() < deadline:
+            last = self.info(channel)
+            if last.get("state") == want_state:
+                return last
+            time.sleep(0.05)
+        raise TimeoutError(f"Timed out waiting for {channel} state={want_state} (last={last})")
+
+    def wait_inactive(self, timeout: float = 10.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self.active():
+                return True
+            time.sleep(0.05)
+        return False
+
     def wait_log(self, pattern: str, timeout: float = 25.0, start_offset: int = 0) -> str:
         rx = re.compile(pattern)
         deadline = time.monotonic() + timeout
@@ -346,6 +470,10 @@ class RealmSession:
             f"+{delay_ms + 180} up {x} {y}",
         ]
 
+    def click(self, xy: tuple[int, int], wait: float = 0.6, *, delay_ms: int = 450) -> None:
+        self.say(self.click_steps(*xy, delay_ms=delay_ms))
+        time.sleep((delay_ms + 200) / 1000.0 + wait)
+
     def click_and_wait_change(self, x: int, y: int, before_img: pathlib.Path, *, timeout: float = 15.0, delay_ms: int = 450) -> pathlib.Path:
         before_sig = _image_sig(before_img)
         self.say(self.click_steps(x, y, delay_ms=delay_ms))
@@ -386,32 +514,36 @@ class RealmSession:
     def stop(self, clean_exit: bool = True, timeout: float = 10.0) -> int | None:
         if self.proc is None:
             return None
-        if clean_exit and self.alive():
-            self.say("+0 exit 0")
-            try:
-                self.proc.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                pass
-        if self.alive():
-            try:
-                os.killpg(self.proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                self.proc.wait(timeout=3.0)
-            except subprocess.TimeoutExpired:
+        try:
+            if clean_exit and self.alive():
+                self.say("+0 exit 0")
                 try:
-                    os.killpg(self.proc.pid, signal.SIGKILL)
+                    self.proc.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    pass
+            if self.alive():
+                try:
+                    os.killpg(self.proc.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
-                self.proc.wait()
-        rc = self.proc.returncode
-        if self.log_fp is not None:
-            try:
-                self.log_fp.close()
-            except OSError:
-                pass
-            self.log_fp = None
+                try:
+                    self.proc.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(self.proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    self.proc.wait()
+            rc = self.proc.returncode
+        finally:
+            with _ACTIVE_LOCK:
+                _ACTIVE_SESSIONS.discard(self)
+            if self.log_fp is not None:
+                try:
+                    self.log_fp.close()
+                except OSError:
+                    pass
+                self.log_fp = None
         return rc
 
     def __enter__(self) -> "RealmSession":
@@ -419,6 +551,59 @@ class RealmSession:
 
     def __exit__(self, *exc) -> None:
         self.stop(clean_exit=False)
+
+
+def _signin_to_chars(sess: RealmSession, *, saved: bool = False) -> None:
+    sess.click(TITLE_ONLINE_REALM_XY, 0.5)
+    if saved:
+        sess.click(REALM_CHOOSER_SAVED_XY, 0.2)
+    else:
+        sess.click(REALM_CHOOSER_LINK_XY, 0.4)
+        time.sleep(0.4)
+        sess.say("+0 type K7M4P2W9")
+        time.sleep(0.3)
+        sess.click(REALM_NEXT_XY, 0.2)
+    sess.wait_channel_state("bnet", 2, timeout=20.0)
+    sess.wait_channel_state("realm", 2, timeout=20.0)
+    time.sleep(0.8)
+
+
+def _chars_to_lobby(sess: RealmSession) -> None:
+    sess.click(CHAR_STUBBY_XY, 0.2)
+    sess.click(CHAR_OK_XY, 1.8)
+
+
+def _lobby_enter_game(sess: RealmSession, mode: str, game_name: str = "walk") -> None:
+    if mode == "create":
+        sess.click(LOBBY_CREATE_XY, 0.4)
+        sess.click(LOBBY_GAMENAME_XY, 0.1)
+        sess.say(f"+0 type {game_name}")
+        time.sleep(0.3)
+        sess.click(LOBBY_GO_XY, 0.2)
+    else:
+        sess.click(LOBBY_JOIN_XY, 1.0)
+        sess.click(LOBBY_FIRSTGAME_XY, 0.6)
+        sess.click(LOBBY_GO_XY, 0.2)
+    sess.wait_channel_state("game", 2, timeout=20.0)
+
+
+def _leave_game_to_lobby(sess: RealmSession) -> None:
+    sess.say("+0 key Escape")
+    time.sleep(0.7)
+    sess.click(ESC_SAVE_EXIT_XY, 1.6)
+    sess.wait_channel_state("game", 0, timeout=15.0)
+    sess.wait_channel_state("realm", 2, timeout=20.0)
+
+
+def _lobby_exit_to_title(sess: RealmSession) -> None:
+    sess.click(LOBBY_QUIT_XY, 1.2)
+    sess.click(CHAR_EXIT_XY, 0.8)
+    if not sess.wait_inactive(timeout=10.0):
+        raise RuntimeError("RealmLink still active after EXIT to title")
+    for ch in ("bnet", "realm", "game"):
+        st = sess.info(ch).get("state")
+        if st != 0:
+            raise RuntimeError(f"Channel {ch} still in state {st} on title")
 
 
 def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir: pathlib.Path, label: str = "vanilla") -> dict:
@@ -430,8 +615,7 @@ def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir
         title_img = sess.reach_title_menu(out_dir / f"{label}_01_title.png")
         shots["title"] = str(title_img)
 
-        char_sel = sess.click_and_wait_change(*TITLE_SINGLE_PLAYER_XY, title_img, delay_ms=100)
-        # Empty save dir opens class creation screen directly; pick Amazon (100, 340), name it, click OK.
+        sess.click_and_wait_change(*TITLE_SINGLE_PLAYER_XY, title_img, delay_ms=100)
         sess.say([
             "+200 move 100 340",
             "+350 click 100 340",
@@ -450,7 +634,6 @@ def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir
             raise TimeoutError(f"Single player ({label}) did not reach in-game HUD")
         shots["ingame"] = str(ingame_png)
 
-        # Walk briefly in town then open Esc menu.
         sess.say(["+100 down 620 280", "+600 up 620 280", "+900 key Escape"])
         esc_png = out_dir / f"{label}_03_esc.png"
         deadline = time.monotonic() + 15.0
@@ -463,7 +646,6 @@ def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir
             raise TimeoutError(f"Single player ({label}) Esc menu did not open")
         shots["esc"] = str(esc_png)
 
-        # Save & Exit returns directly to the Title Menu; wait for save file and verify title menu still works.
         sess.say(f"+100 click {ESC_SAVE_EXIT_XY[0]} {ESC_SAVE_EXIT_XY[1]}")
         save_file = sess.data_dir / "Diablo II" / "Save" / "BaselineHero.d2s"
         deadline = time.monotonic() + 20.0
@@ -478,8 +660,7 @@ def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir
         back_title = sess.shot(out_dir / f"{label}_04_title_after.png", as_png=True)
         shots["title_after"] = str(back_title)
         title_diff = image_diff_ratio(title_img, back_title)
-        # Verify title menu is interactive by clicking Single Player again -> shows saved hero on CharSel.
-        char_again = sess.click_and_wait_change(*TITLE_SINGLE_PLAYER_XY, back_title, delay_ms=150)
+        sess.click_and_wait_change(*TITLE_SINGLE_PLAYER_XY, back_title, delay_ms=150)
         char_again_png = sess.shot(out_dir / f"{label}_05_charsel_after.png", as_png=True)
         shots["charsel_after"] = str(char_again_png)
 
@@ -498,46 +679,196 @@ def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir
         }
 
 
-def _drive_realm_link_signin(sess: RealmSession, before_chooser: pathlib.Path, *, has_saved: bool = False) -> tuple[pathlib.Path, pathlib.Path]:
-    """From Online Realm chooser, opens Link Code, submits K7M4P2W9, waits for result screen."""
-    row_xy = REALM_CHOOSER_SAVED_LINK_XY if has_saved else REALM_CHOOSER_LINK_XY
-    link_img = sess.click_and_wait_change(*row_xy, before_chooser, delay_ms=450)
-    sess.say(["+450 type K7M4P2W9", *sess.click_steps(*REALM_NEXT_XY, delay_ms=650)])
-    time.sleep(0.95)
-    result_img = sess.wait_screen_change(link_img, timeout=15.0)
-    return link_img, result_img
+def run_play_loop(
+    ctl_binary: pathlib.Path,
+    mpq_dir: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    cycles: int = 10,
+    seconds: int = 60,
+    strict: bool = False,
+    trial: bool = False,
+    strace_path: pathlib.Path | None = None,
+) -> dict:
+    """Runs (a): N rounds of sign-in -> chars -> lobby -> create/join -> play S seconds -> leave -> title in ONE process."""
+    t0 = time.monotonic()
+    cycle_results: list[dict] = []
+    shots: dict[str, str] = {}
+    world_seconds = max(seconds + 30, 90)
+    stub = _with_strict(f"delay=20 seconds={world_seconds}", strict)
+
+    with RealmSession(
+        binary=ctl_binary,
+        mpq_dir=mpq_dir,
+        run_dir=out_dir / "proc",
+        use_ctl=True,
+        stub_script=stub,
+        strace_path=strace_path,
+    ) as sess:
+        sess.start()
+        title_img = sess.reach_title_menu(out_dir / "play_00_title.png")
+        shots["title_start"] = str(title_img)
+
+        for i in range(cycles):
+            ct0 = time.monotonic()
+            mode = "create" if (i % 2 == 0) else "join"
+            faults: list[str] = []
+            try:
+                _signin_to_chars(sess, saved=(i > 0))
+                if i == 0:
+                    shots["c0_chars"] = str(sess.shot(out_dir / "play_c0_chars.png", as_png=True))
+                _chars_to_lobby(sess)
+                if i == 0:
+                    shots["c0_lobby"] = str(sess.shot(out_dir / "play_c0_lobby.png", as_png=True))
+
+                _lobby_enter_game(sess, mode=mode, game_name=f"play{i + 1}")
+                if sess.info("realm").get("state") != 0:
+                    faults.append("REALM not closed in game")
+
+                # Wait for live HUD before timing gameplay.
+                hud_deadline = time.monotonic() + 20.0
+                hud_path = out_dir / f"_play_c{i}_hud.bmp"
+                while time.monotonic() < hud_deadline:
+                    got = sess.shot(hud_path, timeout=15.0, as_png=False)
+                    if is_ingame_hud(got):
+                        break
+                    time.sleep(0.15)
+                else:
+                    faults.append("in-game HUD not reached")
+
+                if i == 0 or i == cycles - 1:
+                    shots[f"c{i}_{mode}_ingame"] = str(sess.shot(out_dir / f"play_c{i}_{mode}_ingame.png", as_png=True))
+
+                play_end = time.monotonic() + seconds
+                step = 0
+                while time.monotonic() < play_end:
+                    if not sess.alive():
+                        faults.append("process exited during play")
+                        break
+                    st = sess.info("game").get("state")
+                    if st != 2:
+                        faults.append(f"game channel ended early (state={st})")
+                        break
+                    # Walk briefly in town to keep client activity realistic.
+                    tx = 560 if (step % 2 == 0) else 240
+                    sess.say([f"+0 down {tx} 280", "+250 up {tx} 280".format(tx=tx)])
+                    step += 1
+                    rem = play_end - time.monotonic()
+                    if rem > 0:
+                        time.sleep(min(2.5, rem))
+
+                _leave_game_to_lobby(sess)
+                _lobby_exit_to_title(sess)
+                if i == cycles - 1:
+                    shots["title_end"] = str(sess.shot(out_dir / "play_title_end.png", as_png=True))
+                    # Prove title menu still responds after final round.
+                    sess.click(TITLE_ONLINE_REALM_XY, 0.5)
+                    if not sess.active():
+                        faults.append("title menu did not open Online Realm after final round")
+                    sess.click(REALM_BACK_XY, 0.5)
+                    if not sess.wait_inactive(timeout=8.0):
+                        faults.append("RealmLink did not clear after final title check")
+            except Exception as exc:
+                faults.append(repr(exc)[:300])
+
+            cycle_results.append({
+                "cycle": i + 1,
+                "mode": mode,
+                "play_seconds": seconds,
+                "ok": len(faults) == 0,
+                "faults": faults,
+                "elapsed_s": round(time.monotonic() - ct0, 2),
+            })
+            if faults:
+                break
+
+        rc = sess.stop(clean_exit=True)
+        san_hits = sess.check_clean_log()
+
+    passed = sum(1 for c in cycle_results if c["ok"])
+    res = {
+        "ok": rc == 0 and not san_hits and passed == cycles,
+        "trial": trial,
+        "strict": strict,
+        "cycles_requested": cycles,
+        "cycles_passed": passed,
+        "seconds": seconds,
+        "exit_code": rc,
+        "elapsed_s": round(time.monotonic() - t0, 2),
+        "sanitizer_or_crash_hits": san_hits,
+        "cycles": cycle_results,
+        "shots": shots,
+    }
+    if strace_path is not None:
+        raw = strace_path.read_text(encoding="utf-8", errors="replace") if strace_path.is_file() else ""
+        strace_rep = strace_check.analyze_strace_text(raw)
+        strace_rep["trace_file"] = str(strace_path)
+        res["strace"] = strace_rep
+        res["ok"] = res["ok"] and strace_rep["ok"]
+    return res
 
 
-def run_strace_realm_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir: pathlib.Path) -> dict:
-    """Runs unmodified diablo2 under strace -f through Online Realm sign-in, char list, and back to title."""
+def run_strace_realm_check(
+    binary: pathlib.Path,
+    mpq_dir: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    seconds: int = 5,
+    strict: bool = False,
+) -> dict:
+    """Runs unmodified diablo2 under strace -f through a full realm round: sign-in -> chars -> lobby -> create -> play -> leave -> title."""
     t0 = time.monotonic()
     trace_file = out_dir / "realm_run.strace"
     shots: dict[str, str] = {}
+    stub = _with_strict(f"delay=20 seconds={max(seconds + 30, 60)}", strict)
     with RealmSession(
         binary=binary,
         mpq_dir=mpq_dir,
         run_dir=out_dir / "proc",
-        stub_script="delay=20 seconds=5",
+        stub_script=stub,
         strace_path=trace_file,
     ) as sess:
         sess.start()
         title_img = sess.reach_title_menu(out_dir / "strace_01_title.png")
         shots["title"] = str(title_img)
 
-        chooser = sess.click_and_wait_change(*TITLE_ONLINE_REALM_XY, title_img, delay_ms=200)
-        chooser_png = sess.shot(out_dir / "strace_02_chooser.png", as_png=True)
-        shots["chooser"] = str(chooser_png)
+        sess.click(TITLE_ONLINE_REALM_XY, 0.5)
+        shots["chooser"] = str(sess.shot(out_dir / "strace_02_chooser.png", as_png=True))
+        sess.click(REALM_CHOOSER_LINK_XY, 0.4)
+        time.sleep(0.4)
+        sess.say("+0 type K7M4P2W9")
+        time.sleep(0.3)
+        sess.click(REALM_NEXT_XY, 1.5)
+        shots["chars"] = str(sess.shot(out_dir / "strace_03_chars.png", as_png=True))
 
-        _, result_img = _drive_realm_link_signin(sess, chooser)
-        time.sleep(0.5)
-        char_png = sess.shot(out_dir / "strace_03_charlist.png", as_png=True)
-        shots["charlist"] = str(char_png)
+        sess.click(CHAR_STUBBY_XY, 0.2)
+        sess.click(CHAR_OK_XY, 1.8)
+        shots["lobby"] = str(sess.shot(out_dir / "strace_04_lobby.png", as_png=True))
 
-        # Back from char list -> chooser -> title menu.
-        back1 = sess.click_and_wait_change(*REALM_BACK_XY, result_img, delay_ms=450)
-        back2 = sess.click_and_wait_change(*REALM_BACK_XY, back1, delay_ms=450)
-        title_after = sess.shot(out_dir / "strace_04_title_after.png", as_png=True)
-        shots["title_after"] = str(title_after)
+        sess.click(LOBBY_CREATE_XY, 0.4)
+        sess.click(LOBBY_GAMENAME_XY, 0.1)
+        sess.say("+0 type stracegame")
+        time.sleep(0.3)
+        sess.click(LOBBY_GO_XY, 0.5)
+
+        hud_deadline = time.monotonic() + 25.0
+        ingame_png = out_dir / "strace_05_ingame.png"
+        while time.monotonic() < hud_deadline:
+            got = sess.shot(ingame_png, timeout=15.0, as_png=True)
+            if is_ingame_hud(got):
+                break
+            time.sleep(0.15)
+        else:
+            raise TimeoutError("Strace realm round did not reach in-game HUD")
+        shots["ingame"] = str(ingame_png)
+
+        time.sleep(seconds)
+        sess.say("+0 key Escape")
+        time.sleep(0.7)
+        sess.click(ESC_SAVE_EXIT_XY, 2.0)
+        sess.click(LOBBY_QUIT_XY, 1.2)
+        sess.click(CHAR_EXIT_XY, 1.0)
+        shots["title_after"] = str(sess.shot(out_dir / "strace_06_title_after.png", as_png=True))
 
         rc = sess.stop(clean_exit=True)
         san_hits = sess.check_clean_log()
@@ -556,122 +887,211 @@ def run_strace_realm_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir:
     }
 
 
-def _parse_info_reply(reply: str) -> dict[str, int]:
-    out: dict[str, int] = {}
-    for tok in reply.split():
-        if "=" in tok:
-            k, v = tok.split("=", 1)
-            try:
-                out[k] = int(v)
-            except ValueError:
-                pass
-    return out
-
-
-def _return_to_title_via_back(sess: RealmSession) -> str:
-    """Clicks RealmScreens BACK (never Escape, which exits Diablo II on title) until RealmLink is inactive."""
-    for _ in range(5):
-        if sess.ctl("active") == "ACTIVE 0":
-            return "ACTIVE 0"
-        sess.say(sess.click_steps(*REALM_BACK_XY, delay_ms=450))
-        deadline = time.monotonic() + 1.15
-        while time.monotonic() < deadline:
-            if sess.ctl("active") == "ACTIVE 0":
-                return "ACTIVE 0"
-            time.sleep(0.08)
-    return sess.ctl("active")
-
-
-def run_cut_cases_today(
+def run_broken_frames(
     ctl_binary: pathlib.Path,
     mpq_dir: pathlib.Path,
     out_dir: pathlib.Path,
-    cases: list[phases_mod.CutCase],
     *,
-    capture_shots_for: set[str] | None = None,
+    strict: bool = False,
 ) -> dict:
-    """Runs all currently runnable BNET and REALM cut/hang/reason cases in ONE process, followed by good sign-in."""
+    """Runs (c): injects each malformed game frame via xp_stub_receive while playing; game ends with PROTOCOL, process lives."""
     t0 = time.monotonic()
+    frames = phases_mod.broken_frame_cases()
     results: list[dict] = []
     shots: dict[str, str] = {}
-    capture_set = capture_shots_for or {"bnet_open_hang", "bnet_open_bad_code", "bnet_open_certificate", "realm_open_hang", "realm_open_unavailable"}
+    stub = _with_strict("delay=20 seconds=60", strict)
 
     with RealmSession(
         binary=ctl_binary,
         mpq_dir=mpq_dir,
         run_dir=out_dir / "proc",
         use_ctl=True,
-        stub_script="delay=20 seconds=5",
+        stub_script=stub,
     ) as sess:
         sess.start()
-        title_img = sess.reach_title_menu(out_dir / "cuts_00_title.png")
-        shots["title"] = str(title_img)
-        if sess.ctl("active") != "ACTIVE 0":
+        sess.reach_title_menu(out_dir / "bf_00_title.png")
+        _signin_to_chars(sess, saved=False)
+        _chars_to_lobby(sess)
+
+        for idx, fc in enumerate(frames):
+            ft0 = time.monotonic()
+            faults: list[str] = []
+            try:
+                _lobby_enter_game(sess, mode="create", game_name=f"bf{idx + 1}")
+                hud_deadline = time.monotonic() + 20.0
+                probe = out_dir / "_bf_hud.bmp"
+                while time.monotonic() < hud_deadline:
+                    got = sess.shot(probe, timeout=15.0, as_png=False)
+                    if is_ingame_hud(got):
+                        break
+                    time.sleep(0.15)
+                else:
+                    faults.append("HUD not reached before injecting broken frame")
+
+                log_off = sess.log_size()
+                rep = sess.ctl(f"recv game {fc.frame_hex}")
+                if not rep.startswith("OK"):
+                    faults.append(f"recv failed: {rep}")
+
+                # Wait for game channel to end (state 3 or 0) without hanging.
+                end_deadline = time.monotonic() + 12.0
+                while time.monotonic() < end_deadline:
+                    if not sess.alive():
+                        faults.append("process died on broken frame")
+                        break
+                    if sess.info("game").get("state") in (0, 3):
+                        break
+                    time.sleep(0.05)
+                else:
+                    faults.append("game did not end on broken frame")
+
+                time.sleep(0.8)
+                if idx == 0 or idx == len(frames) - 1:
+                    shots[fc.id] = str(sess.shot(out_dir / f"bf_{idx:02d}_{fc.id}.png", as_png=True))
+                log_chunk = sess.read_log(log_off)
+                if "Realm: the game ends, reason 2" not in log_chunk and "Realm: the connection ends:" not in log_chunk:
+                    faults.append("log missing protocol end message")
+
+                # Dismiss the in-game end box and verify lobby returns cleanly.
+                sess.say("+0 key Return")
+                time.sleep(1.5)
+                sess.wait_channel_state("realm", 2, timeout=15.0)
+            except Exception as exc:
+                faults.append(repr(exc)[:300])
+
+            results.append({
+                "id": fc.id,
+                "description": fc.description,
+                "ok": len(faults) == 0,
+                "faults": faults,
+                "elapsed_s": round(time.monotonic() - ft0, 2),
+            })
+            if faults and not sess.alive():
+                break
+
+        if sess.alive():
+            try:
+                _lobby_exit_to_title(sess)
+            except Exception:
+                pass
+        rc = sess.stop(clean_exit=True)
+        san_hits = sess.check_clean_log()
+
+    passed = sum(1 for r in results if r["ok"])
+    return {
+        "ok": rc == 0 and not san_hits and passed == len(frames),
+        "strict": strict,
+        "total": len(frames),
+        "passed": passed,
+        "failed": len(frames) - passed,
+        "exit_code": rc,
+        "elapsed_s": round(time.monotonic() - t0, 2),
+        "sanitizer_or_crash_hits": san_hits,
+        "cases": results,
+        "shots": shots,
+    }
+
+
+def _return_to_title_from_error_or_chars(sess: RealmSession) -> bool:
+    """Returns from RealmScreens error/chooser or engine char list to title without pressing Escape on title."""
+    for _ in range(5):
+        if not sess.active():
+            return True
+        if sess.info("realm").get("state") == 2:
+            sess.click(CHAR_EXIT_XY, 0.6)
+        else:
+            sess.click(REALM_BACK_XY, 0.5)
+        if sess.wait_inactive(timeout=1.5):
+            return True
+    return not sess.active()
+
+
+def run_cut_cases_bnet_realm(
+    ctl_binary: pathlib.Path,
+    mpq_dir: pathlib.Path,
+    out_dir: pathlib.Path,
+    cases: list[phases_mod.CutCase],
+    *,
+    strict: bool = False,
+    capture_shots_for: set[str] | None = None,
+) -> dict:
+    """Runs bnet_open and realm_open cut/hang/reason cases on the new PATH.md flow in ONE process."""
+    t0 = time.monotonic()
+    results: list[dict] = []
+    shots: dict[str, str] = {}
+    capture_set = capture_shots_for or {
+        "bnet_open_hang", "bnet_open_bad_code", "bnet_open_certificate",
+        "realm_open_hang", "realm_open_unavailable",
+    }
+    good_script = _with_strict("delay=20 seconds=60", strict)
+
+    with RealmSession(
+        binary=ctl_binary,
+        mpq_dir=mpq_dir,
+        run_dir=out_dir / "proc",
+        use_ctl=True,
+        stub_script=good_script,
+    ) as sess:
+        sess.start()
+        sess.reach_title_menu(out_dir / "cuts_00_title.png")
+        if sess.active():
             raise RuntimeError("Expected RealmLink inactive on title menu")
 
         for idx, case in enumerate(cases):
             c_t0 = time.monotonic()
-            # Ensure clean state before each case: clear saved login and enter Online Realm from title menu.
             for f in sess.xplay_dir.glob("*"):
                 if f.is_file():
                     f.unlink()
-            r_clean = sess.ctl("script delay=20 seconds=5")
-            if not r_clean.startswith("OK"):
-                raise RuntimeError(f"Case {case.id}: reset script failed: {r_clean}")
+            sess.ctl(f"script {good_script}")
+            sess.click(TITLE_ONLINE_REALM_XY, 0.5)
+            if not sess.active():
+                raise RuntimeError(f"Case {case.id}: RealmLink not active in chooser")
 
-            chooser = sess.click_and_wait_change(*TITLE_ONLINE_REALM_XY, title_img, delay_ms=250)
-            if sess.ctl("active") != "ACTIVE 1":
-                raise RuntimeError(f"Case {case.id}: RealmLink not active in Online Realm menu")
-
-            # Apply fault script after xp_open/xp_saved_login so fault=1 hits xp_sign_in directly.
-            r_script = sess.ctl(f"script {case.stub_script}")
+            r_script = sess.ctl(f"script {_with_strict(case.stub_script, strict)}")
             if not r_script.startswith("OK"):
                 raise RuntimeError(f"Case {case.id}: script failed: {r_script}")
 
-            _, err_img = _drive_realm_link_signin(sess, chooser, has_saved=False)
+            sess.click(REALM_CHOOSER_LINK_XY, 0.4)
+            time.sleep(0.4)
+            sess.say("+0 type K7M4P2W9")
+            time.sleep(0.3)
+            sess.click(REALM_NEXT_XY, 0.2)
 
-            # Wait until the expected channel reaches XP_STATE_ENDED (3) without hanging.
             deadline = time.monotonic() + case.timeout_s
             info: dict[str, int] = {}
             while time.monotonic() < deadline:
-                info = _parse_info_reply(sess.ctl(f"info {case.channel}"))
+                info = sess.info(case.channel)
                 if info.get("state") == 3:
                     break
                 time.sleep(0.05)
 
             expected_code = phases_mod.XP_REASONS[case.expected_reason][0]
-            # Wait briefly for UI to transition from Please Wait to Error screen.
-            time.sleep(0.45)
-            shot_path = None
+            time.sleep(0.6)
             if case.id in capture_set:
-                shot_path = sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True)
-                shots[case.id] = str(shot_path)
+                shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+
+            # For realm_open failures, engine is at the character list showing the error (EXIT returns to title);
+            # for bnet_open failures, RealmScreens shows the error screen (BACK returns to title).
+            if case.phase == "realm_open":
+                sess.click(CHAR_EXIT_XY, 0.8)
+                returned = sess.wait_inactive(timeout=6.0)
             else:
-                shot_path = sess.shot(out_dir / "_cut_err.bmp", as_png=False)
+                returned = _return_to_title_from_error_or_chars(sess)
 
-            # Return to title via BACK button so an extra press can never exit Diablo II on Title Menu.
-            active_after = _return_to_title_via_back(sess)
-            title_img = sess.shot(out_dir / "_title_now.bmp", as_png=False)
-
-            # Prove same-process recovery by clearing saved login, signing in cleanly, and returning to title.
+            # Prove same-process recovery by signing in cleanly and exiting back to title.
             for f in sess.xplay_dir.glob("*"):
                 if f.is_file():
                     f.unlink()
-            sess.ctl("script delay=20 seconds=5 saved=none")
-            chooser_ok = sess.click_and_wait_change(*TITLE_ONLINE_REALM_XY, title_img, delay_ms=250)
-            _, char_img = _drive_realm_link_signin(sess, chooser_ok, has_saved=False)
-            bnet_ok = _parse_info_reply(sess.ctl("info bnet"))
-            realm_ok = _parse_info_reply(sess.ctl("info realm"))
-            if idx == 0:
-                shots["recovery_charlist"] = str(sess.shot(out_dir / "cuts_recovery_charlist.png", as_png=True))
-            _return_to_title_via_back(sess)
-            title_img = sess.shot(out_dir / "_title_now.bmp", as_png=False)
+            sess.ctl(f"script {good_script}")
+            _signin_to_chars(sess, saved=False)
+            bnet_ok = sess.info("bnet")
+            realm_ok = sess.info("realm")
+            sess.click(CHAR_EXIT_XY, 0.8)
+            recovered = bnet_ok.get("state") == 2 and realm_ok.get("state") == 2 and sess.wait_inactive(timeout=8.0)
 
             got_reason = info.get("reason")
-            # Note: fault=1 causes xp_sign_in itself to return XP_E_INTERNAL (channel state may stay 0 or 3); accept either when expected INTERNAL.
             reason_ok = (got_reason == expected_code) or (case.expected_reason == "INTERNAL" and info.get("state") in (0, 3))
-            recovered_ok = bnet_ok.get("state") == 2 and realm_ok.get("state") == 2 and sess.ctl("active") == "ACTIVE 0"
-            case_ok = reason_ok and active_after == "ACTIVE 0" and recovered_ok
+            case_ok = reason_ok and returned and recovered
             results.append({
                 "id": case.id,
                 "phase": case.phase,
@@ -680,8 +1100,8 @@ def run_cut_cases_today(
                 "expected_reason": case.expected_reason,
                 "expected_code": expected_code,
                 "got_info": info,
-                "returned_to_title": active_after == "ACTIVE 0",
-                "recovered_in_same_process": recovered_ok,
+                "returned_to_title": returned,
+                "recovered_in_same_process": recovered,
                 "ok": case_ok,
                 "elapsed_s": round(time.monotonic() - c_t0, 2),
             })
@@ -703,66 +1123,8 @@ def run_cut_cases_today(
     }
 
 
-def run_signin_loop_today(ctl_binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir: pathlib.Path, cycles: int = 10) -> dict:
-    """Runs N consecutive Online Realm sign-in -> char list -> Warlock check -> title menu cycles in ONE process."""
-    t0 = time.monotonic()
-    cycle_results: list[dict] = []
-    shots: dict[str, str] = {}
-    with RealmSession(
-        binary=ctl_binary,
-        mpq_dir=mpq_dir,
-        run_dir=out_dir / "proc",
-        use_ctl=True,
-        stub_script="delay=20 seconds=5 saved=none",
-    ) as sess:
-        sess.start()
-        title_img = sess.reach_title_menu(out_dir / "loop_00_title.png")
-        shots["title_start"] = str(title_img)
-
-        for i in range(cycles):
-            ct0 = time.monotonic()
-            chooser = sess.click_and_wait_change(*TITLE_ONLINE_REALM_XY, title_img, delay_ms=250)
-            _, char_img = _drive_realm_link_signin(sess, chooser, has_saved=False)
-            bnet = _parse_info_reply(sess.ctl("info bnet"))
-            realm = _parse_info_reply(sess.ctl("info realm"))
-            if i == 0:
-                shots["cycle0_charlist"] = str(sess.shot(out_dir / "loop_c0_charlist.png", as_png=True))
-                # Select Warlock row (index 3: Hexer) and screenshot blocked state.
-                sess.say(f"+450 click {REALM_CHAR_ROW3_XY[0]} {REALM_CHAR_ROW3_XY[1]}")
-                time.sleep(0.5)
-                shots["cycle0_warlock"] = str(sess.shot(out_dir / "loop_c0_warlock.png", as_png=True))
-
-            back_active = _return_to_title_via_back(sess)
-            title_img = sess.shot(out_dir / ("loop_last_title.png" if i == cycles - 1 else "_loop_title.bmp"), as_png=(i == cycles - 1))
-            if i == cycles - 1:
-                shots["title_end"] = str(title_img)
-
-            cycle_results.append({
-                "cycle": i + 1,
-                "bnet_state": bnet.get("state"),
-                "realm_state": realm.get("state"),
-                "returned_to_title": back_active == "ACTIVE 0",
-                "ok": bnet.get("state") == 2 and realm.get("state") == 2 and back_active == "ACTIVE 0",
-                "elapsed_s": round(time.monotonic() - ct0, 2),
-            })
-
-        rc = sess.stop(clean_exit=True)
-        san_hits = sess.check_clean_log()
-
-    passed = sum(1 for c in cycle_results if c["ok"])
-    return {
-        "ok": rc == 0 and not san_hits and passed == cycles,
-        "cycles_requested": cycles,
-        "cycles_passed": passed,
-        "exit_code": rc,
-        "elapsed_s": round(time.monotonic() - t0, 2),
-        "sanitizer_or_crash_hits": san_hits,
-        "cycles": cycle_results,
-        "shots": shots,
-    }
-
-
 def main(argv: list[str] | None = None) -> int:
+    _install_signal_cleanup()
     ap = argparse.ArgumentParser(description="Realm hooks headless test runner.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -782,79 +1144,94 @@ def main(argv: list[str] | None = None) -> int:
     p_base.add_argument("--git-sha", default="")
     p_base.add_argument("--compare", type=pathlib.Path, default=None)
 
-    p_st = sub.add_parser("strace", help="Run (d) strace zero-socket check")
+    p_st = sub.add_parser("strace", help="Run (d) strace zero-socket check over a full realm round")
     p_st.add_argument("--bin", type=pathlib.Path, required=True)
     p_st.add_argument("--mpq", type=pathlib.Path, required=True)
     p_st.add_argument("--out", type=pathlib.Path, required=True)
+    p_st.add_argument("--seconds", type=int, default=5)
+    p_st.add_argument("--strict", action="store_true")
 
-    p_cuts = sub.add_parser("cuts", help="Run (b) cut/hang/reason phase scripts")
+    p_cuts = sub.add_parser("cuts", help="Run (b) bnet_open/realm_open cut/hang/reason phase scripts")
     p_cuts.add_argument("--ctl-bin", type=pathlib.Path, required=True)
     p_cuts.add_argument("--mpq", type=pathlib.Path, required=True)
     p_cuts.add_argument("--out", type=pathlib.Path, required=True)
     p_cuts.add_argument("--phase", default="all", help="Filter by phase or 'all'")
-    p_cuts.add_argument("--runnable-only", action="store_true")
     p_cuts.add_argument("--workers", type=int, default=1)
+    p_cuts.add_argument("--strict", action="store_true")
 
-    p_loop = sub.add_parser("signin-loop", help="Run N consecutive Online Realm sign-in/charlist/title cycles")
-    p_loop.add_argument("--ctl-bin", type=pathlib.Path, required=True)
-    p_loop.add_argument("--mpq", type=pathlib.Path, required=True)
-    p_loop.add_argument("--out", type=pathlib.Path, required=True)
-    p_loop.add_argument("--cycles", type=int, default=10)
-
-    p_mat = sub.add_parser("matrix", help="Print phase matrix counts and waiting cases")
+    p_mat = sub.add_parser("matrix", help="Print phase matrix counts")
     p_mat.add_argument("--json", action="store_true")
 
-    p_play = sub.add_parser("play-loop", help="Run (a) 10x sign-in/charlist/create/join/play/leave in one process")
+    p_play = sub.add_parser("play-loop", help="Run (a) N rounds of sign-in/charlist/create+join/play/leave in one process")
     p_play.add_argument("--ctl-bin", type=pathlib.Path, required=True)
     p_play.add_argument("--mpq", type=pathlib.Path, required=True)
     p_play.add_argument("--out", type=pathlib.Path, required=True)
     p_play.add_argument("--cycles", type=int, default=10)
     p_play.add_argument("--seconds", type=int, default=60)
-    p_play.add_argument("--lobby-wired", action="store_true", help="Set once hooks+hooksb+lobby PLAY button are wired")
+    p_play.add_argument("--strict", action="store_true")
+    p_play.add_argument("--trial", action="store_true")
+    p_play.add_argument("--strace", action="store_true")
 
     p_bf = sub.add_parser("broken-frames", help="Run (c) broken frames via xp_stub_receive while playing")
     p_bf.add_argument("--ctl-bin", type=pathlib.Path, required=True)
     p_bf.add_argument("--mpq", type=pathlib.Path, required=True)
     p_bf.add_argument("--out", type=pathlib.Path, required=True)
-    p_bf.add_argument("--lobby-wired", action="store_true", help="Set once hooks+hooksb+lobby PLAY button are wired")
+    p_bf.add_argument("--strict", action="store_true")
+
+    p_walks = sub.add_parser("walks", help="Run all 32 walk cases (29 from walk.py + 3 new)")
+    p_walks.add_argument("--ctl-bin", type=pathlib.Path, required=True)
+    p_walks.add_argument("--mpq", type=pathlib.Path, required=True)
+    p_walks.add_argument("--out", type=pathlib.Path, required=True)
+    p_walks.add_argument("-j", "--workers", type=int, default=2)
+    p_walks.add_argument("--strict", action="store_true")
+    p_walks.add_argument("--slow", type=float, default=1.0)
+    p_walks.add_argument("cases", nargs="*")
 
     ns = ap.parse_args(argv)
 
     if ns.cmd == "matrix":
-        summary = phases_mod.phase_summary()
-        print(json.dumps(summary, indent=2))
+        print(json.dumps(phases_mod.phase_summary(), indent=2))
         return 0
 
+    if ns.cmd == "walks":
+        import walks as walks_mod
+
+        ns.out.mkdir(parents=True, exist_ok=True)
+        res = walks_mod.run_walks(
+            binary=ns.ctl_bin,
+            mpq_dir=ns.mpq,
+            out_dir=ns.out,
+            names=ns.cases or None,
+            workers=max_parallel_games(ns.ctl_bin, ns.workers),
+            strict=ns.strict,
+            slow=ns.slow,
+        )
+        (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+        return 0 if res["ok"] else 1
+
     if ns.cmd == "play-loop":
-        if not ns.lobby_wired:
-            report = {
-                "ok": False,
-                "status": "waiting_for_engine",
-                "case": "a_play_loop",
-                "cycles": ns.cycles,
-                "seconds": ns.seconds,
-                "waits_for": ["hooks", "hooksb", "lobby"],
-                "detail": "Waiting for workers 1 & 2 (GAME/BNET/REALM hooks) and lobby entry wiring.",
-            }
-            print(json.dumps(report, indent=2))
-            return 77
-        raise NotImplementedError("Enable lobby click sequence once lead supplies lobby entry contract")
+        ns.out.mkdir(parents=True, exist_ok=True)
+        st_path = (ns.out / "play_loop.strace") if ns.strace else None
+        res = run_play_loop(
+            ns.ctl_bin,
+            ns.mpq,
+            ns.out,
+            cycles=ns.cycles,
+            seconds=ns.seconds,
+            strict=ns.strict,
+            trial=ns.trial,
+            strace_path=st_path,
+        )
+        (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0 if res["ok"] else 1
 
     if ns.cmd == "broken-frames":
-        frames = phases_mod.broken_frame_cases()
-        if not ns.lobby_wired:
-            report = {
-                "ok": False,
-                "status": "waiting_for_engine",
-                "case": "c_broken_frames",
-                "broken_frame_count": len(frames),
-                "broken_frame_ids": [f.id for f in frames],
-                "waits_for": ["hooks", "hooksb", "lobby"],
-                "detail": "Waiting for workers 1 & 2 (GAME/BNET/REALM hooks) and lobby entry wiring.",
-            }
-            print(json.dumps(report, indent=2))
-            return 77
-        raise NotImplementedError("Enable lobby click sequence once lead supplies lobby entry contract")
+        ns.out.mkdir(parents=True, exist_ok=True)
+        res = run_broken_frames(ns.ctl_bin, ns.mpq, ns.out, strict=ns.strict)
+        (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0 if res["ok"] else 1
 
     if ns.cmd == "singleplayer":
         res = run_single_player_check(ns.bin, ns.mpq, ns.out, label=ns.label)
@@ -864,41 +1241,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if ns.cmd == "strace":
         ns.out.mkdir(parents=True, exist_ok=True)
-        res = run_strace_realm_check(ns.bin, ns.mpq, ns.out)
-        (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
-        print(json.dumps(res, indent=2))
-        return 0 if res["ok"] else 1
-
-    if ns.cmd == "signin-loop":
-        ns.out.mkdir(parents=True, exist_ok=True)
-        res = run_signin_loop_today(ns.ctl_bin, ns.mpq, ns.out, cycles=ns.cycles)
+        res = run_strace_realm_check(ns.bin, ns.mpq, ns.out, seconds=ns.seconds, strict=ns.strict)
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
 
     if ns.cmd == "cuts":
         ns.out.mkdir(parents=True, exist_ok=True)
-        all_c = phases_mod.all_cut_cases()
+        all_c = [c for c in phases_mod.all_cut_cases() if c.phase in ("bnet_open", "realm_open")]
         if ns.phase != "all":
             all_c = [c for c in all_c if c.phase == ns.phase]
-        runnable = [c for c in all_c if c.runnable_today]
-        waiting = [c for c in all_c if not c.runnable_today]
-        if not ns.runnable_only and waiting:
-            report = {
-                "ok": False,
-                "status": "waiting_for_engine",
-                "runnable_count": len(runnable),
-                "waiting_count": len(waiting),
-                "waiting_ids": [c.id for c in waiting],
-            }
-            print(json.dumps(report, indent=2))
-            return 77
-        if ns.workers > 1 and len(runnable) > 1:
-            chunks = [runnable[i::ns.workers] for i in range(ns.workers) if runnable[i::ns.workers]]
+        workers = max_parallel_games(ns.ctl_bin, ns.workers)
+        if workers > 1 and len(all_c) > 1:
+            chunks = [all_c[i::workers] for i in range(workers) if all_c[i::workers]]
             parts: list[dict] = []
             with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunks)) as ex:
                 futs = [
-                    ex.submit(run_cut_cases_today, ns.ctl_bin, ns.mpq, ns.out / f"w{i}", ch)
+                    ex.submit(run_cut_cases_bnet_realm, ns.ctl_bin, ns.mpq, ns.out / f"w{i}", ch, strict=ns.strict)
                     for i, ch in enumerate(chunks)
                 ]
                 for fut in futs:
@@ -910,21 +1269,19 @@ def main(argv: list[str] | None = None) -> int:
                 "total": len(all_cases),
                 "passed": passed,
                 "failed": len(all_cases) - passed,
-                "waiting_count": len(waiting),
                 "cases": all_cases,
                 "shots": {k: v for p in parts for k, v in p["shots"].items()},
             }
         else:
-            res = run_cut_cases_today(ns.ctl_bin, ns.mpq, ns.out, runnable)
-            res["waiting_count"] = len(waiting)
+            res = run_cut_cases_bnet_realm(ns.ctl_bin, ns.mpq, ns.out, all_c, strict=ns.strict)
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
 
     if ns.cmd == "baseline":
         ns.out.mkdir(parents=True, exist_ok=True)
-        ct = baseline_mod.run_ctest_suite(ns.build_dir, ns.out / "ctest_xdg")
-        py = baseline_mod.run_wifi_python_suite(ns.wifi_tests)
+        ct = baseline_mod.run_ctest_suite(ns.build_dir, ns.out / "ctest_home")
+        py = baseline_mod.run_wifi_python_suite(ns.wifi_tests, scratch_dir=ns.out / "wifi_py_home")
         sp_d2 = run_single_player_check(ns.bin, ns.mpq_d2, ns.out / "sp_d2", label="vanilla")
         sp_median = run_single_player_check(ns.bin, ns.mpq_median, ns.out / "sp_median", label="median")
         record = {
