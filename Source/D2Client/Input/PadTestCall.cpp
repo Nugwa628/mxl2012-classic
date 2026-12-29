@@ -2132,7 +2132,16 @@ PageCount CountPage(D2UnitStrc* pOwner) {
     return t;
 }
 
-// page6 [refuse|silent|late N]: from now on this game has the page, its server answers so: at once, no, never, or after N ticks, and the inventory is open.
+// What a server says first: we are in, and this game has the page.
+void OpenPage() {
+    std::vector<uint8_t> aWelcome = {(uint8_t)Pages::Rules::kIdWelcome, 0, 1, 0, 0, 1, '1', '.', '0', '.', '0'};
+    aWelcome.resize(6 + Pages::Rules::kVersionBytes);
+    TellPage(aWelcome);
+    TellPage({(uint8_t)Pages::Rules::kIdLayout, 0, 0, 1, 1, CharmPage::kPage, CharmPage::kColumns, CharmPage::kRows, 0, 1, 0, 0, CharmPage::kCharmColumns,
+              CharmPage::kCharmRows});
+}
+
+// page6 [refuse|silent|late N]: from now on this game has the page, its server answers so: at once, no, never, or after N ticks, and the inventory and the panel are open.
 // page6 shut: the player closes it.
 Result StepPage(Run& r) {
     char szHow[8] = "";
@@ -2157,13 +2166,11 @@ Result StepPage(Run& r) {
             return kFailed;
         }
         g_tPage.bOn = true;
-        std::vector<uint8_t> aWelcome = {(uint8_t)Pages::Rules::kIdWelcome, 0, 1, 0, 0, 1, '1', '.', '0', '.', '0'};
-        aWelcome.resize(6 + Pages::Rules::kVersionBytes);
-        TellPage(aWelcome);
-        TellPage({(uint8_t)Pages::Rules::kIdLayout, 0, 0, 1, 1, CharmPage::kPage, CharmPage::kColumns, CharmPage::kRows, 0, 1, 0, 0, CharmPage::kCharmColumns,
-                  CharmPage::kCharmRows});
+        OpenPage();
     }
-    return Pages::IsReady() ? kPassed : kFailed;
+    Pages::SetOpen(true);
+    Pages::SetPage(Pages::kPageGrid);
+    return Pages::IsReady() && Pages::IsShown() ? kPassed : kFailed;
 }
 
 // page6give CODE [N], page6give CODE at X Y, page6fill CODE: new items in the gold part. page6hide CODE [N]: outside it, as after a pickup with a full bag.
@@ -2271,6 +2278,113 @@ Result StepPageHas(Run& r) {
         Log("page 6 has %d items, %d of them hidden, \"%s\" on the pointer; the server %d, %d and \"%s\"", tClient.nAll, tClient.nHidden, szHand, tTheirs.nAll,
             tTheirs.nHidden, szServerHand);
         return bGood && !Pages::IsUnderWay() ? kPassed : kFailed;
+    }
+    return kRunning;
+}
+
+// page6stat level|strength|dexterity N: the player's own, so that a charm's needs are no longer met, or are again.
+Result StepPageStat(Run& r) {
+    char szWhat[12] = "";
+    int nValue = -1;
+    sscanf(r.szStep, "%*s %11s %d", szWhat, &nValue);
+    const eD2UnitStat eStat = !strcmp(szWhat, "level") ? UNITSTAT_level : !strcmp(szWhat, "strength") ? UNITSTAT_strength : UNITSTAT_dexterity;
+    if (nValue < 0 || (eStat == UNITSTAT_dexterity && strcmp(szWhat, "dexterity"))) {
+        Log("level, strength or dexterity, and a number");
+        return kFailed;
+    }
+    if (r.nPhase == 0) {
+        ServerPlayer tServer;
+        SetServerStat(tServer, eStat, nValue);
+        NextPhase();
+        return kRunning;
+    }
+    // The base value: what is worn may add to it.
+    const int nHas = D2Common::Stats::StatsEx::GetBaseStatValue(Player()->pStatsEx, eStat, 0);
+    return nHas == nValue ? kPassed : r.nTicks > 50 ? kFailed : kRunning;
+}
+
+// page6counts N: of the charms on the page that many give their bonuses, and the bonus page's list says the same: as many names of the other kind as there
+// are others inside, and nothing of what lies outside. The lines go to the log only as their number: they are the game's own text.
+Result StepPageCounts(Run& r) {
+    if (r.nTicks < 5) {
+        return kRunning;
+    }
+    int nInside = 0, nCount = 0;
+    for (D2UnitStrc* p = D2Common::INVENTORY::Inventory::GetFirstItem(Player()->pInventory); p; p = D2Common::INVENTORY::Inventory::GetNextItem(p)) {
+        if (UnitGetMode(p) != eD2ItemAnimMode_ns::Container || (int)D2Common::ITEMS::Items::GetContainingInventoryPage(p) != CharmPage::kPage) {
+            continue;
+        }
+        const bool bInside = PlaceOf(p).nX < CharmPage::kCharmColumns && PlaceOf(p).nY < CharmPage::kCharmRows, bCounts = Pages::IsCounting(p);
+        if (bCounts && !bInside) {
+            Log("one outside the gold part counts");
+            return kFailed;
+        }
+        nInside += bInside, nCount += bCounts;
+    }
+    const Pages::BonusLine* p = nullptr;
+    int nNames = 0, nOff = 0, nBonuses = 0;
+    for (int i = 0, n = Pages::ListBonuses(true, &p); i < n; i++) {
+        nNames += p[i].eKind == Pages::BonusLine::kName, nOff += p[i].eKind == Pages::BonusLine::kNameOff;
+    }
+    const int nSum = Pages::ListBonuses(false, &p);
+    for (int i = 0; i < nSum; i++) {
+        nBonuses += p[i].eKind == Pages::BonusLine::kBonus;
+    }
+    Log("%d charms inside, %d of them count; the list has %d and %d, and %d bonuses in %d lines of the sum", nInside, nCount, nNames, nOff, nBonuses, nSum);
+    const bool bGood = nCount == r.nArg[0] && nNames == nCount && nNames + nOff == nInside && (nBonuses > 0) == (nCount > 0) && nSum > 0;
+    return bGood ? kPassed : r.nTicks > 50 ? kFailed : kRunning;
+}
+
+// page6reconnect: the connection is a new one. What lies in the bag and on the page goes, then come the Welcome, the Layout and all of it anew.
+Result StepPageReconnect(Run& r) {
+    const auto EachLying = [](const ServerPlayer& tServer, const auto& fn) {
+        for (D2UnitStrc* p = D2Common::INVENTORY::Inventory::GetFirstItem(tServer.pUnit->pInventory); p; p = D2Common::INVENTORY::Inventory::GetNextItem(p)) {
+            const int nPage = (int)D2Common::ITEMS::Items::GetContainingInventoryPage(p);
+            if (UnitGetMode(p) == eD2ItemAnimMode_ns::Container && (nPage == CharmPage::kPage || nPage == (int)INVPAGE_INVENTORY)) {
+                fn(p, nPage);
+            }
+        }
+    };
+    const auto CountLying = [] {
+        int n = 0;
+        for (D2UnitStrc* p = D2Common::INVENTORY::Inventory::GetFirstItem(Player()->pInventory); p; p = D2Common::INVENTORY::Inventory::GetNextItem(p)) {
+            const int nPage = (int)D2Common::ITEMS::Items::GetContainingInventoryPage(p);
+            n += UnitGetMode(p) == eD2ItemAnimMode_ns::Container && (nPage == CharmPage::kPage || nPage == (int)INVPAGE_INVENTORY);
+        }
+        return n;
+    };
+    if (!g_tPage.bOn || D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(Player()->pInventory)) {
+        Log("page6 comes first, and nothing may be on the cursor");
+        return kFailed;
+    }
+    if (r.nPhase == 0) {
+        r.nMode = CountLying();
+        ServerPlayer tServer;
+        D2ClientStrc* pClient = D2Game::UNIT::SUnit::UnitGetClient(tServer.pUnit, "PadTestCall.cpp", __LINE__);
+        EachLying(tServer, [&](D2UnitStrc* p, int nPage) {
+            D2Common::ITEMS::Items::SetItemDataPreviousPage(p, (eInventoryPage)nPage);
+            D2Game::GAME::SCmd::SendRemoveItemFromContainer(pClient, tServer.pUnit, p, ITEMFLAG_REMOVED);
+        });
+        NextPhase();
+    } else if (r.nPhase == 1 && !CountLying()) {
+        g_tPage.aComing.clear();
+        g_tPage.aMoved.clear();
+        Pages::SwitchOff();
+        if (Pages::IsReady() || !Pages::SetTestServer(PageServerGets) || Pages::IsReady()) {
+            Log("the page outlives its connection");
+            return kFailed;
+        }
+        OpenPage();
+        ServerPlayer tServer;
+        D2ClientStrc* pClient = D2Game::UNIT::SUnit::UnitGetClient(tServer.pUnit, "PadTestCall.cpp", __LINE__);
+        EachLying(tServer, [&](D2UnitStrc* p, int) { D2Game::GAME::SCmd::SendItemPutInContainer(pClient, tServer.pUnit, p, (eD2ItemFlag)0); });
+        NextPhase();
+    } else if (r.nPhase == 2 && CountLying() == r.nMode && PhaseTicks() > 5) {
+        return Pages::IsReady() ? kPassed : kFailed;
+    }
+    if (r.nTicks > 200) {
+        Log("in part %d the client has %d items of %d", r.nPhase, CountLying(), r.nMode);
+        return kFailed;
     }
     return kRunning;
 }
@@ -3050,6 +3164,7 @@ constexpr StepEntry kSteps[] = {
     {"quest", StepQuest}, {"savelimits", StepSaveLimits},
     {"page6", StepPage}, {"page6give", StepPageGive}, {"page6fill", StepPageGive}, {"page6hide", StepPageGive},
     {"page6click", StepPageMove}, {"page6quick", StepPageMove}, {"page6has", StepPageHas},
+    {"page6stat", StepPageStat}, {"page6counts", StepPageCounts}, {"page6reconnect", StepPageReconnect},
     {"walk", StepWalk}, {"run", StepRun},       {"replace", StepReplace}, {"wall", StepWall},     {"goto", StepGoto},
     {"left", StepLeft}, {"right", StepRight},   {"swing", StepSwing},     {"drop", StepDrop},     {"pickup", StepPickup},
     {"npc", StepNpc},   {"object", StepObject}, {"cancel", StepCancel},   {"press", StepPress},   {"wait", StepWait},
