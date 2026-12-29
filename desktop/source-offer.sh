@@ -12,6 +12,18 @@ kind=test
 if grep -Eq '^D2_RELEASE_BUILD:[A-Z]+=(ON|1|TRUE|YES)$' "$cache"; then kind=release; fi
 [[ $kind == release || $allow_test -eq 1 ]] ||
     die "not a release build (-DD2_RELEASE_BUILD=ON with D2_REALM_HOST, D2_REALM_TRUST and D2_SOURCE_URL; --allow-stub for a test zip)"
+if [[ $kind == release ]]; then
+    host="$(sed -n 's/^D2_REALM_HOST:[A-Z]*=//p' "$cache")"
+    trust="$(sed -n 's/^D2_REALM_TRUST:[A-Z]*=//p' "$cache")"
+    gradle="$(dirname -- "${BASH_SOURCE[0]}")/../android/app/build.gradle"
+    ver="$(sed -n 's/^ *versionName *= *"\([0-9A-Za-z.-]*\)" *$/\1/p' "$gradle")"
+    [[ -n "$host" && -n "$ver" && "$ver" != "1.14d" ]] || die "release build missing valid host or app version"
+    [[ "$trust" =~ ^[0-9a-fA-F]{64}$ && ! "$trust" =~ ^0+$ ]] ||
+        die "release build requires a non-zero 64-hex SHA-256 fingerprint in D2_REALM_TRUST"
+    ! grep -aFq "UNCONFIGURED-SOURCE-URL" "$program" || die "release program contains UNCONFIGURED-SOURCE-URL placeholder"
+    grep -aFq -- "D2_RELEASE_BUILD=1;host=${host};version=${ver};" "$program" ||
+        die "release program missing positive release marker (host=${host}, version=${ver})"
+fi
 url="$(sed -n 's/^D2_SOURCE_URL:[A-Z]*=//p' "$cache")"
 if [[ -n "$url" ]]; then
     grep -aFq -- "$url" "$program" || die "the program was not built with the source address $url"

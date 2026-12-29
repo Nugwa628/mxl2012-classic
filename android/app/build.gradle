@@ -198,15 +198,18 @@ def verifyReleaseBuild = tasks.register("verifyReleaseBuild") {
         if (lowerUrl.contains("unconfigured") || lowerUrl.contains("localhost") || lowerUrl.contains("127.0.0.1") || lowerUrl.contains("::1") || lowerUrl.contains("todo") || lowerUrl.contains("placeholder")) {
             throw new GradleException("Release build refused placeholder/loopback D2_SOURCE_URL: ${rawSourceUrl}")
         }
-        if (!releaseRealmHost || (releaseRealmHost ==~ /.*\s.*/) || (releaseRealmHost.toLowerCase(Locale.ROOT) ==~ /^(localhost|127\.0\.0\.1|::1|0\.0\.0\.0)$/) || releaseRealmHost.toLowerCase(Locale.ROOT).contains("unconfigured") || releaseRealmHost.toLowerCase(Locale.ROOT).contains("placeholder") || releaseRealmHost.toLowerCase(Locale.ROOT).contains("todo")) {
+        def lowerHost = releaseRealmHost.toLowerCase(Locale.ROOT)
+        if (!releaseRealmHost || (releaseRealmHost ==~ /.*[\s;].*/) || (lowerHost ==~ /^(localhost|127\.0\.0\.1|::1|\[::1\]|0\.0\.0\.0)(:[0-9]+)?$/) || lowerHost.contains("unconfigured") || lowerHost.contains("placeholder") || lowerHost.contains("todo")) {
             throw new GradleException("Release build requires a non-loopback, non-placeholder D2_REALM_HOST")
         }
-        if (!releaseRealmTrust || (releaseRealmTrust ==~ /^0+$/)) {
-            throw new GradleException("Release build requires a non-placeholder D2_REALM_TRUST (64-hex SHA-256, 'system', or CA PEM file)")
+        if (!releaseRealmTrust || !(releaseRealmTrust ==~ /^[0-9a-fA-F]{64}$/) || (releaseRealmTrust ==~ /^0+$/)) {
+            throw new GradleException("Release build requires a non-zero 64-hex SHA-256 fingerprint in D2_REALM_TRUST")
         }
-        if (releaseRealmTrust != "system" && !(releaseRealmTrust ==~ /^[0-9a-fA-F]{64}$/) && !file(releaseRealmTrust).isFile()) {
-            throw new GradleException("Release build D2_REALM_TRUST must be 'system', a 64-hex SHA-256 fingerprint, or an existing CA PEM file")
+        def releaseVersion = android.defaultConfig.versionName
+        if (!releaseVersion || releaseVersion == "1.14d") {
+            throw new GradleException("Release build requires a valid android.defaultConfig.versionName (not 1.14d)")
         }
+        def expectedReleaseMarker = "D2_RELEASE_BUILD=1;host=${releaseRealmHost};version=${releaseVersion};"
         if (!releaseKeystorePath) {
             throw new GradleException("Release build requires D2_RELEASE_KEYSTORE (build-time path; never auto-created and never D2Pocket's key)")
         }
@@ -220,7 +223,7 @@ def verifyReleaseBuild = tasks.register("verifyReleaseBuild") {
         if (!releaseKeyAlias || !releaseStorePassword || !releaseKeyPassword) {
             throw new GradleException("Release build requires D2_RELEASE_KEY_ALIAS, D2_RELEASE_STORE_PASSWORD (or _FILE), and D2_RELEASE_KEY_PASSWORD (or _FILE)")
         }
-        // Ensure staged native libraries exist for both ABIs and do not contain stub or placeholder markers.
+        // Ensure staged native libraries exist for both ABIs, carry the positive release marker, and omit stub/placeholder markers.
         ["arm64-v8a", "x86_64"].each { abi ->
             def libMain = file("src/main/jniLibs/${abi}/libmain.so")
             if (!libMain.isFile()) {
@@ -232,6 +235,9 @@ def verifyReleaseBuild = tasks.register("verifyReleaseBuild") {
             }
             if (raw.contains("UNCONFIGURED-SOURCE-URL")) {
                 throw new GradleException("Release build refused unconfigured source URL marker in ${libMain}")
+            }
+            if (!raw.contains(expectedReleaseMarker)) {
+                throw new GradleException("Release build refused ${libMain}: missing positive release marker '${expectedReleaseMarker}' (stale dev jniLibs or mismatched host/version; rebuild without --apk-only)")
             }
         }
     }

@@ -851,17 +851,21 @@ std::string ConfiguredSourceUrl() {
 #endif
 }
 
+#if !((defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD) || (defined(D2_HAS_VALID_SOURCE_URL) && D2_HAS_VALID_SOURCE_URL))
 const char* UnconfiguredSourceMarker() {
     return "UNCONFIGURED-SOURCE-URL: not for release (set -DD2_SOURCE_URL)";
 }
+#endif
 
 bool IsBuildReleasable() {
     const bool bOk = IsValidSourceOfferUrl(ConfiguredSourceUrl());
+#if !((defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD) || (defined(D2_HAS_VALID_SOURCE_URL) && D2_HAS_VALID_SOURCE_URL))
     if (!bOk) {
         // Keep marker reachable in unconfigured test builds so release checks detect it.
         static volatile const char* s_pMarker = UnconfiguredSourceMarker();
         (void)s_pMarker;
     }
+#endif
     return bOk;
 }
 

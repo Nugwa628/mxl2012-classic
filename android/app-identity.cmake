@@ -45,16 +45,22 @@ set(D2_REALM_HOST "" CACHE STRING "Realm host or host:port baked into the client
 set(D2_REALM_TRUST "" CACHE STRING "Realm certificate SHA-256 fingerprint, 64 hex chars (required for release builds)")
 option(D2_RELEASE_BUILD "Refuse placeholders, stub library, and runtime host overrides in release builds" OFF)
 
+string(TOLOWER "${D2_SOURCE_URL}" _d2_source_lower)
+if(D2_SOURCE_URL MATCHES "^https?://[^ ]+$" AND NOT _d2_source_lower MATCHES "(unconfigured|localhost|127\\.0\\.0\\.1|::1|todo|placeholder)")
+    set(_d2_has_valid_source_url 1)
+else()
+    set(_d2_has_valid_source_url 0)
+endif()
+
 if(D2_RELEASE_BUILD)
     if(NOT D2_XPLAY STREQUAL "rust")
         message(FATAL_ERROR "D2_RELEASE_BUILD=ON requires -DD2_XPLAY=rust (refusing stub realm library)")
     endif()
-    string(TOLOWER "${D2_SOURCE_URL}" _d2_source_lower)
-    if(NOT D2_SOURCE_URL MATCHES "^https?://[^ ]+$" OR _d2_source_lower MATCHES "(unconfigured|localhost|127\\.0\\.0\\.1|::1|todo|placeholder)")
+    if(NOT _d2_has_valid_source_url)
         message(FATAL_ERROR "D2_RELEASE_BUILD=ON requires a non-placeholder -DD2_SOURCE_URL=https://...")
     endif()
     string(TOLOWER "${D2_REALM_HOST}" _d2_host_lower)
-    if(NOT D2_REALM_HOST OR D2_REALM_HOST MATCHES "[ \t]" OR _d2_host_lower MATCHES "^(localhost|127\\.0\\.0\\.1|::1|\\[::1\\]|0\\.0\\.0\\.0)(:[0-9]+)?$" OR _d2_host_lower MATCHES "(unconfigured|todo|placeholder)")
+    if(NOT D2_REALM_HOST OR D2_REALM_HOST MATCHES "[ \t;]" OR _d2_host_lower MATCHES "^(localhost|127\\.0\\.0\\.1|::1|\\[::1\\]|0\\.0\\.0\\.0)(:[0-9]+)?$" OR _d2_host_lower MATCHES "(unconfigured|todo|placeholder)")
         message(FATAL_ERROR "D2_RELEASE_BUILD=ON requires a non-loopback, non-placeholder -DD2_REALM_HOST")
     endif()
     string(LENGTH "${D2_REALM_TRUST}" _d2_trust_len)
@@ -71,6 +77,7 @@ add_compile_definitions(
     "D2_APP_ID=\"${D2_APP_ID}\""
     "D2_APP_VERSION=\"${D2_APP_VERSION}\""
     "D2_SOURCE_URL=\"${D2_SOURCE_URL}\""
+    "D2_HAS_VALID_SOURCE_URL=${_d2_has_valid_source_url}"
     "D2_REALM_HOST=\"${D2_REALM_HOST}\""
     "D2_REALM_TRUST=\"${D2_REALM_TRUST}\""
 )

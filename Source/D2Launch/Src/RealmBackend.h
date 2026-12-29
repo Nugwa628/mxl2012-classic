@@ -216,6 +216,7 @@ bool ParseFingerprintHex(const std::string& sHex, std::vector<uint8_t>* pOut);
 bool IsAllZeroTrust(const std::vector<uint8_t>& aTrust);
 bool IsPlaceholderHost(const std::string& sHost);
 bool IsPlaceholderVersion(const std::string& sVersion);
+const char* ReleaseBuildMarker();
 std::string DefaultLoginSubdir(const std::string& sAppDir);
 bool EnsurePrivateLoginDir(const std::string& sDir);
 bool ReadOwnerFileUnbuffered(const std::string& sFilePath, std::vector<uint8_t>* pOut);

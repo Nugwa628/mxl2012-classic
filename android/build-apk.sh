@@ -27,7 +27,7 @@ Options:
                   - --xplay=rust (never stub)
                   - D2_SOURCE_URL (public https:// AGPL Corresponding Source URL)
                   - D2_REALM_HOST (non-loopback realm hostname)
-                  - D2_REALM_TRUST (64-hex SHA-256 fingerprint, 'system', or CA PEM file)
+                  - D2_REALM_TRUST (non-zero 64-hex SHA-256 fingerprint)
                   - D2_RELEASE_KEYSTORE, D2_RELEASE_KEY_ALIAS, and
                     D2_RELEASE_STORE_PASSWORD (or _FILE) + D2_RELEASE_KEY_PASSWORD (or _FILE)
                     (never D2Pocket's key or debug.keystore; never auto-generated)
@@ -103,21 +103,13 @@ if [[ "${RELEASE}" -eq 1 ]]; then
         echo "Error: --release refused placeholder/loopback D2_SOURCE_URL: ${D2_SOURCE_URL}" >&2
         exit 1
     fi
-    if [[ -z "${D2_REALM_HOST:-}" ]] || [[ "${D2_REALM_HOST}" =~ [[:space:]] ]] || \
-       grep -qiE '^(localhost|127\.0\.0\.1|::1|0\.0\.0\.0)$|unconfigured|todo|placeholder' <<< "${D2_REALM_HOST}"; then
+    if [[ -z "${D2_REALM_HOST:-}" ]] || [[ "${D2_REALM_HOST}" =~ [[:space:]\;] ]] || \
+       grep -qiE '^(localhost|127\.0\.0\.1|::1|\[::1\]|0\.0\.0\.0)(:[0-9]+)?$|unconfigured|todo|placeholder' <<< "${D2_REALM_HOST}"; then
         echo "Error: --release requires a non-loopback, non-placeholder D2_REALM_HOST" >&2
         exit 1
     fi
-    if [[ -z "${D2_REALM_TRUST:-}" ]]; then
-        echo "Error: --release requires D2_REALM_TRUST (64-hex SHA-256 fingerprint, 'system', or CA PEM file)" >&2
-        exit 1
-    fi
-    if [[ "${D2_REALM_TRUST}" =~ ^0+$ ]]; then
-        echo "Error: --release refused all-zero placeholder D2_REALM_TRUST" >&2
-        exit 1
-    fi
-    if [[ "${D2_REALM_TRUST}" != "system" ]] && [[ ! "${D2_REALM_TRUST}" =~ ^[0-9a-fA-F]{64}$ ]] && [[ ! -f "${D2_REALM_TRUST}" ]]; then
-        echo "Error: --release D2_REALM_TRUST must be 'system', a 64-hex SHA-256 fingerprint, or an existing CA PEM file" >&2
+    if [[ -z "${D2_REALM_TRUST:-}" ]] || [[ ! "${D2_REALM_TRUST}" =~ ^[0-9a-fA-F]{64}$ ]] || [[ "${D2_REALM_TRUST}" =~ ^0+$ ]]; then
+        echo "Error: --release requires a non-zero 64-hex SHA-256 fingerprint in D2_REALM_TRUST" >&2
         exit 1
     fi
     if [[ -z "${D2_RELEASE_KEYSTORE:-}" ]]; then

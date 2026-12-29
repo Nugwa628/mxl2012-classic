@@ -398,6 +398,9 @@ static void TestOwnerFileFits() {
     const RW::OwnerFileLayout t = RW::BuildOwnerFileLayout();
     Check(t.rcStatusBox.nY >= 94 + 2 * RW::kLineHeight, "the status box is below two lines of instructions");
     Check(t.rcStatusBox.nHeight >= 32 + 2 * RW::kLineHeight, "the status box holds its title and two lines");
+    auto fnWidth = [](const std::string& s) { return static_cast<int>(s.size()) * 10; };
+    const auto aHintLines = RW::WrapLines(RW::OwnerMissingHint(RW::Platform::Desktop), t.rcStatusBox.nWidth - 24, fnWidth);
+    Check(!aHintLines.empty() && aHintLines.size() <= 2, "owner missing hint wraps within 2 lines inside status box");
 }
 
 static void TestSharedLayoutsAndFlows() {
@@ -531,11 +534,23 @@ static void TestBuildConfigAndPrivateDir() {
 
     Check(RB::IsPlaceholderHost("") && RB::IsPlaceholderHost("localhost") && RB::IsPlaceholderHost("127.0.0.1:24112") &&
               RB::IsPlaceholderHost("[::1]:24112") && RB::IsPlaceholderHost("0.0.0.0") &&
-              RB::IsPlaceholderHost("unconfigured.invalid") && RB::IsPlaceholderHost("host with space"),
-          "IsPlaceholderHost refuses empty, loopback, and placeholders");
+              RB::IsPlaceholderHost("unconfigured.invalid") && RB::IsPlaceholderHost("host with space") &&
+              RB::IsPlaceholderHost("realm.example.com;version=0.1.0"),
+          "IsPlaceholderHost refuses empty, loopback, placeholders, and marker delimiters");
     Check(!RB::IsPlaceholderHost("realm.example.com:24112"), "IsPlaceholderHost accepts valid realm host");
     Check(RB::IsPlaceholderVersion("") && RB::IsPlaceholderVersion("1.14d"), "IsPlaceholderVersion refuses empty and 1.14d");
     Check(!RB::IsPlaceholderVersion(D2_APP_VERSION), "build D2_APP_VERSION is not a placeholder", D2_APP_VERSION);
+#if defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD
+    Check(std::string(RB::ReleaseBuildMarker()).rfind("D2_RELEASE_BUILD=1;host=", 0) == 0,
+          "release build embeds positive release marker");
+#else
+    Check(std::string(RB::ReleaseBuildMarker()).empty(), "non-release build omits positive release marker");
+#endif
+#if !((defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD) || (defined(D2_HAS_VALID_SOURCE_URL) && D2_HAS_VALID_SOURCE_URL))
+    Check(std::string(RW::UnconfiguredSourceMarker()).find("UNCONFIGURED-SOURCE-URL") != std::string::npos,
+          "unconfigured build retains UNCONFIGURED-SOURCE-URL marker");
+    Check(!RW::IsBuildReleasable(), "unconfigured build reports not releasable");
+#endif
 
     // Release mode refuses placeholders and ignores D2_XPLAY_HOST
     const RB::XplayConfig tRelBad =

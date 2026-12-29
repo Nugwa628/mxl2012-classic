@@ -33,6 +33,11 @@
 static_assert(sizeof(D2_REALM_HOST) > 1, "D2_REALM_HOST must be non-empty for release builds");
 static_assert(sizeof(D2_REALM_TRUST) == 65, "D2_REALM_TRUST must be a 64-hex SHA-256 fingerprint");
 static_assert(sizeof(D2_APP_VERSION) > 1, "D2_APP_VERSION must be non-empty for release builds");
+static const char kReleaseBuildMarker[]
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((used))
+#endif
+    = "D2_RELEASE_BUILD=1;host=" D2_REALM_HOST ";version=" D2_APP_VERSION ";";
 #endif
 
 namespace Win32Posix {
@@ -758,7 +763,7 @@ bool IsPlaceholderHost(const std::string& sHost) {
     std::string sLow;
     sLow.reserve(sHost.size());
     for (unsigned char c : sHost) {
-        if (c <= 0x20 || c > 0x7E) {
+        if (c <= 0x20 || c > 0x7E || c == ';') {
             return true;
         }
         sLow.push_back(static_cast<char>(std::tolower(c)));
@@ -784,6 +789,14 @@ bool IsPlaceholderHost(const std::string& sHost) {
 
 bool IsPlaceholderVersion(const std::string& sVersion) {
     return sVersion.empty() || sVersion.size() > 32 || !RealmWords::IsRenderableAscii(sVersion) || sVersion == "1.14d";
+}
+
+const char* ReleaseBuildMarker() {
+#if defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD
+    return kReleaseBuildMarker;
+#else
+    return "";
+#endif
 }
 
 std::string DefaultLoginSubdir(const std::string& sAppDir) {
@@ -889,6 +902,8 @@ static XplayConfig DefaultXplayConfig() {
     const std::string sVersion;
 #endif
 #if defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD
+    static volatile const char* const s_pReleaseMarker = ReleaseBuildMarker();
+    (void)s_pReleaseMarker;
     const char* szEnvHost = nullptr;
     const bool bRelease = true;
 #else

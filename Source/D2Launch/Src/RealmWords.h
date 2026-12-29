@@ -187,8 +187,10 @@ bool IsValidSourceOfferUrl(const std::string& sUrl);
 std::string ConfiguredSourceUrl();
 // False when -DD2_SOURCE_URL was not configured to a valid http(s) URL (build must not be released).
 bool IsBuildReleasable();
-// Non-releasable marker string embedded when D2_SOURCE_URL is unset/invalid.
+#if !((defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD) || (defined(D2_HAS_VALID_SOURCE_URL) && D2_HAS_VALID_SOURCE_URL))
+// Compiled only into unconfigured/non-release builds so release binaries never carry the forbidden marker.
 const char* UnconfiguredSourceMarker();
+#endif
 std::vector<std::string> LicencesAndSourceParagraphs(const std::string& sSourceUrl);
 
 // ---- Text / layout helpers ----

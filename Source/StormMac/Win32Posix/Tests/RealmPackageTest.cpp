@@ -44,6 +44,9 @@ void TestIdentityConstants() {
 #ifdef D2_APP_NAME
     CHECK(std::string(D2_APP_NAME) == "mxl2012-pocket");
 #endif
+#ifdef D2_APP_VERSION
+    CHECK(std::string(D2_APP_VERSION).size() > 0 && std::string(D2_APP_VERSION) != "1.14d");
+#endif
 }
 
 void TestSendFromPcPage() {

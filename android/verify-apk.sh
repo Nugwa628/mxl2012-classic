@@ -6,7 +6,7 @@
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 <path-to-apk> [--expect-rust] [--release]" >&2
+    echo "Usage: $0 <path-to-apk> [--expect-rust] [--release] [--expect-host=HOST] [--expect-version=VER]" >&2
     exit 1
 fi
 
@@ -14,6 +14,8 @@ APK="$1"
 shift
 EXPECT_RUST=0
 RELEASE_MODE=0
+EXPECT_HOST="${D2_REALM_HOST:-}"
+EXPECT_VERSION=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --expect-rust)
@@ -23,6 +25,14 @@ while [[ $# -gt 0 ]]; do
         --release)
             RELEASE_MODE=1
             EXPECT_RUST=1
+            shift
+            ;;
+        --expect-host=*)
+            EXPECT_HOST="${1#*=}"
+            shift
+            ;;
+        --expect-version=*)
+            EXPECT_VERSION="${1#*=}"
             shift
             ;;
         *)
@@ -57,6 +67,16 @@ APK_MB="$(awk "BEGIN { printf \"%.2f\", ${APK_BYTES} / 1048576 }")"
 echo "=== Verifying ${APK} (${APK_MB} MiB, ${APK_BYTES} bytes) ==="
 
 BADGING="$("${AAPT2}" dump badging "${APK}")"
+APK_VERSION="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "${BADGING}" | head -n 1)"
+if [[ "${RELEASE_MODE}" -eq 1 ]]; then
+    if [[ -z "${APK_VERSION}" || "${APK_VERSION}" == "1.14d" ]]; then
+        bad "release APK versionName invalid or placeholder: '${APK_VERSION}'"
+    elif [[ -n "${EXPECT_VERSION}" && "${APK_VERSION}" != "${EXPECT_VERSION}" ]]; then
+        bad "release APK versionName mismatch: got '${APK_VERSION}', expected '${EXPECT_VERSION}'"
+    else
+        ok "release APK versionName is ${APK_VERSION}"
+    fi
+fi
 if grep -q "package: name='${APP_ID}'" <<< "${BADGING}"; then
     ok "aapt2 package name is ${APP_ID}"
 else
@@ -356,6 +376,7 @@ if [[ -x "${APKSIGNER}" ]]; then
 fi
 
 # Check native libraries for both ABIs: presence, 16 KB PT_LOAD alignment, hidden Rust symbols.
+FIRST_RELEASE_MARKER=""
 for ABI in arm64-v8a x86_64; do
     for LIB in libmain.so libSDL3.so; do
         ENTRY="lib/${ABI}/${LIB}"
@@ -407,6 +428,55 @@ print("\n".join(bad))
                     bad "release ${ENTRY} contains UNCONFIGURED-SOURCE-URL placeholder"
                 else
                     ok "release ${ENTRY} has no UNCONFIGURED-SOURCE-URL placeholder"
+                fi
+                MARKER_RES="$(python3 - "${OUT}" "${APK_VERSION}" "${EXPECT_HOST}" "${EXPECT_VERSION}" <<'PY'
+import re, sys
+
+lib_path, apk_ver, expect_host, expect_ver = sys.argv[1:5]
+data = open(lib_path, "rb").read()
+matches = set(re.findall(rb"D2_RELEASE_BUILD=1;host=([^;\x00]+);version=([^;\x00]+);", data))
+if not matches:
+    print("ERR:missing positive release marker (D2_RELEASE_BUILD=1;host=...;version=...;)")
+    sys.exit(0)
+if len(matches) != 1:
+    print(f"ERR:multiple conflicting release markers ({len(matches)})")
+    sys.exit(0)
+raw_host, raw_ver = next(iter(matches))
+try:
+    host = raw_host.decode("ascii")
+    ver = raw_ver.decode("ascii")
+except UnicodeDecodeError:
+    print("ERR:non-ASCII positive release marker")
+    sys.exit(0)
+low = host.lower()
+if (not host or any(c.isspace() or ord(c) < 0x21 or ord(c) > 0x7e for c in host)
+        or re.fullmatch(r"(localhost|127\.0\.0\.1|::1|\[::1\]|0\.0\.0\.0)(:[0-9]+)?", low)
+        or any(tok in low for tok in ("unconfigured", "todo", "placeholder"))):
+    print(f"ERR:release marker has invalid/loopback/placeholder host '{host}'")
+    sys.exit(0)
+if not ver or ver == "1.14d":
+    print(f"ERR:release marker has invalid/placeholder version '{ver}'")
+    sys.exit(0)
+target_ver = expect_ver or apk_ver
+if target_ver and ver != target_ver:
+    print(f"ERR:release marker version '{ver}' does not match expected '{target_ver}'")
+    sys.exit(0)
+if expect_host and host != expect_host:
+    print(f"ERR:release marker host '{host}' does not match expected '{expect_host}'")
+    sys.exit(0)
+print(f"OK:D2_RELEASE_BUILD=1;host={host};version={ver};")
+PY
+)"
+                if [[ "${MARKER_RES}" == OK:* ]]; then
+                    MARKER_VAL="${MARKER_RES#OK:}"
+                    ok "release ${ENTRY} has valid positive release marker (${MARKER_VAL})"
+                    if [[ -z "${FIRST_RELEASE_MARKER}" ]]; then
+                        FIRST_RELEASE_MARKER="${MARKER_VAL}"
+                    elif [[ "${MARKER_VAL}" != "${FIRST_RELEASE_MARKER}" ]]; then
+                        bad "release marker mismatch across ABIs: '${MARKER_VAL}' != '${FIRST_RELEASE_MARKER}'"
+                    fi
+                else
+                    bad "release ${ENTRY} ${MARKER_RES#ERR:}"
                 fi
             fi
         fi
