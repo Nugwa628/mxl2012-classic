@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Realm menus: pure wording, input validation, secret hygiene, Warlock policy, and screen navigation state.
+// No game engine globals, no files, no sockets, no platform-only headers.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace D2Launch::Src::RealmWords {
+
+// Desktop (Linux / Windows) must never show touch or phone wording.
+enum class Platform {
+    Phone,
+    Desktop,
+};
+
+// All 13 gateway refusal reasons from contracts/PRINCIPAL.md plus client/transport errors.
+enum class RealmError : uint32_t {
+    None = 0,
+    Disabled = 1,          // Gateway does not accept 1.14d clients
+    BadCode = 2,           // Wrong, expired, used, or revoked link/invite code
+    BadProof = 3,          // Owner file / login proof did not verify
+    UnknownDevice = 4,     // Device link was revoked or not recognized
+    AccountNameTaken = 5,  // Invite redemption account name already exists
+    InvalidName = 6,       // Account name invalid
+    RateLimited = 7,       // Too many attempts
+    Banned = 8,            // Account banned / closed
+    OwnerProofStale = 9,   // Linked phone needs owner to sign in on PC to refresh
+    AccountInUse = 10,     // Already playing on the realm
+    NotAllowed = 11,       // Action not allowed for this account
+    TooManyDevices = 12,   // Account reached 16-device limit
+    Unavailable = 13,      // Gateway temporarily unavailable
+    // Client-side / transport errors (100+)
+    RealmDown = 100,       // Cannot connect / realm unreachable
+    VersionTooOld = 101,   // Client version too old for realm
+    OwnerFileMissing = 102,
+    OwnerFileInvalid = 103,
+    Disconnected = 104,    // Lost connection in game or lobby
+};
+
+struct Message {
+    std::string sTitle;
+    std::vector<std::string> aParagraphs;
+    std::string sPrimaryButton;  // Empty when Back alone is shown
+    bool bCanRetry = false;
+};
+
+// Overwrites memory safely so compilers cannot elide clearing codes or passwords.
+void SecureZero(void* pData, size_t nBytes);
+void SecureClearString(std::string& sSecret);
+
+// Never exposes secrets in logs; replaces non-empty secret with a fixed placeholder.
+std::string RedactForLog(const std::string& sMaybeSecret);
+
+// Crockford Base32 input buffer for PC link codes (8 chars -> 5 bytes) and invite codes (16 chars -> 10 bytes).
+// Case-insensitive; ignores spaces and hyphens; maps O->0 and I/L->1; rejects U and non-alphanumeric characters.
+class CodeInput {
+public:
+    enum class Kind {
+        LinkCode,    // 8 chars (XXXX-XXXX), 5 raw bytes
+        InviteCode,  // 16 chars (XXXX-XXXX-XXXX-XXXX), 10 raw bytes
+    };
+
+    explicit CodeInput(Kind eKind = Kind::LinkCode);
+    ~CodeInput();
+
+    CodeInput(const CodeInput&) = delete;
+    CodeInput& operator=(const CodeInput&) = delete;
+    CodeInput(CodeInput&&) noexcept = default;
+    CodeInput& operator=(CodeInput&&) noexcept = default;
+
+    bool Type(char c);
+    bool TypeText(const std::string& sText);
+    void Delete();
+    void Clear();
+
+    int ExpectedLength() const;
+    int RawByteLength() const;
+    int Length() const { return static_cast<int>(m_sChars.size()); }
+    bool IsComplete() const { return Length() == ExpectedLength(); }
+    bool IsEmpty() const { return m_sChars.empty(); }
+
+    // Raw normalized Crockford characters (uppercase, no hyphens).
+    const std::string& RawChars() const { return m_sChars; }
+    // Grouped for display: XXXX-XXXX or XXXX-XXXX-XXXX-XXXX.
+    std::string Formatted() const;
+    // Decodes into exact raw bytes (5 for LinkCode, 10 for InviteCode). False if incomplete or invalid.
+    bool DecodeBytes(std::vector<uint8_t>* pOut) const;
+
+private:
+    Kind m_eKind;
+    std::string m_sChars;
+};
+
+// Masked secret buffer (e.g. password for owner-file account login). Zeroed on Clear() and destruction.
+class SecretInput {
+public:
+    explicit SecretInput(int nMaxLen = 64);
+    ~SecretInput();
+
+    SecretInput(const SecretInput&) = delete;
+    SecretInput& operator=(const SecretInput&) = delete;
+    SecretInput(SecretInput&&) noexcept = default;
+    SecretInput& operator=(SecretInput&&) noexcept = default;
+
+    bool Type(char c);
+    void Delete();
+    void Clear();
+
+    bool IsEmpty() const { return m_sValue.empty(); }
+    int Length() const { return static_cast<int>(m_sValue.size()); }
+    std::string Masked() const;  // '*' per character, never reveals plain text
+    const std::string& UnsafeValue() const { return m_sValue; }
+
+private:
+    int m_nMaxLen;
+    std::string m_sValue;
+};
+
+// Realm account name validation (1..15 characters; letters, digits, '-' and '_'; cannot start with '_' or end with '-').
+bool IsValidAccountNameChar(char c);
+bool IsValidAccountName(const std::string& sName);
+std::string AccountNameHint();
+
+// Plain-English error title & paragraphs for every RealmError; never contains technical terms or desktop touch words.
+Message ErrorWords(RealmError eError, Platform ePlatform);
+
+// Plain-English text helpers for sign-in screens (strictly ASCII, no touch/phone words on Desktop).
+std::string ChooseMethodIntro();
+std::string LinkMethodSubtitle(Platform ePlatform);
+std::string InviteMethodSubtitle();
+std::string OwnerMethodSubtitle(Platform ePlatform, bool bAutoFound);
+std::string SecretPrivacyNotice(Platform ePlatform);
+std::string LinkInstructionsLine1();
+std::string LinkInstructionsLine2();
+std::string LinkInputHint(Platform ePlatform);
+std::string InviteInstructions();
+std::string InviteInputHint(Platform ePlatform);
+std::string OwnerInstructions();
+std::string OwnerMissingHint(Platform ePlatform);
+std::string OwnerPrivacyNote(Platform ePlatform);
+
+// ---- Warlock character select policy ----
+
+constexpr int kWarlockClassId = 7;
+constexpr uint16_t kWarlockLocaleStringId = 0x3395;
+
+bool IsWarlockClass(int nClassId);
+// Sanitizes Warlock equipment preview slots to the cloaked "RO  " figure (abEquip1[1] = 1, rest 0; abEquip2 = 0xFF).
+void SanitizeWarlockAppearance(uint8_t (&abEquip1)[16], uint8_t (&abEquip2)[16]);
+const char* WarlockClassNameFallback();
+const char* WarlockSlotSubtitle();
+Message WarlockBlockedWords(const std::string& sCharName);
+
+// ---- Licences & Source (AGPL-3.0-or-later Section 13) ----
+
+std::vector<std::string> LicencesAndSourceParagraphs(const std::string& sSourceUrl);
+
+// ---- Text / layout helpers ----
+
+// True if text uses only printable ASCII (0x20..0x7E) that Diablo II's bitmap fonts render without '?'.
+bool IsRenderableAscii(const std::string& sText);
+// True if text contains touch/phone words that must never appear on desktop.
+bool ContainsTouchOrPhoneWord(const std::string& sText);
+// Word-wrapping matching WifiScreens.cpp.
+std::vector<std::string> WrapLines(const std::string& sText, int nMaxWidth, const std::function<int(const std::string&)>& fnWidth);
+
+struct Rect {
+    int nX = 0;
+    int nY = 0;
+    int nWidth = 0;
+    int nHeight = 0;
+};
+
+bool RectsOverlap(const Rect& a, const Rect& b);
+
+// ---- Pure screen navigation & keyboard-hide state machine ----
+
+enum class ScreenId {
+    Title,
+    ChooseMethod,
+    LinkCode,
+    InviteCode,
+    OwnerFile,
+    Connecting,
+    Error,
+    Licences,
+    CharSelect,
+};
+
+enum class InputSource {
+    Touch,
+    Controller,
+    Mouse,
+    Keyboard,
+    PhoneKeyboard,
+};
+
+enum class KeyboardDismissCause {
+    None,
+    HideButton,   // Android soft keyboard's own downward/hide button
+    BackKey,      // Android Back / Escape
+    PadB,         // Controller B button
+    SubmitEnter,  // Enter / Done key
+    LeaveScreen,  // Navigating away from text-entry screen
+    TapOutside,   // Tapping outside edit field
+};
+
+struct NavSnapshot {
+    ScreenId eScreen = ScreenId::Title;
+    Platform ePlatform = Platform::Desktop;
+    bool bTextEntryWanted = false;  // Mirrors Pad::SetTextEntry(bOn)
+    bool bStickActive = true;       // True whenever text entry is not capturing Android focus
+    bool bShoulderTabsActive = true;
+    int nFocusedField = 0;          // Active field index on multi-field screens
+    RealmError eLastError = RealmError::None;
+    int nScrollTop = 0;
+};
+
+class ScreenFlow {
+public:
+    explicit ScreenFlow(Platform ePlatform = Platform::Desktop);
+
+    const NavSnapshot& State() const { return m_tState; }
+
+    // Navigate between screens; returns false if the transition is not allowed.
+    bool OpenRealmFromTitle(InputSource eSource);
+    bool ChooseLinkCode(InputSource eSource);
+    bool ChooseInviteCode(InputSource eSource);
+    bool ChooseOwnerFile(InputSource eSource);
+    bool OpenLicences(InputSource eSource);
+    bool SubmitCurrent(InputSource eSource, bool bInputsValid);
+    bool OnConnectResult(RealmError eError);
+    bool GoBack(InputSource eSource);
+
+    // Phone soft keyboard lifecycle (no-op on Desktop where touch keyboard is never shown).
+    bool OpenPhoneKeyboard(int nFieldIndex);
+    void DismissPhoneKeyboard(KeyboardDismissCause eCause);
+    bool FocusField(int nFieldIndex);
+
+    // Controller / scroll actions.
+    bool ScrollLicences(int nDelta, int nTotalLines, int nVisibleLines);
+    // Verifies left stick and LB/RB page switching are unblocked.
+    bool CanUseLeftStick() const { return m_tState.bStickActive && !m_tState.bTextEntryWanted; }
+    bool CanUseShoulderButtons() const { return m_tState.bShoulderTabsActive && !m_tState.bTextEntryWanted; }
+
+private:
+    void SetScreen(ScreenId eScreen);
+    NavSnapshot m_tState;
+    ScreenId m_eReturnScreen = ScreenId::ChooseMethod;
+};
+
+}  // namespace D2Launch::Src::RealmWords
