@@ -22,6 +22,8 @@ int32_t EndReason(uint32_t* pnDetail = nullptr);
 bool IsRunning();
 // Closes the channel and waits for the reader; nothing without the realm.
 void Stop();
+// Stop, because an answer did not come in time.
+void GiveUp();
 // The size with its head, or below 0. What the realm refuses counts as answered, so nobody waits for it.
 int32_t Send(uint8_t nId, const char* pBody, uint32_t nBody);
 // What the engine's handlers may see of a whole frame; texts that are too long for them are cut in place.
@@ -37,6 +39,7 @@ struct Hold {
 
 inline bool IsRunning() { return false; }
 inline void Stop() {}
+inline void GiveUp() {}
 inline int32_t Send(uint8_t, const char*, uint32_t) { return -1; }
 struct Hold {
     Hold() {}

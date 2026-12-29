@@ -26,6 +26,7 @@ constexpr uint32_t kListDone = 0xfffffffe, kNoGame = 0xffffffff;
 std::atomic<bool> g_bBegun{false}, g_bStop{false}, g_bReady{false}, g_bLastPoll{false}, g_bUnsent{false};
 std::atomic<int32_t> g_nReason{XP_REASON_NONE};
 std::atomic<uint32_t> g_nDetail{0};
+std::atomic<uint32_t> g_nOpened{0};
 uint8_t g_aLadder[kLadderHead + kLadderRoom];  // main thread: the ladder's parts, behind the head of its first one
 uint32_t g_nLadder;
 
@@ -35,9 +36,19 @@ int32_t State(xp_channel_info* pInfo) {
     return xp_get_channel(XP_CHANNEL_REALM, pInfo) == XP_OK ? pInfo->state : XP_STATE_CLOSED;
 }
 
+bool IsOurs() {
+    xp_channel_info tInfo;
+    State(&tInfo);
+    return tInfo.opened == g_nOpened;
+}
+
+void CloseOurs() {
+    if (IsOurs()) xp_close_channel(XP_CHANNEL_REALM);
+}
+
 void NoteEnd() {
     xp_channel_info tInfo;
-    if (State(&tInfo) == XP_STATE_ENDED) {
+    if (State(&tInfo) == XP_STATE_ENDED && tInfo.opened == g_nOpened) {
         g_nReason = tInfo.reason;
         g_nDetail = tInfo.detail;
     }
@@ -46,7 +57,22 @@ void NoteEnd() {
 void EndBroken(uint8_t nId) {
     g_nReason = XP_REASON_PROTOCOL;
     g_nDetail = nId;
-    xp_close_channel(XP_CHANNEL_REALM);
+    CloseOurs();
+}
+
+// What a connection ended by, when nothing was found broken. nResult: XP_E_* of the call that failed.
+void NoteFailure(int32_t nResult) {
+    if (g_nReason == XP_REASON_NONE) NoteEnd();
+    if (g_nReason == XP_REASON_NONE && !g_bStop) {
+        g_nReason = nResult == XP_E_STATE || nResult == XP_E_ENDED ? XP_REASON_CLOSED : XP_REASON_INTERNAL;
+    }
+}
+
+// The next frame of our own opening, not one of another.
+int32_t Receive(uint8_t (&aFrame)[XP_MAX_REALM_FRAME], uint32_t* pnSize, uint32_t nWaitMs) {
+    if (!IsOurs()) return XP_E_STATE;
+    const int32_t nResult = xp_recv(XP_CHANNEL_REALM, aFrame, sizeof(aFrame), pnSize, nWaitMs);
+    return nResult == XP_OK && !IsOurs() ? XP_E_STATE : nResult;
 }
 
 class Frame {
@@ -233,6 +259,7 @@ void Begin() {
     g_bReady = false;
     g_bUnsent = false;
     g_nLadder = 0;
+    g_nOpened = 0;
     g_bStop = false;
     g_bBegun = true;
 }
@@ -241,7 +268,7 @@ void Close() {
     if (!g_bBegun && !D2Net::SRC::RealmLink::IsActive()) return;
     if (g_bReady && g_nReason == XP_REASON_NONE) NoteEnd();
     g_bStop = true;
-    xp_close_channel(XP_CHANNEL_REALM);
+    CloseOurs();  // what Connect is just opening it closes itself
 }
 
 void Closed() {
@@ -251,30 +278,34 @@ void Closed() {
 }
 
 uint32_t Connect(uint32_t* pState) {
-    auto Fail = [] {
-        if (g_nReason == XP_REASON_NONE) NoteEnd();
-        xp_close_channel(XP_CHANNEL_REALM);
+    auto Fail = [](int32_t nResult) {
+        NoteFailure(nResult);
+        CloseOurs();
         McpConnect::SetD2GSJoinResult(kFailed);
         return 0u;
     };
     McpConnect::SetD2GSJoinResult(0);
-    if (xp_open_channel(XP_CHANNEL_REALM) != XP_OK) return Fail();
+    const int32_t nOpen = xp_open_channel(XP_CHANNEL_REALM);
+    if (nOpen != XP_OK) return Fail(XP_E_INTERNAL);
     xp_channel_info tInfo;
-    while (!g_bStop && State(&tInfo) == XP_STATE_OPENING) Sleep(kPollMs);
-    if (g_bStop || State(&tInfo) != XP_STATE_OPEN) return Fail();
-    if (McpConnect::SendStartUp((int*)pState) < 0) return Fail();
+    State(&tInfo);
+    g_nOpened = tInfo.opened;
+    while (!g_bStop && IsOurs() && State(&tInfo) == XP_STATE_OPENING) Sleep(kPollMs);
+    if (g_bStop || !IsOurs() || State(&tInfo) != XP_STATE_OPEN) return Fail(XP_E_STATE);
+    if (McpConnect::SendStartUp((int*)pState) < 0) return Fail(XP_E_INTERNAL);
 
     const DWORD nStart = GetTickCount();
     while (!g_bStop && GetTickCount() - nStart < kAnswerWaitMs) {
         uint8_t aFrame[XP_MAX_REALM_FRAME];
         uint32_t nSize = 0;
-        const int32_t nResult = xp_recv(XP_CHANNEL_REALM, aFrame, sizeof(aFrame), &nSize, kReadWaitMs);
+        const int32_t nResult = Receive(aFrame, &nSize, kReadWaitMs);
         if (nResult == XP_E_EMPTY || nResult == XP_E_BUSY) continue;
-        if (nResult != XP_OK) return Fail();
+        if (nResult == XP_E_SPACE) EndBroken(0);
+        if (nResult != XP_OK) return Fail(nResult);
         const Verdict eVerdict = CheckFrame(aFrame, &nSize);
         if (eVerdict == Verdict::Broken) {
             EndBroken(aFrame[0]);
-            return Fail();
+            return Fail(nResult);
         }
         if (eVerdict == Verdict::Use && aFrame[0] == 0x01) {
             McpConnect::SocketCallbackDispatch(aFrame, (int)nSize, nullptr);
@@ -283,12 +314,12 @@ uint32_t Connect(uint32_t* pState) {
         }
     }
     if (!g_bStop) g_nReason = XP_REASON_NO_ANSWER;
-    return Fail();
+    return Fail(XP_E_EMPTY);
 }
 
 bool IsConnected() {
     xp_channel_info tInfo;
-    return State(&tInfo) == XP_STATE_OPEN || g_bLastPoll;
+    return (State(&tInfo) == XP_STATE_OPEN && tInfo.opened == g_nOpened) || g_bLastPoll;
 }
 
 bool ReadOne() {
@@ -300,7 +331,7 @@ bool ReadOne() {
     if (!g_bReady) return false;
     uint8_t aFrame[XP_MAX_REALM_FRAME];
     uint32_t nSize = 0;
-    const int32_t nResult = xp_recv(XP_CHANNEL_REALM, aFrame, sizeof(aFrame), &nSize, 0);
+    const int32_t nResult = Receive(aFrame, &nSize, 0);
     if (nResult == XP_E_EMPTY || nResult == XP_E_BUSY) return true;
     if (nResult == XP_OK) {
         switch (CheckFrame(aFrame, &nSize)) {
@@ -318,8 +349,10 @@ bool ReadOne() {
             EndBroken(aFrame[0]);
             break;
         }
+    } else if (nResult == XP_E_SPACE) {
+        EndBroken(0);
     } else {
-        NoteEnd();
+        NoteFailure(nResult);
     }
     g_bReady = false;
     FailWhatWaits();
@@ -328,7 +361,7 @@ bool ReadOne() {
 }
 
 int32_t Send(const char* pFrame, uint32_t nSize) {
-    const int32_t nResult = xp_send(XP_CHANNEL_REALM, (const uint8_t*)pFrame, nSize);
+    const int32_t nResult = IsOurs() ? xp_send(XP_CHANNEL_REALM, (const uint8_t*)pFrame, nSize) : XP_E_STATE;
     // Create and join: their windows wait for an answer.
     if (nResult != XP_OK && (pFrame[0] == 0x03 || pFrame[0] == 0x04)) g_bUnsent = true;
     return nResult == XP_OK ? (int32_t)nSize : nResult;

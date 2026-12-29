@@ -16,6 +16,7 @@
 #include <mutex>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Source/Bnclient/BnDownload.h"
@@ -75,6 +76,10 @@ std::atomic<int> g_nNetCalls{0}, g_nSocketSends{0};
 std::mutex g_tSent;
 std::vector<std::pair<int32_t, Bytes>> g_aSent;  // what went to xp_send, with its channel
 char g_szFolder[] = "/tmp/realm-hooks-XXXXXX";
+// What the test does to the library, by channel: a result in place of the next one, and another opening behind the engine's back.
+std::atomic<int32_t> g_anRecv[8], g_anSend[8];
+std::atomic<uint32_t> g_anOtherOpening[8], g_anOpenWithNext[8];
+std::atomic<bool> g_bWatchHold{false}, g_bHeld{false};
 int g_nChecks, g_nFailed;
 const char* g_szCase = "";
 std::vector<void*> g_aUsers, g_aNameNodes;  // what ComCallback allocates for its two lists
@@ -316,6 +321,8 @@ void BnetRules() {
         BnetRule("0F hero, realm of 32", Bnet(0x0f, Event(nEvent, "a", Hero(32, 15, 33, 7))), kUse, nCut);
         BnetRule("0F hero, name of 16", Bnet(0x0f, Event(nEvent, "a", Hero(4, 16, 33, 7))), kUse, nCut);
         BnetRule("0F hero, 32 looks", Bnet(0x0f, Event(nEvent, "a", Hero(4, 4, 32, 7))), kUse, nCut);
+        BnetRule("0F hero, class 1", Bnet(0x0f, Event(nEvent, "a", Hero(4, 4, 33, 1))), kUse);
+        BnetRule("0F hero, class 0", Bnet(0x0f, Event(nEvent, "a", Hero(4, 4, 33, 0))), kUse, nCut);
         BnetRule("0F hero, class 8", Bnet(0x0f, Event(nEvent, "a", Hero(4, 4, 33, 8))), kUse, nCut);
         BnetRule("0F hero, no commas", Bnet(0x0f, Event(nEvent, "a", "PX2D" + X(60))), kUse, nCut);
         BnetRule("0F another product", Bnet(0x0f, Event(nEvent, "a", "RATS 0 0")), kUse);
@@ -452,6 +459,8 @@ void RealmRules() {
         };
         RealmRule("heroes", Heroes(8, 8, 15, 33), kUse);
         RealmRule("a Warlock", Heroes(1, 1, 5, 33, 8), kUse);
+        RealmRule("class 0", Heroes(1, 1, 5, 33, 0), kBroken);
+        RealmRule("class 0 and enough behind it", Heroes(1, 1, 5, 80, 0), kBroken);
         RealmRule("a class beyond the Warlock", Heroes(1, 1, 5, 33, 9), kBroken);
         RealmRule("no heroes", Heroes(0, 0, 0, 0), kUse);
         RealmRule("hero missing", Heroes(3, 2, 5, 33), kBroken);
@@ -918,6 +927,104 @@ void NewsTable() {
     BnSend::NewsShutdown();
 }
 
+// Everything after an end that nobody here asked for.
+void Reasons() {
+    auto BnetEnds = [](const char* sz, int nReason, const std::function<void()>& fn, bool bClosed) {
+        SignIn();
+        const uint32_t nBefore = g_anOtherOpening[XP_CHANNEL_BNET];
+        fn();
+        Check(Until([] { return !BnRealm::IsRunning(); }), std::string(sz) + ": BNET's reader ends");
+        Same(BnRealm::EndReason(), nReason, std::string(sz) + ": BNET's reason");
+        g_anOtherOpening[XP_CHANNEL_BNET] = nBefore;
+        Same(Info(XP_CHANNEL_BNET).state, bClosed ? XP_STATE_CLOSED : XP_STATE_OPEN, std::string(sz) + ": the channel");
+        EmptyQueue();
+    };
+    BnetEnds("a frame too long", XP_REASON_PROTOCOL, [] { g_anRecv[XP_CHANNEL_BNET] = XP_E_SPACE; }, true);
+    BnetEnds("a fault inside", XP_REASON_INTERNAL, [] { g_anRecv[XP_CHANNEL_BNET] = XP_E_INTERNAL; }, false);
+    BnetEnds("closed by others", XP_REASON_CLOSED, [] { xp_close_channel(XP_CHANNEL_BNET); }, true);
+    BnetEnds("another opening", XP_REASON_CLOSED, [] { ++g_anOtherOpening[XP_CHANNEL_BNET]; }, false);
+    int nEvent = 0;
+    char aEvent[0x120];
+    BnetEnds("another opening during the wait", XP_REASON_CLOSED, [&] {
+        while (DequeueMessage(&nEvent, aEvent)) {}
+        g_anOpenWithNext[XP_CHANNEL_BNET] = 1;
+        Give(XP_CHANNEL_BNET, Bnet(0x0f, Event(5, "a", "not ours")));
+        Until([] { return !BnRealm::IsRunning(); });
+        Check(!DequeueMessage(&nEvent, aEvent), "a frame of another opening goes nowhere");
+    }, false);
+
+    auto RealmEndsBy = [](const char* sz, int nReason, const std::function<void()>& fn, bool bClosed) {
+        SignIn();
+        OpenRealm();
+        fn();
+        Check(Pump([] { return !Mcp::HasPeerName(); }), std::string(sz) + ": REALM ends");
+        Same(McpRealm::EndReason(), nReason, std::string(sz) + ": REALM's reason");
+        {
+            std::lock_guard<std::mutex> tLock(g_tSent);
+            g_aSent.clear();
+        }
+        Mcp::SendMotd();
+        if (!bClosed) Same(g_aSent.size(), 0, std::string(sz) + ": nothing goes out any more");  // a closed channel refuses it
+        Mcp::FreeMCP();
+        Same(Info(XP_CHANNEL_REALM).state, bClosed ? XP_STATE_CLOSED : XP_STATE_OPEN, std::string(sz) + ": the channel");
+        g_anOtherOpening[XP_CHANNEL_REALM] = 0;
+        xp_close_channel(XP_CHANNEL_REALM);
+    };
+    RealmEndsBy("a frame too long", XP_REASON_PROTOCOL, [] { g_anRecv[XP_CHANNEL_REALM] = XP_E_SPACE; }, true);
+    RealmEndsBy("closed by others", XP_REASON_CLOSED, [] { xp_close_channel(XP_CHANNEL_REALM); }, true);
+    RealmEndsBy("another opening", XP_REASON_CLOSED, [] { ++g_anOtherOpening[XP_CHANNEL_REALM]; }, false);
+    static int nShown;
+    Mcp::SetMessageCallback([](uint32_t, uint32_t, void*) { ++nShown; });
+    RealmEndsBy("another opening during the wait", XP_REASON_CLOSED, [] {
+        g_anOpenWithNext[XP_CHANNEL_REALM] = 1;
+        Give(XP_CHANNEL_REALM, RealmFrame(0x12, Out().U8(0).Text("not ours")));
+        Mcp::ReadAndParsePacket();
+    }, false);
+    Same(nShown, 0, "a message of another opening is not shown");
+    Mcp::SetMessageCallback(nullptr);
+
+    auto Refused = [](const char* sz, int nReason, const std::function<void()>& fn) {
+        SignIn();
+        fn();
+        OpenRealm();
+        Same(Mcp::GetD2GSJoinResult(), 2, std::string(sz) + ": no connection");
+        Same(McpRealm::EndReason(), nReason, std::string(sz) + ": the reason");
+        Check(!Mcp::HasPeerName(), std::string(sz) + ": not connected");
+    };
+    Refused("not to be opened", XP_REASON_INTERNAL, [] { Same(xp_open_channel(XP_CHANNEL_REALM), XP_OK, "somebody else opens it"); });
+    Check(Until([] { return Info(XP_CHANNEL_REALM).state == XP_STATE_OPEN; }), "and keeps it");
+    xp_close_channel(XP_CHANNEL_REALM);
+    Refused("the first message is not sent", XP_REASON_INTERNAL, [] { g_anSend[XP_CHANNEL_REALM] = XP_E_FULL; });
+    Refused("an answer too long", XP_REASON_PROTOCOL, [] { g_anRecv[XP_CHANNEL_REALM] = XP_E_SPACE; });
+    Refused("a fault while it waits", XP_REASON_INTERNAL, [] { g_anRecv[XP_CHANNEL_REALM] = XP_E_INTERNAL; });
+}
+
+// The main thread waits for an answer for as long as Android lets it stand still, and no longer.
+void Patience() {
+    SignIn();
+    _net_sid::ResetRequireResponse(0x26);
+    const DWORD nStart = GetTickCount();
+    Check(!_net_sid::WaitForPacketId(0x26), "no answer comes");
+    const DWORD nWaited = GetTickCount() - nStart;
+    Check(nWaited >= 5000 && nWaited < 5500, "after 5 seconds: " + std::to_string(nWaited) + " ms");
+    printf("     waited %u ms\n", (unsigned)nWaited);
+    Same(BnRealm::EndReason(), XP_REASON_NO_ANSWER, "the reason");
+    Check(!BnSend::IsSocketConnected() && Info(XP_CHANNEL_BNET).state == XP_STATE_CLOSED, "and the connection is closed");
+    const DWORD nAgain = GetTickCount();
+    _net_sid::ResetRequireResponse(0x0b);
+    Check(!_net_sid::WaitForPacketId(0x0b) && GetTickCount() - nAgain < 100, "the next wait is none");
+}
+
+// The library may wait for a reader inside xp_close_channel: nobody holds the engine's lock there.
+void ClosingFree() {
+    SignIn();
+    g_bWatchHold = true;
+    Give(XP_CHANNEL_BNET, Bnet(0x0a, Out().Text(X(50)).Text("").Text("")));
+    Check(Until([] { return !BnRealm::IsRunning(); }), "a broken message ends it");
+    Check(!g_bHeld, "the lock is free while the channel closes");
+    Same(BnRealm::EndReason(), XP_REASON_PROTOCOL, "as broken");
+}
+
 void NoRealm() {
     SignIn("delay=1 realm=UNAVAILABLE");
     OpenRealm();
@@ -1325,7 +1432,33 @@ int32_t __wrap_xp_send(int32_t nChannel, const uint8_t* pFrame, uint32_t nSize) 
         std::lock_guard<std::mutex> tLock(g_tSent);
         g_aSent.emplace_back(nChannel, Bytes(pFrame, pFrame + nSize));
     }
+    if (const int32_t nResult = g_anSend[nChannel & 7].exchange(XP_OK)) return nResult;
     return __real_xp_send(nChannel, pFrame, nSize);
+}
+int32_t __real_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) noexcept;
+int32_t __wrap_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) noexcept {
+    if (const int32_t nResult = g_anRecv[nChannel & 7].exchange(XP_OK)) return nResult;
+    const int32_t nResult = __real_xp_recv(nChannel, p, nCapacity, pn, nMs);
+    if (nResult == XP_OK) g_anOtherOpening[nChannel & 7] += g_anOpenWithNext[nChannel & 7].exchange(0);
+    return nResult;
+}
+int32_t __real_xp_get_channel(int32_t nChannel, xp_channel_info* p) noexcept;
+int32_t __wrap_xp_get_channel(int32_t nChannel, xp_channel_info* p) noexcept {
+    const int32_t nResult = __real_xp_get_channel(nChannel, p);
+    if (nResult == XP_OK) p->opened += g_anOtherOpening[nChannel & 7];
+    return nResult;
+}
+int32_t __real_xp_close_channel(int32_t nChannel) noexcept;
+int32_t __wrap_xp_close_channel(int32_t nChannel) noexcept {
+    if (g_bWatchHold.exchange(false)) {
+        static std::atomic<bool> bGot;
+        std::thread([] {
+            BnRealm::Hold tHold;
+            bGot = true;
+        }).detach();
+        g_bHeld = !Until([] { return bGot.load(); }, 1000);
+    }
+    return __real_xp_close_channel(nChannel);
 }
 int32_t __real__ZN3Fog3Src10D2QSSocket7MCPSendEP14D2QSSocketStrcPct(void*, char*, uint16_t);
 int32_t __wrap__ZN3Fog3Src10D2QSSocket7MCPSendEP14D2QSSocketStrcPct(void* pSocket, char* pBytes, uint16_t nSize) {
@@ -1386,6 +1519,9 @@ int main(int argc, char** argv) {
         Case("every message to the realm", EverySend);
         Case("no REALM", NoRealm);
         Case("REALM ends", RealmEnds);
+        Case("reasons", Reasons);
+        Case("patience", Patience);
+        Case("closing without the lock", ClosingFree);
         Case("ladders", LadderLists);
         Case("shown names", ShownNames);
         Case("every chat event", ChatEdges);

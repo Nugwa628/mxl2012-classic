@@ -43,6 +43,23 @@ typedef LANGID (WINAPI *pfnGetSystemDefaultUILanguage)(void);
 
 namespace Bnclient::_net_sid {
 
+// The reader writes a flag after what it stands for, and the main thread waits for it.
+static inline void SetSharedFlag(uint32_t * pFlag, uint32_t nValue) {
+#if D2_BACKEND_POSIX
+    __atomic_store_n(pFlag, nValue, __ATOMIC_RELEASE);
+#else
+    *pFlag = nValue;
+#endif
+}
+
+static inline uint32_t GetSharedFlag(const uint32_t * pFlag) {
+#if D2_BACKEND_POSIX
+    return __atomic_load_n(pFlag, __ATOMIC_ACQUIRE);
+#else
+    return *pFlag;
+#endif
+}
+
 // 1.14d mac: 00055ce0
 int __fastcall GetState(intptr_t * pOutState) {
     /* LPCRITICAL_SECTION lpCriticalSection for EnterCriticalSection */ EnterCriticalSection(&gBnMessQueueCritSect);
@@ -215,13 +232,13 @@ static inline BOOL IsValidStringTail(const char * pPacket, uint32_t nOffset, uin
 
 // 1.14d mac: 000512e8
 BOOL __stdcall SetReadyFlag() {
-    g_bSIDProtocolReady = 1;
+    SetSharedFlag(&g_bSIDProtocolReady, 1);
     return 1;
 }
 
 // 1.14d mac: 000512ff
 BOOL __stdcall GetReadyFlag() {
-    return g_bSIDProtocolReady;
+    return GetSharedFlag(&g_bSIDProtocolReady);
 }
 
 BOOL __stdcall GetRealmLogonResult() {
@@ -251,32 +268,34 @@ int __stdcall InitProtocolState() {
     }
 
     for (nCount = 0; nCount < (int)_countof(NET_SID_INCOMING_CLIENT_PacketRequireAnswer); nCount++) {
-      NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nCount] = 0;
+      SetSharedFlag((uint32_t*)&NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nCount], 0);
     }
 
     g_nRealmLogonResult = 0xff;
-    g_bSIDProtocolReady = 0;
+    SetSharedFlag(&g_bSIDProtocolReady, 0);
     SetStateFlag1(0);
     return 1;
 }
 
 // 1.14d mac: 00051396
 BOOL __fastcall WaitForPacketId(uint8_t nPacketId) {
+    // Android asks to close an app whose main thread stands still for longer.
+    DWORD dwLimit = D2Net::SRC::RealmLink::IsActive() ? 5000 : 45000;
     DWORD dwStartTick = GetTickCount();
-    int bReceivedResponse = NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId];
+    int bReceivedResponse = GetSharedFlag((uint32_t*)&NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId]);
     while (true) {
       DWORD dwCurrentTick;
       if (bReceivedResponse) {
         return 1;
       }
-      if (g_bSIDProtocolReady) {
+      if (GetSharedFlag(&g_bSIDProtocolReady)) {
         break;
       }
 
       dwCurrentTick = GetTickCount();
-      if (dwCurrentTick - dwStartTick > 45000) {
+      if (dwCurrentTick - dwStartTick > dwLimit) {
         if (D2Net::SRC::RealmLink::IsActive()) {
-          BnRealm::Stop();
+          BnRealm::GiveUp();
         }
 
         SetStateIfZero(0x11);
@@ -284,7 +303,7 @@ BOOL __fastcall WaitForPacketId(uint8_t nPacketId) {
       }
 
       /* DWORD dwMilliseconds for Sleep */ Sleep(10);
-      bReceivedResponse = NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId];
+      bReceivedResponse = GetSharedFlag((uint32_t*)&NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId]);
     }
 
     SetStateIfZero(0x12);
@@ -293,18 +312,18 @@ BOOL __fastcall WaitForPacketId(uint8_t nPacketId) {
 
 // 1.14d mac: 00051418
 BOOL __fastcall GetRequiredAnswer(uint8_t nPacketId) {
-    return NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId];
+    return GetSharedFlag((uint32_t*)&NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId]);
 }
 
 // 1.14d mac: 0005142e
 void __fastcall ResetRequireResponse(uint8_t nPacketId) {
-    NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId] = 0;
+    SetSharedFlag((uint32_t*)&NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId], 0);
     g_SIDPacketResponseFlags[nPacketId] = 0;
 }
 
 void SetAnswered(uint8_t nPacketId) {
     if (nPacketId < _countof(NET_SID_INCOMING_CLIENT_PacketRequireAnswer)) {
-      NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId] = 1;
+      SetSharedFlag((uint32_t*)&NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId], 1);
     }
 }
 
@@ -1220,7 +1239,7 @@ BOOL __fastcall IncomingPacketHandler(uint8_t nPacketId, char * pBytes, uint32_t
         bResult = (*NET_SID_CLIENT_INCOMING[nPacketId])(pBytes, nSize);
       }
 
-      NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId] = 1;
+      SetSharedFlag((uint32_t*)&NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId], 1);
     }
 
     return bResult;

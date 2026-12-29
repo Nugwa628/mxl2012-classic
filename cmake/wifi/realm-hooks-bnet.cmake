@@ -11,7 +11,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
     d2_modern_game_setup(d2_realm_hooks_bnet_test)
     target_link_libraries(d2_realm_hooks_bnet_test PRIVATE d2_mbedtls SDL3::SDL3 OpenGL::GL OpenGL::GLU Threads::Threads ${CMAKE_DL_LIBS} m
         -Wl,--wrap=D2CRASH_ReportHalt -Wl,--wrap=_ZN6D2Lang8StrTable8strtable15GetLocaleStringEt
-        -Wl,--wrap=xp_send -Wl,--wrap=_ZN3Fog6Memory17AllocClientMemoryEmPcii
+        -Wl,--wrap=xp_send -Wl,--wrap=xp_recv -Wl,--wrap=xp_get_channel -Wl,--wrap=xp_close_channel -Wl,--wrap=_ZN3Fog6Memory17AllocClientMemoryEmPcii
         -Wl,--wrap=_ZN5D2Win3Src6D2Comp24AllocCharSelectComponentEjiPhPc
         -Wl,--wrap=_ZN5D2Win3Src6D2Comp19CreateCompositeUnitEP17D2CharSelCompStrcjjPhPc
         -Wl,--wrap=_ZN5D2Win3Src6D2Comp20DestroyCompositeUnitEP17D2CharSelCompStrci

@@ -197,29 +197,35 @@ Verdict CheckBody(uint8_t nId, uint8_t* pBody, uint32_t* pnBody) {
     return t.Good() ? Verdict::Use : Verdict::Broken;
 }
 
-void Take(uint8_t* pFrame, uint32_t nSize) {
+// False: the frame is broken.
+bool Take(uint8_t* pFrame, uint32_t nSize) {
     const uint8_t nId = pFrame[1];
     Hold tHold;
-    switch (CheckFrame(pFrame, &nSize)) {
-    case Verdict::Use:
-        if ((nId == 0x0b || nId == 0x26 || nId == 0x3e || nId == 0x40) && !IsAwaited(nId)) return;
+    const Verdict eVerdict = CheckFrame(pFrame, &nSize);
+    if (eVerdict == Verdict::Use && !((nId == 0x0b || nId == 0x26 || nId == 0x3e || nId == 0x40) && !IsAwaited(nId))) {
         _net_sid::IncomingPacketHandler(nId, (char*)pFrame + kHead, nSize - kHead);
-        break;
-    case Verdict::Drop:
-        break;
-    case Verdict::Broken:
-        g_nReason = XP_REASON_PROTOCOL;
-        g_nDetail = nId;
-        g_bStop = true;
-        xp_close_channel(XP_CHANNEL_BNET);
-        break;
     }
+    return eVerdict != Verdict::Broken;
 }
 
-void NoteEnd() {
+void EndBroken(uint32_t nDetail) {
+    g_nReason = XP_REASON_PROTOCOL;
+    g_nDetail = nDetail;
+    xp_close_channel(XP_CHANNEL_BNET);
+}
+
+xp_channel_info Channel() {
     xp_channel_info tInfo{};
     tInfo.struct_size = sizeof(tInfo);
-    if (xp_get_channel(XP_CHANNEL_BNET, &tInfo) == XP_OK && tInfo.state == XP_STATE_ENDED) {
+    if (xp_get_channel(XP_CHANNEL_BNET, &tInfo) != XP_OK) tInfo = {};
+    return tInfo;
+}
+
+bool IsOurs() { return Channel().opened == g_nOpened; }
+
+void NoteEnd() {
+    const xp_channel_info tInfo = Channel();
+    if (tInfo.opened == g_nOpened && tInfo.state == XP_STATE_ENDED) {
         g_nReason = tInfo.reason;
         g_nDetail = tInfo.detail;
     }
@@ -229,14 +235,23 @@ DWORD __stdcall Read(LPVOID) {
     static uint8_t aFrame[XP_MAX_BNET_FRAME];
     while (!g_bStop) {
         uint32_t nSize = 0;
-        const int32_t nResult = xp_recv(XP_CHANNEL_BNET, aFrame, sizeof(aFrame), &nSize, kReadWaitMs);
+        int32_t nResult = IsOurs() ? xp_recv(XP_CHANNEL_BNET, aFrame, sizeof(aFrame), &nSize, kReadWaitMs) : XP_E_STATE;
+        if (nResult == XP_OK && !IsOurs()) nResult = XP_E_STATE;  // opened anew while this one waited
         if (nResult == XP_OK) {
-            Take(aFrame, nSize);
-        } else if (nResult == XP_E_BUSY) {
+            if (Take(aFrame, nSize)) continue;
+            EndBroken(aFrame[1]);
+            break;
+        }
+        if (nResult == XP_E_BUSY) {
             Sleep(10);
+        } else if (nResult == XP_E_SPACE) {
+            EndBroken(0);
+            break;
         } else if (nResult != XP_E_EMPTY) {
             NoteEnd();
-            if (nResult == XP_E_INTERNAL && g_nReason == XP_REASON_NONE) g_nReason = XP_REASON_INTERNAL;
+            if (g_nReason == XP_REASON_NONE && !g_bStop) {
+                g_nReason = nResult == XP_E_STATE || nResult == XP_E_ENDED ? XP_REASON_CLOSED : XP_REASON_INTERNAL;
+            }
             break;
         }
     }
@@ -298,8 +313,17 @@ bool SignedIn() {
     g_bRunning = true;
     DWORD nThread;
     g_hReader = CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)Read, nullptr, 0, &nThread);
-    if (!g_hReader) g_bRunning = false;
+    if (!g_hReader) {
+        g_bRunning = false;
+        g_nReason = XP_REASON_INTERNAL;
+    }
     return g_hReader != nullptr;
+}
+
+void GiveUp() {
+    if (g_bRunning) NoteEnd();
+    if (g_nReason == XP_REASON_NONE) g_nReason = XP_REASON_NO_ANSWER;
+    Stop();
 }
 
 void Stop() {
