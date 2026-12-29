@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Licence and supply-chain policy for the Rust staticlib linked into mxl2012-pocket.
 # Run with:
-#   cargo deny --manifest-path <rust-crate>/Cargo.toml --locked check --config android/deny.toml licenses bans sources
+#   cargo-deny --manifest-path xplay/Cargo.toml --locked --offline --config android/deny.toml check licenses bans sources
 
 [graph]
 targets = [
@@ -36,6 +36,12 @@ unused-allowed-license = "allow"
 # Our own AGPL-3.0-or-later workspace and realm crates only; never a third-party copyleft crate.
 # Add additional d2-proto / xplay-* workspace crates here as xplay-net / xplay-items depend on them.
 exceptions = [
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-bits" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-gs" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-items" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-mpq" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-save" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-tables" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-transport" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-core" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-world" },

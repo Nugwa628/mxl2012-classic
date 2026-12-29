@@ -221,6 +221,15 @@ for pair in "assets/LICENSE-AGPL-3.0.txt:${REPO_ROOT}/LICENSE" \
     fi
 done
 
+if grep -qx "assets/NOTICE.txt" <<< "${LISTING}"; then
+    unzip -p "${APK}" "assets/NOTICE.txt" > "${TMPDIR}/notice_check.tmp"
+    if python3 "${SCRIPT_DIR}/gen-rust-notices.py" --check --offline --notice "${TMPDIR}/notice_check.tmp" >/dev/null 2>&1; then
+        ok "bundled assets/NOTICE.txt matches xplay/Cargo.lock"
+    else
+        bad "bundled assets/NOTICE.txt is out of date with xplay/Cargo.lock (run python3 android/gen-rust-notices.py)"
+    fi
+fi
+
 if grep -qx "assets/SOURCE_OFFER.txt" <<< "${LISTING}"; then
     unzip -p "${APK}" "assets/SOURCE_OFFER.txt" > "${TMPDIR}/source_offer.tmp"
     if grep -q "@D2_SOURCE_URL@" "${TMPDIR}/source_offer.tmp"; then
