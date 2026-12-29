@@ -624,16 +624,46 @@ fn half_a_message_waits_for_the_next_read() {
     assert_eq!(game.end().reason, Reason::Lost, "the end came in the middle of a message");
 }
 
+#[test]
+fn a_stop_is_no_loss_for_a_reader_that_waits() {
+    let node = FakeNode::start(echo);
+    let (mut game, _player) = opened(&node);
+    let stop = Stop::new();
+    let ended = thread::scope(|scope| {
+        let reading = scope.spawn(|| game.reader.next(&stop, limit()).map(|_| ()).unwrap_err());
+        thread::sleep(Duration::from_millis(200));
+        stop.stop();
+        reading.join().unwrap()
+    });
+    assert!(ended.is_stopped(), "{ended}");
+    drop(game);
+    good_or_gone(node);
+}
+
+/// As a server for the common client does, which then waits for this side.
+#[test]
+fn a_shorter_greeting_is_not_waited_for() {
+    let node = FakeNode::start(|seat| {
+        seat.preface()?;
+        seat.stream.write_all(&[0xaf, 1])?;
+        while seat.stream.read(&mut [0; 64])? > 0 {}
+        Ok(())
+    });
+    let start = Instant::now();
+    assert_eq!(Player::device().refused(&node).reason, Reason::Protocol);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    good_or_gone(node);
+}
+
 /// What the engine never gets, sent without end: a mod's messages that nobody knows, and compressed frames with nothing in them.
 #[test]
 fn a_server_that_never_stops_does_not_hold_up_a_read() {
     let unknown = Codebook::default().deflate_frame(&encode_mod_message(99, b"x").unwrap()).unwrap();
-    for flood in [unknown, vec![1]] {
+    for flood in [unknown.repeat(100), vec![1; 4096]] {
         let node = FakeNode::start(move |seat| {
             seat.join(&Offer::default())?;
             loop {
                 seat.stream.write_all(&flood)?;
-                thread::sleep(Duration::from_micros(100));
             }
         });
         let (mut game, _player) = opened(&node);
@@ -646,22 +676,26 @@ fn a_server_that_never_stops_does_not_hold_up_a_read() {
 }
 
 #[test]
-fn a_server_that_takes_nothing_ends_a_send_at_the_deadline() {
-    let (send, go_on) = mpsc::channel::<()>();
-    let go_on = std::sync::Mutex::new(go_on);
-    let node = FakeNode::start(move |seat| {
-        seat.join(&Offer::default())?;
-        let _ = go_on.lock().unwrap().recv_timeout(PATIENCE);
-        Ok(())
-    });
-    let (mut game, _player) = opened(&node);
-    let start = Instant::now();
-    let much = vec![1; 64 << 20];
-    let ended = game.writer.send(&much, &Stop::new(), start + Duration::from_millis(300)).unwrap_err();
-    assert_eq!(ended.reason, Reason::Lost);
-    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
-    send.send(()).unwrap();
-    good_or_gone(node);
+fn a_send_ends_at_the_deadline() {
+    // Takes nothing, or everything as fast as it can.
+    for takes in [false, true] {
+        let (send, go_on) = mpsc::channel::<()>();
+        let go_on = std::sync::Mutex::new(go_on);
+        let node = FakeNode::start(move |seat| {
+            seat.join(&Offer::default())?;
+            while takes && seat.stream.read(&mut [0; 0x4000])? > 0 {}
+            let _ = go_on.lock().unwrap().recv_timeout(PATIENCE);
+            Ok(())
+        });
+        let (mut game, _player) = opened(&node);
+        let start = Instant::now();
+        let much = vec![1; 64 << 20];
+        let ended = game.writer.send(&much, &Stop::new(), start + Duration::from_millis(20)).unwrap_err();
+        assert_eq!(ended.reason, Reason::Lost);
+        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+        let _ = send.send(());
+        good_or_gone(node);
+    }
 }
 
 #[test]

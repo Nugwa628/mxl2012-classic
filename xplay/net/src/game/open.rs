@@ -75,12 +75,7 @@ impl Way<'_> {
 
     fn send(&mut self, bytes: &[u8]) -> Result<(), Ended> {
         let call = Call { stop: self.call.stop, until: self.call.until.min(Instant::now() + STEP) };
-        let sent = self.wire.send(bytes, call);
-        // Until the game is open, a server that takes nothing is one that doesn't answer.
-        sent.map_err(|ended| match ended.reason {
-            Reason::Lost if call.left().is_zero() => Ended::new(Reason::NoAnswer, "the game server takes nothing"),
-            _ => ended,
-        })
+        self.wire.send(bytes, call)
     }
 
     /// `broken` is for the log, when what came makes no sense.
@@ -316,9 +311,6 @@ impl Game {
                 has_pages: channels.pages.is_some(),
             })
         })();
-        opened.map_err(|ended| {
-            conn.close(0, b"");
-            if stop.is_stopped() { Ended::stopped() } else { ended }
-        })
+        opened.inspect_err(|_| conn.close(0, b""))
     }
 }
