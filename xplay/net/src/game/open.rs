@@ -32,9 +32,12 @@ use crate::{Dialer, Ended, Endpoint, SeatKey, Stop};
 pub(super) const PROFILE: Profile = Profile::new(95032, EXTENDED_CAPABILITIES | CAP_REALM_PROOF);
 const HELLO: &[u8] = b"D2RX\x01\x00";
 
+/// The realm's data package; it has no messages of its own.
+const DATA: &str = "median-xl-2012";
 const PAGES: &str = "median-xl-2012-player-pages";
 /// The mods that this client can play with, and their versions.
-const KNOWN: [(&str, &str); 3] = [(WIDE_STATES, WIDE_STATES_VERSION), ("core-bag-rows", "1.0.0"), (PAGES, "0.1.0")];
+const KNOWN: [(&str, &str); 4] =
+    [(WIDE_STATES, WIDE_STATES_VERSION), ("core-bag-rows", "1.0.0"), (DATA, "0.1.0"), (PAGES, "0.1.0")];
 
 /// The first class that 1.14d doesn't have.
 const WARLOCK: u8 = 7;

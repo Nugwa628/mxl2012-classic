@@ -546,6 +546,30 @@ fn a_mod_that_is_not_here_is_refused_by_name() {
 }
 
 #[test]
+fn the_realm_s_data_package_is_accepted_and_an_unknown_one_still_is_not() {
+    const DATA: &str = "median-xl-2012";
+    let node = FakeNode::start(|seat| {
+        let mut offer = Offer::default();
+        offer.manifest.mods.push(entry(1, DATA, "0.1.0", true));
+        seat.join(&offer).map(drop)
+    });
+    let (mut game, _player) = opened(&node);
+    assert!(game.has_pages);
+    assert_eq!(game.end().reason, Reason::Closed);
+    good(node);
+
+    let node = FakeNode::start(|seat| {
+        go(seat, 5)?;
+        let mut manifest = Offer::default().manifest;
+        manifest.mods.extend([entry(1, DATA, "0.1.0", true), entry(2, "median-xl-2012-other", "0.1.0", true)]);
+        seat.stream.write_all(&manifest.encode()?)?;
+        ModHandshake::read_from(&mut seat.stream).map(drop)
+    });
+    assert_eq!(Player::device().refused(&node).reason, Reason::Mods);
+    good(node);
+}
+
+#[test]
 fn every_offered_mod_is_named_with_its_version() {
     let node = FakeNode::start(|seat| {
         go(seat, 5)?;
