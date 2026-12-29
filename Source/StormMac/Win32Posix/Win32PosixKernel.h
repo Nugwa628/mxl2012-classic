@@ -6,6 +6,13 @@
 
 #if D2_BACKEND_POSIX
 
+#if D2_HOST_CHECKS
+// How many sections this thread is in, one entered twice counted twice.
+extern "C" int Win32Posix_SectionsHeld();
+#endif
+
+#if !defined(_WIN32)  // windows.h has these on Windows
+
 #define HKEY_CURRENT_USER ((HKEY)(uintptr_t)0x80000001)
 #define HKEY_LOCAL_MACHINE ((HKEY)(uintptr_t)0x80000002)
 #define ERROR_SUCCESS 0L
@@ -49,10 +56,6 @@ void InitializeCriticalSection(LPCRITICAL_SECTION lpCriticalSection);
 void EnterCriticalSection(LPCRITICAL_SECTION lpCriticalSection);
 void LeaveCriticalSection(LPCRITICAL_SECTION lpCriticalSection);
 void DeleteCriticalSection(LPCRITICAL_SECTION lpCriticalSection);
-#if D2_HOST_CHECKS
-// How many sections this thread is in, one entered twice counted twice.
-int Win32Posix_SectionsHeld();
-#endif
 HANDLE CreateThread(LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress,
                     LPVOID lpParameter, DWORD dwCreationFlags, LPDWORD lpThreadId);
 DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds);
@@ -231,5 +234,7 @@ char* _ui64toa(unsigned long long nValue, char* szBuffer, int nRadix);
 char* _strlwr(char* szString);
 char* _strupr(char* szString);
 char* _fullpath(char* szAbsPath, const char* szRelPath, size_t nMaxLength);
+
+#endif  // !_WIN32
 
 #endif  // D2_BACKEND_POSIX

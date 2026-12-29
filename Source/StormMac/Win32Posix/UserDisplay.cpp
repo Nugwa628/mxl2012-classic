@@ -16,12 +16,14 @@
 #include <string.h>
 
 // The record's layout (winuser.h), as Source/D2Win/Src/D2WinMain.h declares it for the game.
+#if !defined(_WIN32)
 struct tagMONITORINFO {
     /* 0x00 */ DWORD cbSize;
     /* 0x04 */ RECT rcMonitor;
     /* 0x14 */ RECT rcWork;
     /* 0x24 */ DWORD dwFlags;
 };
+#endif
 
 namespace Win32Posix {
 

@@ -49,7 +49,7 @@ void __stdcall CONTAINER_InitializeBuffer(void * pBuffer, int32_t nTypeSize, int
 
 } // namespace Fog::File
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 void __fastcall LogStackTrace(DWORD dwThreadId, void * pContext, fnCrashOutputLine pOutputCallback, ::Fog::_3rdparty::crashy::Report * pReport, char bIncludeThreadName, char bIncludeStackInfo, uint32_t nMaxFrames) {
@@ -88,7 +88,7 @@ namespace Fog::_3rdparty::crashy {
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 void __fastcall LogThreadRegisters(DWORD dwThreadId, fnCrashOutputLine pOutputCallback, ::Fog::_3rdparty::crashy::Report * pReport) {

@@ -58,7 +58,7 @@ uint32_t gnAmbientSoundCount = 0x8; D2_GLOBAL_GUARD(gnAmbientSoundCount, "D2Soun
 // original keeps it file-static, so VC8 may read it ahead of a store through an entry pointer
 // (PlayNextAmbientSound). The Mac reaches it by direct PIC from the same unit too; the tree's
 // Mac build still keeps the play step in D2SoundStrm.cpp, so it stays external there.
-#if defined(_WIN32) || !D2_OS_MAC
+#if D2_PLAIN_WIN32 || !D2_OS_MAC
 static D2SoundSmpStrc * gpMusicStreamBuffer = 0; D2_STATIC_GUARD(gpMusicStreamBuffer, "D2Sound::Src::D2SoundFast::gpMusicStreamBuffer");
 #else
 D2SoundSmpStrc * gpMusicStreamBuffer = 0; D2_GLOBAL_GUARD(gpMusicStreamBuffer, "D2Sound::Src::D2SoundFast::gpMusicStreamBuffer");
@@ -84,7 +84,7 @@ static D2SoundWavCacheEntryStrc * gpWavFileCacheListHead = 0; D2_STATIC_GUARD(gp
 
 namespace D2Sound::Src::D2SoundFast {
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // The 1.14d Mac counts the ambient tables at compile time: the two-count check folds away and
 // the index check compares against 8.
 #define SOUND_AMBIENT_ENTRY_COUNT ((int32_t)(sizeof(gaAmbientSoundEntryTable) / sizeof(gaAmbientSoundEntryTable[0])))
@@ -96,7 +96,7 @@ static D2AmbientSoundEntryStrc * sGetAmbientSoundEntry(int32_t nIndex) {
       gbAmbientSoundLangInitialized = 1;
       gnAmbientSoundLanguageCode = GetLanguageCode();
     }
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     if (!(nIndex < SOUND_AMBIENT_ENTRY_COUNT)) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x53);
       exit(-1);
@@ -161,7 +161,7 @@ void __stdcall FreeMusicBuffer() {
 } // namespace D2Sound::Sound
 namespace D2Sound::Src::D2SoundFast {
 
-#if defined(_WIN32) || !D2_OS_MAC
+#if D2_PLAIN_WIN32 || !D2_OS_MAC
 // The music stream's play step. The Mac keeps it out of line in D2SoundStrm.cpp (002e9952);
 // Windows expands it in PlayNextAmbientSound, and 005147d0 is its uncalled out-of-line copy.
 inline BOOL __fastcall PlayMusicFile(char * szFile, int32_t bIsLooping) {
@@ -190,7 +190,7 @@ BOOL __stdcall IsAmbientStreaming() {
     return 0;
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // Inlined on the 1.14d Mac (SetMusicEnabled 002e9a28, PlayNextAmbientSound 002e9af1):
 // eight sGetAmbientSoundEntry calls.
 void __stdcall ResetAmbientSoundFlags() {
@@ -279,7 +279,7 @@ void __stdcall FadeOutMusic() {
     D2SoundSmp::StartFade(gpMusicStreamBuffer, 0, 200);
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // The Mac binary's play step, D2SoundStrm.cpp (Windows inlines it into PlayNextAmbientSound).
 } // namespace D2Sound::Src::D2SoundFast
 namespace D2Sound::Src::D2SoundStrm {
@@ -417,7 +417,7 @@ void __stdcall LoadRegistrySettings() {
     g_nSoundNpcSpeech = 2;
     g_nSoundOptionsMusic = 1;
     int bReadMasterVol = Storm::Source::SReg::SRegLoadValue("Diablo II", "Sound Mixer", 0, (int32_t*)&dwRegValue);
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 #define SOUND_MIXER_TYPE_COUNT 4
 #else
 #define SOUND_MIXER_TYPE_COUNT 3
@@ -695,7 +695,7 @@ void Unknown1() {
 
 }
 
-#if defined(_WIN32) || !D2_OS_MAC
+#if D2_PLAIN_WIN32 || !D2_OS_MAC
 static void * keep_005147d0 = (0 ? (PlayMusicFile(*(char * *)0, *(int32_t *)0), (void *)0) : (void *)0);
 #endif
 

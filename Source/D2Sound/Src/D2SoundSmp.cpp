@@ -28,7 +28,7 @@
 #define D2_NEW_AT(T, szFile, nLine) ((T*)D2_ALLOC_AT(sizeof(T), (szFile), (nLine)))
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The 1.14d Mac allocates and zeroes 0x58 bytes in CallSounds (002e8c21) and sReleaseInterfaces (002e8e43).
 static_assert(sizeof(void*) != 4 || sizeof(::D2SoundSmpStrc) == 0x58, "D2_NEW_AT(D2SoundSmpStrc): the 32-bit Mac layout must be the 0x58 bytes 1.14d Mac allocates");
 #else
@@ -187,7 +187,7 @@ BOOL __fastcall ClearBuffer(IDirectSoundBuffer * pSoundSmp, DWORD dwWriteOffset,
     return 1;
 }
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // 1.14d mac: 002e8cf1
 // The Mac sample has no 3D buffer and no EAX set: one CreateSoundBuffer, never the 3D caps
 // (0x14), and the sample-param case keeps only the pan control the |= adds. The Mac passes
@@ -434,7 +434,7 @@ void __fastcall SetPan(D2SoundSmpStrc * ppSoundSmp, int32_t nPan) {
 // The Mac has no 3D buffer: only the checks remain.
 void __thiscall Set3DPosition(D2SoundSmpStrc * pThis, float nSoundHandle, float fY, float pD2SoundsTxt) {
     if (pThis && pThis->pDSBuffer) {
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
       return;
 #else
       if (!(pThis->dwFlags & 2)) {
@@ -505,7 +505,7 @@ void __fastcall SetEaxObstruction(D2SoundSmpStrc * pSoundSmp, float fObstruction
     }
 
     pSoundSmp->fEaxObstruction = fObstruction;
-#if !(!defined(_WIN32) && D2_MAC_CARBON)
+#if !(!D2_PLAIN_WIN32 && D2_MAC_CARBON)
     if (pSoundSmp->pEaxInterface && GetSoundQualityFlag() == 2) {
       if ((pSoundSmp->dwFlags & 4) || fObstruction == 0.0f) {
         fObstruction = 1.0f - fObstruction;
@@ -524,7 +524,7 @@ void __fastcall SetEaxRoomLevel(D2SoundSmpStrc * pSoundSmp, float fParam) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x359);
       exit(-1);
     }
-#if !(!defined(_WIN32) && D2_MAC_CARBON)
+#if !(!D2_PLAIN_WIN32 && D2_MAC_CARBON)
 
     DWORD dwFlag = GetEAXEnabledFlag();
     if (dwFlag) {
@@ -752,7 +752,7 @@ BOOL __fastcall CheckBufferLost(D2SoundSmpStrc * ppnParam) {
 // The Mac sample holds only the sound buffer.
 static void sReleaseInterfaces(D2SoundSmpStrc * ppnParam) {
     Stop(ppnParam);
-#if !(!defined(_WIN32) && D2_MAC_CARBON)
+#if !(!D2_PLAIN_WIN32 && D2_MAC_CARBON)
     IKsPropertySet* pInterface = ppnParam->pEaxInterface;
     if (pInterface) {
       pInterface->Release();
@@ -794,7 +794,7 @@ void __fastcall Free(D2SoundSmpStrc * pSoundSmp) {
 // The Mac has no 3D buffer: no distances, no 3D position; the pan is centred through
 // SetPan(0x80) for every sample.
 void __fastcall D2SoundSmpReset(D2SoundSmpStrc * pSoundSmp) {
-#if !(!defined(_WIN32) && D2_MAC_CARBON)
+#if !(!D2_PLAIN_WIN32 && D2_MAC_CARBON)
     IDirectSound3DBuffer* This;
 #endif
     DWORD dwFlag;
@@ -825,7 +825,7 @@ void __fastcall D2SoundSmpReset(D2SoundSmpStrc * pSoundSmp) {
       }
 
       pSoundSmp->pDSBuffer->SetCurrentPosition(0);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
       SetPan(pSoundSmp, 0x80);
 #else
       This = pSoundSmp->pDS3DBuffer;
@@ -969,7 +969,7 @@ void __stdcall CreateSoundThread() {
     }
 
     /* LPCSTR lpName for CreateEventA */ /* BOOL bInitialState for CreateEventA */ /* BOOL bManualReset for CreateEventA */ /* LPSECURITY_ATTRIBUTES lpEventAttributes for CreateEventA */ ghSoundThreadStopEvent = CreateEventA((LPSECURITY_ATTRIBUTES)0x0, 1, 0, (LPCSTR)0x0);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     ghSoundThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)SoundUpdateThreadProc, (LPVOID)0x0, 0, &dwThreadId, "sSampleThreadProc");
 #else
     /* LPDWORD lpThreadId for CreateThread */ /* DWORD dwCreationFlags for CreateThread */ /* LPVOID lpParameter for CreateThread */ /* LPTHREAD_START_ROUTINE lpStartAddress for CreateThread */ /* SIZE_T dwStackSize for CreateThread */ /* LPSECURITY_ATTRIBUTES lpThreadAttributes for CreateThread */ ghSoundThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)SoundUpdateThreadProc, (LPVOID)0x0, 0, &dwThreadId);

@@ -2954,7 +2954,7 @@ pfnWardenCreateInterface __thiscall WardenDecryptBuffer(D2WardenModuleStrc * ppM
     return (pfnWardenCreateInterface)(pContext + pExportTable[nOrdinal - pImage->nOrdinalBase]);
 }
 
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 // Windows-only: the Mac build loads no Warden module (no VirtualProtect, no x86 module image).
 #else
 // Decrypt Warden anti-cheat module data using RSA/crypto operations

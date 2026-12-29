@@ -133,7 +133,7 @@ namespace Storm::Source::SMem {
 __attribute__((noinline)) inline void OperatorDeleteShim(void * p);
 int32_t __stdcall SMemFindNextBlock(HSHEAP nHeapId, uint8_t * pPrevBlock, uint8_t * * ppOutBlock, int * pnInfo);
 int32_t __stdcall SMemFindNextHeap(HSHEAP nCurHeapId, HSHEAP * pnNextHeapId, struct SMemHeapDetailsStrc * pHeapDetails);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 BOOL __stdcall SMemFree(void * pObject, const char * szFile, int32_t nLine, DWORD dwFlags);
 #else
 // A Storm export with C linkage, as STORM.H declares it: under /EHsc VC8 then knows it cannot
@@ -141,7 +141,7 @@ BOOL __stdcall SMemFree(void * pObject, const char * szFile, int32_t nLine, DWOR
 extern "C" BOOL __stdcall SMemFree(void * pObject, char * szFile, int32_t nLine, DWORD dwFlags);
 #endif
 HSHEAP __stdcall SMemGetHeapByCaller(char * pszName, uint32_t dwHashSeed);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 void * __stdcall SMemAlloc(uint32_t nSize, const char * szFile, uint32_t nLine, uint32_t nFlags);
 #else
 // C linkage, as STORM.H declares the Storm exports: under /EHsc VC8 then knows the call cannot
@@ -149,7 +149,7 @@ void * __stdcall SMemAlloc(uint32_t nSize, const char * szFile, uint32_t nLine, 
 extern "C" void * __stdcall SMemAlloc(uint32_t nSize, char * szFile, uint32_t nLine, uint32_t nFlags);
 #endif
 // @blizzard SMemReAlloc (Storm assert string)
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 void * __stdcall SMemReAlloc(void * pBlock, uint32_t nSize, const char * szSourceFile, int32_t nSourceLine, uint32_t dwFlags);
 #else
 extern "C" void * __stdcall SMemReAlloc(void * pBlock, uint32_t nSize, char * szSourceFile, int32_t nSourceLine, uint32_t dwFlags);

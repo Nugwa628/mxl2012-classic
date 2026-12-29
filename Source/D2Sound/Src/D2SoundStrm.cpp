@@ -6,7 +6,7 @@
 // function lives at its own path. Windows expands it in PlayNextAmbientSound and keeps an
 // uncalled out-of-line copy (005147d0), defined in D2SoundFast.cpp, so this file compiles away there.
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 
 #include "Source/D2Sound/Src/D2SoundSmp.h"
 #include "Source/D2Sound/D2Sound.globals.h"

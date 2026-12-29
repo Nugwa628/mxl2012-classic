@@ -3,7 +3,7 @@
 
 #include "3rdparty/crashy/src/win/WinUtils.h"
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 static bool EnumModuleDebugInfo_TH32(int * pModuleList);
 

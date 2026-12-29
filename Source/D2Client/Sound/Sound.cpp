@@ -362,7 +362,7 @@ void __fastcall UpdateEnvironmentAmbience(int32_t nTick) {
 
 } // namespace D2Client::Sound
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Sound::Src::D2SoundSmp { uint32_t __fastcall GetStatus(struct D2SoundSmpStrc * ppSoundSmp); }
 
 namespace D2Client::Sound {

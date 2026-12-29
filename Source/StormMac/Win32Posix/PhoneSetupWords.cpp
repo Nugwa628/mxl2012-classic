@@ -4,7 +4,7 @@
 #if 0
 #include "Source/StormMac/Win32Posix/Win32PosixHost.h"
 #endif
-#if !defined(_WIN32)
+#if !defined(_WIN32) || D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/PhoneSetupWords.h"
 

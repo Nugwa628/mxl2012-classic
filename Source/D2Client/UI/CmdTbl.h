@@ -98,7 +98,7 @@ void __stdcall WindowsKeyPressedEvent(struct D2UIMouseMsgStrc * pMsg);
 // Dispatches key command by scanning g_KeyBindingsTable for matching target and valid command index (0-56). Validates function pointer via IsBadCodePtr, invokes handler from gCmdHandlerTable, then queues the command and clears skill selection. Skips execution if gKeyBindingTable._1156_4_ is 2 and command has no parameter.
 void __stdcall InputDispatchKeyCommand(struct D2UIMouseMsgStrc * pMsg);
 void __fastcall ToggleKeyConfigMode(int32_t nEnable, int32_t bUpdateUIHandlers);
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 void CMD_DisableKeyConfigMode();
 #endif
 void __stdcall LoadUserKeyBindings();

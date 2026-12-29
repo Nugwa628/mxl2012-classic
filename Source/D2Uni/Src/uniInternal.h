@@ -12,7 +12,7 @@
 // in for them; uniPosix.h supplies the Toolbox and RAD records the shared slots read.
 #pragma once
 
-#if !defined(_WIN32) && ((D2_MAC_CARBON && D2_ARCH_PPC) || D2_BACKEND_POSIX)
+#if (!defined(_WIN32) && D2_MAC_CARBON && D2_ARCH_PPC) || D2_BACKEND_POSIX
 
 #if !D2_BACKEND_POSIX
 // The Mac C library owns FILE; d2_platform.h's MSVC _iobuf stand-in is for the Windows CRT layout.

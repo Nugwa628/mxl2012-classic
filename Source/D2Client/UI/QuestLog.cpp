@@ -2864,7 +2864,7 @@ void StaticInitGQuestLog() {
     SkillDesc::InitMissileBuffers(&gQuestLog);
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 000d8bd0
 void __stdcall QUESTLOG_ClearOpenState1() {
     if (gQuestLog.bQuestLogOpen == 1) {

@@ -438,7 +438,7 @@ BOOL __fastcall SendChatCommand(uint8_t * szChatText) {
 // 1.14d mac: 00056b83
 int __stdcall SendCheckAd() {
     SID_C2S_CheckAd aGameTag;
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     aGameTag.dwPlatformId = 0x584d4143; // 'XMAC'
 #else
     aGameTag.dwPlatformId = 0x49583836; // 'IX86'
@@ -466,7 +466,7 @@ int __fastcall SendDisplayAd(char * szDestPath, void * pPoolMgr) {
     };
     static_assert(sizeof(void*) != 4 || sizeof(__frame0_t) == 1292, "frame group __frame0_t must reproduce the Ghidra frame layout");
     __frame0_t __frame0;
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     memcpy(__frame0.acStack_514, "CAMX", sizeof(__frame0.acStack_514));
 #else
     memcpy(__frame0.acStack_514, "68XI", sizeof(__frame0.acStack_514));
@@ -662,7 +662,7 @@ void * __fastcall SendLogonRealmEx(char * szRealmName, char * szPassword) {
     return pUserData;
 }
 
-#if defined(_WIN32) || !D2_OS_MAC
+#if D2_PLAIN_WIN32 || !D2_OS_MAC
 void __stdcall SendLocaleInfo() {
     _SYSTEMTIME stSystemTime;
     _SYSTEMTIME stLocalTime;
@@ -907,7 +907,7 @@ BOOL __fastcall SendChangeEmail(char * szText1, char * szText2, char * szNewEmai
     return Send(0x5b, szPacketBuf, nSize3 + nSize2 + nSize1) >= 0;
 }
 
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 // The Mac error manager keeps no crash dump file: its loader answers zero (ErrorManager.cpp, global
 // namespace; named by its symbol because this unit's namespace would hide it). Mach-O prefixes
 // C symbols with an underscore, ELF does not.
@@ -922,7 +922,7 @@ int ERRORMANAGER_ReturnFalse(void* pOutBuffer, uint32_t* pnBufferSize) __asm__("
 BOOL __stdcall SendReportCrash() {
     char szCrashDumpBuf[1500];
     uint32_t nCrashDumpSize = 0x5dc;
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
     BOOL bHasCrashDump = ERRORMANAGER_ReturnFalse(szCrashDumpBuf, &nCrashDumpSize);
 #else
     BOOL bHasCrashDump = Fog::Debug::LoadPreviousCrashDump((uint8_t*)szCrashDumpBuf, (int*)&nCrashDumpSize);
@@ -1074,7 +1074,7 @@ void __fastcall GetDnsRecordSync(char * * ppszDnsOutput, char * nDnsThreadParam2
     DWORD dwThreadId = 0;
     tDnsThreadParam.pszOut = (char*)ppszDnsOutput;
     tDnsThreadParam.pszHost = nDnsThreadParam2;
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     // The Mac layer's CreateThread names the thread (1.14d mac 00050973).
     HANDLE hThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)GetDnsResults, &tDnsThreadParam, 0, &dwThreadId, "sGetServersList");
 #else
@@ -1820,7 +1820,7 @@ HANDLE __fastcall ConnectingToBattleNet() {
         _net_sid::InitProtocolState();
         _net_sid::InitSRP();
         /* LPDWORD lpThreadId for CreateThread */ /* DWORD dwCreationFlags for CreateThread */ /* LPVOID lpParameter for CreateThread */ /* LPTHREAD_START_ROUTINE lpStartAddress for CreateThread */ /* SIZE_T dwStackSize for CreateThread */ /* LPSECURITY_ATTRIBUTES lpThreadAttributes for CreateThread */ g_nBNetThreadInitFlag = 0;
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
         // The Mac layer's CreateThread names the thread (1.14d mac 00050cde).
         hThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)BattleConnectFastest, (LPVOID)0x0, 0, &dwThreadId, "(LPTHREAD_START_ROUTINE)BattleConnectFastest");
 #else

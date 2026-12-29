@@ -643,7 +643,7 @@ void __fastcall LoadCubeMainTable(D2PoolManagerStrc * pMemory) {
     }
 
     pTxtCubeMain = (D2CubeMainTxt*)DATATBLS::DataTbls::CompileTxt(pMemory, "cubemain", cubemain, &nTxtCubeMainSize, 0x148);
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     {
       int aSwapFields[] = {
         2, 0x14, 2, 0x16, 2, 0x18, 2, 0x1c, 2, 0x1e, 2, 0x20, 2, 0x24, 2, 0x26, 2, 0x28, 2, 0x2c, 2,

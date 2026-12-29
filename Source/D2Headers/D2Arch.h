@@ -77,3 +77,12 @@
 #    endif
 #  endif
 #endif
+
+// Windows without the Win32Posix layer: the original's own Windows code (its registry keys, save folders, crash reporter,
+// display modes, service). A Windows build on the layer (cmake/desktop-windows.cmake) has windows.h and _WIN32, but plays the
+// same code as Linux: it must never move or change the files of a Diablo II that is installed beside it.
+#if defined(_WIN32) && !D2_BACKEND_POSIX
+#  define D2_PLAIN_WIN32 1
+#else
+#  define D2_PLAIN_WIN32 0
+#endif

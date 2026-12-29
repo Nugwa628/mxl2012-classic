@@ -6,7 +6,7 @@
 #include "Source/Fog/Src/ErrorManager.h"
 #include "Source/Fog/Src/LogManager.h"
 #include "Source/D2Headers/d2_platform.h"
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac layer's critical section is a pthread mutex (0x2c bytes, not 0x18).
 static_assert(sizeof(void*) != 4 || sizeof(D2NetDataStrc) == 0x8c, "D2NetDataStrc is 0x8c bytes on 32-bit");
 #endif
@@ -28,7 +28,7 @@ static_assert(sizeof(void*) != 4 || sizeof(D2NetDataStrc) == 0x78, "D2NetDataStr
 #define D2_NEW_AT(T, szFile, nLine) ((T*)D2_ALLOC_AT(sizeof(T), (szFile), (nLine)))
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac layer's critical section is a pthread mutex (0x2c bytes, not 0x18).
 static_assert(sizeof(void*) != 4 || sizeof(::D2NetDataStrc) == 0x8c, "D2_NEW_AT(D2NetDataStrc): the 32-bit layout must be the 0x8c bytes 1.14d allocates");
 #endif
@@ -142,7 +142,7 @@ D2NetDataStrc * __fastcall Create(char * szHostName, u_short nPort, LPTHREAD_STA
       }
     }
     if (pThreadProc) {
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
       pSafesockStrc->hSocketThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, pThreadProc, pThreadParam, 0, (LPDWORD)&pSafesockStrc->lpThreadId, "lpClientThread");
 #else
       pSafesockStrc->hSocketThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, pThreadProc, pThreadParam, 0, (LPDWORD)&pSafesockStrc->lpThreadId);

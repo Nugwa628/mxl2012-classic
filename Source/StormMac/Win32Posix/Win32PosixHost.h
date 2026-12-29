@@ -16,7 +16,9 @@
 #if D2_BACKEND_POSIX
 
 #include <sys/types.h>
+#if !defined(_WIN32)
 #include <sys/select.h>
+#endif
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -26,6 +28,11 @@
 #include <string>
 #include <vector>
 
+#if defined(_WIN32)  // one fd_set and one u_long: windows.h's
+#define WIN32POSIX_NO_CRT_REDIRECT 1
+#include "Source/D2Headers/d2_platform.h"
+#undef WIN32POSIX_NO_CRT_REDIRECT
+#else
 // The host's fd_set macros (and its FD_SETSIZE, 1024 where Winsock's is 64) step aside for
 // the surface's and come back after it.
 #pragma push_macro("FD_SETSIZE")
@@ -56,5 +63,6 @@
 #pragma pop_macro("FD_ISSET")
 #pragma pop_macro("FD_ZERO")
 #pragma pop_macro("FD_SETSIZE")
+#endif  // _WIN32
 
 #endif  // D2_BACKEND_POSIX

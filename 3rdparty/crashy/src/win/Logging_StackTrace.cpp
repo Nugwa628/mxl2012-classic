@@ -34,14 +34,14 @@
 #include "Source/D2Headers/D2Arch.h"
 #include "Source/Fog/File.h"
 #include "Source/Fog/File.data.h"
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 #include <sys/stat.h>
 #endif
 #include "Source/Storm/Storm.h"
 #undef GetSymbol
 #undef FormatFunctionInfo
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // The dbghelp entry points as this unit calls them: the address one 64-bit argument.
 // codegen-chosen: a 64-bit address parameter, whose zero high half the original keeps in a register
 typedef BOOL (__stdcall *pfnStackTraceGetLine)(HANDLE hProcess, uint64_t qwAddr, DWORD * pdwDisplacement, void * pLine64);

@@ -1794,7 +1794,7 @@ void __fastcall ThinkSmith(::SGAMEDATA * pGame, D2UnitStrc * pUnit, D2AiParamStr
 // PetsForEach calls it as a pfnPetForEachCallback. The 1.14d Windows build declares it __stdcall over
 // the two stack arguments of that __fastcall call (pPetUnit, pContext); the Mac build and every other
 // ABI pass all four, so it takes the callback's own signature there.
-#if defined(_WIN32) && defined(D2_ARCH_X86)
+#if D2_PLAIN_WIN32 && defined(D2_ARCH_X86)
 void __stdcall CheckAdjacentUnit(D2UnitStrc * pUnit, D2UnitStrc * * ppUnit)
 #else
 void __fastcall CheckAdjacentUnit(::SGAMEDATA * pGame, D2UnitStrc * pOwner, D2UnitStrc * pUnit, D2UnitStrc * * ppUnit)

@@ -92,6 +92,7 @@ static inline int32_t GetCTSeed() {
     return ++s_nSeed;
 }
 
+#if !defined(_WIN32)  // windows.h has the three
 // The Storm Mac layer's block calls. Lengths are 32-bit, as the slots pass them.
 static inline void CopyMemory(void * pDest, const void * pSrc, uint32_t nBytes) {
     memcpy(pDest, pSrc, nBytes);
@@ -104,6 +105,7 @@ static inline void FillMemory(void * pDest, uint32_t nBytes, BYTE nFill) {
 static inline void ZeroMemory(void * pDest, uint32_t nBytes) {
     memset(pDest, 0, nBytes);
 }
+#endif
 
 // ---- RAD: the Bink and Smacker record fields the slots read ----
 // The calls themselves are declared by d2_platform.h; the 64-bit builds take them from

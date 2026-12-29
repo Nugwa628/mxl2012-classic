@@ -7,7 +7,7 @@ char gszCrashLogTempDir[1024] = {}; D2_GLOBAL_GUARD(gszCrashLogTempDir, "gszCras
 
 // crashy's own report file and process calls: the modern builds take them from 3rdparty/modernstubs.
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 void __fastcall localtime_s(uint8_t * pLocalTime, uint32_t * pTime) {

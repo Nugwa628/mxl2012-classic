@@ -45,7 +45,7 @@
 #include "Source/D2Client/UI/Text.data.h"
 #include "Source/D2Common/Units/Units.inline.h"
 #include "Source/D2Common/Units/Units.twin.inline.h"
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 #endif
 #include "Source/D2Client/UI/UIWidgetClasses.h"
@@ -2983,7 +2983,7 @@ static bool sConvertCharToWideWithLanguage(uint32_t nLanguage, uint16_t * pwszDe
       return true;
     }
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     MAC_ConvertTextToUnicode(szText, (char*)pwszDest, strlen(szText), 0x200, -0x80);
 #else
     MultiByteToWideChar(0, 1, szText, 0x100, (LPWSTR)pwszDest, 0x100);
@@ -3681,7 +3681,7 @@ void __fastcall ProcessChatMessage(MessageStrc * pMessage) {
       uint16_t wcWideStart[0x100];
       Fog::File::CONTAINER_InitializeBuffer(wcWideStart, 2, 0x100, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
       char* pszName = pMessage->message;
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
             MAC_ConvertTextToUnicode(pszName, (char*)wcWideStart, strlen(pszName), 0x200, -0x80);
 #else
             MultiByteToWideChar(0, 1, pszName, 0x100, (LPWSTR)wcWideStart, 0x100);

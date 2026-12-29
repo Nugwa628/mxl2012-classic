@@ -308,7 +308,7 @@ int __stdcall UnloadStackCrawlDbgHelp() {
     return 1;
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void __fastcall DumpThreadContext(HANDLE hHandle) {
     CONTEXT sContext;
     memset(&sContext, 0, sizeof(sContext));
@@ -359,7 +359,7 @@ void __fastcall FreeModuleList(D2FogModuleNodeStrc * pModuleList) {
     }
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // @sourcefile .\Src\Exceptions.cpp
 D2FogModuleNodeStrc * __stdcall EnumModulesToolhelp32(uint32_t dwProcessId) {
     MODULEENTRY32 tModuleEntry;
@@ -433,7 +433,7 @@ D2FogModuleNodeStrc * __stdcall EnumModulesToolhelp32(uint32_t dwProcessId) {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // Enumerates process modules using PSAPI library. Loads PSAPI.DLL, queries module list, retrieves module paths and base names, constructs sorted list of module information for debugging.
 // @sourcefile .\Src\Exceptions.cpp
 D2FogModuleNodeStrc * __stdcall EnumModulesPsapi(HANDLE hProcess) {
@@ -526,7 +526,7 @@ error:
 
 // The module walk and the symbol load read the Windows module list; only the Windows crash
 // path (below) calls them, and their static guard bytes would keep them in a POSIX link.
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 static D2FogModuleNodeStrc * __stdcall sEnumAndLogModules(HANDLE hProcess, uint32_t dwProcessId) {
     D2FogModuleNodeStrc* pModuleListHead = EnumModulesToolhelp32(dwProcessId);
     if (!pModuleListHead) {
@@ -551,7 +551,7 @@ D2FogModuleNodeStrc * __fastcall FindModuleContainingAddress(uintptr_t nAddress,
     return nullptr;
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // Dumps stack memory with symbol annotations. Formats raw stack bytes as hex, identifies pointer values, and looks up module/symbol information for each dword.
 void __fastcall DumpAnnotatedStackMemory(HANDLE hSymHandle, CONTEXT * pContext, D2FogModuleNodeStrc * pModuleListHead) {
     D2ImagehlpSymbolBufStrc sSymbol;
@@ -639,7 +639,7 @@ void __fastcall DumpAnnotatedStackMemory(HANDLE hSymHandle, CONTEXT * pContext, 
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 static D2FogModuleNodeStrc * __stdcall sLoadSymbolsForAllModules(HANDLE hProcess, uint32_t dwProcessId) {
     // Static local variables (originally global data)
     static uint32_t gnSymbolLoadState; D2_STATIC_GUARD_BSS(gnSymbolLoadState, "Fog::Debug::sLoadSymbolsForAllModules::gnSymbolLoadState");
@@ -708,7 +708,7 @@ BOOL __fastcall FileToolsGetExecutableFolderPath(LPSTR lpFilename, DWORD nSize) 
     return 1;
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 static char * sBuildSymbolSearchPath(char * szSearchPath) {
     int nResult;
     char szCurrentDir[512];
@@ -769,7 +769,7 @@ static char * sBuildSymbolSearchPath(char * szSearchPath) {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // Maps a code address to its module path, 1-based PE section index and offset within that section;
 // "unknown" and 0/0 when the address is not in a mapped image.
 static void __stdcall sGetLogicalAddress(void * pAddress, char * szModulePath, int * pnSectionIndex, uint32_t * ppSectionOffset, int nBufferSize) {
@@ -815,7 +815,7 @@ static void __stdcall sGetLogicalAddress(void * pAddress, char * szModulePath, i
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // @sourcefile .\Src\Exceptions.cpp
 int __stdcall s_DoSymInitialize() {
     // Static local variables (originally global data)
@@ -893,7 +893,7 @@ int __fastcall FreeSymbolsWithRefcount(int32_t bForceCleanup) {
     return bResult;
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 #if !(defined(_WIN64) || defined(__LP64__))
 // dbghelp.h's IMAGEHLP_LINE: the 32-bit SymGetLineFromAddr record.
 struct IMAGEHLP_LINE {
@@ -1006,7 +1006,7 @@ BOOL __fastcall QuickStackWalk(char * szLogPrefix, HANDLE hThread, CONTEXT * pCo
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 BOOL __fastcall sShowStack(HANDLE hThread, CONTEXT * pContext) {
     int32_t bNoStackDump = 0;
     Storm::Source::SReg::SRegLoadValue("Diablo II", "NoStackDump", 0, &bNoStackDump);
@@ -1150,7 +1150,7 @@ BOOL __fastcall sShowStack(HANDLE hThread, CONTEXT * pContext) {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void __fastcall WriteCrashDump(uint32_t dwHeader0, uint32_t dwHeader1, uint32_t dwRecordType, int32_t nDwordCount, void * pData) {
     D2CrashDumpRecordStrc sRecord;
     char szDumpPath[260];
@@ -1169,7 +1169,7 @@ void __fastcall WriteCrashDump(uint32_t dwHeader0, uint32_t dwHeader1, uint32_t 
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // One merged crash-dump record in the caller's buffer: how often it occurred, its header, its dwords.
 D2_PACKED_BEGIN struct __attribute__((packed)) D2CrashDumpEntryStrc {
     /* 0x00 */ uint16_t nHits;
@@ -1258,7 +1258,7 @@ BOOL __fastcall LoadPreviousCrashDump(uint8_t * pOutBuffer, int * pnBufferSize) 
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void ExceptionHandler(uint32_t dwUnused, _EXCEPTION_POINTERS * pExceptionPointers) {
     HANDLE hDupThread;
     if (!bBetterStackCrawls) {
@@ -1276,7 +1276,7 @@ void ExceptionHandler(uint32_t dwUnused, _EXCEPTION_POINTERS * pExceptionPointer
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 BOOL __stdcall LoadStackCrawlDbgHelp() {
     // Static local variables (originally global data)
     static pfnSymUnloadModule pSymUnloadModule; D2_STATIC_GUARD_BSS(pSymUnloadModule, "Fog::Debug::LoadStackCrawlDbgHelp::pSymUnloadModule");
@@ -1326,7 +1326,7 @@ BOOL __stdcall LoadStackCrawlDbgHelp() {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // The original captures EIP, ESP and EBP with inline assembly (CALL to the next instruction, POP),
 // which keeps every local in the frame. The blocks give the frame its order: the thread handle
 // above the cookie, the context below it, the three registers below the context.

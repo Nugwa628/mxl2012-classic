@@ -2154,7 +2154,7 @@ D2AnimDataStrc * __stdcall LoggingGetLogFile() {
 
 } // namespace D2Common::DATATBLS::DataTbls
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 #include "Source/Fog/Src/Excel/Excel.h"
 
 namespace D2Common::DATATBLS::DataTbls {

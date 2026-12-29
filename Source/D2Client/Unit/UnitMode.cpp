@@ -861,7 +861,7 @@ static BOOL __stdcall sTryInteractWithObject(D2UnitStrc * pTargetUnit, D2UnitStr
     return 1;
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // Mac only: attacks with the click's modifier choosing attack or alternate attack, then queues
 // the skill and target on a player as the pending interaction. The unit and the queued skill arrive
 // in ecx and edx: the compiler gives a unit-local function that
@@ -886,7 +886,7 @@ static void UNITMODE_ExecuteAttackAndQueueSkill(D2UnitStrc * pUnit, int32_t eQue
 
 // 1.14d mac: 00128364
 void __fastcall ExecuteDeferredAction(D2UnitStrc * pUnit) {
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     // The Mac build takes the same pending interaction apart in one body: a target in range of the
     // action is attacked and the interaction queued again (UNITMODE_ExecuteAttackAndQueueSkill), where
     // the shared flow walks towards it.

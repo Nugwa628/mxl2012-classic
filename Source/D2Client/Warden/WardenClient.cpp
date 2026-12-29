@@ -789,7 +789,7 @@ static BOOL __stdcall sResolveAndLoadModule(void * pRc4Key, uint8_t * pModuleHas
     return bCacheReadSuccess;
 }
 
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 // Windows-only: the Mac build loads no Warden module.
 #else
 BOOL __stdcall DownloadModule(char * szKey, void * pData, uint32_t nSize) {
@@ -815,7 +815,7 @@ bool WardenClient::CheckModule(uint8_t * pModuleHash, void * pRc4Key) {
     return bResult;
 }
 
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 // Windows-only: the Mac build loads no Warden module.
 #else
 void WardenClient::LoadModule(uint8_t * pModuleHash, void * pData, uint32_t nSize) {

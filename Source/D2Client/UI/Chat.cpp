@@ -33,7 +33,7 @@
 #define max(a, b) (((a) > (b)) ? (a) : (b))
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 // The text the Text Services Manager delivers for the chat line (Mac only, no Windows twin).
 void CHAT_OnIMEInputText(const char* szText, bool bFixed, int* pnRange);
@@ -143,7 +143,7 @@ void __stdcall InitEmpty() {
 
 namespace D2Client {
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // Windows-only: the Mac build has no Imm* input method manager (its IME is Text Services Manager, MAC_SetTSMInputCallback).
 #else
 void __stdcall InputHandleIMEComposition(D2UIMouseMsgStrc * pMsg) {
@@ -254,7 +254,7 @@ void __stdcall InputHandleIMEEndComposition(D2UIMouseMsgStrc * pMsg) {
 
 namespace D2Client::UI::Chat {
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // Windows-only: the Mac build has no Imm* input method manager (its IME is Text Services Manager, MAC_SetTSMInputCallback).
 #else
 // @sourcefile .\UI\chat.cpp
@@ -280,7 +280,7 @@ static void sHandleIMECandidateList(HIMC hImc) {
 }
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // Windows-only: the Mac build has no Imm* input method manager (its IME is Text Services Manager, MAC_SetTSMInputCallback).
 #else
 // @sourcefile .\UI\chat.cpp
@@ -393,7 +393,7 @@ void __stdcall InputHandleIMENotify(D2UIMouseMsgStrc * pMsg) {
 }
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // Windows-only: the Mac build has no Imm* input method manager (its IME is Text Services Manager, MAC_SetTSMInputCallback).
 #else
 uint8_t __stdcall CheckIMELanguage() {
@@ -422,7 +422,7 @@ void __stdcall ResetIMEState(D2UIMouseMsgStrc * pMsg) {
     pMsg->dwResult = 0;
 }
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac builds a TSM document for the Asian languages instead of querying the Win32 IME.
 // 1.14d mac: 0009e9bd
 void __stdcall InitIME() {
@@ -522,7 +522,7 @@ void __stdcall InitIME() {
 }
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac has no Imm* input method manager: it drops the chat handlers and, for the Asian
 // languages, the Text Services Manager document and its input hook.
 // 1.14d mac: 0009ebad (CHAT_ShutdownInput in the Mac database)
@@ -665,7 +665,7 @@ void __stdcall DrawIMEComposition(int32_t nPosX, int32_t nPosY) {
     sDrawCursor(nY, nLen + nX - 0x83 + nWidthComposition, 4);
 }
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // Windows-only: the Mac build has no Imm* input method manager (its IME is Text Services Manager, MAC_SetTSMInputCallback).
 #else
 void __stdcall DrawIMECandidates() {
@@ -1445,7 +1445,7 @@ void __stdcall InputHandleChatCharInput(D2UIMouseMsgStrc * pMsg) {
 
         AddToHistory(gwszChatInputText + nScanIdx);
         char szMultiByteText[260];
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 #define CHAT_INPUT_TO_MULTIBYTE() MAC_ConvertUnicodeToText((const char*)gwszChatInputText, szMultiByteText, D2Lang::Unicode::UNISYS::strlen(gwszChatInputText), 0x101, -0x80)
 #else
 #define CHAT_INPUT_TO_MULTIBYTE() WideCharToMultiByte(0, 0x250, (LPCWSTR)gwszChatInputText, -1, szMultiByteText, 0x100, (LPCSTR)0x0, (LPBOOL)0x0)
@@ -1526,7 +1526,7 @@ void StaticInitGwcImeCompositionBuffer() {
 }
 
 } // namespace D2Client::UI::Chat
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The marked text of an unfinished TSM composition: before, converted range, after.
 static uint16_t gwszMacIMEMarkedText[261] = {}; D2_STATIC_GUARD(gwszMacIMEMarkedText, "gwszMacIMEMarkedText");
 

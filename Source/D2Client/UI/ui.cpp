@@ -6216,7 +6216,7 @@ void __stdcall FreeDraw() {
       DC6_EnteredAreaName = 0;
     }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     CmdTbl::CMD_DisableKeyConfigMode();
 #else
     CmdTbl::ExitKeyConfigMode();

@@ -11,7 +11,7 @@
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
 
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The 1.14d Mac keeps the inverse as a byte nothing writes: GetHardwareAccelerationFlag (002e76e9)
 // returns it XOR 1, and the Mac has no driver scan to clear it.
 static bool gbSoundHardwareAccelerationOff = false; D2_STATIC_GUARD(gbSoundHardwareAccelerationOff, "gbSoundHardwareAccelerationOff");
@@ -22,7 +22,7 @@ static uint32_t gnSoundHardwareAcceleration = 0x1; D2_STATIC_GUARD(gnSoundHardwa
 namespace D2Sound {
 
 // Not in the 1.14d Mac binary: the DirectSoundEnumerate callback of the Windows driver scan.
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 BOOL __stdcall DetectLegacySoundDrivers(int nUnused, char * szDeviceName, char * szDriverVxd, DWORD dwUnused) {
     if (!nUnused || g_bSoundDriverScanComplete) {
       return 1;
@@ -70,7 +70,7 @@ IDirectSound * __stdcall GetDirectSoundDevice() {
 // 1.14d mac: 002e76bc
 // The Mac has no primary-buffer 3D mode.
 DWORD __stdcall GetPrimaryBufferModeFlag() {
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     return 0;
 #else
     return gbDSoundPrimaryBufferMode;
@@ -85,7 +85,7 @@ DWORD __stdcall GetSound3DFlag() {
 // 1.14d mac: 002e76d5
 // On the Mac the quality is a byte that is set only for EAX 2; the getter doubles it.
 DWORD __stdcall GetSoundQualityFlag() {
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     return gnSoundQualityMode * 2;
 #else
     return gnSoundQualityMode;
@@ -93,7 +93,7 @@ DWORD __stdcall GetSoundQualityFlag() {
 }
 
 // Not in the 1.14d Mac binary: its only reader, SetEaxRoomLevel, does not read it there.
-#if !(!defined(_WIN32) && D2_MAC_CARBON)
+#if !(!D2_PLAIN_WIN32 && D2_MAC_CARBON)
 DWORD __stdcall GetEAXEnabledFlag() {
     return g_bEAXEnabled;
 }
@@ -101,7 +101,7 @@ DWORD __stdcall GetEAXEnabledFlag() {
 
 // 1.14d mac: 002e76e9
 DWORD __stdcall GetHardwareAccelerationFlag() {
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     return gbSoundHardwareAccelerationOff ^ 1;
 #else
     return gnSoundHardwareAcceleration;

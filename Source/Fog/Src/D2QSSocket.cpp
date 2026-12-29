@@ -8,7 +8,7 @@
 #include "Source/Fog/Src/Safesock.h"
 #include "Source/Storm/Storm.h"
 #include "Source/D2Headers/d2_platform.h"
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac layer's critical section is a pthread mutex (0x2c bytes, not 0x18).
 static_assert(sizeof(void*) != 4 || sizeof(D2QSSocketStrc) == 0x1a8, "D2QSSocketStrc is 0x1a8 bytes on 32-bit");
 #endif
@@ -26,7 +26,7 @@ static_assert(sizeof(void*) != 4 || sizeof(D2QSSocketStrc) == 0x194, "D2QSSocket
 #define D2_NEW_AT(T, szFile, nLine) ((T*)D2_ALLOC_AT(sizeof(T), (szFile), (nLine)))
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac layer's critical section is a pthread mutex (0x2c bytes, not 0x18).
 static_assert(sizeof(void*) != 4 || sizeof(::D2QSSocketStrc) == 0x1a8, "D2_NEW_AT(D2QSSocketStrc): the 32-bit layout must be the 0x1a8 bytes 1.14d allocates");
 #endif
@@ -294,7 +294,7 @@ void __stdcall MCPCreateConnectionThread(D2QSSocketStrc * NET_MCP_CLIENT_D2QSSoc
     /* LPCSTR lpName for CreateEventA */ /* BOOL bInitialState for CreateEventA */ /* BOOL bManualReset for CreateEventA */ /* LPSECURITY_ATTRIBUTES lpEventAttributes for CreateEventA */ NET_MCP_CLIENT_D2QSSocket->bStopRequested = 0;
     HANDLE hHandle = CreateEventA((LPSECURITY_ATTRIBUTES)0x0, 0, 0, (LPCSTR)0x0);
     NET_MCP_CLIENT_D2QSSocket->pEvent = hHandle;
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     hHandle = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)ThreadEntryPoint, NET_MCP_CLIENT_D2QSSocket, 0, &NET_MCP_CLIENT_D2QSSocket->dwThreadId, "(LPTHREAD_START_ROUTINE)sConnect");
 #else
     /* LPDWORD lpThreadId for CreateThread */ /* DWORD dwCreationFlags for CreateThread */ /* LPVOID lpParameter for CreateThread */ /* LPTHREAD_START_ROUTINE lpStartAddress for CreateThread */ /* SIZE_T dwStackSize for CreateThread */ /* LPSECURITY_ATTRIBUTES lpThreadAttributes for CreateThread */ hHandle = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)ThreadEntryPoint, NET_MCP_CLIENT_D2QSSocket, 0, &NET_MCP_CLIENT_D2QSSocket->dwThreadId);

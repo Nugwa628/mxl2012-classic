@@ -32,7 +32,7 @@ static unsigned int gbBnetDownloadCancelFlag = {}; D2_STATIC_GUARD(gbBnetDownloa
 static char gszPatchFileName[260] = {}; D2_STATIC_GUARD(gszPatchFileName, "gszPatchFileName");
 static LONG gnActiveDownloadCount = 0; D2_STATIC_GUARD(gnActiveDownloadCount, "gnActiveDownloadCount");
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 #include <CoreServices/CoreServices.h>
 #include <sys/stat.h>
 #include <string.h>
@@ -271,7 +271,7 @@ static void __fastcall ExtractFileFromArchive(char * szFileName, D2ArchiveStrc *
     Storm::Source::SFile::SFileCloseFile(pMpqFile);
 }
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 static BOOL sLaunchVerifiedExecutables(LPCSTR szFileList, LPCSTR szDirectory) {
     while (*szFileList) {
       if (!D2Hell::D2FileVerifyFileSignature(szFileList)) {
@@ -400,7 +400,7 @@ static int32_t __stdcall sReceiveFileFromSocket(SOCKET hSocket, LPCSTR pThis, FI
 }
 
 // Processes BNet prepatch.lst from downloaded MPQ archive - executes patches, extracts files, launches updates
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 int __fastcall ProcessPrepatchList(int * pResultOut) {
     if (!pResultOut) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x4b5);
@@ -518,7 +518,7 @@ int __fastcall ProcessPrepatchList(int * pResultOut) {
 }
 #endif
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 int __fastcall ApplyPrepatch(BOOL * pbPatcherLaunched) {
     int nResult;
     ProcessPrepatchList(&nResult);
@@ -536,7 +536,7 @@ int __fastcall ApplyPrepatch(BOOL * pbPatcherLaunched) {
 }
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac has no separate list processor: one function reads Prepatch.lst out of each downloaded
 // archive, applies delete/extract/execute lines, registers the patch sources and launches the
 // signed updater programs.
@@ -969,7 +969,7 @@ void __fastcall InitiateFileDownload(int32_t pDownloadCtx, uint32_t dwDownloadFl
     pThreadCtx->dwAdBannerId = eFileType;
     pThreadCtx->byProtocolVersionLo = 0;
     pThreadCtx->byProtocolVersionHi = 1;
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     pThreadCtx->dwPlatformId = 0x584d4143; // 'XMAC'
 #else
     pThreadCtx->dwPlatformId = 0x49583836; // 'IX86'
@@ -984,7 +984,7 @@ void __fastcall InitiateFileDownload(int32_t pDownloadCtx, uint32_t dwDownloadFl
     Storm::Source::SSTR::SStrCopy(pThreadCtx->szFileName, szBufferInput, sizeof(pThreadCtx->szFileName));
     Storm::Source::SSTR::SStrCopy(pThreadCtx->szOutputPath, szText2, sizeof(pThreadCtx->szOutputPath));
     /* LONG * lpAddend for InterlockedIncrement */ InterlockedIncrement(&gnActiveDownloadCount);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     HANDLE hObject = (HANDLE)_beginthreadex(nullptr, 0, BnetDownloadFileII, pThreadCtx, 0, &nThreadId, "DownloadThreadProc");
 #else
     HANDLE hObject = (HANDLE)_beginthreadex(nullptr, 0, BnetDownloadFileII, pThreadCtx, 0, &nThreadId);
@@ -1186,7 +1186,7 @@ uintptr_t __fastcall InitiatePatchDownload(BYTE * pPatchList, uint32_t nSize) {
     pThreadCtx->nSendSize = (short int)(uintptr_t)pbNameEnd - ((short int)(uintptr_t)pPatchList + 1) + 0x21;
     pThreadCtx->byProtocolVersionLo = '\0';
     pThreadCtx->byProtocolVersionHi = '\x01';
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     pThreadCtx->dwPlatformId = 0x584d4143; // 'XMAC'
 #else
     pThreadCtx->dwPlatformId = 0x49583836; // 'IX86'
@@ -1202,7 +1202,7 @@ uintptr_t __fastcall InitiatePatchDownload(BYTE * pPatchList, uint32_t nSize) {
     Storm::Source::SSTR::SStrCopy(pThreadCtx->szFileName, (char*)pPatchList, sizeof(pThreadCtx->szFileName));
     Storm::Source::SSTR::SStrCopy(pThreadCtx->szOutputPath, "", sizeof(pThreadCtx->szOutputPath));
     /* LONG * lpAddend for InterlockedIncrement */ InterlockedIncrement(&gnActiveDownloadCount);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     uintptr_t nThreadHandle = _beginthreadex(nullptr, 0, BnetDownloadFileII, pThreadCtx, 0, &nThreadId, "DownloadThreadProc");
 #else
     uintptr_t nThreadHandle = _beginthreadex(nullptr, 0, BnetDownloadFileII, pThreadCtx, 0, &nThreadId);

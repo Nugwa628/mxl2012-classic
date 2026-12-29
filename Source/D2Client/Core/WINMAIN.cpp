@@ -396,7 +396,7 @@ int32_t __stdcall AppModeClientReturnAppMode(HMODULE hModule, D2IniConfigStrc * 
       return 0;
     }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
     bIsExpansion = Lng::LoadLNG();
     if (!bIsExpansion) {
       return 0;

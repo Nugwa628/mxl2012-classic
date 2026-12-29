@@ -104,7 +104,9 @@ constexpr DWORD kDeviceCapsFlags = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x100 | 0x200 
 // The voices the device reports as hardware buffers, 3D or not; a DSBCAPS_LOCHARDWARE buffer
 // takes one while it lives. D2Sound needs 16 and makes 12 (gaSoundChannels 4..15).
 constexpr DWORD kHardwareVoices = 64;
+#ifndef WAVE_FORMAT_PCM
 constexpr WORD WAVE_FORMAT_PCM = 1;
+#endif
 // The mixer's output: stereo float.
 constexpr int kMixChannels = 2;
 // DirectSound's default primary format: 22050 Hz.

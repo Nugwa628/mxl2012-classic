@@ -58840,7 +58840,7 @@ void __fastcall SliderApplyNpcSpeech(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc
         }
       case 0:
         {
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
           Warden::SetGlobalFlag(1);
 #endif
           Text::SetTextDisplayMode(0);
@@ -58848,7 +58848,7 @@ void __fastcall SliderApplyNpcSpeech(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc
         }
       case 1:
         {
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
           Warden::SetGlobalFlag(0);
 #endif
           Text::SetTextDisplayMode(1);
@@ -58856,7 +58856,7 @@ void __fastcall SliderApplyNpcSpeech(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc
         }
       case 2:
         {
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
           Warden::SetGlobalFlag(1);
 #endif
           Text::SetTextDisplayMode(1);
@@ -59899,11 +59899,11 @@ void __fastcall SwitchToOptionsMenu(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc 
 
 static void * keep_0047d5b0 = (0 ? (SelectItemFromMouseY(*(int32_t *)0), (void *)0) : (void *)0);
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 00450410: set by the quit-to-desktop item, cleared by its cancel item, read by SendExitGameRequest.
 static uint8_t gbEscMenuQuitRequested = 0;
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // 1.14d mac: 0019b2d1 (MacShell/unknown_input.cpp, global namespace: applies the mouse sensitivity, empty on this build)
 void MouseSensitivityApply(int32_t nSensitivity) __asm__("__Z25MAC_ApplyMouseSensitivityi");
 #endif
@@ -59934,7 +59934,7 @@ void __stdcall ESCMENU_ShowConfirmMenuQuit() {
 // 1.14d mac: 000dbce7
 void __fastcall ESCMENU_SaveMouseSensitivity(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc * pMsg) {
     Storm::Source::SReg::SRegSaveValue("Diablo II Mac", "Mouse Sensitivity", 0, pItem->nImageIndex);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     MouseSensitivityApply(pItem->nImageIndex);
 #endif
 }

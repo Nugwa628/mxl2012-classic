@@ -216,7 +216,7 @@ int __fastcall GetInstallPath(LPSTR lpFilename, DWORD nSize) {
 }
 
 // The Blizzard application-data path, save-game path and directory move use Windows shell and file calls the Win32 layer does not implement. They are under `#if defined(_WIN32)`.
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 int __fastcall GetBlizzardAppDataPath(char * szOutPath, uint32_t nMaxLen) {
     uint32_t nDstPathLen;
     char cAppDataPath[260];
@@ -279,7 +279,7 @@ BOOL __stdcall GetUseDirectCommand() {
     return D2Ini_bUseDirect;
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 static bool sGetSaveGamePath(LPSTR szOutPath, uint32_t nMaxLen) {
     int nResult;
     char szAppDataPath[260];
@@ -309,7 +309,7 @@ static bool sGetSaveGamePath(LPSTR szOutPath, uint32_t nMaxLen) {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 int __fastcall MoveDirectoryRecursive(LPCSTR szSrcRoot, LPCSTR szDstRoot) {
     _WIN32_FIND_DATAA findData;
     char szDstPath[260];
@@ -376,7 +376,7 @@ int __fastcall MoveDirectoryRecursive(LPCSTR szSrcRoot, LPCSTR szDstRoot) {
 // it is file-local and GetAndCreateSavePath expands it at all three of its sites (an extern inline
 // copy is not expanded at the first one); the Mac keeps it out of line for its ErrorManager caller.
 // 1.14d mac: 002ef69a
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 static inline
 #endif
 BOOL FOG_AppendBackslash(char * szPath, size_t nSize) {
@@ -398,7 +398,7 @@ BOOL FOG_AppendBackslash(char * szPath, size_t nSize) {
     return 1;
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 int __fastcall GetAndCreateSavePath(char * pBuffer, uint32_t nSize) {
     char szNewSavePath[MAX_PATH];
     char szOldSavePath[MAX_PATH];
@@ -441,7 +441,7 @@ int __fastcall GetAndCreateSavePath(char * pBuffer, uint32_t nSize) {
 }
 #endif
 
-#if !defined(_WIN32) && (D2_MAC_CARBON || D2_BACKEND_POSIX)  // the non-Windows side runs on a Win32 layer: Win32Mac or Win32Posix
+#if !D2_PLAIN_WIN32 && (D2_MAC_CARBON || D2_BACKEND_POSIX)  // the non-Windows side runs on a Win32 layer: Win32Mac or Win32Posix
 // 1.14d mac: 002ef740
 BOOL FOG_GetInstallPath(char * szPath, size_t nSize) {
     if (!GetExecutableDirectory(szPath, nSize)) {
@@ -634,14 +634,14 @@ void __stdcall LogFileStoreGameStartupInfo() {
         break;
     }
 
-#if !defined(_WIN32) && D2_OS_LINUX
+#if !D2_PLAIN_WIN32 && D2_OS_LINUX
     // The POSIX error manager fills the Mac's record (type 9); on Linux the line names the
     // system and the kernel's release instead.
     Src::LogManager::LogFileWriteStringToFile("%s running under %s (Kernel %s)", "Diablo II", "Linux", POSIX_GetSystemRelease());
 #else
     Src::LogManager::LogFileWriteStringToFile("%s running under %s (Version %.3f)", "Diablo II", szOsName, (double)gSystemInfo.fOSVersion);
 #endif
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
     Src::LogManager::LogCpuInfo();
 #endif
     Src::LogManager::LogFileWriteStringToFile("Total Physical Memory: %.2fMB", (float)gSystemInfo.dwTotalPhysicalMemory * 9.5367431640625e-7);

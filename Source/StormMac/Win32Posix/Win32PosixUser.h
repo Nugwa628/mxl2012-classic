@@ -5,6 +5,8 @@
 
 #if D2_BACKEND_POSIX
 
+#if !defined(_WIN32)  // windows.h has these on Windows
+
 // MessageBox styles and results.
 #define MB_OKCANCEL 0x00000001
 #define MB_YESNOCANCEL 0x00000003
@@ -219,6 +221,8 @@ BOOL SetRectEmpty(LPRECT lprc);
 BOOL IsRectEmpty(const RECT* lprc);
 BOOL EqualRect(const RECT* lprc1, const RECT* lprc2);
 BOOL UnionRect(LPRECT lprcDst, const RECT* lprcSrc1, const RECT* lprcSrc2);
+
+#endif  // !_WIN32
 
 // ---- the SDL3 side, for the renderer and the shell ----
 struct SDL_Window;

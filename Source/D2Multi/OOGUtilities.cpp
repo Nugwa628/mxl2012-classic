@@ -2529,7 +2529,7 @@ int __fastcall CheckStringFilter(DWORD dwUnused, char * szText) {
     return 1;
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // Game name edit box key filter: clears the game list selection, then accepts letters, digits,
 // space, apostrophe, hyphen and underscore.
 // 1.14d mac: 002d7ffc

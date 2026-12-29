@@ -2138,7 +2138,7 @@ void __stdcall DrawSkillWindow() {
 
 static void * keep_004a8cf0 = (0 ? (sIsMouseInRect(*(int32_t *)0, *(int32_t *)0, *(int32_t *)0, *(int32_t *)0), (void *)0) : (void *)0);
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 000ed666
 // The same grid reset Init does, followed by the four grid layouts, each of which
 // the Windows build only has as an unreferenced function (004aa680, 004aa6b0, 004aa6e0, 004aa710).

@@ -997,7 +997,7 @@ void __stdcall ParseDataAndPutIntoStructure(D2BinFieldExcelStrc * pBinFieldExcel
     }
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // A 20-byte record whose first field is a key; the table walkers below stop at the first zero key.
 struct D2ExcelRecord20Strc {
     /* 0x00 */ int nKey;

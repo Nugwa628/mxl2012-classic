@@ -646,7 +646,7 @@ void __fastcall ThinkFrozenHorror(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit
 void __fastcall ThinkBloodLord(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit, struct D2AiParamStrc * pAiParam);
 void __fastcall ThinkSpirit(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit, struct D2AiParamStrc * pAiParam);
 void __fastcall ThinkSmith(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit, struct D2AiParamStrc * pAiParam);
-#if defined(_WIN32) && defined(D2_ARCH_X86)
+#if D2_PLAIN_WIN32 && defined(D2_ARCH_X86)
 void __stdcall CheckAdjacentUnit(struct D2UnitStrc * pUnit, struct D2UnitStrc * * ppUnit);
 #else
 void __fastcall CheckAdjacentUnit(::SGAMEDATA * pGame, struct D2UnitStrc * pOwner, struct D2UnitStrc * pUnit, struct D2UnitStrc * * ppUnit);

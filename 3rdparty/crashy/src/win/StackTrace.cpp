@@ -3,7 +3,7 @@
 
 #include "3rdparty/crashy/src/win/WinUtils.h"
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 // Unwinds stack frames for crash dumps. Walks EBP chain up to 128 frames, validates stack pointers, skips first N frames. Captures EIP, ESP, EBP for each frame. Handles current thread or remote thread via OpenThread/SuspendThread.

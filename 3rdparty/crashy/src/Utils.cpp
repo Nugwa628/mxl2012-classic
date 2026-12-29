@@ -96,7 +96,7 @@ bool PathAppend(char * szPath) {
 
 } // namespace Fog::_3rdparty::crashy::internal
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::File {
 
 static LPWSTR Unknown1(LPWSTR szString, uint16_t wChar) {
@@ -166,7 +166,7 @@ static void * keep_00403fa0 = (0 ? (internal::FileDirname(*(char * *)0, *(uint32
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::File {
 
 static void * keep_00404100 = (0 ? (Unknown1(*(LPWSTR *)0, *(uint16_t *)0), (void *)0) : (void *)0);

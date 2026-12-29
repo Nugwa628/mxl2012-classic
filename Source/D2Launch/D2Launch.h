@@ -166,7 +166,7 @@ BOOL InsertExpansionCd();
 } // namespace D2Launch::MainMenus
 
 // Globals
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 extern uint8_t fpInsertPlayCd;
 #else
 extern uint32_t fpInsertPlayCd;

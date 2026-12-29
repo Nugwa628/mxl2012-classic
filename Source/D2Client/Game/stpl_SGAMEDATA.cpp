@@ -470,7 +470,7 @@ template TSExportTableSync<SGAMEDATA, HSGAMEDATA__*, HSGAMEDATALOCK__*, CCritSec
 
 
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // TSLink<SGAMEDATA>::Unlink: takes the link out of the list it is in and clears it.
 static void SGAMEDATA_UnlinkSelf(TSLink<::SGAMEDATA> * pLink) {
     TSLink<::SGAMEDATA>* pPrev = pLink->m_prevlink;

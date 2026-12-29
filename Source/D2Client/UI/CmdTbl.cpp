@@ -1103,7 +1103,7 @@ void __stdcall WriteKeyFile() {
     Fog::Source::SFile::Win32CloseHandle(hFile);
     Fog::Source::SFile::GetInstallPath(szInstallPath, 0xdc);
     strcat(szInstallPath, "default.key");
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     hFile = Fog::Source::SFile::CreateFileAThunk(szInstallPath, 0x40000000, 0, nullptr, 2, 0x80, 0);
 #else
     hFile = Fog::Source::SFile::CreateFileAThunk(szInstallPath, 0x40000000, 0, nullptr, 2, 0x80, nullptr);
@@ -2223,7 +2223,7 @@ static void * keep_00469a50 = (0 ? (LoadDefaultKeyBindingsOnly(*(DWORD *)0), (vo
 
 } // namespace D2Client::UI::CmdTbl
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Client::UI::CmdTbl {
 
 // 1.14d mac: 000a14d8

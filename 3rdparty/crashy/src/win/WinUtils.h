@@ -20,7 +20,7 @@
 #include "Source/D2Headers/D2Arch.h"
 #include "Source/Fog/File.h"
 #include "Source/Fog/File.data.h"
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 #include <sys/stat.h>
 #endif
 #include "Source/Storm/Storm.h"
@@ -41,7 +41,7 @@
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
 
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 #endif
 
 
@@ -312,12 +312,12 @@ typedef DWORD (__stdcall *pfnUnDecorateSymbolName)(char * DecoratedName, char * 
 #endif
 
 // The crash handler, stack walker and dump writer are Windows machinery (SEH, dbghelp, ToolHelp, the PE image): the 1.14d Mac binary has none of it, its crash handler is a Mach exception server. That code is under `#if defined(_WIN32)`.
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 #endif
 
 
 
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 #endif
 
 // A general register is a DWORD on x86 and a DWORD64 on x64.
@@ -342,7 +342,7 @@ typedef void (__fastcall *fnCrashOutputLine)(::Fog::_3rdparty::crashy::Report * 
 #endif
 #ifndef RECON_FPTD_pfnFogExceptionFilter
 #define RECON_FPTD_pfnFogExceptionFilter
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac exception callback returns nothing (1.14d mac 002ee625).
 typedef void (__fastcall *pfnFogExceptionFilter)(D2CrashReportStrc * pExceptionReport, void * pUserContext);
 #else
@@ -398,7 +398,7 @@ bool __stdcall FileExists(LPCSTR lpMultiByteStr);
 FILE * __stdcall FileOpen(LPCSTR lpMultiByteStr);
 bool __stdcall MakeDir(LPCSTR szPathName);
 } // namespace Fog::_3rdparty::crashy::internal
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 int __stdcall StackTrace(CONTEXT * pContext, DWORD dwThreadId, struct D2CrashFrameStrc * pFrameArray, uint32_t nSkipFrames);
 char __stdcall GetThreadStackInfo(int * pStackSize, DWORD dwThreadId, LPCVOID * pnStackTop, LPCVOID * ppEsp);
@@ -420,7 +420,7 @@ typedef BOOL (__stdcall *pfnGetModuleInformation)(HANDLE hProcess, void * hModul
 typedef DWORD (__stdcall *pfnGetModuleBaseNameW)(HANDLE hProcess, void * hModule, LPWSTR lpBaseName, DWORD nSize);
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 extern HMODULE gaEnumProcessModuleHandles[1024];
 #endif
 

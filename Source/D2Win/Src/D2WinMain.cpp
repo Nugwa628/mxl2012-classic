@@ -39,7 +39,7 @@
 #include "Source/D2Win/D2WinScrollbar.h"
 #include "Source/D2Win/D2WinTimer.h"
 #include "Source/D2Win/Src/D2WinMain.data.h"
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 #endif
 
@@ -1153,7 +1153,7 @@ static D2ControlStrc * __stdcall FindClosestControlToMouse(D2ControlStrc * pCont
     return pControl2;
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 struct D2WinEditMenuMsgStrc {
     uint32_t nReserved;
     uint32_t nCommand;
@@ -1319,7 +1319,7 @@ BOOL __stdcall MessagePump(pfnFramePump pfnFrameCallback)
       // outside a development or loud build.
       D2CONTROL_Pump(); D2LOUD_GuardPump();
       BOOL hasMessage;
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
       MAC_ProcessEvents();
 #endif
       /* UINT wRemoveMsg for PeekMessageA */ /* UINT wMsgFilterMax for PeekMessageA */ /* UINT wMsgFilterMin for PeekMessageA */ /* HWND hWnd for PeekMessageA */ /* LPMSG lpMsg for PeekMessageA */ hasMessage = PeekMessageA(&windowMsg, (HWND)0x0, 0, 0, 0);
@@ -1549,7 +1549,7 @@ void __stdcall InputFormMouseHandler(D2UIMouseMsgStrc * pMsg) {
 
 static void * keep_004fa1b0 = (0 ? (IsPointInControl(*(POINT * *)0, *(D2ControlStrc * *)0), (void *)0) : (void *)0);
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // Called by HandleActivation on the Mac when the application is activated or deactivated.
 void * gpfnActivationCallback = nullptr;
 

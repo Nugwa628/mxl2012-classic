@@ -576,7 +576,7 @@ static void __stdcall sDecodeCpuModelName(uint32_t nModel, int32_t nBrandId, cha
 }
 
 // The CPU benchmark, special-folder, disk-space and OS-version queries are Windows-only (win32-on-mac.tsv). They are under `#if defined(_WIN32)`.
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 int64_t __stdcall GetTimestamp() {
     int64_t nTsc;
 #if defined(_MSC_VER) && defined(_M_IX86)
@@ -592,7 +592,7 @@ int64_t __stdcall GetTimestamp() {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 uint32_t __stdcall BenchmarkCpuSpeed() {
     LARGE_INTEGER qpcStart;
     LARGE_INTEGER qpcEnd;
@@ -669,7 +669,7 @@ uint32_t __fastcall DispatchCpuidCall(int32_t nLeaf) {
     return nEdx;
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void __stdcall LogCpuInfo() {
     // Static local variables (originally global data)
     static char * gaCpuVendorNames[5] = { (char*)"Unknown", (char*)"Intel", (char*)"AMD", (char*)"Cyrix", nullptr }; D2_STATIC_GUARD(gaCpuVendorNames, "Fog::Src::LogManager::LogCpuInfo::gaCpuVendorNames");
@@ -1550,7 +1550,7 @@ void __fastcall EnqueueFormattedLogMessage(char * szText, int32_t nPriority, int
 // 1.14d mac: 002efad4
 void __stdcall StartLogWriterThread() {
     /* LPDWORD lpThreadId for CreateThread */ /* DWORD dwCreationFlags for CreateThread */ /* LPVOID lpParameter for CreateThread */ /* LPTHREAD_START_ROUTINE lpStartAddress for CreateThread */ /* SIZE_T dwStackSize for CreateThread */ /* LPSECURITY_ATTRIBUTES lpThreadAttributes for CreateThread */ gLogWriterThreadStopFlag = 0;
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     gLogWriterThreadHandle = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)LogWriterThreadProc, (LPVOID)0x0, 0, &gLogWriterThreadId, "LogThread");
 #else
     gLogWriterThreadHandle = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)LogWriterThreadProc, (LPVOID)0x0, 0, &gLogWriterThreadId);
@@ -1713,7 +1713,7 @@ void __fastcall Atomic64Load(int64_t * pllResult, int64_t * pllSource) {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 ULONGLONG __stdcall GetFreeDiskSpaceForSavePath() {
     char szSavePath[1024];
     Source::SFile::GetAndCreateSavePath(szSavePath, 0x400);
@@ -1746,7 +1746,7 @@ ULONGLONG __stdcall GetFreeDiskSpaceForSavePath() {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void GetGlobalMemoryStatus(LPMEMORYSTATUS pMemoryStatus) {
     memset(pMemoryStatus, 0, sizeof(*pMemoryStatus));
     /* LPMEMORYSTATUS lpBuffer for GlobalMemoryStatus */ pMemoryStatus->dwLength = sizeof(*pMemoryStatus);
@@ -1754,7 +1754,7 @@ void GetGlobalMemoryStatus(LPMEMORYSTATUS pMemoryStatus) {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 int __stdcall IsWindowsNT() {
     _OSVERSIONINFOA sVersionInfo;
     memset(&sVersionInfo, 0, sizeof(sVersionInfo));
@@ -1768,7 +1768,7 @@ int __stdcall IsWindowsNT() {
 }
 #endif
 
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 // 1.14d mac: 002f731d
 // The Mac build has no Windows NT: the check the init code makes (the error manager, the QServer's
 // local mode) is this stub, always zero.

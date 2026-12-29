@@ -54,7 +54,7 @@ extern "C" void* _AddressOfReturnAddress(void);
 #endif
 // The tree declares `typedef int _EXCEPTION_DISPOSITION` (d2_enums.h); the CRT's excpt.h
 // declares an enum of that tag. The CRT's is renamed while the system headers are read.
-#if defined(_MSC_VER) && _MSC_VER >= 1900
+#if (defined(_MSC_VER) && _MSC_VER >= 1900) || (defined(_WIN32) && D2_BACKEND_POSIX)
 #  define _EXCEPTION_DISPOSITION d2_crt_EXCEPTION_DISPOSITION
 #endif
 // GCC ignores __attribute__((packed)) on a struct with a field of a type that is not
@@ -319,7 +319,7 @@ typedef struct timeval TIMEVAL, *PTIMEVAL, *LPTIMEVAL;
 // convention of those functions differs from the original's. The system headers that
 // spell __thiscall for the CRT's own members (yvals.h, the standard library the tree
 // includes) are read first, so their declarations keep the real convention.
-#  if defined(_MSC_VER) && _MSC_VER >= 1900
+#  if (defined(_MSC_VER) && _MSC_VER >= 1900) || D2_BACKEND_POSIX
 // rpcndr.h: `#define small char`; d2_enums.h has an enumerator named small.
 #    undef small
 #    undef _EXCEPTION_DISPOSITION
@@ -361,6 +361,10 @@ static inline int MultiByteToWideChar(UINT cp, DWORD flags, LPCCH src, int srcLe
 static inline int WideCharToMultiByte(UINT cp, DWORD flags, const uint16_t* src, int srcLen, LPSTR dst, int dstLen, LPCCH dflt, LPBOOL usedDflt) {
   return WideCharToMultiByte(cp, flags, (LPCWCH)src, srcLen, dst, dstLen, dflt, usedDflt);
 }
+#  if D2_BACKEND_POSIX
+// The SDL layer's own calls; its Win32 types and entry points are windows.h's here.
+#    include "Source/StormMac/Win32Posix/Win32Posix.h"
+#  endif
 #else
 
 #if D2_MAC_CARBON

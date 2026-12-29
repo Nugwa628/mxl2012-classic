@@ -160,7 +160,7 @@ void __fastcall SwitchToExpansionSaveExitMenu(struct D2EscMenuItemStrc * pItem, 
 void __fastcall ShowControlConfig(struct D2EscMenuItemStrc * pItem, struct D2UIMouseMsgStrc * pMsg);
 void __fastcall SwitchToMainMenuAlt(struct D2EscMenuItemStrc * pItem, struct D2UIMouseMsgStrc * pMsg);
 void __fastcall SwitchToOptionsMenu(struct D2EscMenuItemStrc * pItem, struct D2UIMouseMsgStrc * pMsg);
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 void __stdcall ESCMENU_ShowConfirmMenuSave();
 BOOL __stdcall ESCMENU_IsQuitRequested();
 void __stdcall ESCMENU_ShowConfirmMenuQuit();

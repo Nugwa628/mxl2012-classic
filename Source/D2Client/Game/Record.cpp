@@ -352,7 +352,7 @@ void __stdcall RecordCurrentStep() {
 
 } // namespace D2Client::GAME::Record
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Client::GAME::Record {
 
 // 00445a74

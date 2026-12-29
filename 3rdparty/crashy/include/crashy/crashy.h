@@ -29,7 +29,7 @@ typedef void (__fastcall *fnCrashOutputLine)(::Fog::_3rdparty::crashy::Report * 
 #ifndef RECON_FPTD_pfnFogExceptionFilter
 #define RECON_FPTD_pfnFogExceptionFilter
 struct D2CrashReportStrc;
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac exception callback returns nothing (1.14d mac 002ee625).
 typedef void (__fastcall *pfnFogExceptionFilter)(struct D2CrashReportStrc * pExceptionReport, void * pUserContext);
 #else

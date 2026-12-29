@@ -1,5 +1,5 @@
 // Win32Posix: this phone's own copy of the item tables (ItemTables.h).
-#if !defined(_WIN32)
+#if !defined(_WIN32) || D2_BACKEND_POSIX
 
 #include "Source/StormMac/Win32Posix/ItemTables.h"
 

@@ -27,6 +27,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#if !defined(_WIN32)  // d2_platform.h has read windows.h on Windows
 #include <limits.h>
 #include <stdarg.h>
 
@@ -616,6 +617,8 @@ struct _CERT_CONTEXT {
 typedef _CERT_CONTEXT CERT_CONTEXT;
 typedef CERT_CONTEXT* PCERT_CONTEXT;
 typedef const CERT_CONTEXT* PCCERT_CONTEXT;
+
+#endif  // !_WIN32
 
 #include "Source/StormMac/Win32Posix/Win32PosixKernel.h"
 #include "Source/StormMac/Win32Posix/Win32PosixUser.h"

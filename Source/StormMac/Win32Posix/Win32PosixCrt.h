@@ -32,6 +32,7 @@
 #include <time.h>
 #include <sys/stat.h>
 
+#if !defined(_WIN32)  // windows.h has these on Windows
 // io.h and fcntl.h: the flags as the Microsoft CRT numbers them (the host's differ).
 #ifndef _O_RDONLY
 #  define _O_RDONLY 0x0000
@@ -67,6 +68,7 @@ struct _finddata_t {
 #define _MAX_DIR 256
 #define _MAX_FNAME 256
 #define _MAX_EXT 256
+#endif
 
 // Behind the redirecting macros below: stdio.h's.
 FILE* Win32Posix_fopen(const char* szPath, const char* szMode);
@@ -82,6 +84,7 @@ BOOL Win32Posix_ReplaceSave(const char* szPath, const void* pBytes, size_t nSize
 // in place then, but may not survive a power loss. A missing folder is not made.
 BOOL Win32Posix_ReplaceSaveSynced(const char* szPath, const void* pBytes, size_t nSize, int* pnFolderError);
 
+#if !defined(_WIN32)  // windows.h has these on Windows
 // stdio.h, io.h, direct.h, stdlib.h: the Microsoft CRT's own.
 FILE* _fsopen(const char* szPath, const char* szMode, int nShare);
 int _open(const char* szPath, int nFlags, int nMode = 0);
@@ -99,6 +102,7 @@ int _findnext(intptr_t hFind, struct _finddata_t* pFindData);
 int _findclose(intptr_t hFind);
 void _splitpath(const char* szPath, char* szDrive, char* szDir, char* szFname, char* szExt);
 void _makepath(char* szPath, const char* szDrive, const char* szDir, const char* szFname, const char* szExt);
+#endif
 
 #endif  // WIN32POSIX_CRT_DECLARED
 

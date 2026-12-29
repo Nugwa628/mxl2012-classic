@@ -24,7 +24,7 @@ void __fastcall InitGamma(DWORD dwGamma) {
     D2gfx::D2GFX::SetGamma(dwGamma);
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 0005e6ac
 // Takes the renderer id and the engine index; SetCurrentEngineToOne and the RENDERER_Set* stubs
 // fix them to constants.
@@ -170,7 +170,7 @@ void __stdcall DrawUIFPSStats() {
     D2gfx::D2GFX::DrawString(10, 2, "%d FPS  %d Skip", fps, nStat);
     nStatValue = Game::GetPing();
     D2gfx::D2GFX::DrawString(0xa0, 2, "Ping: %d", nStatValue);
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
     // The Mac overlay shows no physical or page memory (0005e76a).
 #else
     /* LPMEMORYSTATUS lpBuffer for GlobalMemoryStatus */ memStatus.dwLength = sizeof(memStatus);

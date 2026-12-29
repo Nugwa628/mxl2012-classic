@@ -451,7 +451,7 @@ void __fastcall AllocTxtMonstats(D2PoolManagerStrc * pMemory) {
     };
     sgtDataTable.pTxtMonStatsLink = Fog::Src::Excel::CreateTxtLinkStrc(".\\DATATBLS\\MonsterTbls.cpp", 0x209);
     sgtDataTable.pTxtMonStats = (D2MonStatsTxt*)DataTbls::CompileTxt(pMemory, "monstats", monstats, &sgtDataTable.nTxtMonStatsSize, 0x1a8);
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     {
       // The 16-bit fields of the record, as offset pairs the Mac build byte-swaps in place.
       int aSwapFields[] = {2, 0x188, 2, 0x18a, 2, 0x18c, 2, 0x18e, 2, 0x190, 2, 0x192, 2, 0x194, 2, 0x196, 0, 0};
@@ -2272,7 +2272,7 @@ void __fastcall AllocTxtMonpreset(D2PoolManagerStrc * pMemory) {
     };
     int nMonPresetSize = 0;
     D2MonPresetTxt* pTxtMonPreset = (D2MonPresetTxt*)DataTbls::CompileTxt(pMemory, "monpreset", monpreset, &nMonPresetSize, 4);
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     {
       int aSwapFields[] = {2, 2, 0, 0};
       DataTbls::DATATBLS_SwapTableRecords(aSwapFields, nMonPresetSize, pTxtMonPreset, 4);

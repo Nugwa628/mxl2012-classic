@@ -26,7 +26,7 @@
 #include "Source/D2Win/D2WinImageEx.h"
 #include "Source/D2Win/D2WinScrollbar.h"
 #include "Source/D2Win/D2WinTimer.h"
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 #endif
 #include "Source/D2Launch/Src/RealmScreens.h"
@@ -4180,7 +4180,7 @@ DC6 * gaDC6CharCreateNecromancerSel[3] = {}; D2_GLOBAL_GUARD(gaDC6CharCreateNecr
 DC6 * gaDC6CharCreateSorceressSel[3] = {}; D2_GLOBAL_GUARD(gaDC6CharCreateSorceressSel, "gaDC6CharCreateSorceressSel");
 DC6 * DC6_FrontEnd_barbarian_bafws = 0; D2_GLOBAL_GUARD(DC6_FrontEnd_barbarian_bafws, "DC6_FrontEnd_barbarian_bafws");
 DC6 * DC6_FrontEnd_paladin_pafws = 0; D2_GLOBAL_GUARD(DC6_FrontEnd_paladin_pafws, "DC6_FrontEnd_paladin_pafws");
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 0054a930
 uint8_t gbCinematicsMenuShown = 0; D2_GLOBAL_GUARD(gbCinematicsMenuShown, "gbCinematicsMenuShown");
 // The flag at 1.14d mac 0054a931 shares its name with a function, so it carries no address tag.
@@ -4189,13 +4189,13 @@ uint8_t fpInsertPlayCd = 0; D2_GLOBAL_GUARD(fpInsertPlayCd, "fpInsertPlayCd");
 uint32_t gbCinematicsMenuShown = 0; D2_GLOBAL_GUARD(gbCinematicsMenuShown, "gbCinematicsMenuShown");
 uint32_t fpInsertPlayCd = 0; D2_GLOBAL_GUARD(fpInsertPlayCd, "fpInsertPlayCd");
 #endif
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 005cc1e4
 fpLoadAllMediaMpqFiles fpLoadAllMediaMpqCallback = (fpLoadAllMediaMpqFiles)0; D2_GLOBAL_GUARD(fpLoadAllMediaMpqCallback, "fpLoadAllMediaMpqCallback");
 #else
 static fpLoadAllMediaMpqFiles fpLoadAllMediaMpqCallback = (fpLoadAllMediaMpqFiles)0; D2_STATIC_GUARD(fpLoadAllMediaMpqCallback, "fpLoadAllMediaMpqCallback");
 #endif
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 0054a932
 uint8_t gbCdCheckPassed[25] = {}; D2_GLOBAL_GUARD(gbCdCheckPassed, "gbCdCheckPassed");
 #else
@@ -5704,7 +5704,7 @@ uint16_t * __stdcall LoadCreditsFile(uint32_t * pnCharCount) {
     D2MPQFileStrc* pArchive;
     char szLangAbbrev[4];
     D2Lang::StrTable::strtable::TablesGetLangAbbreviation(szLangAbbrev, 0);
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     char szFileNameBase[] = "MacCredits.txt";
 #else
     char szFileNameBase[] = "Credits.txt";
@@ -6080,7 +6080,7 @@ BOOL __stdcall ShowCinematicsMenu(D2ControlMsg * pControlMsg) {
 // 1.14d mac: 002cb1f2
 void __stdcall GetAndDispatchAllPossible() {
     tagMSG msg;
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     MAC_ProcessEvents();
 #endif
 #if D2_BACKEND_POSIX
@@ -6185,14 +6185,14 @@ void __stdcall UIMenuPleaseInsertCinematicDiscWithCancelAndNotWorkingOkButtons()
     D2Win::Src::D2WinTextBox::SetText(pTextBox, D2Lang::StrTable::strtable::GetLocaleString(0x1432), 0, false, 0);
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 005cc1e0
 fpLoadVideoMpqFiles fpLoadVideoMpqCallback;
 #endif
 // 1.14d mac: 002ca002
 BOOL RequiredUserAction() {
     // Static local variables (originally global data)
-#if !(!defined(_WIN32) && D2_OS_MAC)
+#if !(!D2_PLAIN_WIN32 && D2_OS_MAC)
     static fpLoadVideoMpqFiles fpLoadVideoMpqCallback; D2_STATIC_GUARD_BSS(fpLoadVideoMpqCallback, "D2Launch::MainMenus::RequiredUserAction::fpLoadVideoMpqCallback");
 #endif
 
@@ -9891,14 +9891,14 @@ static void * keep_004313a0 = (0 ? (GetCinematicsLevel(*(uint8_t *)0), (void *)0
 static void * keep_0042fce0 = (0 ? (CheckFileExists(*(char * *)0), (void *)0) : (void *)0);
 static void * keep_004379c0 = (0 ? (GetTime32(*(__time32_t * *)0), (void *)0) : (void *)0);
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 002c7efd
 int MenuFrameCallback() {
     return 1;
 }
 #endif
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 } // namespace D2Launch::MainMenus
 int ARCHIVE_UnmountCdVolumes(void);
 namespace D2Launch::MainMenus {

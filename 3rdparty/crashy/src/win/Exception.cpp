@@ -7,7 +7,7 @@ pfnFogExceptionFilter gpCurrentExceptionFilter = (pfnFogExceptionFilter)0; D2_GL
 
 void * gpCurrentExceptionContext = 0; D2_GLOBAL_GUARD(gpCurrentExceptionContext, "gpCurrentExceptionContext");
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 static void GetExceptionNameWin32(char * szText, DWORD dwExceptionCode) {
@@ -151,7 +151,7 @@ void __fastcall RaiseException(uint32_t dwThreadId, HANDLE hThread) {
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 void __fastcall SetExceptionHandler(pfnFogExceptionFilter pfnFilter, void * pContext, uint32_t nUnused) {

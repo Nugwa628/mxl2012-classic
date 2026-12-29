@@ -331,7 +331,7 @@ template<> ::SGAMEDATA * TSExportTableSync<SGAMEDATA, HSGAMEDATA__*, HSGAMEDATAL
     return pGame;
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // The Mac binary initialises a game hash table in a function of its own (the Windows build has it
 // inline in the table constructor): four slots, each slot list linked through m_linktoslot.
 // 1.14d mac: 001af228

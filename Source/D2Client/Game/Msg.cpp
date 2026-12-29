@@ -124,7 +124,7 @@ void __stdcall SendPing() {
     *(uint32_t*)&szModuleName[4] = Game::gClientGameData.gnWardenChecksumAddr2 * 0x470e31c1;
     int nModuleOffset = Game::gClientGameData.gnWardenChecksumModuleOffset * 0x470e31c1;
     szModuleName[8] = '\0';
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
     // The Mac build reads no module image: a named module only selects the constant (00072fa9).
     nWardenChecksum = (char)*(uint32_t*)(char*)&szModuleName != '\0';
 #else
@@ -154,7 +154,7 @@ void __stdcall SendPing() {
     packet.nId = 0x6d;
     packet.nTickCount = GetTickCount();
     packet.nDelay = Game::GetAveragePing() >> 1;
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
     packet.nWardenOrZero = nWardenChecksum ? 0xd498e7cc : 0;
 #else
     packet.nWardenOrZero = nWardenChecksum * -0x49bf21bf;

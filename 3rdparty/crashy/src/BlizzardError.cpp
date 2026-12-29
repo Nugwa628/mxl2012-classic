@@ -3,7 +3,7 @@
 
 #include "3rdparty/crashy/src/win/WinUtils.h"
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 
 static char gszSystemGlobalString[1024] = {}; D2_STATIC_GUARD(gszSystemGlobalString, "gszSystemGlobalString");
 

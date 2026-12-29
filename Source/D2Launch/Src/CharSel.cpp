@@ -2431,7 +2431,7 @@ namespace D2Launch::CharSel {
 
 D2CharSelStrc * D2CharSelStrcFirst = 0; D2_GLOBAL_GUARD(D2CharSelStrcFirst, "D2Launch::CharSel::D2CharSelStrcFirst");
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 002bcb53
 BOOL __stdcall CHARSEL_ReloadCharListForPreferredRealm() {
     LoadCharList(PreferredClosedRealm);

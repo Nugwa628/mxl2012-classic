@@ -805,7 +805,7 @@ int32_t __stdcall GetLanguageCode() {
 
 // 1.14d mac: 002b9950
 uint32_t __stdcall GetRegistryLanguage() {
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
     // The Mac reads no Control Panel language: the game's own language file decides.
     return 0;
 #else

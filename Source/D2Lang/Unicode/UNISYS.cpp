@@ -303,7 +303,7 @@ static D2_FORCEINLINE void UNICODE_WideCopyInl(uint16_t * pwszDest, const uint16
 void sprintf(int32_t nMaxChars, uint16_t * wszDst, uint16_t * wszFmt, ...) {
     va_list __va;
     va_start(__va, wszFmt);
-#if !defined(_WIN32) && D2_OS_LINUX
+#if !D2_PLAIN_WIN32 && D2_OS_LINUX
     // The walk below reads the variable arguments as the array of pointer-sized slots a va_list
     // points at on Windows and the Mac. Linux's va_list (arm64, x86-64) is a record, not a pointer
     // to them: they are read out into such an array first, one per % of the format (and one more).
@@ -323,7 +323,7 @@ void sprintf(int32_t nMaxChars, uint16_t * wszDst, uint16_t * wszFmt, ...) {
     }
 
     // the argument slot as an integer: a number for %d and %u, a string pointer for %s
-#if !defined(_WIN32) && D2_OS_LINUX
+#if !D2_PLAIN_WIN32 && D2_OS_LINUX
     intptr_t nArg = (intptr_t)apVarArgs[0];
 #else
     intptr_t nArg = *(intptr_t*)__va;
@@ -344,7 +344,7 @@ void sprintf(int32_t nMaxChars, uint16_t * wszDst, uint16_t * wszFmt, ...) {
     wszPercent[0] = L'%';
     wszPercent[1] = L'\0';
     WideChar wSpec;
-#if !defined(_WIN32) && D2_OS_LINUX
+#if !D2_PLAIN_WIN32 && D2_OS_LINUX
     intptr_t* pnArgCur = (intptr_t*)apVarArgs;
 #else
     intptr_t* pnArgCur = (intptr_t*)__va;

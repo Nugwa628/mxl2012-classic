@@ -1592,7 +1592,7 @@ void __stdcall GfxInitCelDataCache(D2PoolManagerStrc * nFlags, uint32_t dwCacheB
     }
 
     GfxAllocSpriteCache(&gSpriteCacheMemory, nFlags, dwCacheBytes, (fnSpriteCacheEntryRelease)ReleaseHashEntry);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     // The Mac build hands Storm the eviction callback for the cel cache.
     extern uint32_t SPRITECACHE_EvictCelCacheEntry();
     ::STORM_StoreValue((uint32_t)(uintptr_t)SPRITECACHE_EvictCelCacheEntry);
@@ -1975,7 +1975,7 @@ BOOL __stdcall PrecacheSpriteSync(D2GfxDataStrc * pGfxData) {
 static void * keep_005ff0d0 = (0 ? (AppendToFreeTail(*(D2GfxMemoryStrc * *)0, *(D2SpriteCacheEntryStrc * *)0), (void *)0) : (void *)0);
 static void * keep_005ff170 = (0 ? (PopFreeHead(*(D2GfxMemoryStrc * *)0), (void *)0) : (void *)0);
 } // namespace D2CMP::SRC::SpriteCache
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 
 namespace D2CMP::SRC::SpriteCache {
 

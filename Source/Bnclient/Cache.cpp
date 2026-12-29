@@ -480,9 +480,9 @@ static void sRemoveEntry(char * szText) {
     gpCacheBlockTable = pCacheBlockTable;
 }
 
-#if !defined(_WIN32) && (D2_MAC_CARBON || D2_BACKEND_POSIX)  // the non-Windows side runs on a Win32 layer: Win32Mac or Win32Posix
+#if !D2_PLAIN_WIN32 && (D2_MAC_CARBON || D2_BACKEND_POSIX)  // the non-Windows side runs on a Win32 layer: Win32Mac or Win32Posix
 static void sBuildFilePath(LPSTR szText) {
-    HANDLE hModule = GetModuleHandle(nullptr);
+    HMODULE hModule = GetModuleHandle(nullptr);
     GetModuleFileName(hModule, szText, 0x104);
     char* pcSeparator = strchr(szText, 0x5c);
     char* pcLast;

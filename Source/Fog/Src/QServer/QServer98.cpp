@@ -427,7 +427,7 @@ DWORD __stdcall sServerThread(D2QServerStrc * pQServer) {
 // Also for a server without a listener.
 static inline BOOL sStartServerThread(D2QServerStrc * pQServer) {
     pQServer->hEmptyEvent = CreateEventA(nullptr, FALSE, FALSE, nullptr);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     HANDLE hThread = CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)sServerThread, pQServer, 0, (LPDWORD)pQServer->aAcceptThreadIds, "sServerThread");
 #else
     HANDLE hThread = CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)sServerThread, pQServer, 0, (LPDWORD)pQServer->aAcceptThreadIds);

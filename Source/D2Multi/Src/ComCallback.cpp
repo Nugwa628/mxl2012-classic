@@ -2198,7 +2198,7 @@ BOOL __fastcall DetectCDKeyInMessage(char * szChatText, uint32_t * pnKeyHi, uint
     return 1;
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 002d7520
 int __fastcall COMCALLBACK_CompareUserNames(char * szName1, char * szName2) {
     char* pszStarA = strchr(szName1, '*');

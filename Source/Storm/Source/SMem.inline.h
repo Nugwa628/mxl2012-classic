@@ -26,7 +26,7 @@ __attribute__((noinline)) inline void OperatorDeleteShim(void * p) {
       return;
     }
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     SMemFree(p, "delete", -1, 0);
 #else
     SMemFree(p, "delete", -1, 0);

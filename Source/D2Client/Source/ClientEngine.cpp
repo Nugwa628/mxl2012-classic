@@ -2240,13 +2240,13 @@ void RenderingToggleLowQualityThunk() {
     D2gfx::D2GFX::ToggleLowQuality();
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void __fastcall WardenFreeModuleLibrariesThunk(D2WardenModuleStrc * pWardenModule) {
     Warden::FreeModuleLibraries(pWardenModule);
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void __fastcall WardenFreeModuleLibrariesThunk2(D2WardenModuleStrc * pWardenModule) {
     Warden::FreeModuleLibraries(pWardenModule);
 }

@@ -154,7 +154,7 @@ void __stdcall ConnectToServer(eD2GSConnectionType neD2GSConnectionType, char * 
       return;
     }
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     SERVER_THREAD = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)ServerConnectionThreadLpStartAddress, szIpAddress, 0, (LPDWORD)&::D2Net::SRC::Client::gdwNetThreadId, "ConnectThread");
 #else
     /* LPDWORD lpThreadId for CreateThread */ /* DWORD dwCreationFlags for CreateThread */ /* LPVOID lpParameter for CreateThread */ /* LPTHREAD_START_ROUTINE lpStartAddress for CreateThread */ /* SIZE_T dwStackSize for CreateThread */ /* LPSECURITY_ATTRIBUTES lpThreadAttributes for CreateThread */ SERVER_THREAD = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)ServerConnectionThreadLpStartAddress, szIpAddress, 0, (LPDWORD)&::D2Net::SRC::Client::gdwNetThreadId);

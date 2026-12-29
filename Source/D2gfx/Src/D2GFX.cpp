@@ -20,7 +20,7 @@
 #include "Source/D2CMP/D2CMP.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Client/Game/Draw.h"
-#if D2_OS_WIN
+#if D2_PLAIN_WIN32
 #if D2_RENDERER_OPENGL
 #include "Source/D2OpenGL/Src/D2gfxRenderer.h"
 #endif
@@ -86,7 +86,7 @@ eD2RendererMode eRendererMode = 0; D2_GLOBAL_GUARD(eRendererMode, "D2gfx::D2GFX:
 BOOL bD2GFX_Windowed = 0; D2_GLOBAL_GUARD(bD2GFX_Windowed, "bD2GFX_Windowed");
 uint32_t gnD2GFXResolutionMode = 0; D2_GLOBAL_GUARD(gnD2GFXResolutionMode, "gnD2GFXResolutionMode");
 HWND hwndD2GFX_Window = 0; D2_GLOBAL_GUARD(hwndD2GFX_Window, "hwndD2GFX_Window");
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac build defines the renderer pointer in the Mac unit (D2GFXMacRenderer.cpp), whose renderer switch addresses it directly.
 extern D2RendererFunctionsStrc * RENDERER_CurrentRenderedFunctions;
 #else
@@ -320,7 +320,7 @@ BOOL __fastcall SetOption(int32_t nOption, intptr_t nValue) {
 // The video drivers, indexed by eD2RendererMode (the binaries' DISPLAYTYPE_*: SOFTWARE 2,
 // GLIDE 4, OPENGL 5, RAVE 7 are attested). Each target lists the rows it ships.
 #if D2_TARGET_CLIENT
-#if D2_OS_WIN
+#if D2_PLAIN_WIN32
 #if D2_RENDERER_OPENGL
 // The shipped rows plus D2OpenGL in the OpenGL slot 1.14d leaves empty.
 static D2RendererFunctionsStrc * RENDERER_RenderedFunctionsSelector[7] = { nullptr, (D2RendererFunctionsStrc*)&D2Gdi::Renderer::Windowed::WindowedFunctionTable, nullptr, (D2RendererFunctionsStrc*)&D2DDraw::Renderer::DirectDraw::DirectDrawFunctionTable, (D2RendererFunctionsStrc*)&D2Glide::Renderer::Glide::GlideFunctionTable, &D2OpenGL::Renderer::OpenGLFunctionTable, (D2RendererFunctionsStrc*)&D2Direct3D::Renderer::Direct3DFunctionTable }; D2_STATIC_GUARD(RENDERER_RenderedFunctionsSelector, "D2gfx::D2GFX::RENDERER_RenderedFunctionsSelector");
@@ -1056,7 +1056,7 @@ void __stdcall CloseSmacker(D2SmackerContextStrc * pContext) {
 }
 
 // Not in the 1.14d Mac binary: the taskbar, the display-mode switch and the iconic state are Windows shell concepts.
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void __stdcall DrawHideTaskbarAppBars() {
     if (bD2GFX_Windowed == 1) {
       return;

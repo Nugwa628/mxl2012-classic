@@ -84,7 +84,7 @@ inline void * operator new[](size_t nSize, D2HellNewArray) {
 
 namespace D2Hell {
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 bool __fastcall D2FileCreateProcess(LPCSTR szText) {
     _STARTUPINFOA processInfo = { sizeof(processInfo) };
     _PROCESS_INFORMATION startupInfo;
@@ -99,7 +99,7 @@ bool __fastcall D2FileCreateProcess(LPCSTR szText) {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // NOTE: Return type changed void→char (1 callers, MEDIUM confidence)
 char __fastcall D2FileVerifyFileSignature(LPCSTR szText) {
     // Static local variables (originally global data)
@@ -271,7 +271,7 @@ void * __fastcall D2FileAllocAndLoadD2File(D2PoolManagerStrc * pMemory, char * s
     return pBuffer;
 }
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 static int __stdcall sFindMPQOnCd(char * pszMpqName, uint32_t nPriority, D2ArchiveStrc * * ppArchive, LPSTR szText) {
     // First the directory the game was started from.
     GetModuleFileNameA(nullptr, szText, MAX_PATH);
@@ -318,7 +318,7 @@ static int __stdcall sFindMPQOnCd(char * pszMpqName, uint32_t nPriority, D2Archi
 }
 #endif
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 static D2ArchiveStrc * __stdcall sFindMpqFromDiskOrCd(char * pszMpqName, uint32_t nPriority, D2ArchiveStrc * pArchive, LPSTR szText) {
     uint32_t nFlags = 2;
     if (pArchive) { // on entry the slot is the "also search the CD" flag
@@ -355,7 +355,7 @@ static D2ArchiveStrc * __stdcall sFindMpqFromDiskOrCd(char * pszMpqName, uint32_
 }
 #endif
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 // @sourcefile .\SRC\Archive.cpp
 D2FogArchiveStrc * __fastcall ArchiveLoadMPQ(char * szMpqFileName, int32_t nZero, ::fpRequiredUserAction nfpRequiredUserAction, int32_t nTimeTBC) {
     BOOL bRetry;
@@ -408,7 +408,7 @@ pfnFaultError __fastcall RegisterExitFunc(pfnFaultError pfnNewCallback) {
     return pfnPrevCallback;
 }
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 void __stdcall FaultTerminateCurrentProcess() {
     UINT uExitCode = -1;
     HANDLE hProcess = GetCurrentProcess();
@@ -416,21 +416,21 @@ void __stdcall FaultTerminateCurrentProcess() {
 }
 #endif
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 void __fastcall FaultShowErrorAndTerminate(LPCSTR szText) {
     /* UINT uType for MessageBoxA */ /* LPCSTR lpCaption for MessageBoxA */ /* LPCSTR lpText for MessageBoxA */ /* HWND hWnd for MessageBoxA */ MessageBoxA((HWND)0x0, szText, "Diablo 2.EXE", 0x2010);
     FaultTerminateCurrentProcess();
 }
 #endif
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 int __fastcall FaultShowErrorMessageBox(LPCSTR szText) {
     MessageBoxA((HWND)0x0, szText, lpCaption_006cc848, 0x2010);
     return 1;
 }
 #endif
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 void __fastcall FaultFormatAndShowError(LPCSTR szFile, int nLine, LPCSTR szExpression) {
     char szBuffer[512];
     if (g_pfnFaultErrorCallback) {
@@ -663,7 +663,7 @@ void __fastcall FaultFindErrorString(uint32_t nErrorCode, char * szText, int32_t
     Storm::Source::SSTR::SStrCopy(szText, "D2Hell Fault.cpp error.", nMaxLen);
 }
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 void FaultShowFormattedError(uint32_t nErrorCode, ...) {
     va_list __va;
     va_start(__va, nErrorCode);
@@ -678,7 +678,7 @@ void FaultShowFormattedError(uint32_t nErrorCode, ...) {
 }
 #endif
 
-#if defined(_WIN32) || !D2_MAC_CARBON
+#if D2_PLAIN_WIN32 || !D2_MAC_CARBON
 void FaultShowFormattedErrorAndTerminate(uint32_t nErrorCode, ...) {
     va_list __va;
     va_start(__va, nErrorCode);
@@ -697,7 +697,7 @@ void FaultShowFormattedErrorWithArgs(uint32_t nErrorCode, ...) {
     char szFormattedMsg[512];
     char szErrorMsg[512];
     FaultFindErrorString(nErrorCode, szErrorMsg, 0x200);
-    #if !defined(_WIN32) && D2_MAC_CARBON
+    #if !D2_PLAIN_WIN32 && D2_MAC_CARBON
     vsprintf(szFormattedMsg, szErrorMsg, __va);
     // FaultShowErrorMessageBox, which the Mac build has inlined
     MessageBoxA((HWND)0x0, szFormattedMsg, lpCaption_006cc848, 0x2010);
@@ -895,7 +895,7 @@ int32_t D2MemFindLowestSetBit(uint32_t dwMask) {
 #endif
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 int32_t __fastcall D2FileVerifySignatureWinTrust(LPCSTR szText) {
     uint32_t nVerifyResult;
     LPWSTR pWideStr;
@@ -961,7 +961,7 @@ int32_t __fastcall D2FileVerifySignatureWinTrust(LPCSTR szText) {
 }
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // Extracts signer organization from signed file's certificate. Converts file path to wide char, queries certificate store, retrieves X.509 certificate, extracts organization field (OID 2.5.4.10), converts back to ANSI.
 bool __fastcall D2FileGetSignerOrganization(LPCSTR szFilePath, LPSTR szOrgOut, int32_t nOrgMaxLen) {
     // codegen-chosen: every local declared up front in the original's order, which sets its frame
@@ -3480,7 +3480,7 @@ void StaticFiniGFaultHandlerList() {
 // The Mac-only walk over the mounted volumes that the archive code runs before it opens the game
 // archives. The binary's file-map puts it in Bnclient/D2Hell/SRC/Archive.cpp, between
 // D2FileAllocAndLoadD2File and ArchiveLoadMPQ.
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 
 #include <Carbon/Carbon.h>
 

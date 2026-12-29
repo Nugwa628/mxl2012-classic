@@ -753,7 +753,7 @@ int __fastcall GetExecutableDirectory(char * szText, DWORD nSize);
 int __fastcall GetInstallPath(LPSTR lpFilename, DWORD nSize);
 int __fastcall GetBlizzardAppDataPath(char * szOutPath, uint32_t nMaxLen);
 BOOL __stdcall GetUseDirectCommand();
-#if !(!defined(_WIN32) && (D2_MAC_CARBON || D2_BACKEND_POSIX))  // the non-Windows side runs on a Win32 layer: Win32Mac or Win32Posix
+#if !(!D2_PLAIN_WIN32 && (D2_MAC_CARBON || D2_BACKEND_POSIX))  // the non-Windows side runs on a Win32 layer: Win32Mac or Win32Posix
 int __fastcall GetAndCreateSavePath(char * pBuffer, uint32_t nSize);
 #else
 // The Mac binary has no GetAndCreateSavePath (it reads the Windows registry and shell folders): its

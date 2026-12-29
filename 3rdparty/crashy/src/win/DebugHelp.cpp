@@ -3,7 +3,7 @@
 
 #include "3rdparty/crashy/src/win/WinUtils.h"
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 
 HANDLE ghCurrentProcessHandle = INVALID_HANDLE_VALUE; D2_GLOBAL_GUARD(ghCurrentProcessHandle, "ghCurrentProcessHandle");
 
@@ -62,7 +62,7 @@ static HANDLE hDebugThread; D2_STATIC_GUARD_BSS(hDebugThread, "hDebugThread");
 
 static DWORD dwDebugThreadId; D2_STATIC_GUARD_BSS(dwDebugThreadId, "dwDebugThreadId");
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 // 00401a30 is not a crashy function: it is <string.h>'s inline C++ overload
@@ -232,7 +232,7 @@ void __stdcall UnloadLibrary() {
 
 } // namespace Fog::_3rdparty::crashy::NDebugHelp
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy::NDebugHelp {
 
 bool __stdcall LoadSymbols() {
@@ -301,7 +301,7 @@ class CDbgHelpLock {
 
 } // namespace Fog::_3rdparty::crashy::NDebugHelp
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy::NDebugHelp {
 
 bool __stdcall EnumerateModules(void * pfnModuleCallback, void * pUserContext) {
@@ -355,7 +355,7 @@ BOOL __stdcall SymFindFileInPathProc(char * szFileName, void * pContext) {
 
 } // namespace Fog::_3rdparty::crashy::NDebugHelp
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy::NDebugHelp {
 
 int __thiscall SymFindFileInPath(void * pfnFindCallback, char * szSearchPath, char * szFileName, void * nId, uint32_t dwTimestamp, uint32_t nThree, uint32_t dwFlags, char * szFoundFile, void * pUserContext) {

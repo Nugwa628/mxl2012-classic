@@ -1273,7 +1273,7 @@ void __stdcall ShutdownSystem() {
 } // namespace D2Client::Sound
 
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Client::Sound {
 
 BOOL __stdcall SOUND_IsClientSampleActive(D2ClientSoundChannelStrc * pSound);

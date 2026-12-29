@@ -742,7 +742,7 @@ namespace D2Client::UI::Editbox::EditBoxWrapper {
 
 
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Client::UI::Editbox {
 
 // 1.14d mac: 000a59b6

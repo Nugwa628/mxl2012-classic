@@ -257,7 +257,7 @@ namespace D2Client::UI::Button::ButtonWrapper {
 
 } // namespace D2Client::UI::Button::ButtonWrapper
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Client::UI::Button::ButtonWrapper {
 
 // 1.14d mac: 0009c7a4

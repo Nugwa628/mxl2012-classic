@@ -8,6 +8,7 @@
 #if D2_BACKEND_POSIX
 
 // ---- the shell ----
+#if !defined(_WIN32)  // windows.h has these on Windows
 // Opens lpFile: a URL in the user's browser, an executable started with lpParameters (split at
 // spaces) in lpDirectory, any other file with the desktop's handler for it (open on macOS,
 // xdg-open elsewhere). As on Windows, a value above 32 is success; SE_ERR_FNF (2) when there
@@ -15,15 +16,18 @@
 // waited for.
 HINSTANCE ShellExecuteA(HWND hwnd, LPCSTR lpOperation, LPCSTR lpFile, LPCSTR lpParameters, LPCSTR lpDirectory,
                         INT nShowCmd);
+#endif
 // Opens a URL in the user's browser, as Storm's Mac layer does (Win32MacUser.h): nonzero when
 // the browser took it.
 int STORM_LaunchURL(char* szURL);
+#if !defined(_WIN32)  // windows.h has these on Windows
 // The special folders, Windows-spelled without the trailing backslash: CSIDL_APPDATA (0x1a),
 // CSIDL_LOCAL_APPDATA (0x1c) and CSIDL_COMMON_APPDATA (0x23) are the user's application data
 // directory the kernel keeps the install directory in (~/Library/Application Support on
 // macOS), CSIDL_PERSONAL (5) is ~/Documents. S_OK, or E_FAIL for any other folder; the
 // directory is created when missing.
 HRESULT SHGetFolderPathA(HWND hwnd, int nFolder, HANDLE hToken, DWORD dwFlags, LPSTR pszPath);
+#endif
 
 // The system version as the Mac's Gestalt 'sysv' decimal reads (macOS 15.1 is 15.1f), or 0
 // when the kernel does not say.

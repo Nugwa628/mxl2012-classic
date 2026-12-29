@@ -2131,7 +2131,7 @@ BOOL __stdcall OnPressUserListNextLine(D2ControlMsg * pControlMsg) {
 namespace D2Multi::OOGUtilities {
 
 // Not in the 1.14d Mac binary: it has no registry.
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 static uint32_t __stdcall sLauncherReadRegistryValue(LPCSTR szSubKey, LPCSTR szValueName, LPBYTE pbData, DWORD dwDataSize, LPDWORD pdwDataSize) {
     DWORD dwValueType;
     HKEY hKey;
@@ -2239,7 +2239,7 @@ int __stdcall WaitMCPThreadDonePump(int nFrameIndex) {
 int __stdcall PollMCPCharLogonPump(int nFrameIndex) {
     D2MCPClient::McpConnect::ReadAndParsePacket();
     BOOL bCharLogonSuccess = D2MCPClient::McpConnect::GetCharLogonSuccess();
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     // The Mac build tests only bit 0 of the restore result.
     if (!bCharLogonSuccess && D2MCPClient::McpConnect::HasPeerName() && !(gnMCPConnectionRestoreResult & 1)) {
       return 1;
@@ -4238,7 +4238,7 @@ namespace D2Multi::ChatDlg {
 namespace D2Multi::OOGUtilities {
 
 // Opens a URL in the default system browser by querying registry for .html file association. Reads "SOFTWARE\\Classes\\.html" to get file type, then reads "SOFTWARE\\Classes\\{type}\\shell\\open\\command" to get the command line. Appends the URL to the command string, creates a process via CreateProcessA with NORMAL_PRIORITY_CLASS flag, and closes process handles. Shows error dialog (locale 5340) if registry lookup fails. Uses 1024-byte buffers for registry paths and 1025-byte buffer for final command line construction.
-#if !defined(_WIN32)  // STORM_LaunchURL: Win32MacUser.h or Win32PosixShell.h
+#if !D2_PLAIN_WIN32  // STORM_LaunchURL: Win32MacUser.h or Win32PosixShell.h
 // 1.14d mac: 002cdd63
 int __stdcall OpenBrowserWithURL(D2ControlMsg * pControlMsg) {
     char* pszUrl;
@@ -5255,7 +5255,7 @@ void __fastcall HandleChatCommands(char * szText) {
     if (!sSomeStrCompare(szText, "/home")) {
       char szChannelName[0x20];
       if (Storm::Source::SReg::SRegLoadString("Diablo II", "Default Channel", 0, szChannelName, sizeof(szChannelName))) {
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
         pNetworkUnknown->pfnSendJoinChannel(szChannelName, 0, 0);
 #endif
         OOGUtilities::JoinChannelAndFreeForms(szChannelName);

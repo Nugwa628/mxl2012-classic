@@ -23,7 +23,7 @@ int snprintf(char * szDest, int32_t nDestSize, char * szFormat, ...) {
 
 } // namespace Fog::_3rdparty::crashy::internal
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy::internal {
 
 bool __fastcall LaunchApplication(LPCSTR lpApplicationName, LPCSTR szCommandLine) {
@@ -60,7 +60,7 @@ bool __fastcall LaunchApplication(LPCSTR lpApplicationName, LPCSTR szCommandLine
 
 #endif
 
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy::internal {
 
 // 1.14d mac: 00008850
@@ -74,7 +74,7 @@ bool __stdcall FileExists(LPCSTR lpMultiByteStr) {
 
 #endif
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy::internal {
 
 bool __stdcall FileExists(LPCSTR lpMultiByteStr) {

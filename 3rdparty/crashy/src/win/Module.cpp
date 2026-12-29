@@ -19,7 +19,7 @@ namespace Fog::Engine::Application {
 
 } // namespace Fog::Engine::Application
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::Engine::Application {
 
 struct _TEB * Unknown1() {
@@ -67,7 +67,7 @@ static uint32_t CheckPE32(short * nMagic) {
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 // Whether pDosHeader (ESI) is readable and carries the MZ signature. Nothing in 1.14d calls it.
@@ -156,7 +156,7 @@ bool __stdcall DEBUG_IsValidDebugDirectorySize(uint32_t nDirSize) {
 
 } // namespace Fog::Engine::Application
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 // An NB10 record's signature into pModuleInfo (EAX), with no GUID. Nothing in 1.14d calls it.
@@ -229,7 +229,7 @@ static uint8_t __stdcall GetFirstDebugInfo(uint32_t nCount, uint8_t * nBaseAddre
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 // codegen-chosen: forced-inline twins of CheckDosHeader and CheckNtHeaders, which the
@@ -395,7 +395,7 @@ struct D2LdrUnicodeStringStrc {
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 // LDR_DATA_TABLE_ENTRY seen from its InMemoryOrderLinks member, which is what the list links point at.
@@ -488,7 +488,7 @@ static void __stdcall GetDebugDirectoryDetails(uint32_t dwUnused, uint32_t * pnR
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 static uint8_t ExtractDebugInfo(CV_INFO_PDB20 * pDebugRecord, D2FogDebugModuleEntryStrc * pModuleInfo) {
@@ -533,7 +533,7 @@ static void * keep_004048c0 = (0 ? (GetDebugInfo(*(uint32_t *)0, *(uint32_t * *)
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 static void * keep_00404f40 = (0 ? (GetDebugDirectoryDetails(*(uint32_t *)0, *(uint32_t * *)0, *(uint32_t * *)0, *(uint8_t * *)0), (void *)0) : (void *)0);
@@ -550,7 +550,7 @@ static void * keep_004046e0 = (0 ? (internal::GetPathLeaf(*(char * *)0), (void *
 
 } // namespace Fog::_3rdparty::crashy
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 namespace Fog::_3rdparty::crashy {
 
 static void * keep_00404760 = (0 ? (CheckDosHeader(*(IMAGE_DOS_HEADER * *)0), (void *)0) : (void *)0);

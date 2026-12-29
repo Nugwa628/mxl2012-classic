@@ -13,7 +13,7 @@
 #include "Source/D2Win/D2Win.globals.h"
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2Win/D2WinEditBox.h"
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 #include <Carbon/Carbon.h>
 #endif
 
@@ -120,7 +120,7 @@ void __fastcall SetChangeCallback(::D2WinEditBox * pEditBox, fpD2WinEditBoxChang
     }
 }
 
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // 1.14d mac: 00044f0d
 char * __stdcall GetClipboardText() {
     static char gszClipboardTextBuffer[512] = {};
@@ -139,12 +139,12 @@ char * __stdcall GetClipboardText() {
 }
 
 #endif
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 00431854: set by the cut menu path while it puts its own text on the scrap.
 static char gbSuppressClipboardSet = 0;
 
 #endif
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // 1.14d mac: 00044f92
 BOOL __fastcall SetClipboardText(char * szText) {
     BOOL bResult = 0;
@@ -159,7 +159,7 @@ BOOL __fastcall SetClipboardText(char * szText) {
 }
 
 #endif
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // 1.14d mac: 00045e02
 BOOL __fastcall D2WINEDITBOX_HandleMenuCommand(::D2WinEditBox * pEditBox, uint32_t nCommand) {
     uint8_t byKeyChar;
@@ -194,7 +194,7 @@ BOOL __fastcall D2WINEDITBOX_HandleMenuCommand(::D2WinEditBox * pEditBox, uint32
     return HandleKeyPress(pEditBox, byKeyChar);
 }
 #endif
-#if !(!defined(_WIN32) && D2_MAC_CARBON)
+#if !(!D2_PLAIN_WIN32 && D2_MAC_CARBON)
 #if !D2_MAC_CARBON
 char * __stdcall GetClipboardText() {
     // Static local variables (originally global data)

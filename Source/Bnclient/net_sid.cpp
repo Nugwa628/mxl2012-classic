@@ -35,7 +35,7 @@ static char g_szStoredUsername[256] = {}; D2_STATIC_GUARD(g_szStoredUsername, "g
 static D2SrpSaltVerifierStrc g_srpSaltVerifier = {}; D2_STATIC_GUARD(g_srpSaltVerifier, "g_srpSaltVerifier");
 static D2SrpCredentialsStrc g_srpCredentials = {}; D2_STATIC_GUARD(g_srpCredentials, "g_srpCredentials");
 D2Srp * g_pSrpContext = 0; D2_GLOBAL_GUARD(g_pSrpContext, "g_pSrpContext");
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 // kernel32!GetSystemDefaultUILanguage, looked up at run time (absent before Windows 2000).
 typedef LANGID (WINAPI *pfnGetSystemDefaultUILanguage)(void);
 #endif
@@ -1274,7 +1274,7 @@ void __stdcall FreeSRP() {
     SRP::FreeParameters(&g_pSrpContext);
 }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 inline int GetSystemUILanguage() {
     uint16_t wLangId;
     HMODULE hModule = LoadLibraryA("kernel32.dll");
@@ -1320,7 +1320,7 @@ int __stdcall SendAuthInfo() {
     char szCountryAbbrev[64];
     memset(&sAuthInfoPacket, 0, sizeof(SID_C2S_AuthInfo));
     sAuthInfoPacket.dwProtocolId = 0;
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
     memcpy(sAuthInfoPacket.szPlatform, "CAMX", sizeof(sAuthInfoPacket.szPlatform));
 #else
     memcpy(sAuthInfoPacket.szPlatform, "68XI", sizeof(sAuthInfoPacket.szPlatform));
@@ -1339,7 +1339,7 @@ int __stdcall SendAuthInfo() {
     SystemTimeToFileTime(&stLocalTime, &ftLocal);
     sAuthInfoPacket.nTzBias = (int)((*(int64_t*)&ftUtc - *(int64_t*)&ftLocal) / 600000000);
     sAuthInfoPacket.dwLocaleId = GetUserDefaultLCID();
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
     sAuthInfoPacket.dwLanguageId = GetSystemUILanguage();
 #else
     sAuthInfoPacket.dwLanguageId = GetSystemDefaultLangID();

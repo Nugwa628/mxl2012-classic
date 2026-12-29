@@ -62,7 +62,7 @@
 #include "Source/D2Client/Game/HostMessages.h"
 #include "Source/D2Client/Game/Server.h"
 #include "Source/D2Headers/D2UnitAccess.h"
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 #endif
 
@@ -3033,7 +3033,7 @@ eD2ClientAppMode __stdcall PfModesEnterGame() {
         /* .pfHandler = */ &D2Client::GAME::Game::InputHandlePassthrough
     }
 }; D2_STATIC_GUARD(g_UIFlagInitGameDataPanel4, "D2Client::GAME::Game::PfModesEnterGame::g_UIFlagInitGameDataPanel4");
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
     // The Mac build never asks for the OS version (00070e8f).
 #else
     static _OSVERSIONINFOA lpVersionInformation_007a0528 = {}; D2_STATIC_GUARD(lpVersionInformation_007a0528, "D2Client::GAME::Game::PfModesEnterGame::lpVersionInformation_007a0528");
@@ -3053,7 +3053,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     }
 
     GetTickCount();
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
     BOOL bResult;
 #else
     /* LPOSVERSIONINFOA lpVersionInformation for GetVersionExA */ lpVersionInformation_007a0528.dwOSVersionInfoSize = 0x94;
@@ -3085,7 +3085,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
         /* LPCRITICAL_SECTION lpCriticalSection for InitializeCriticalSection */ ExitingGame = 0;
         EnteringGame = 0;
         InitializeCriticalSection(&gHostGameStateCs);
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
         HostGameThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0x20000, (LPTHREAD_START_ROUTINE)Server::QServerCooperativeThreadMain, (LPVOID)0x0, 0, (LPDWORD)&gdwHostGameThreadId, "OpenServerThread");
 #else
         /* LPDWORD lpThreadId for CreateThread */ /* DWORD dwCreationFlags for CreateThread */ /* LPVOID lpParameter for CreateThread */ /* LPTHREAD_START_ROUTINE lpStartAddress for CreateThread */ /* SIZE_T dwStackSize for CreateThread */ /* LPSECURITY_ATTRIBUTES lpThreadAttributes for CreateThread */ HostGameThread = CreateThread((LPSECURITY_ATTRIBUTES)0x0, 0, (LPTHREAD_START_ROUTINE)Server::QServerCooperativeThreadMain, (LPVOID)0x0, 0, (LPDWORD)&gdwHostGameThreadId);
@@ -3097,7 +3097,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     InitClientSide();
     bResult = Record::IsNotRecording();
     if (bResult || (bResult = Record::IsRecording() , bResult != 0)) {
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
       MAC_ProcessEvents();
 #endif
       do {
@@ -3219,7 +3219,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     D2Client::Sound::SoundHdr::ShutdownCleanup();
     View::FreeLookupTables();
     Cursor::UIFreeCursor();
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
     // The Mac build goes from UIFreeCursor straight to ClientAppModeQueue (000712db-000712e7):
     // it never clears the renderer caches here. D2OpenGL's ClearCaches deletes its texture
     // manager, which only OGL_OpenOpenGLWindow makes again, and the menus' 1<->2 resolution
@@ -3359,7 +3359,7 @@ D2ClientGameDataStrc gClientGameData = {}; D2_GLOBAL_GUARD(gClientGameData, "D2C
 
 } // namespace D2Client::GAME::Game
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Client::UI::EscMenu { void __stdcall ESCMENU_ShowConfirmMenuQuit(); }
 
 namespace D2Client::GAME::Game {

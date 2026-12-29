@@ -30,7 +30,7 @@
 // makes it, and only when this program holds no other on it.
 #pragma once
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) || D2_BACKEND_POSIX
 
 #include <stddef.h>
 #include <stdint.h>

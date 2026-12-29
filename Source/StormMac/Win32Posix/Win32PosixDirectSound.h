@@ -5,7 +5,7 @@
 // Read through Win32Posix.h.
 #pragma once
 
-#if D2_BACKEND_POSIX
+#if D2_BACKEND_POSIX && !defined(_WIN32)
 
 #define DS_OK 0
 #define DSERR_NODRIVER ((HRESULT)0x88780078)

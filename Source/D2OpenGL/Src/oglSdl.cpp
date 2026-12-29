@@ -55,6 +55,15 @@
 #include "Source/D2gfx/Src/D2GFX.h"
 #include "Source/Fog/Src/LogManager.h"
 
+#if defined(_WIN32)  // OpenGL 1.2; the Windows header ends at 1.1
+#ifndef GL_BGRA
+#define GL_BGRA 0x80E1
+#endif
+#ifndef GL_UNSIGNED_INT_8_8_8_8_REV
+#define GL_UNSIGNED_INT_8_8_8_8_REV 0x8367
+#endif
+#endif
+
 namespace D2OpenGL::oglMac {
 
 namespace {

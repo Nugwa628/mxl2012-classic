@@ -16,7 +16,7 @@ void __fastcall CopyPixelsWithStride(uint8_t * pSrc, uint8_t * pDest, size_t nWi
     }
 }
 
-#if !defined(_WIN32)
+#if !D2_PLAIN_WIN32
 // Windows-only: the Mac build has no Direct3D renderer and no registry.
 #else
 void __fastcall CloseRegistryKey(HKEY * phKey) {

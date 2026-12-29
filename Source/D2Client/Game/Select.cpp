@@ -1031,7 +1031,7 @@ pick_higher_priority:
 
 } // namespace D2Client::GAME::Select
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Client::GAME::Select {
 
 // 1.14d mac: 0007c26b

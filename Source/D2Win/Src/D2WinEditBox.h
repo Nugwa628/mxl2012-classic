@@ -70,7 +70,7 @@ uint32_t __fastcall GetTextLength(uint16_t * pwChar);
 BOOL __fastcall FormsFreeD2WinEditBox(::D2WinEditBox * pWinEditBox);
 char * __stdcall GetClipboardText();
 BOOL __fastcall SetClipboardText(char * szText);
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 BOOL __fastcall D2WINEDITBOX_HandleMenuCommand(::D2WinEditBox * pEditBox, uint32_t nCommand);
 #endif
 // Clears the selection: nSelAnchor = -1, nSelCursor = 0. Halts (lines 0x1A4/0x1A6) unless

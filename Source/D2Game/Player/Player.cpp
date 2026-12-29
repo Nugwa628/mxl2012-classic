@@ -1165,7 +1165,7 @@ void __fastcall WeaponApplyEquippedWeaponStats(D2UnitStrc * pUnit, int32_t bRese
 
 static void * keep_00534c10 = (0 ? (sPlaceItemInBelt(*(::SGAMEDATA * *)0, *(int32_t *)0, *(D2UnitStrc * *)0, *(D2UnitStrc * *)0), (void *)0) : (void *)0);
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // Smallest player count the server starts a game with (0..8).
 uint32_t gnMinimumPlayerCount = 0;
 

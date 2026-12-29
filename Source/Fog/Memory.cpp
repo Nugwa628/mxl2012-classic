@@ -10,7 +10,7 @@
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/Fog/Memory.data.h"
 #include "Source/D2Headers/D2Arch.h"
-#if !defined(_WIN32) && D2_MAC_CARBON
+#if !D2_PLAIN_WIN32 && D2_MAC_CARBON
 // The Mac layer's critical section is a pthread mutex (0x2c bytes, not 0x18).
 static_assert(sizeof(void*) != 4 || sizeof(D2MemoryManagerStrc) == 0xd858, "the pool system is cleared whole: 0xd858 bytes on 32-bit");
 #endif
@@ -59,7 +59,7 @@ D2MemoryManagerStrc pGlobalPoolSystem = {}; D2_GLOBAL_GUARD(pGlobalPoolSystem, "
 namespace Fog::Memory {
 
 // The 1.14d Mac binary has no out-of-memory report: its memory status is the Gestalt value LogFileStoreGameStartupInfo prints.
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
 void OutOfMemoryHandler(char * format, ...) {
     va_list __va;
     va_start(__va, format);
@@ -228,7 +228,7 @@ static void __stdcall sInsertBlockIntoSortedArray(D2PoolBlockStrc * pBlock, D2Po
       pSortedArray = (D2PoolBlockEntryStrc*)realloc(nManager->pBlocks, nHi * sizeof(D2PoolBlockEntryStrc));
       nManager->pBlocks = pSortedArray;
       if (!pSortedArray) {
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
         OutOfMemoryHandler("(1) Pool Blocks overflowed at %d", nManager->nTotalBlocks);
 #endif
         Src::ErrorManager::UnrecoverableInternalErrorHalt("", Src::ErrorManager::GetInstructionPointer(), 0x261);
@@ -297,7 +297,7 @@ found:
       nManager->nTotalBlocks -= 0x20;
       nManager->pBlocks = (D2PoolBlockEntryStrc*)realloc(nManager->pBlocks, nManager->nTotalBlocks * sizeof(D2PoolBlockEntryStrc));
       if (!nManager->pBlocks) {
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
         OutOfMemoryHandler("(1) Pool Blocks overflowed at %d", nManager->nTotalBlocks);
 #endif
         Src::ErrorManager::UnrecoverableInternalErrorHalt("", Src::ErrorManager::GetInstructionPointer(), 0x2b4);
@@ -317,7 +317,7 @@ static LPVOID * __stdcall sAllocPoolBlock(D2PoolStrc * pPool, D2PoolManagerStrc 
       pReallocResult = (D2PoolBlockEntryStrc*)realloc(nManager->pBlocks, nNewCapacity * sizeof(D2PoolBlockEntryStrc));
       nManager->pBlocks = pReallocResult;
       if (!pReallocResult) {
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
         OutOfMemoryHandler("(1) Pool Blocks overflowed at %d", nManager->nTotalBlocks);
 #endif
         Src::ErrorManager::UnrecoverableInternalErrorHalt("", Src::ErrorManager::GetInstructionPointer(), 0x2ff);
@@ -339,7 +339,7 @@ static LPVOID * __stdcall sAllocPoolBlock(D2PoolStrc * pPool, D2PoolManagerStrc 
       return (LPVOID*)&pBlockHeader->pCommit;
     }
 
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
     OutOfMemoryHandler("(2) nPoolBlocks = %d/%d  nBlockSize = %d  nUsageTableSize = %d", nManager->nBlocks, nManager->nTotalBlocks, pPool->nSize, nNewCapacity);
 #endif
     Src::ErrorManager::UnrecoverableInternalErrorHalt("", Src::ErrorManager::GetInstructionPointer(), 800);
@@ -389,7 +389,7 @@ union D2PoolOverflowHeader {
 void * __fastcall PoolAllocOverflowBlock(D2PoolManagerStrc * pMemory, int32_t nSize, char * szFile, int32_t nFileLine) {
     uint8_t* pNode = (uint8_t*)malloc(nSize + sizeof(D2PoolOverflowHeader));
     if (!pNode) {
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
       OutOfMemoryHandler("(3) Pool Blocks overflowed at %d", pMemory->nBlocks);
 #endif
       Src::ErrorManager::UnrecoverableInternalErrorHalt("", Src::ErrorManager::GetInstructionPointer(), 0x388);
@@ -445,7 +445,7 @@ void * __fastcall ReallocTrackedAllocation(D2PoolManagerStrc * pManager, void * 
 
         D2PoolOverflowHeader* pNewAlloc = (D2PoolOverflowHeader*)realloc(pUserPtr, nNewSize + sizeof(D2PoolOverflowHeader));
         if (!pNewAlloc) {
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
           OutOfMemoryHandler("Unable to allocate free block of %s", nNewSize);
 #endif
           Src::ErrorManager::UnrecoverableInternalErrorHalt("", Src::ErrorManager::GetInstructionPointer(), 0x421);
@@ -687,7 +687,7 @@ int InitPoolSystem(D2PoolManagerStrc * * pPoolManager, char * szName, int32_t nM
     } else {
       if (pGlobalPoolSystem.nManagers >= 8) {
         LeaveCriticalSection(&pGlobalPoolSystem.pSync);
-#if defined(_WIN32)
+#if D2_PLAIN_WIN32
         OutOfMemoryHandler("Insufficient pre-allocated pool systems");
         RaiseException(0xe0000001, 0, 0, nullptr);
 #endif
@@ -972,7 +972,7 @@ void * __fastcall ReAllocServerMemory(D2PoolManagerStrc * pPoolManagerStrc, void
     return pResult;
 }
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 // The Mac binary keeps two empty memory-manager hooks that return 0; MSVC folded them away.
 // 1.14d mac: 002f33e9
 int32_t MEMORY_HookReturnsZeroA() {

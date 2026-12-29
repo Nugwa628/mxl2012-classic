@@ -612,7 +612,7 @@ static void * keep_00467ee0 = (0 ? (SetCursorDataIndex(*(int32_t *)0), (void *)0
 
 } // namespace D2Client::Cursor
 
-#if !defined(_WIN32) && D2_OS_MAC
+#if !D2_PLAIN_WIN32 && D2_OS_MAC
 namespace D2Client::Cursor {
 
 // 004403b4: set whenever the value handed in is zero; GetMouseX and GetMouseY read it.
