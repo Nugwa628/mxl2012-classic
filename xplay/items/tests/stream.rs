@@ -161,7 +161,7 @@ fn a_broken_packet_in_between_releases_too() {
     assert_eq!(guids(&out)[0], 1);
     assert_eq!(
         out[1],
-        Output::Refused { guid: None, reason: Error::BadLength { said: 9, is: 3 }, stand_in: None, events: vec![] }
+        Output::Refused { opcode: 0x9C, guid: None, reason: Error::BadLength { said: 9, is: 3 }, stand_in: None, events: vec![] }
     );
 }
 
@@ -407,6 +407,35 @@ fn a_refused_item_leaves_a_stand_in_at_its_place() {
     packet[1] = 5;
     let out = run.push(&packet).take();
     assert!(matches!(&out[0], Output::Refused { reason: Error::BadAction { opcode: 0x9C, action: 5 }, stand_in: None, .. }));
+}
+
+#[test]
+fn after_a_stand_in_the_item_is_made_anew() {
+    let mut run = Run::new();
+    let mut refused = plain(MARKED);
+    refused.flags |= flag::RUNEWORD;
+    let refused = world(8, &refused, &tables());
+    let mut flags = |packets: &[&[u8]]| {
+        for packet in packets {
+            run.push(packet);
+        }
+        run.t.flush(&mut run.out);
+        run.take().iter().map(|o| legacy(o).flags & (flag::SHORT | flag::RELOAD)).collect::<Vec<_>>()
+    };
+    let good = word(8, SWORD, 2);
+    assert_eq!(flags(&[&good]), [0]);
+    assert_eq!(flags(&[&refused, &refused]), [flag::SHORT; 2]);
+    assert_eq!(flags(&[&word(9, SWORD, 2), &good, &good]), [0, flag::RELOAD, 0]);
+    // Other actions keep the note, for they don't look at the flag alike.
+    let mut on_ground = world(8, &plain(RING), &tables());
+    on_ground[1] = 3;
+    assert_eq!(flags(&[&refused, &on_ground, &good]), [flag::SHORT, 0, flag::RELOAD]);
+    assert_eq!(flags(&[&refused]), [flag::SHORT]);
+    run.t.forget(8);
+    assert_eq!(legacy(&run.push(&world(8, &plain(RING), &tables())).take()[0]).flags & flag::RELOAD, 0);
+    run.push(&refused).t.reset();
+    run.take();
+    assert_eq!(legacy(&run.push(&world(8, &plain(RING), &tables())).take()[0]).flags & flag::RELOAD, 0);
 }
 
 #[test]

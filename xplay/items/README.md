@@ -6,6 +6,7 @@ owner of an item: the client gets a translated picture of it, and nothing the cl
 
 | Module | What it does |
 | --- | --- |
+| `game` | `Items`: the realm library's `ItemTranslator`, with the wait limit and the counts for the log |
 | `stream` | item messages 0x9C and 0x9D from realm to client; runeword names; the record of what the realm sent |
 | `reverse` | the client's item packets and what each carries; it changes none |
 | `save` | items in the save form |
@@ -18,6 +19,16 @@ stat with an event or is refused; only an ear shows the other class, with `class
 the bundle lacks and is made by `tools/gen_maps.py`, which also checks that both table sets agree with the bundle.
 
 ## Use
+
+The realm library uses `Items::new(tables)` as `core::translate::ItemTranslator`:
+
+- `may_pass` is always true. What is held goes into the same `Output` first, whole or not, so the wire order stays.
+- `idle` releases a runeword whose runes did not come after 3 s without a message (`game::LONGEST_WAIT_MS` says why).
+- `skipped` counts what was left out or is shown differently, by message id and fixed text, without values from the wire.
+  `reset` keeps the counts.
+- Only an item message of a wrong length is a `Fault`. An item that can't be shown never ends the game.
+
+The translator below it, as the tools and tests use it:
 
 ```rust,ignore
 let tables = LegacyTables::from_rows(Arc::new(MapBundle::median()?), &stats, &items, &runes, sizes)?;

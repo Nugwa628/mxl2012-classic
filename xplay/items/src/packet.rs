@@ -8,6 +8,8 @@ pub const ITEM_WORLD: u8 = 0x9C;
 pub const ITEM_OWNED: u8 = 0x9D;
 /// The largest item message the server sends and 1.14d takes.
 pub const LONGEST: usize = 252;
+/// The action of 0x9C that puts an item into a container.
+pub const PUT_IN_CONTAINER: u8 = 4;
 /// The action of a socketed item that follows its parent.
 pub const IN_SOCKET: u8 = 0x13;
 

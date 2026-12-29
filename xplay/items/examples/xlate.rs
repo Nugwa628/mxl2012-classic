@@ -73,7 +73,7 @@ impl Run<'_> {
                     self.out.push(hex(&packet));
                     (Some(guid), events)
                 }
-                Output::Refused { guid, reason, stand_in, events } => {
+                Output::Refused { opcode: _, guid, reason, stand_in, events } => {
                     let reason = reason.to_string();
                     self.events.push(json!({"kind": "refused", "guid": guid, "reason": reason, "stand_in": stand_in.is_some()}));
                     self.error.get_or_insert(reason);

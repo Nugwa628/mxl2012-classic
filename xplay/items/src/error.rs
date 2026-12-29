@@ -76,6 +76,41 @@ pub enum Error {
     BadGuid,
 }
 
+impl Error {
+    /// A fixed text without values from the wire, for logs.
+    pub fn what(&self) -> &'static str {
+        match self {
+            Self::Truncated { .. } => "an item that ends too early",
+            Self::Trailing { .. } => "an item with data behind its end",
+            Self::NoSaveMarker { .. } => "no item record",
+            Self::ShortFormInSave => "a save record in the short shop form",
+            Self::TooManyRecords => "too many socketed records",
+            Self::UnknownCode(_) => "an item of an unknown base",
+            Self::UnknownStat(_) => "an item with an unknown stat",
+            Self::BadQuality(_) => "an item of an unknown quality",
+            Self::NoSetRow => "a set item without a 1.14d row",
+            Self::NoUniqueRow => "a unique item without a 1.14d row",
+            Self::NameTooLong => "an item with a name that is too long",
+            Self::TooManySockets(_) => "an item with too many sockets",
+            Self::TooManyStats => "an item with too many stats",
+            Self::StrengthTwice => "an item that 1.14d takes for a broken one",
+            Self::RunewordWithoutField => "a runeword in a form without a name",
+            Self::Monster(_) => "an item of a monster 1.14d lacks",
+            Self::Skill(_) => "an item of a skill 1.14d lacks",
+            Self::Class(_) => "an item of a class 1.14d lacks",
+            Self::Parameter { .. } => "an item with a parameter that does not fit",
+            Self::Value { .. } => "an item with a value that does not fit",
+            Self::Field(_) => "an item with a field that does not fit",
+            Self::BadOpcode(_) => "not an item message",
+            Self::BadLength { .. } => "an item message of a wrong length",
+            Self::TooLong(_) => "an item message that is too long",
+            Self::BadAction { .. } => "an item action on which 1.14d stops",
+            Self::BadOwner => "an item with an owner 1.14d does not take",
+            Self::BadGuid => "an item without an id",
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -130,6 +165,21 @@ pub enum Event {
     RunewordUnresolved,
     /// The oldest shadow record was let go to stay within the limit.
     ShadowEvicted { guid: u32 },
+}
+
+impl Event {
+    /// A fixed text without values from the wire, for logs.
+    pub fn what(&self) -> &'static str {
+        match self {
+            Self::StatDropped { .. } => "a stat 1.14d lacks",
+            Self::ParameterDropped { .. } => "a stat of something 1.14d lacks",
+            Self::ValueClamped { .. } => "a stat shown with the nearest value",
+            Self::ClassReplaced { .. } => "an ear shown with another class",
+            Self::UniqueRowUnknown { .. } => "a unique item shown without its name",
+            Self::RunewordUnresolved => "a runeword shown without its name",
+            Self::ShadowEvicted { .. } => "the oldest item record",
+        }
+    }
 }
 
 /// Why table rows were refused.

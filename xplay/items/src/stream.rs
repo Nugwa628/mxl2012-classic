@@ -18,15 +18,18 @@
 //! item still takes up its cells and can still be moved, removed or sold; the realm acts on its own record. Where not even that is possible (a broken
 //! frame, an unknown base, an action on which 1.14d stops), the packet is left out.
 //!
+//! When such an item can be translated later, 1.14d has to make it anew: moving it into a container would only change its
+//! flags, and the client ends a realm's game on a runeword flag for an item without a name.
+//!
 //! # Bounds
 //! At most [`MOST_HELD`] packets are held and [`MOST_SHADOWS`] shadow records kept; the longest unused one goes first.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::codec::{self, Full, Item, flag, quality};
 use crate::convert;
 use crate::error::{Error, Event};
-use crate::packet::{Frame, guid_of, is_item};
+use crate::packet::{Frame, ITEM_WORLD, PUT_IN_CONTAINER, guid_of, is_item};
 use crate::tables::{LegacyTables, Side, item_flag};
 
 pub const MOST_HELD: usize = 64;
@@ -38,7 +41,7 @@ pub enum Output {
     /// A packet for 1.14d, with everything it shows differently.
     Item { guid: u32, packet: Vec<u8>, events: Vec<Event> },
     /// The item could not be translated; see the module documentation for `stand_in`.
-    Refused { guid: Option<u32>, reason: Error, stand_in: Option<Vec<u8>>, events: Vec<Event> },
+    Refused { opcode: u8, guid: Option<u32>, reason: Error, stand_in: Option<Vec<u8>>, events: Vec<Event> },
     /// The place of a pushed packet that is not an item message. It goes on unchanged, here.
     Foreign,
 }
@@ -99,11 +102,13 @@ pub struct Translator {
     by_use: BTreeMap<u64, u32>,
     clock: u64,
     held: Option<Held>,
+    /// Items of which 1.14d has a stand-in.
+    stood_in: BTreeSet<u32>,
 }
 
 impl Translator {
     pub fn new(tables: LegacyTables) -> Self {
-        Self { tables, shadows: HashMap::new(), by_use: BTreeMap::new(), clock: 0, held: None }
+        Self { tables, shadows: HashMap::new(), by_use: BTreeMap::new(), clock: 0, held: None, stood_in: BTreeSet::new() }
     }
 
     pub fn tables(&self) -> &LegacyTables {
@@ -116,10 +121,12 @@ impl Translator {
         self.by_use.clear();
         self.clock = 0;
         self.held = None;
+        self.stood_in.clear();
     }
 
     /// The unit is gone, or its id may now be another item's.
     pub fn forget(&mut self, guid: u32) {
+        self.stood_in.remove(&guid);
         if let Some(shadow) = self.shadows.remove(&guid) {
             self.by_use.remove(&shadow.used);
         }
@@ -161,7 +168,8 @@ impl Translator {
             Ok(frame) => frame,
             Err(reason) => {
                 self.flush(out);
-                out.push(Output::Refused { guid: guid_of(packet), reason, stand_in: None, events: Vec::new() });
+                let opcode = packet.first().copied().unwrap_or(0);
+                out.push(Output::Refused { opcode, guid: guid_of(packet), reason, stand_in: None, events: Vec::new() });
                 return;
             }
         };
@@ -234,9 +242,25 @@ impl Translator {
     fn release(&mut self, held: Held, out: &mut Vec<Output>) {
         for at in 0..held.parts.len() {
             let Some(text) = held.parts.get(at).map(|part| self.name(part, &held.parts)) else { return };
-            if let Some(part) = held.parts.get(at) {
-                out.push(self.translate(part, text));
+            let Some(part) = held.parts.get(at) else { return };
+            let made = self.translate(part, text);
+            self.note_stand_in(part, &made);
+            out.push(made);
+        }
+    }
+
+    fn note_stand_in(&mut self, part: &Part, made: &Output) {
+        match made {
+            Output::Refused { guid: Some(guid), stand_in: Some(_), .. } => {
+                self.stood_in.insert(*guid);
+                if self.stood_in.len() > MOST_SHADOWS {
+                    self.stood_in.pop_first();
+                }
             }
+            Output::Item { guid, .. } if part.frame().is_some_and(|f| goes_in_container(&f)) => {
+                self.stood_in.remove(guid);
+            }
+            _ => {}
         }
     }
 
@@ -265,13 +289,22 @@ impl Translator {
         let (native, legacy) = (self.tables.view(Side::Native), self.tables.view(Side::Legacy));
         let frame = match Frame::parse(&part.packet) {
             Ok(frame) => frame,
-            Err(reason) => return Output::Refused { guid: guid_of(&part.packet), reason, stand_in: None, events },
+            Err(reason) => {
+                let opcode = part.packet.first().copied().unwrap_or(0);
+                return Output::Refused { opcode, guid: guid_of(&part.packet), reason, stand_in: None, events };
+            }
         };
         let kept = events.len();
         let packet = part
             .item
             .clone()
             .and_then(|item| convert::to_legacy(&item, &self.tables, text, &mut events))
+            .map(|mut item| {
+                if goes_in_container(&frame) && self.stood_in.contains(&frame.guid) {
+                    item.flags |= flag::RELOAD;
+                }
+                item
+            })
             .and_then(|item| codec::write_wire(&item, legacy))
             .and_then(|bits| Frame { bits: &bits, ..frame }.encode());
         match packet {
@@ -280,10 +313,15 @@ impl Translator {
                 events.truncate(kept);
                 let stand_in =
                     codec::stand_in(frame.bits, native, legacy).and_then(|bits| Frame { bits: &bits, ..frame }.encode().ok());
-                Output::Refused { guid: Some(frame.guid), reason, stand_in, events }
+                Output::Refused { opcode: frame.opcode, guid: Some(frame.guid), reason, stand_in, events }
             }
         }
     }
+}
+
+/// The one action that gives an item 1.14d already has other flags and nothing else.
+fn goes_in_container(frame: &Frame) -> bool {
+    (frame.opcode, frame.action) == (ITEM_WORLD, PUT_IN_CONTAINER)
 }
 
 /// The name of a native runeword with these runes (legacy codes), by the server's rule: no magic or better item, and

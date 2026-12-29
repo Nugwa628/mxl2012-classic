@@ -17,6 +17,8 @@ use crate::error::Error;
 use crate::tables::{ItemRow, Side, View, followers, item_flag};
 
 pub mod flag {
+    /// 1.14d makes the item anew from this packet instead of moving the one it has.
+    pub const RELOAD: u32 = 0x1;
     pub const BOUGHT: u32 = 0x2;
     pub const IDENTIFIED: u32 = 0x10;
     pub const REMOVED: u32 = 0x20;
