@@ -531,10 +531,14 @@ mod tests {
     use super::*;
     use crate::tables::{EngineTables, SkillRow, StatRow};
 
+    const NOT_FOR_PLAYERS: usize = 5;
+    const NEVER_STARTS: usize = 6;
+    const CHARGES: usize = 7;
+
     fn test_tables() -> Tables {
         let maps = Arc::new(MapBundle::median().unwrap());
         let rows = |table| maps.classic_rows(table);
-        let engine = EngineTables {
+        let mut engine = EngineTables {
             stats: (0..rows(Table::ItemStatCost))
                 .map(|_| StatRow { send: SendWidth { bits: 8, param_bits: 0, signed: false }, encode: 0 })
                 .collect(),
@@ -545,6 +549,10 @@ mod tests {
             item_states: (0..rows(Table::States)).map(|n| n % 2 == 0).collect(),
             max_levels: vec![150; rows(Table::CharStats)],
         };
+        engine.skills[NOT_FOR_PLAYERS].anim = PLAYER_MODES;
+        engine.skills[NEVER_STARTS] = SkillRow { anim: PLAYER_MODES, charges: false, starts: false };
+        engine.skills[CHARGES].charges = true;
+        engine.max_levels[1] = 99;
         Tables::new(maps, engine).unwrap()
     }
 
@@ -635,5 +643,88 @@ mod tests {
         assert_eq!(wrong(&[0x93; 8], &tables, &units), Some("scmd.skill_tab"));
         assert_eq!(wrong(&[0xA6, 0, 6, 0, 0, 0], &tables, &units), Some("scmd.unused"));
         assert_eq!(wrong(&[0xAE, 0, 0], &tables, &units), Some("scmd.unused"));
+    }
+
+    /// Zeros with `fields` put in, as long as the engine takes the message to be.
+    fn message(fields: &[(usize, &[u8])]) -> Vec<u8> {
+        let mut p = vec![0; 512];
+        for (at, bytes) in fields {
+            p[*at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        let FrameLen::Complete(length) = s2c_frame_len(&p) else { panic!("no length for {fields:02X?}") };
+        p.truncate(length);
+        p
+    }
+
+    /// Most of these never come this far, for the translation lets none of them out. So each check is asked itself: with
+    /// a message that is right, and with the same one after one change.
+    #[test]
+    fn each_check_stops_its_own_wrong_value_and_nothing_else() {
+        const GUID: u32 = 7;
+        let tables = test_tables();
+        let engine = tables.engine();
+        let mut units = Units::default();
+        (units.own, units.npc_text_ready) = (Some(GUID), true);
+        assert!(units.add_player(GUID, 1));
+        let two = |row: usize| (row as u16).to_le_bytes();
+        let skills = two(engine.skills.len());
+        let [last_skill, picky, never] = [engine.skills.len() - 1, NOT_FOR_PLAYERS, NEVER_STARTS].map(two);
+        let (objects, classes) = (two(engine.objects.len()), engine.max_levels.len() as u8);
+        let sounds = tables.maps().classic_rows(Table::Sounds);
+        let none = [0xFF; 4];
+
+        type Fields<'a> = &'a [(usize, &'a [u8])];
+        let cases: &[(Fields<'_>, Fields<'_>, &str)] = &[
+            (&[(0, &[0x21]), (7, &last_skill)], &[(7, &skills)], "scmd.skill"),
+            (&[(0, &[0x22]), (7, &last_skill)], &[(7, &skills)], "scmd.skill"),
+            (&[(0, &[0x23]), (7, &last_skill)], &[(7, &skills)], "scmd.skill"),
+            (&[(0, &[0x28, NO_NPC])], &[(1, &[PLAYER])], "scmd.unit_type"),
+            (&[(0, &[0x28, MONSTER])], &[(1, &[OBJECT])], "scmd.unit_type"),
+            (&[(0, &[0x4C, MONSTER]), (6, &picky)], &[(1, &[PLAYER])], "scmd.skill"),
+            (&[(0, &[0x4C, PLAYER]), (6, &last_skill)], &[(6, &skills)], "scmd.skill"),
+            (&[(0, &[0x4D, MONSTER]), (6, &picky)], &[(1, &[PLAYER])], "scmd.skill"),
+            (&[(0, &[0x4D, PLAYER]), (6, &last_skill)], &[(6, &skills)], "scmd.skill"),
+            (&[(0, &[0x4D, PLAYER]), (6, &[1, 0, 0, 0])], &[(6, &[1, 0, 1, 0])], "scmd.skill"),
+            (&[(0, &[0x4D, OBJECT]), (6, &none)], &[(1, &[MONSTER])], "scmd.skill"),
+            (&[(0, &[0x51, OBJECT]), (8, &[1])], &[(1, &[MONSTER])], "scmd.unit_type"),
+            (&[(0, &[0x51, OBJECT]), (8, &[1])], &[(6, &objects)], "scmd.object"),
+            (&[(0, &[0x51, OBJECT]), (8, &[1]), (12, &[7])], &[(12, &[8])], "scmd.object"),
+            (&[(0, &[0x59, 9]), (5, &[classes - 1])], &[(5, &[classes])], "scmd.class"),
+            (&[(0, &[0x59, 9])], &[(1, &none)], "scmd.guid"),
+            (&[(0, &[0x5A, 6]), (3, &objects), (7, &[MONSTER])], &[(7, &[OBJECT])], "scmd.object"),
+            (&[(0, &[0x5B, 36, 0]), (3, &[9])], &[(3, &none)], "scmd.guid"),
+            (&[(0, &[0x5B, 36, 0]), (7, &[classes - 1])], &[(7, &[classes])], "scmd.class"),
+            (&[(0, &[0x5D, 0x21, 0x10]), (4, &two(sounds - 1))], &[(4, &two(sounds))], "scmd.sound"),
+            (&[(0, &[0x5D, 0x21, 0x11]), (4, &two(sounds))], &[(2, &[0x10])], "scmd.sound"),
+            (&[(0, &[0x94, 2]), (6, &last_skill), (9, &last_skill)], &[(9, &skills)], "scmd.skill"),
+            (&[(0, &[0x99, PLAYER]), (6, &last_skill)], &[(6, &skills)], "scmd.skill"),
+            (&[(0, &[0x9A, PLAYER]), (6, &last_skill)], &[(6, &skills)], "scmd.skill"),
+            (&[(0, &[0x99, PLAYER]), (6, &never)], &[(6, &picky)], "scmd.skill"),
+            (&[(0, &[0x9A, MONSTER]), (6, &picky)], &[(1, &[PLAYER])], "scmd.skill"),
+            (&[(0, &[0xA3, 3]), (2, &two(CHARGES))], &[(1, &[4])], "scmd.skill"),
+            (&[(0, &[0xA3, 0])], &[(2, &two(CHARGES))], "scmd.skill"),
+            (&[(0, &[0x0E, OBJECT]), (6, &[3])], &[(6, &[2])], "scmd.message"),
+            (&[(0, &[0x0D, MONSTER]), (6, &[0x14])], &[(6, &[0x15])], "scmd.message"),
+            (&[(0, &[0x9C, 0, 20])], &[(4, &none)], "scmd.units"),
+            (&[(0, &[0x9D, 6, 20])], &[(4, &none)], "scmd.units"),
+            (&[(0, &[0x9D, 6, 20]), (8, &[MONSTER])], &[(8, &[OBJECT])], "item.owner"),
+            (&[(0, &[0x9D, 5, 20]), (8, &[ITEM])], &[(1, &[6])], "item.owner"),
+            // The own player is of a class that ends at 99, and a player nobody knows counts as of the first one.
+            (&[(0, &[0x1D, STAT_LEVEL, 99])], &[(2, &[100])], "scmd.level_stat"),
+            (&[(0, &[0x1E, STAT_LEVEL, 99])], &[(3, &[1])], "scmd.level_stat"),
+            (&[(0, &[0x1F, STAT_LEVEL, 99])], &[(2, &none)], "scmd.level_stat"),
+            (&[(0, &[0x20, 9]), (5, &[STAT_LEVEL, 150])], &[(6, &[151])], "scmd.level_stat"),
+            (&[(0, &[0x20, 9]), (5, &[STAT_LEVEL, 150])], &[(1, &[GUID as u8])], "scmd.level_stat"),
+            (&[(0, &[0x9E, STAT_LEVEL]), (6, &[150])], &[(6, &[151])], "scmd.level_stat"),
+        ];
+        for (right, change, why) in cases {
+            assert_eq!(wrong(&message(right), &tables, &units), None, "{right:02X?}");
+            let changed = message(&[*right, *change].concat());
+            assert_eq!(wrong(&changed, &tables, &units), Some(*why), "{right:02X?} with {change:02X?}");
+        }
+
+        let talk = message(&[(0, &[0x28, MONSTER])]);
+        units.npc_text_ready = false;
+        assert_eq!(wrong(&talk, &tables, &units), Some("scmd.npc"));
     }
 }

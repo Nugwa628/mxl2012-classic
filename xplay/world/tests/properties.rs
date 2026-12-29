@@ -8,7 +8,7 @@ mod common;
 use common::expect::{
     Dice, Judge, Outcome, PLACES, every_monster, every_row, every_stat, shape, shape_client, valid, valid_client,
 };
-use common::tables;
+use common::{OWN, tables};
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use xplay_core::translate::Translator;
@@ -47,12 +47,19 @@ fn sensible_messages_arrive_as_the_id_maps_say() {
     runner()
         .run(&streams(ids.len()), |stream| {
             let mut judge = Judge::new(tables.clone());
+            // Plain, with the usual code, and with one of its own.
+            let code = [&[0xAF, 0x81], &[4; 128][..]].concat();
+            let starts: [&[u8]; 3] = [&[0xAF, 0], &[0xAF, 1], &code];
+            assert_eq!(judge.server(starts[stream[0].1.len() % 3], true), [[0xAF, 0]]);
             // Each id once, in any order.
             let mut left = ids.clone();
             for (pick, bytes) in &stream {
                 let id = left.swap_remove(pick.index(left.len()));
                 judge.server(&valid(&tables, id, &mut Dice(bytes)), true);
             }
+            // The next game can start.
+            assert_eq!(judge.server(&[0xB0], true), [[0xB0]]);
+            assert_eq!(judge.server(&[0x0B, 0, 9, 0, 0, 0], true).len(), 1);
             for (all, one) in seen.borrow_mut().iter_mut().zip(&judge.seen) {
                 all.iter_mut().zip(one).for_each(|(all, one)| *all += one);
             }
@@ -84,20 +91,17 @@ fn any_bytes_do_no_harm_and_give_the_same_again() {
         .run(&prop::collection::vec((any::<u8>(), 0..4u8, prop::collection::vec(any::<u8>(), 0..140)), 1..24), |stream| {
             let [mut one, mut two] = [(); 2].map(|()| Judge::new(tables.clone()));
             for (id, kind, bytes) in &stream {
-                for judge in [&mut one, &mut two] {
-                    match kind {
-                        0 => judge.engine(&shape_client(*id, bytes), false),
-                        1 => {
-                            let length = (bytes.len() as u16).to_le_bytes();
-                            judge.server(&[&[0xEC, 0xFF, 0xFF], &length[..], bytes].concat(), false);
-                        }
-                        2 => judge.server(
-                            &valid(&tables, server_ids()[usize::from(*id) % server_ids().len()], &mut Dice(bytes)),
-                            false,
-                        ),
-                        _ => judge.server(&shape(*id, bytes), false),
+                let [a, b] = [&mut one, &mut two].map(|judge| match kind {
+                    0 => judge.engine(&shape_client(*id, bytes), false),
+                    1 => {
+                        let length = (bytes.len() as u16).to_le_bytes();
+                        judge.server(&[&[0xEC, 0xFF, 0xFF], &length[..], bytes].concat(), false)
                     }
-                }
+                    2 => judge
+                        .server(&valid(&tables, server_ids()[usize::from(*id) % server_ids().len()], &mut Dice(bytes)), false),
+                    _ => judge.server(&shape(*id, bytes), false),
+                });
+                prop_assert_eq!(a, b);
             }
             prop_assert_eq!(one.world.skipped(), two.world.skipped());
             prop_assert_eq!(one.seen, two.seen);
@@ -146,4 +150,25 @@ fn every_stat_moves_with_every_width_and_parameter() {
 #[test]
 fn every_monster_moves_with_every_part_and_name() {
     every_monster(&mut Judge::new(tables()));
+}
+
+#[test]
+fn a_dead_mercenary_is_revived_once_and_a_living_one_never() {
+    let mut judge = Judge::new(tables());
+    let own = OWN.to_le_bytes();
+    let ask = [0x62, 1, 0, 0, 0];
+    let dead = [0x9B, 1, 0, 100, 0, 0, 0];
+    let hired = [&[0x81, 7, 5, 0], &own[..], &[9, 0, 0, 0], &[0; 8]].concat();
+    let answer = [0x2A; 15];
+    let mut asks = |before: &[&[u8]]| {
+        before.iter().for_each(|p| assert_eq!(judge.server(p, true).len(), 1));
+        judge.engine(&ask, true).len()
+    };
+    assert_eq!(asks(&[]), 0, "nobody was hired");
+    assert_eq!(asks(&[&dead]), 1);
+    assert_eq!(asks(&[]), 0, "asked already");
+    assert_eq!(asks(&[&answer]), 1, "the server said no, so once more");
+    assert_eq!(asks(&[&hired]), 0, "alive");
+    assert_eq!(asks(&[&answer]), 0, "still alive");
+    assert_eq!(asks(&[&dead]), 1);
 }

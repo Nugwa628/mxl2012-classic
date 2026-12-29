@@ -2,6 +2,7 @@
 //! moves to its number on the other side, or is left out and counted. And messages to try it with.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use d2_gs::d2gs_messages::{CLIENT_WIDTHS, FrameLen, SERVER_WIDTHS, c2s_frame_len, s2c_frame_len};
@@ -25,6 +26,7 @@ const SHORT_PARAM: u16 = 355;
 const CHANGE_CLASS: u16 = 142;
 const NO_ROW: u16 = 0xFFFF;
 const SUMMIT: u16 = 137;
+const HIRED: u8 = 7;
 const KINDS: &[u8] = &[0, 1, 2, 3, 4, 5];
 const SKILLS_OF_A_MESSAGE: usize = 168;
 
@@ -86,7 +88,7 @@ const BYTES: &[(u8, usize, &[u8])] = &[
     (0x08, 5, &[1, 2, 100, 136]),
     (0x09, 1, &[5]),
     (0x09, 7, &[1, 99]),
-    (0x0A, 1, &[1, 2, 3, 5]),
+    (0x0A, 1, &[1, 2, 3, 4, 5]),
     (0x0B, 1, &[0]),
     (0x0C, 1, &[0, 1]),
     (0x0C, 6, &[1, 6, 7, 8]),
@@ -109,7 +111,7 @@ const BYTES: &[(u8, usize, &[u8])] = &[
     (0x23, 1, &[0, 1]),
     (0x26, 3, KINDS),
     (0x26, 8, &[0, 1, 18]),
-    (0x27, 1, &[1]),
+    (0x27, 1, &[1, 2]),
     (0x27, 6, &[0, 1, 2, 7]),
     (0x28, 1, &[1, 6]),
     (0x2C, 1, &[0, 1, 2, 4]),
@@ -141,8 +143,6 @@ const BYTES: &[(u8, usize, &[u8])] = &[
     (0x5D, 3, &[0, 1, 14]),
     (0x60, 2, &[0, 40, 137]),
     (0x61, 1, &[0, 1, 7]),
-    (0x63, 5, &[0]),
-    (0x63, 6, &[0]),
     (0x67, 5, &[0, 1, 8, 29]),
     (0x67, 12, &[0, 1, 2, 16]),
     (0x68, 5, &[0, 1, 8, 29]),
@@ -166,7 +166,7 @@ const BYTES: &[(u8, usize, &[u8])] = &[
     (0x99, 1, &[0, 1]),
     (0x99, 9, KINDS),
     (0x9A, 1, &[0, 1]),
-    (0xA3, 1, &[1, 2, 3]),
+    (0xA3, 1, &[0, 1, 2, 3]),
     (0xA3, 6, &[0, 1]),
     (0xA3, 11, KINDS),
     (0xA5, 1, &[0, 1]),
@@ -189,8 +189,14 @@ impl Dice<'_> {
     pub fn of<T: Copy>(&mut self, all: &[T]) -> T {
         all[self.below(all.len())]
     }
-    fn bytes(&mut self, count: usize) -> Vec<u8> {
-        (0..count).map(|_| self.byte()).collect()
+    /// Bytes without a meaning of their own, all from one choice.
+    fn noise(&mut self, count: usize) -> Vec<u8> {
+        let mut state = self.word();
+        let next = |_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        };
+        (0..count).map(next).collect()
     }
 }
 
@@ -269,29 +275,139 @@ fn classic_width(t: &Tables) -> impl Fn(u16) -> Option<SendWidth> {
     |stat| t.engine().stats.get(usize::from(stat)).map(|row| row.send)
 }
 
-/// What may come out: the messages, and whether something is counted with them.
-type Want = Vec<(Vec<Vec<u8>>, bool)>;
+/// What the messages so far say about the game, as far as it decides what comes out for the next one.
+#[derive(Default)]
+struct Known {
+    own: Option<u32>,
+    connected: bool,
+    /// A menu of a person was opened, so a quest's text has a place.
+    talk: bool,
+    players: HashMap<u32, u8>,
+    /// 1.14d objects; `None` for one that was left out.
+    objects: HashMap<u32, Option<u16>>,
+    /// Portals to the area that only D2R has.
+    closed: HashSet<u32>,
+    /// Owner and hireling.
+    hired: HashMap<u32, u32>,
+    own_hired_dead: bool,
+    asked: bool,
+}
 
-pub fn want(t: &Tables, p: &[u8]) -> Want {
+impl Known {
+    fn left_out(&self, object: u32) -> bool {
+        self.objects.get(&object) == Some(&None)
+    }
+
+    fn highest_level(&self, t: &Tables, player: Option<u32>) -> i64 {
+        let class = player
+            .and_then(|player| self.players.get(&player))
+            .and_then(|&class| row(t, How::Shown, Table::CharStats, class.into()));
+        t.engine().max_levels[class.unwrap_or(0) as usize].into()
+    }
+
+    fn may_revive(&self) -> bool {
+        self.own_hired_dead && !self.asked && self.own.is_none_or(|own| !self.hired.contains_key(&own))
+    }
+
+    fn hire(&mut self, owner: u32, hireling: u32) {
+        self.hired.insert(owner, hireling);
+        self.own_hired_dead &= self.own != Some(owner);
+    }
+
+    /// After `p` of the server, that came out in some form or not.
+    fn learn(&mut self, t: &Tables, p: &[u8], came_out: bool) {
+        match p[0] {
+            0x0A if p[1] == 2 => {
+                self.objects.remove(&number(p, 2, 4));
+                self.closed.remove(&number(p, 2, 4));
+            }
+            0x0B if p[1] == 0 => self.own = self.own.or(Some(number(p, 2, 4))),
+            0x27 => match p[1] {
+                1 => self.talk |= p[6] < 8 && !(p[6] == 1 && p[8] == 3),
+                2 => {}
+                _ => self.talk = false,
+            },
+            0x2A => self.asked = false,
+            0x51 if p[1] == 2 && number(p, 2, 4) != u32::MAX => {
+                let guid = number(p, 2, 4);
+                let class = row(t, How::Shown, Table::Objects, number(p, 6, 2)).map(|class| class as u16);
+                let there = |class: u16| has_mode(t, class.into(), p[12]) && number(p, 8, 4) != 0;
+                if class.is_none_or(there) {
+                    self.objects.insert(guid, class);
+                    self.closed.remove(&guid);
+                    if matches!(class, Some(0x3B | 0x3C)) && u16::from(p[13]) == SUMMIT {
+                        self.closed.insert(guid);
+                    }
+                }
+            }
+            0x59 if came_out => _ = self.players.insert(number(p, 1, 4), p[5]),
+            0x5B if came_out => _ = self.players.insert(number(p, 3, 4), p[7]),
+            0x5C => {
+                self.players.remove(&number(p, 1, 4));
+                self.hired.remove(&number(p, 1, 4));
+            }
+            0x60 if !self.left_out(number(p, 3, 4)) => {
+                if u16::from(p[2]) == SUMMIT {
+                    self.closed.insert(number(p, 3, 4));
+                } else if !matches!(self.objects.get(&number(p, 3, 4)), Some(Some(class)) if !matches!(class, 0x3B | 0x3C)) {
+                    self.closed.remove(&number(p, 3, 4));
+                }
+            }
+            0x7A if p[1] == 0 => self.hired.retain(|_, hireling| *hireling != number(p, 9, 4)),
+            0x7A if p[2] == HIRED => self.hire(number(p, 5, 4), number(p, 9, 4)),
+            0x81 if p[1] == HIRED => self.hire(number(p, 4, 4), number(p, 8, 4)),
+            0x9B => {
+                self.asked = false;
+                self.own_hired_dead = number(p, 1, 2) != u32::from(NO_ROW);
+                if let Some(own) = self.own.filter(|_| self.own_hired_dead) {
+                    self.hired.remove(&own);
+                }
+            }
+            0xAF => self.connected = true,
+            0xB0 => *self = Self { connected: self.connected, ..Self::default() },
+            _ => {}
+        }
+    }
+}
+
+fn has_mode(t: &Tables, object: u32, mode: u8) -> bool {
+    mode < 8 && t.engine().objects[object as usize] >> mode & 1 == 1
+}
+
+/// What comes out, and how much is counted.
+type Want = (Vec<Vec<u8>>, u64);
+
+fn want(t: &Tables, known: &Known, p: &[u8]) -> Want {
     let id = p[0];
-    let nothing = || vec![(vec![], true)];
-    let whole = |new: Vec<u8>| vec![(vec![new], false)];
-    let part = |new: Vec<u8>| vec![(vec![new], true)];
+    let nothing = || (vec![], 1);
+    let whole = |new: Vec<u8>| (vec![new], 0);
+    let part = |new: Vec<u8>| (vec![new], 1);
     let shown = |table, native| row(t, How::Shown, table, native);
     let same = |table, native| row(t, How::Same, table, native);
+    let level = |new: Vec<u8>, stat: u32, player: Option<u32>, value: i64| {
+        let fits = stat != u32::from(STAT_LEVEL) || (0..=known.highest_level(t, player)).contains(&value);
+        if fits { whole(new) } else { nothing() }
+    };
     if matches!(server_rule(id), Rule::Drop | Rule::Refuse) {
         return nothing();
     }
     match id {
-        0x0B => vec![(vec![p.to_vec()], false), (vec![], true)],
+        0x0A if p[1] == 0 && known.own == Some(number(p, 2, 4)) => nothing(),
+        0x0A | 0x0E if p[1] == 2 && known.left_out(number(p, 2, 4)) => nothing(),
+        0x0B if known.own.is_some() => nothing(),
         0x1D..=0x20 => {
             let at = if id == 0x20 { 5 } else { 1 };
             let Some(stat) = same(Table::ItemStatCost, number(p, at, 2)).filter(|&stat| stat < 255) else { return nothing() };
             let new = [&p[..at], &[stat as u8], &p[at + 2..]].concat();
-            level(new, stat, number(p, at + 2, (p.len() - at - 2).min(4)))
+            let (player, value) =
+                (if id == 0x20 { Some(number(p, 1, 4)) } else { known.own }, number(p, at + 2, p.len() - at - 2));
+            level(new, stat, player, if p.len() - at == 6 { i64::from(value as i32) } else { value.into() })
         }
         0x9E..=0xA2 => match same(Table::ItemStatCost, p[1].into()) {
-            Some(stat) if stat == u32::from(p[1]) => level(p.to_vec(), stat, number(p, 6, p.len() - 6)),
+            Some(stat) if stat == u32::from(p[1]) => {
+                let value = number(p, 6, p.len() - 6);
+                level(p.to_vec(), stat, None, if id == 0xA0 { i64::from(value as i32) } else { value.into() })
+            }
             _ => nothing(),
         },
         0x23 => match t.maps().to_classic(Table::Skills, number(p, 7, 2)) {
@@ -299,7 +415,7 @@ pub fn want(t: &Tables, p: &[u8]) -> Want {
             Classic::Unknown => nothing(),
             _ => part(with(&with(p, 7, 2, 0), 9, 4, u32::MAX)),
         },
-        0x28 if p[1] == 1 => vec![(vec![p.to_vec()], false), (vec![[&[id, 6, 0, 0, 0, 0, 0], &p[7..]].concat()], true)],
+        0x28 if p[1] == 1 && !(known.talk && known.own.is_some()) => part([&[id, 6, 0, 0, 0, 0, 0], &p[7..]].concat()),
         0x3F if number(p, 6, 2) == u32::from(NO_ROW) => whole(p.to_vec()),
         0x3F => match shown(Table::Skills, number(p, 6, 2)) {
             Some(skill) => whole(with(p, 6, 2, skill)),
@@ -317,7 +433,7 @@ pub fn want(t: &Tables, p: &[u8]) -> Want {
         }
         0x51 => {
             let Some(object) = shown(Table::Objects, number(p, 6, 2)).filter(|_| p[1] == 2) else { return nothing() };
-            if p[12] > 7 || t.engine().objects[object as usize] >> p[12] & 1 == 0 {
+            if !has_mode(t, object, p[12]) {
                 return nothing();
             }
             let new = with(p, 6, 2, object);
@@ -336,7 +452,9 @@ pub fn want(t: &Tables, p: &[u8]) -> Want {
             Some(sound) => whole(with(p, 4, 2, sound)),
             None => nothing(),
         },
-        0x60 if u16::from(p[2]) == SUMMIT => nothing(),
+        0x60 if u16::from(p[2]) == SUMMIT || known.left_out(number(p, 3, 4)) => nothing(),
+        0x60 if matches!(known.objects.get(&number(p, 3, 4)), Some(Some(class)) if !matches!(class, 0x3B | 0x3C)) => nothing(),
+        0x82 if known.left_out(number(p, 21, 4)) || known.left_out(number(p, 25, 4)) => nothing(),
         0x7A => match (shown(Table::PetType, p[2].into()), shown(Table::MonStats, number(p, 3, 2))) {
             (Some(kind), Some(monster)) => whole(with(&with(p, 2, 1, kind), 3, 2, monster)),
             _ if p[1] == 0 => whole(with(p, 2, 3, 0)),
@@ -359,11 +477,12 @@ pub fn want(t: &Tables, p: &[u8]) -> Want {
                 .chunks(SKILLS_OF_A_MESSAGE)
                 .map(|part| [&[id, part.len() as u8], &p[2..6], &part.concat()].concat())
                 .collect();
-            vec![(messages, new.len() < old.len() || new.is_empty())]
+            (messages, (old.len() - new.len()) as u64 + u64::from(new.is_empty()))
         }
         0x98 if number(p, 5, 2) == u32::from(NO_ROW) => whole(p.to_vec()),
         0x98 => shown(Table::MonStats, number(p, 5, 2)).map_or_else(nothing, |monster| whole(with(p, 5, 2, monster))),
-        0xAF => vec![(vec![vec![0xAF, 0]], false), (vec![], true)],
+        0xAF if known.connected => nothing(),
+        0xAF => whole(vec![0xAF, 0]),
         _ => {
             let mut new = p.to_vec();
             for &(_, at, bytes, table, how) in PLACES.iter().filter(|place| place.0 == id && place.4 != How::Special) {
@@ -374,15 +493,6 @@ pub fn want(t: &Tables, p: &[u8]) -> Want {
             if charge { nothing() } else { whole(new) }
         }
     }
-}
-
-/// A level above the highest one of the class is left out; which class it is, only the game knows.
-fn level(new: Vec<u8>, stat: u32, value: u32) -> Want {
-    let mut want = vec![(vec![new], false)];
-    if stat == u32::from(STAT_LEVEL) && value > 99 {
-        want.push((vec![], true));
-    }
-    want
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -396,7 +506,7 @@ pub enum Outcome {
 
 /// Compares what came out for a message, with `skipped` parts counted. `valid`: the engine's own checks have nothing
 /// against it, so what has a 1.14d form has to arrive. Of any other message everything may be left out too.
-pub fn judge(t: &Tables, p: &[u8], out: &[Vec<u8>], skipped: u64, valid: bool) -> Outcome {
+fn judge(t: &Tables, known: &Known, p: &[u8], out: &[Vec<u8>], skipped: u64, valid: bool) -> Outcome {
     let refused = !valid && out.is_empty() && skipped > 0;
     match p[0] {
         0x9C | 0x9D => return Outcome::Same,
@@ -405,11 +515,8 @@ pub fn judge(t: &Tables, p: &[u8], out: &[Vec<u8>], skipped: u64, valid: bool) -
         0xAC => monster(t, p, out, skipped, valid),
         0x3E => item_stat(t, p, out, skipped),
         _ => {
-            let want = want(t, p);
-            assert!(
-                want.contains(&(out.to_vec(), skipped > 0)),
-                "{p:02X?}\ncame out as {out:02X?}, {skipped} counted\nnot {want:02X?}"
-            );
+            let want = want(t, known, p);
+            assert_eq!((out.to_vec(), skipped), want, "{p:02X?}");
         }
     }
     match skipped {
@@ -628,7 +735,7 @@ pub fn valid(t: &Tables, id: u8, dice: &mut Dice<'_>) -> Vec<u8> {
             return assign(t, class, &valid_monster(t, class, dice));
         }
         0x3E => {
-            let stat = sendable(t, dice.below(t.maps().native_rows(Table::ItemStatCost)) as u16);
+            let stat = dice.below(t.maps().native_rows(Table::ItemStatCost)) as u16;
             let param = param(t, stat, dice) as u16;
             let (item, value) = (dice.word() >> dice.of(&[0, 8, 16, 24]), dice.word() >> dice.of(&[0, 8, 16, 24]));
             let worn = dice.byte() & 1 == 1;
@@ -636,7 +743,7 @@ pub fn valid(t: &Tables, id: u8, dice: &mut Dice<'_>) -> Vec<u8> {
         }
         _ => {}
     }
-    let filler = dice.bytes(24);
+    let filler = dice.noise(110);
     let mut p = shape(id, &filler);
     match id {
         0x16 => (0..usize::from(p[3])).for_each(|unit| p[4 + 9 * unit] &= 1),
@@ -650,6 +757,7 @@ pub fn valid(t: &Tables, id: u8, dice: &mut Dice<'_>) -> Vec<u8> {
             let size = p.len() as u32;
             put(&mut p, 1, 2, size);
         }
+        0x63 => put(&mut p, 5, 2, dice.of(&[0, 0x101, 0x102])),
         0x7F if dice.byte() & 1 == 1 => put(&mut p, 8, 2, SUMMIT.into()),
         _ => {}
     }
@@ -816,10 +924,23 @@ pub fn assign(t: &Tables, class: u16, bits: &AssignBits) -> Vec<u8> {
 }
 
 /// What has to reach the server for a message of the engine; `None` if nothing may.
-pub fn want_server(t: &Tables, p: &[u8]) -> Option<Vec<u8>> {
+fn want_server(t: &Tables, known: &Known, p: &[u8]) -> Option<Vec<u8>> {
     let native = |table, row| t.maps().to_native(table, row).map(u32::from);
     match (p[0], client_rule(p[0])) {
         (_, Rule::Drop | Rule::Refuse | Rule::Stop) => None,
+        (0x13, _) if number(p, 1, 4) == 2 && known.closed.contains(&number(p, 5, 4)) => None,
+        (0x14 | 0x15, _) => {
+            let mut texts = p[3..].split(|&b| b == 0);
+            let (text, target) = (texts.next()?, texts.next()?);
+            let start = String::from_utf8_lossy(text).trim_start().to_ascii_lowercase();
+            let command = p[0] == 0x15 && target.is_empty() && start.starts_with("/players");
+            (!command && !text.contains(&0xFF) && !target.contains(&0xFF)).then(|| p.to_vec())
+        }
+        (0x18, _) => matches!(number(p, 13, 4), 0 | 2..=4).then(|| p.to_vec()),
+        (0x32, _) => matches!(number(p, 9, 2), 0 | 2).then(|| p.to_vec()),
+        (0x49, _) => (number(p, 5, 4) != u32::from(SUMMIT)).then(|| p.to_vec()),
+        (0x4F, _) => matches!(number(p, 1, 2), 2..=4 | 7 | 8 | 0x12..=0x14 | 0x17 | 0x18).then(|| p.to_vec()),
+        (0x62, _) => known.may_revive().then(|| p.to_vec()),
         (0x3B | 0x3C, _) => Some(with(p, 1, 2, native(Table::Skills, number(p, 1, 2))?)),
         (0x4D, _) => Some(with(p, 1, 2, native(Table::MonStats, number(p, 1, 2))?)),
         (0x51, _) if number(p, 1, 2) & 0x7FFF == 0x7FFF => Some(p.to_vec()),
@@ -848,15 +969,20 @@ pub fn shape_client(id: u8, payload: &[u8]) -> Vec<u8> {
     }
 }
 
-/// One that the realm has nothing against.
+/// One that the engine sends, or would send if the player were up to something.
 pub fn valid_client(t: &Tables, id: u8, dice: &mut Dice<'_>) -> Vec<u8> {
-    let filler = dice.bytes(16);
+    let filler = dice.noise(40);
     let mut p = shape_client(id, &filler);
     match id {
-        0x14 | 0x15 => p.iter_mut().skip(3).filter(|b| **b != 0).for_each(|b| *b = b'a' + *b % 26),
-        0x18 => put(&mut p, 13, 4, dice.of(&[0, 2, 3, 4])),
-        0x32 => put(&mut p, 9, 2, dice.of(&[0, 2])),
-        0x4F => put(&mut p, 1, 2, dice.of(&[2, 3, 4, 7, 8, 0x12, 0x13, 0x14, 0x17, 0x18])),
+        0x14 | 0x15 => {
+            let texts: [&[u8]; 5] =
+                [b"hello\0\0\0", b"hello\0Friend\0\0", b"/Players 8\0\0\0", b" /players 8\0Friend\0\0", b"\xFFc1\0\0\0"];
+            p = [&p[..3], dice.of(&texts)].concat();
+        }
+        0x18 => put(&mut p, 13, 4, dice.of(&[0, 1, 2, 3, 4, 5, 6, u32::MAX])),
+        0x32 => put(&mut p, 9, 2, dice.of(&[0, 1, 2, 3])),
+        0x49 => put(&mut p, 5, 4, dice.of(&[1, 40, 136, 137])),
+        0x4F => put(&mut p, 1, 2, dice.of(&[0, 1, 2, 3, 4, 7, 8, 0x12, 0x13, 0x14, 0x17, 0x18, 0x100, 0x107, 0x1234])),
         0x3B | 0x3C => put(&mut p, 1, 2, dice.below(t.maps().classic_rows(Table::Skills)) as u32),
         0x51 => put(&mut p, 1, 2, dice.below(t.maps().classic_rows(Table::Skills)) as u32 | dice.of(&[0, 0x8000])),
         0x4D => put(&mut p, 1, 2, dice.below(t.maps().classic_rows(Table::MonStats)) as u32),
@@ -869,6 +995,7 @@ pub fn valid_client(t: &Tables, id: u8, dice: &mut Dice<'_>) -> Vec<u8> {
 pub struct Judge {
     pub tables: Arc<Tables>,
     pub world: World<NoItems>,
+    known: Known,
     /// How often each server message came out as [`Outcome`] says.
     pub seen: Vec<[u64; 3]>,
 }
@@ -876,7 +1003,7 @@ pub struct Judge {
 impl Judge {
     pub fn new(tables: Arc<Tables>) -> Self {
         let world = World::new(tables.clone(), NoItems { silent: true, ..NoItems::default() }, JOIN);
-        let mut judge = Self { tables, world, seen: vec![[0; 3]; 256] };
+        let mut judge = Self { tables, world, known: Known::default(), seen: vec![[0; 3]; 256] };
         judge.server(&[&[0x0B, 0], &OWN.to_le_bytes()[..]].concat(), true);
         judge
     }
@@ -890,8 +1017,8 @@ impl Judge {
         self.world.skipped().iter().map(|s| s.count).sum()
     }
 
-    /// `p` as it is on the wire, a wide state message as 0xEC.
-    pub fn server(&mut self, p: &[u8], valid: bool) {
+    /// `p` as it is on the wire, a wide state message as 0xEC. Gives back what the engine gets.
+    pub fn server(&mut self, p: &[u8], valid: bool) -> Vec<Vec<u8>> {
         let before = self.count();
         let message = match p {
             [0xEC, 0xFF, 0xFF, low, high, payload @ ..] if payload.len() == usize::from(u16::from_le_bytes([*low, *high])) => {
@@ -902,35 +1029,37 @@ impl Judge {
         let mut out = Output::default();
         if let Err(fault) = self.world.server_message(message, &mut out) {
             assert!(!valid, "{fault:?} for {p:02X?}");
-            return;
+            return Vec::new();
         }
         assert!(out.to_server.iter().next().is_none(), "{p:02X?} was answered");
         let new: Vec<_> = out.to_engine.iter().map(<[u8]>::to_vec).collect();
         new.iter().for_each(|one| engine_takes(one));
-        let outcome = judge(&self.tables, p, &new, self.count() - before, valid);
+        let outcome = judge(&self.tables, &self.known, p, &new, self.count() - before, valid);
+        self.known.learn(&self.tables, p, !new.is_empty());
         self.seen[usize::from(p[0])][outcome as usize] += 1;
+        new
     }
 
-    pub fn engine(&mut self, p: &[u8], valid: bool) {
+    /// The same for a message of the engine. Gives back what the server gets.
+    pub fn engine(&mut self, p: &[u8], valid: bool) -> Vec<Vec<u8>> {
         let before = self.count();
         let mut out = Output::default();
         self.world.engine_message(p, &mut out).unwrap();
+        let got: Vec<_> = out.to_server.iter().map(<[u8]>::to_vec).collect();
+        let counted = self.count() - before;
+        if got.is_empty() && counted == 1 && !valid && out.to_engine.iter().next().is_none() {
+            return got;
+        }
+        let want = want_server(&self.tables, &self.known, p);
+        // The closed portal says why nothing happens.
+        let notice = p[0] == 0x13 && want.is_none();
+        assert_eq!(out.to_engine.iter().count(), usize::from(notice), "{p:02X?}");
         out.to_engine.iter().for_each(engine_takes);
-        let got: Vec<_> = out.to_server.iter().collect();
+        assert_eq!((&got, counted), (&Vec::from_iter(want.clone()), u64::from(want.is_none())), "{p:02X?}");
         got.iter().for_each(|one| assert_eq!(c2s_frame_len(one), FrameLen::Complete(one.len()), "{one:02X?}"));
-        let counted = self.count() > before;
-        // The realm's own rule for 0x62: only for a mercenary that is dead.
-        if got.is_empty() && counted && (!valid || p[0] == 0x62) {
-            return;
-        }
-        let want = want_server(&self.tables, p);
-        if got.is_empty() && counted && want.is_none() {
-            return;
-        }
-        assert!(
-            want.as_deref() == got.first().copied() && got.len() == 1 && !counted,
-            "{p:02X?} came out as {got:02X?}, not {want:02X?}"
-        );
+        self.known.talk &= p[0] != 0x30;
+        self.known.asked |= p[0] == 0x62 && !got.is_empty();
+        got
     }
 }
 
@@ -958,12 +1087,26 @@ pub fn every_row(judge: &mut Judge) {
             put_row(&t, &mut p, place, row);
             assert!(id == 0x7B || number(&p, at, bytes) == row, "0x{id:02X} has no row {row}");
             judge.server(&p, true);
-            if id == 0x51 {
+            match id {
                 // As a portal it would lead to an area that only D2R has.
-                judge.server(&with(&p, 13, 1, SUMMIT.into()), true);
+                0x51 => _ = judge.server(&with(&p, 13, 1, SUMMIT.into()), true),
+                // The pet goes.
+                0x7A => _ = judge.server(&with(&p, 1, 1, 0), true),
+                _ => {}
             }
         }
     }
+    // Numbers that stand for no row at all.
+    for (id, at, bytes) in [(0x3F, 6, 2), (0x5A, 3, 4), (0x7B, 2, 2), (0x98, 5, 2)] {
+        let mut p = with(&valid(&t, id, &mut Dice(&none)), at, bytes, u32::MAX);
+        if id == 0x5A {
+            (p[1], p[7]) = (6, 1);
+        }
+        assert_eq!(judge.server(&p, true), [p]);
+    }
+    assert_eq!(judge.server(&[0x3F, 0xFF, 1, 0, 0, 0, 0xFF, 0xFF], true).len(), 1);
+    let many: Vec<u8> = (0..200u8).flat_map(|skill| [skill, 0, 1]).collect();
+    assert_eq!(judge.server(&[&[0x94, 200, 1, 0, 0, 0], &many[..]].concat(), true).len(), 2);
     for state in 0..t.maps().native_rows(Table::States) as u16 {
         for unit_type in [0, 1, 4] {
             let stats = vec![StateStat { stat: sendable(&t, 0), param: 0, value: 0 }];
@@ -987,6 +1130,8 @@ pub fn every_row(judge: &mut Judge) {
         for row in 0..t.maps().classic_rows(table) as u32 {
             judge.engine(&with(&shape_client(id, &[]), 1, 2, row), true);
         }
+        // Past the end; for a hotkey it is an empty one.
+        judge.engine(&with(&shape_client(id, &[]), 1, 2, 0x7FFF), true);
     }
 }
 
@@ -1040,6 +1185,15 @@ pub fn every_stat(judge: &mut Judge) {
             for worn in [false, true] {
                 let p = encode_item_stat_for_profile(ItemGuid(value ^ 5), worn, stat, value, 0, DataProfile::D2r34Extended);
                 judge.server(&p.unwrap(), true);
+            }
+        }
+        let classic = row(&t, How::Same, Table::ItemStatCost, stat.into());
+        if let Some((table, low)) = classic.and_then(|stat| about(&t, stat as u16)) {
+            for param in (0..t.maps().native_rows(table) as u32).flat_map(|row| [row << low, row << low | ((1 << low) - 1)]) {
+                if let Ok(param) = u16::try_from(param) {
+                    let p = encode_item_stat_for_profile(ItemGuid(5), false, stat, 1, param, DataProfile::D2r34Extended);
+                    judge.server(&p.unwrap(), true);
+                }
             }
         }
     }

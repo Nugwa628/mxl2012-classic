@@ -32,9 +32,9 @@ fuzz_target!(|data: &[u8]| {
         let (bytes, after) = more.split_at(usize::from(length).min(more.len()));
         rest = after;
         let (&id, payload) = bytes.split_first().unwrap_or((&0, &[]));
-        for judge in [&mut one, &mut two] {
+        let [a, b] = [&mut one, &mut two].map(|judge| {
             match kind & 7 {
-                0 if bytes.is_empty() => {}
+                0 if bytes.is_empty() => Vec::new(),
                 0 => judge.server(bytes, false),
                 1 => judge.server(&shape(id, payload), false),
                 2 => judge.server(&[&[0xEC, 0xFF, 0xFF, bytes.len() as u8, 0], bytes].concat(), false),
@@ -44,10 +44,11 @@ fuzz_target!(|data: &[u8]| {
                     // These ask nothing about the units that the stream has brought so far.
                     use Family::{Monsters, Skills, States, Stats};
                     let alone = matches!(server_rule(id), Rule::Convert(States | Monsters | Skills | Stats));
-                    judge.server(&valid(&tables, id, &mut Dice(payload)), alone && playing);
+                    judge.server(&valid(&tables, id, &mut Dice(payload)), alone && playing)
                 }
             }
-        }
+        });
+        assert_eq!(a, b);
         playing &= one.playing();
     }
     assert_eq!(one.world.skipped(), two.world.skipped());

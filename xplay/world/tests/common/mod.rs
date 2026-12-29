@@ -33,7 +33,8 @@ pub fn made_up_rows(maps: &MapBundle) -> EngineTables {
         monsters: (0..rows(Table::MonStats)).map(|n| (n % rows(Table::MonStats2)) as u16).collect(),
         looks: (0..rows(Table::MonStats2)).map(|n| std::array::from_fn(|c| ((n + c) % 9) as u8)).collect(),
         skills: (0..rows(Table::Skills))
-            .map(|n| SkillRow { anim: (n % 20) as u8, charges: n % 7 == 0, starts: n % 2 == 0 })
+            // Every 50th has an animation that no player has.
+            .map(|n| SkillRow { anim: if n % 50 == 49 { 20 } else { (n % 20) as u8 }, charges: n % 7 == 0, starts: n % 2 == 0 })
             .collect(),
         objects: vec![0xFF; rows(Table::Objects)],
         item_states: (0..rows(Table::States)).map(|n| n % 2 == 0).collect(),

@@ -164,18 +164,22 @@ const NOT_NATIVE: &[(Table, u16)] = &[(Table::ItemTypes, 1), (Table::SuperUnique
 /// Whether D2R's name is the 1.14d one, as D2R changes some.
 fn same_name(table: Table, native: &str, classic: &str) -> bool {
     let (a, b) = (native.to_ascii_lowercase(), classic.to_ascii_lowercase());
+    let of_the_mod = |end: &str| end.len() == 4 && end.starts_with('_') && end[1..].bytes().all(|b| b.is_ascii_lowercase());
     a == b
         || match table {
             // The mod's name before a colon.
-            Table::Objects => a.split_once(':').is_some_and(|(_, tail)| tail == b),
+            Table::Objects => a.split_once(':').is_some_and(|(before, tail)| !before.is_empty() && tail == b),
             // Long ones are cut to 24 letters, then a line and five digits.
-            Table::ItemStatCost => a.len() == 30 && b.len() > 30 && b.starts_with(&a[..24]) && a[24..].starts_with('_'),
+            Table::ItemStatCost => {
+                let hashed = |end: &str| end.strip_prefix('_').is_some_and(|end| end.bytes().all(|b| b.is_ascii_hexdigit()));
+                a.len() == 30 && b.len() > 30 && b.starts_with(&a[..24]) && hashed(&a[24..])
+            }
             // Three letters of the mod at the end, where D2R has one of that name itself.
-            Table::Skills => a.strip_prefix(&b).is_some_and(|end| end.len() == 4 && end.starts_with('_')),
+            Table::Skills => a.strip_prefix(&b).is_some_and(of_the_mod),
             // Or D2R spells the second and the fifth letter as they should be.
             Table::Missiles => {
                 let other: Vec<_> = a.bytes().zip(b.bytes()).enumerate().filter(|(_, (a, b))| a != b).collect();
-                a.strip_prefix(&b).is_some_and(|end| end.len() == 4 && end.starts_with('_'))
+                a.strip_prefix(&b).is_some_and(of_the_mod)
                     || (a.len() == b.len() && other == [(1, (b'i', b'e')), (4, (b'a', b'i'))])
             }
             // The first row, for no type at all.
@@ -367,6 +371,9 @@ fn the_id_maps_go_by_the_names() {
         STAND_INS.iter().flat_map(|&(table, n, c, count)| (0..count).map(move |step| (table, n + step, c))).collect();
     stand_ins.sort_by_key(|&(table, n, _)| (table.name(), n));
     assert_eq!(stand_ins, want);
+    // The engine ends the game on a player with an animation that players don't have.
+    let skills = stand_ins.iter().filter(|stand_in| stand_in.0 == Table::Skills);
+    assert!(skills.into_iter().all(|&(_, _, c)| real.tables.engine().skills[usize::from(c)].anim < 20));
     assert_eq!(taken, TAKEN);
     assert_eq!(not_native, NOT_NATIVE);
 }
