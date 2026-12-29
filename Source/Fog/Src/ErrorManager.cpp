@@ -995,7 +995,7 @@ void UnrecoverableInternalErrorAssertionFailure(char * szUnused, int32_t nAddres
 ServerHaltHook gpfnServerHaltHook = nullptr;
 #endif
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
 thread_local void (*gpfnHostHalt)(int32_t nLine) = nullptr;
 #endif
 
@@ -1007,7 +1007,7 @@ void UnrecoverableInternalErrorHalt(char * szMessage, void * nAddress, int32_t n
 #endif
     // Crash report for the halt (support/d2_crash.cpp).
     D2CRASH_ReportHalt(nLine, nAddress);
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (gpfnHostHalt) {
       gpfnHostHalt(nLine);
     }

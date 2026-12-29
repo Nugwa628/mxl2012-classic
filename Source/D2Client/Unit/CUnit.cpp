@@ -1594,7 +1594,7 @@ void __fastcall TeleportUnitToPosition(D2UnitStrc * pUnit, int32_t nX, int32_t n
     }
 
     D2RoomStrc* pRoom = FindRoom(nX, nY);
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (!pRoom && (nX || nY)) {
       return;  // the fault is noted
     }

@@ -1,7 +1,7 @@
 // An item as the host sends it (0x9C, 0x9D), looked through before the original's readers take it (D2Common/Items/Items.cpp). Ours, not reconstructed.
 #include "Source/D2Client/Game/HostMessages.h"
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
 
 #include <cstring>
 
@@ -295,4 +295,4 @@ const char* WrongItem(const uint8_t* pStream, int nBytes, HostItem* pItem) { ret
 
 }  // namespace D2Client::GAME::HostMessages
 
-#endif  // D2_WIFI_PLAY
+#endif  // D2_HOST_CHECKS

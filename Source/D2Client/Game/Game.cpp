@@ -2671,7 +2671,7 @@ void __stdcall CheckConnectionTimeouts() {
     ConnectionRefused(6);
 }
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
 // Nothing of a world the host broke is stepped or drawn again, not even on a way out already taken: that is a lost connection's.
 static void EndStoppedGame() {
     if (!HostMessages::Stopped()) {
@@ -2686,7 +2686,7 @@ static void EndStoppedGame() {
 #endif
 
 static void StepWorld() {
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     HostMessages::StepWorld(ClientSideGameLoop);
     EndStoppedGame();
 #else

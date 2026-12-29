@@ -1397,7 +1397,7 @@ void __fastcall SCmdConnectionState(uint8_t * pBytes, uint32_t nSize) {
     switch (*pBytes) {
       case 0xaf:
         D2GS_Connected = 1;
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
         HostMessages::Reset();
 #endif
         return;
@@ -1680,7 +1680,7 @@ void __fastcall SCmdUnitChangeIDPos(D2UnitStrc * pUnit, D2SCmdUnitChangeIDPosStr
 
 // The server's 0x65 (Duriel's leap) lies outside the client's table of path types; 0 leaves the unit the type it has.
 static uint32_t ClientPathType(uint8_t nPathType) {
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (nPathType >= 17 && HostMessages::HasForeignHost()) {
       return 0;
     }
@@ -3386,7 +3386,7 @@ void __fastcall SCmdUnitStateAllEx(D2SCmdUnitStateAllExStrc * pBytes) {
         D2_HOST_FAULT("scmd.stats")
         break;
       }
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
       if (eState >= D2Common::ITEMS::Items::sgptDataTable->nTxtStatesSize) {
         D2_HOST_FAULT("scmd.state")
       }
@@ -3526,7 +3526,7 @@ void __fastcall sSCmd_NewMonsterEx(char * pPacketData) {
       pMonUModList = aMonUModList;
       int nUMod = 0;
       for (uint8_t nMod = (uint8_t)Fog::BitBuffer::ReadUnsigned(&bitBuffer, 8); nMod; nMod = (uint8_t)Fog::BitBuffer::ReadUnsigned(&bitBuffer, 8)) {
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
         if (nUMod == (int)_countof(aMonUModList) || nMod >= 44) {
           D2_HOST_FAULT("scmd.monster_mods")
         }
@@ -3542,7 +3542,7 @@ void __fastcall sSCmd_NewMonsterEx(char * pPacketData) {
       }
     }
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (nClassId < 0 || nClassId >= D2Common::ITEMS::Items::sgptDataTable->nTxtMonStatsSize) {
       D2_HOST_FAULT("scmd.monster")
     }
@@ -3673,7 +3673,7 @@ static D2ServerCmdStrc * sCreateAndPreprareServerCmd(D2UnitStrc * pUnit) {
 static void __stdcall sD2GSPutIncomingBytesIntoServerCmdStructure(size_t nExpectedSize, D2UnitStrc * pUnit, char * pBytes) {
     D2ServerCmdStrc* pServerCmd = UNIT::CUnit::GetServerCmd(pUnit);
     if (!pServerCmd || pServerCmd->nUsedBuffersCount + 1 == pServerCmd->nBufferArraySize) {
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
       // The world's step empties the list; this many between two of them no game brings.
       if (pServerCmd && pServerCmd->nUsedBuffersCount >= 4096) {
         D2_HOST_FAULT("scmd.queue")
@@ -3717,7 +3717,7 @@ void __fastcall D2GSPacketHandleTo0xAF(char * pBytes, uint32_t nSize) {
     while (nRemaining > 0) {
       const uint8_t nPacketId = *pPacket;
       int nPacketSize;
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
       // Not one of the game's own: the table of sizes ends before it.
       if (nPacketId == HostMessages::kModMessage && HostMessages::IsRealm()) {
         nPacketSize = HostMessages::HandleModMessage((const uint8_t*)pPacket, nRemaining);
@@ -3748,7 +3748,7 @@ void __fastcall D2GSPacketHandleTo0xAF(char * pBytes, uint32_t nSize) {
         exit(-1);
       }
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
       if (!HostMessages::Accepts((const uint8_t*)pPacket)) {
         return;
       }
@@ -3809,7 +3809,7 @@ void __fastcall D2GSPacketHandleTo0xAF(char * pBytes, uint32_t nSize) {
         }
 
         if (pEntry->fpIncomingHandler) {
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
           if (HostMessages::ComesAfterKept((const uint8_t*)pPacket)) {
             ProcessIncomingPacketBuffer(UNIT::Player::GetPlayerUnitUI());
             if (HostMessages::Stopped()) {
@@ -3889,7 +3889,7 @@ void __fastcall ProcessIncomingPacketBuffer(D2UnitStrc * pUnit) {
         exit(-1);
       }
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
       if (!HostMessages::Accepts(pBytes)) {
         return;
       }

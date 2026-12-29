@@ -1,7 +1,7 @@
 // What a Wi-Fi game takes from its host, and a realm game from its server (HostMessages.h). Refused is only what the original would halt on, or index or follow outside its tables.
 #include "Source/D2Client/Game/HostMessages.h"
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
 
 #include <cstdio>
 #include <cstring>
@@ -749,4 +749,4 @@ void StepWorld(void(__stdcall* pfnStep)()) {
 
 }  // namespace D2Client::GAME::HostMessages
 
-#endif  // D2_WIFI_PLAY
+#endif  // D2_HOST_CHECKS

@@ -1,7 +1,7 @@
 // What a Wi-Fi game takes from its host, and a realm game from its server: every message is looked at before the original code gets it. Ours, not reconstructed.
 #pragma once
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
 
 #include <cstdint>
 

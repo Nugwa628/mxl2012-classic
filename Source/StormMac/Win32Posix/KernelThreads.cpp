@@ -282,7 +282,7 @@ extern "C" void InitializeCriticalSection(LPCRITICAL_SECTION lpCriticalSection) 
     lpCriticalSection->LockSemaphore = (HANDLE)NewSectionMutex();
 }
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
 static thread_local int t_nSectionsHeld;
 extern "C" int Win32Posix_SectionsHeld() { return t_nSectionsHeld; }
 #endif
@@ -292,7 +292,7 @@ extern "C" void EnterCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
     lpCriticalSection->OwningThread = (HANDLE)(uintptr_t)GetCurrentThreadId();
     lpCriticalSection->RecursionCount++;
     lpCriticalSection->LockCount++;
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     t_nSectionsHeld++;
 #endif
 }
@@ -303,7 +303,7 @@ extern "C" void LeaveCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
         lpCriticalSection->OwningThread = nullptr;
     }
     pthread_mutex_unlock(SectionMutex(lpCriticalSection));
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     t_nSectionsHeld--;
 #endif
 }

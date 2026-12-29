@@ -302,7 +302,7 @@ static D2UnitStrc * __stdcall sCreateItemFromGroundPacket(uint16_t nItemX, uint1
     }
 
     D2UnitStrc* pUnit = CUnit::CreateWarp(*(int32_t*)(pPacketData + 4), pUnitDataItemDetails->classId, (uint32_t)nItemX, (uint32_t)nItemY, UNIT_ITEM, (uint32_t)pUnitDataItemDetails->nAnimMode);
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (!pUnit) {
       return nullptr;
     }
@@ -340,7 +340,7 @@ static D2UnitStrc * __stdcall sCreateItemFromBodyPacket(uint16_t nItemX, uint16_
     }
 
     D2UnitStrc* pUnit = CUnit::CreateWarp(*(int32_t*)(pPacketData + 4), pUnitDataItemDetails->classId, (uint32_t)nItemX, (uint32_t)nItemY, UNIT_ITEM, (uint32_t)pUnitDataItemDetails->nAnimMode);
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (!pUnit) {
       return nullptr;
     }
@@ -812,7 +812,7 @@ void __fastcall SetAnimModeAndPlace(D2UnitStrc * pUnit, D2RoomStrc * pRoom, int3
 
 // 1.14d mac: 00100c95
 void __fastcall FreeItemUnit(D2UnitStrc * pUnit) {
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (GAME::HostMessages::HasForeignHost() && Cursor::GetCursorItem() == pUnit) {
       Cursor::ItemSetItemOnHand(nullptr);
     }
@@ -1156,7 +1156,7 @@ void __fastcall HandleItemFlagEditPacket(D2SCmdItemSetFlagStrc * pbPacket) {
 
 // The hand holds one item: another put there would leave the first pointing to an inventory that forgot it.
 static void sSetHandItem(D2InventoryStrc * pInventory, D2UnitStrc * pItem) {
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (GAME::HostMessages::HasForeignHost() && pInventory && pItem) {
       D2UnitStrc* pOld = D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pInventory);
       if (pOld != pItem) {
@@ -1460,7 +1460,7 @@ static inline void __stdcall sDropItemToGroundWithMode(D2UnitStrc * pUnit, uint1
       exit(-1);
     }
 
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     // The item gives back its cells by its place, so before it gets another.
     if (GAME::HostMessages::HasForeignHost() && pUnit->pUnitData.pUnitDataItem && pUnit->pUnitData.pUnitDataItem->sInvNode.eInventoryGrid) {
       D2Common::INVENTORY::Inventory::RemoveItemFromInventory(pUnit);
@@ -2369,12 +2369,12 @@ void __fastcall D2GSHandleItemAddQuantity(uint8_t * pPacket) {
     int nItemDataSize = pPacket[2] - 8;
     D2UnitStrc* pItem = CUnit::UnitGetFromId(*(int32_t*)(pPacket + 4), UNIT_ITEM);
     int nLoadResult;
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     const int32_t nOldX = pItem ? D2Common::Units::GetXPosFromDynamicPathUnit(pItem) : 0;
     const int32_t nOldY = pItem ? D2Common::Units::GetYPosFromDynamicPathUnit(pItem) : 0;
 #endif
     D2Common::ITEMS::Items::LoadFromSaveData(pItem, pPacket + 8, nItemDataSize, 0, nullptr, 0x60, &nLoadResult);
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     if (GAME::HostMessages::HasForeignHost() && pItem && pItem->pUnitData.pUnitDataItem && pItem->pUnitData.pUnitDataItem->sInvNode.eInventoryGrid) {
       D2Common::Units::SetXForStaticUnit(pItem, nOldX);
       D2Common::Units::SetYForStaticUnit(pItem, nOldY);

@@ -49,7 +49,7 @@ void InitializeCriticalSection(LPCRITICAL_SECTION lpCriticalSection);
 void EnterCriticalSection(LPCRITICAL_SECTION lpCriticalSection);
 void LeaveCriticalSection(LPCRITICAL_SECTION lpCriticalSection);
 void DeleteCriticalSection(LPCRITICAL_SECTION lpCriticalSection);
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
 // How many sections this thread is in, one entered twice counted twice.
 int Win32Posix_SectionsHeld();
 #endif

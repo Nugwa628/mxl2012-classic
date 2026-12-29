@@ -10,6 +10,11 @@
 // detected from the compiler's own macros.
 #include "D2Arch.h"
 
+// The client looks at what a server that isn't its own sends (D2Client/Game/HostMessages.h).
+#if D2_BACKEND_POSIX && !D2_TARGET_SERVER
+#  define D2_HOST_CHECKS 1
+#endif
+
 // Visual C++ 2015 and later as cl.exe (clang-cl takes the GCC spellings as they are):
 // the two GCC spellings the generator emits that cl has no syntax for.
 //   __attribute__((x))  each attribute as its __declspec, `packed` as nothing: cl packs
