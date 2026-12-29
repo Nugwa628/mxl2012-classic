@@ -95,8 +95,16 @@ static void TestCrockfordCodes() {
 }
 
 static void TestSecretHygiene() {
-    RW::SecretInput tPass(32);
+    RW::SecretInput tPass(64);
+    Check(tPass.UnsafeValue().capacity() >= 64, "SecretInput reserves full max capacity up front");
+    const char* pStartBuf = tPass.UnsafeValue().data();
     Check(tPass.Type('S') && tPass.Type('e') && tPass.Type('c') && tPass.Type('1'), "secret accepts printable ASCII");
+    for (int i = 4; i < 64; ++i) {
+        Check(tPass.Type('a'), "secret accepts up to max length");
+    }
+    Check(tPass.UnsafeValue().data() == pStartBuf, "SecretInput buffer never reallocates while typing");
+    tPass.Clear();
+    Check(tPass.Type('S') && tPass.Type('e') && tPass.Type('c') && tPass.Type('1'), "secret accepts after clear");
     Check(!tPass.Type('\n') && !tPass.Type('\x01'), "secret rejects control chars");
     Check(tPass.Masked() == "****", "secret masks every character", tPass.Masked());
     Check(tPass.UnsafeValue() == "Sec1", "secret stores typed value");
@@ -479,6 +487,11 @@ static void TestFakeBackendAndStubErrors() {
     const RW::Message tProto = RW::ErrorWordsFromXpReason(XP_REASON_PROTOCOL, 0, RW::Platform::Desktop);
     Check(tUnk.sTitle == tProto.sTitle, "unknown XP_REASON falls back to XP_REASON_PROTOCOL");
 
+    const RW::Message tLinked = RW::ErrorWordsFromXpReason(XP_REASON_LINKED, 0, RW::Platform::Phone);
+    Check(!tLinked.aParagraphs.empty() &&
+              tLinked.aParagraphs[0].find("Your device is linked. Sign out on your PC, then sign in here.") != std::string::npos,
+          "XP_REASON_LINKED shows exact ABI message", tLinked.aParagraphs.empty() ? "" : tLinked.aParagraphs[0]);
+
     // Verify 3 reasons added in header review (9fd7a86f5)
     const RW::Message tFileOld = RW::ErrorWordsFromXpReason(XP_REASON_OWNER_FILE_OLD, 0, RW::Platform::Desktop);
     Check(tFileOld.bCanRetry && tFileOld.sTitle.find("refresh") != std::string::npos, "XP_REASON_OWNER_FILE_OLD asks for refresh");
@@ -588,6 +601,10 @@ static int32_t XP_CALL Close(void) {
     NoteEnd('c');
     return XP_OK;
 }
+static uint32_t XP_CALL SignInMethods(void) {
+    return (1u << XP_SIGN_IN_SAVED) | (1u << XP_SIGN_IN_INVITE) | (1u << XP_SIGN_IN_LINK_CODE) |
+           (1u << XP_SIGN_IN_OWNER_FILE);
+}
 static int32_t XP_CALL SignIn(const xp_sign_in_request* pReq) {
     if (!g.bOpen || !pReq || pReq->struct_size != sizeof(xp_sign_in_request)) {
         return XP_E_ARGUMENT;
@@ -675,6 +692,7 @@ static void TestXplayCAbiBackendAndSizes() {
     tApi.build_info = MockXp::BuildInfo;
     tApi.open = MockXp::Open;
     tApi.close = MockXp::Close;
+    tApi.sign_in_methods = MockXp::SignInMethods;
     tApi.sign_in = MockXp::SignIn;
     tApi.signed_in = MockXp::SignedIn;
     tApi.saved_login = MockXp::SavedLogin;

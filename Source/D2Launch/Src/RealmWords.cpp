@@ -103,7 +103,26 @@ std::string RedactForLog(const std::string& sMaybeSecret) {
 
 // ---- Crockford Base32 code input ----
 
-CodeInput::CodeInput(Kind eKind) : m_eKind(eKind) {}
+CodeInput::CodeInput(Kind eKind) : m_eKind(eKind) {
+    m_sChars.reserve(static_cast<size_t>(ExpectedLength()));
+}
+
+CodeInput::CodeInput(CodeInput&& tOther) noexcept : m_eKind(tOther.m_eKind) {
+    m_sChars.reserve(static_cast<size_t>(ExpectedLength()));
+    m_sChars.assign(tOther.m_sChars);
+    tOther.Clear();
+}
+
+CodeInput& CodeInput::operator=(CodeInput&& tOther) noexcept {
+    if (this != &tOther) {
+        Clear();
+        m_eKind = tOther.m_eKind;
+        m_sChars.reserve(static_cast<size_t>(ExpectedLength()));
+        m_sChars.assign(tOther.m_sChars);
+        tOther.Clear();
+    }
+    return *this;
+}
 
 CodeInput::~CodeInput() {
     Clear();
@@ -202,7 +221,26 @@ bool CodeInput::DecodeBytes(std::vector<uint8_t>* pOut) const {
 
 // ---- SecretInput ----
 
-SecretInput::SecretInput(int nMaxLen) : m_nMaxLen(nMaxLen) {}
+SecretInput::SecretInput(int nMaxLen) : m_nMaxLen(std::max(0, nMaxLen)) {
+    m_sValue.reserve(static_cast<size_t>(m_nMaxLen));
+}
+
+SecretInput::SecretInput(SecretInput&& tOther) noexcept : m_nMaxLen(tOther.m_nMaxLen) {
+    m_sValue.reserve(static_cast<size_t>(m_nMaxLen));
+    m_sValue.assign(tOther.m_sValue);
+    tOther.Clear();
+}
+
+SecretInput& SecretInput::operator=(SecretInput&& tOther) noexcept {
+    if (this != &tOther) {
+        Clear();
+        m_nMaxLen = tOther.m_nMaxLen;
+        m_sValue.reserve(static_cast<size_t>(m_nMaxLen));
+        m_sValue.assign(tOther.m_sValue);
+        tOther.Clear();
+    }
+    return *this;
+}
 
 SecretInput::~SecretInput() {
     Clear();
@@ -373,6 +411,18 @@ Message ErrorWords(RealmError eError, Platform ePlatform) {
                      "Your online characters are kept safely on the realm server."},
                     "RECONNECT",
                     true};
+        case RealmError::NoRealm:
+            return {"Realm not configured",
+                    {"This build does not have a realm address configured.",
+                     "Install an official build of mxl2012-pocket to play online. Your offline characters and local saves on this " +
+                         sDev + " are unchanged."},
+                    "",
+                    false};
+        case RealmError::Linked:
+            return {"Device linked",
+                    {"Your device is linked. Sign out on your PC, then sign in here."},
+                    "SIGN IN",
+                    true};
     }
     return {"Could not sign in", {"Something went wrong while contacting the realm. Try again."}, "TRY AGAIN", true};
 }
@@ -412,6 +462,7 @@ RealmError RealmErrorFromXpReason(int32_t nReason) {
         case XP_REASON_TOO_MANY_DEVICES: return RealmError::TooManyDevices;
         case XP_REASON_OWNER_FILE_BROKEN:
         case XP_REASON_OWNER_FILE_OLD: return RealmError::OwnerFileInvalid;
+        case XP_REASON_LINKED: return RealmError::Linked;
         default: return RealmError::RealmDown;
     }
 }
@@ -524,6 +575,8 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
                      "Make sure you signed in recently on your PC, then try again."},
                     "TRY AGAIN",
                     true};
+        case XP_REASON_LINKED:
+            return ErrorWords(RealmError::Linked, ePlatform);
         case XP_REASON_STORAGE:
             return {"Could not save login",
                     {"This " + sDev + " could not save your realm login to storage.",

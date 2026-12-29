@@ -45,6 +45,13 @@ public:
     // Session lifecycle around RealmLink::SetActive (contracts/ABI.md section 5).
     virtual bool OpenSession() = 0;
     virtual void CloseSession() = 0;
+    virtual int32_t LastOpenError() const { return XP_OK; }
+
+    // Sign-in methods supported by this build (bitmask from xp_sign_in_methods).
+    virtual uint32_t SignInMethods() const = 0;
+    bool SupportsSignInMethod(uint32_t nMethod) const {
+        return nMethod < 32 && (SignInMethods() & (1u << nMethod)) != 0;
+    }
 
     // Owner login file is NEVER looked for before the player explicitly presses the Choose File button.
     virtual bool PickOwnerFile(std::string* psPathOut) = 0;
@@ -89,6 +96,8 @@ public:
     }
     void SetSourceOfferUrl(std::string sUrl) { m_sSourceUrl = std::move(sUrl); }
     void SetBuildInfo(std::string sInfo) { m_sBuildInfo = std::move(sInfo); }
+    void SetSignInMethods(uint32_t nMask) { m_nSignInMethods = nMask; }
+    void SetLastOpenError(int32_t nErr) { m_nLastOpenError = nErr; }
     void SetNextError(RealmWords::RealmError eError) {
         m_eNextError = eError;
         m_nNextXpReason = 0;
@@ -121,6 +130,8 @@ public:
 
     bool OpenSession() override;
     void CloseSession() override;
+    int32_t LastOpenError() const override { return m_nLastOpenError; }
+    uint32_t SignInMethods() const override { return m_nSignInMethods; }
     bool PickOwnerFile(std::string* psPathOut) override;
     bool HasSavedLogin(std::string* psAccountOut = nullptr) const override;
     std::string SourceOfferUrl() const override {
@@ -152,6 +163,9 @@ private:
     std::string m_sSavedAccount;
     std::string m_sSourceUrl;
     std::string m_sBuildInfo = "fake-local";
+    uint32_t m_nSignInMethods = (1u << XP_SIGN_IN_SAVED) | (1u << XP_SIGN_IN_INVITE) | (1u << XP_SIGN_IN_LINK_CODE) |
+                                (1u << XP_SIGN_IN_OWNER_FILE);
+    int32_t m_nLastOpenError = XP_OK;
     RealmWords::RealmError m_eNextError = RealmWords::RealmError::None;
     int32_t m_nNextXpReason = 0;
     uint32_t m_nNextXpDetail = 0;
@@ -181,6 +195,7 @@ struct XpApi {
     const char* (XP_CALL *build_info)(void) = nullptr;
     int32_t (XP_CALL *open)(const xp_config*) = nullptr;
     int32_t (XP_CALL *close)(void) = nullptr;
+    uint32_t (XP_CALL *sign_in_methods)(void) = nullptr;
     int32_t (XP_CALL *sign_in)(const xp_sign_in_request*) = nullptr;
     int32_t (XP_CALL *signed_in)(xp_login_info*) = nullptr;
     int32_t (XP_CALL *saved_login)(xp_login_info*) = nullptr;
@@ -192,14 +207,25 @@ struct XpApi {
 };
 
 struct XplayConfig {
-    std::string sHost = "127.0.0.1:24112";
+    std::string sHost;
     std::string sServerName;
     std::vector<uint8_t> aTrust;
     uint32_t nTrustKind = XP_TRUST_FINGERPRINT;
     std::string sDataDir;
-    std::string sClientVersion = "1.14d";
+    std::string sClientVersion;
     std::string sSourceOfferUrl;
 };
+
+bool ParseFingerprintHex(const std::string& sHex, std::vector<uint8_t>* pOut);
+bool IsAllZeroTrust(const std::vector<uint8_t>& aTrust);
+bool IsPlaceholderHost(const std::string& sHost);
+bool IsPlaceholderVersion(const std::string& sVersion);
+std::string DefaultLoginSubdir(const std::string& sAppDir);
+bool EnsurePrivateLoginDir(const std::string& sDir);
+bool ReadOwnerFileUnbuffered(const std::string& sFilePath, std::vector<uint8_t>* pOut);
+XplayConfig BuildXplayConfig(const std::string& sBuildHost, const std::string& sBuildTrustHex,
+                             const std::string& sBuildVersion, const char* szEnvHost, bool bReleaseBuild,
+                             const std::string& sDataDir, const std::string& sSourceUrl);
 
 // Real C-ABI backend speaking xplay/include/d2_xplay_client.h (works with both xplay/stub and xplay/ffi).
 class XplayBackend final : public IBackend {
@@ -209,6 +235,8 @@ public:
 
     bool OpenSession() override;
     void CloseSession() override;
+    int32_t LastOpenError() const override { return m_nLastOpenError; }
+    uint32_t SignInMethods() const override;
     bool PickOwnerFile(std::string* psPathOut) override;
     bool HasSavedLogin(std::string* psAccountOut = nullptr) const override;
     std::string SourceOfferUrl() const override {
@@ -244,13 +272,15 @@ private:
     static std::string EncodeCrockford(const uint8_t* pBytes, size_t nLen);
     bool EnsureOpen();
     void PrepareSignInChannel();
-    void FailImmediately(int32_t nXpReason);
+    void FailImmediately(int32_t nXpReason, RealmWords::RealmError eError = RealmWords::RealmError::None);
 
     XpApi m_tApi;
     XplayConfig m_tConfig;
     bool m_bOpen = false;
+    int32_t m_nLastOpenError = XP_OK;
     AuthStage m_eStage = AuthStage::Idle;
     int32_t m_nImmediateReason = XP_REASON_NONE;
+    RealmWords::RealmError m_eImmediateError = RealmWords::RealmError::None;
     uint32_t m_nLastGameOpened = 0;
     int32_t m_nLastGameError = XP_REASON_NONE;
     std::string m_sAccount;

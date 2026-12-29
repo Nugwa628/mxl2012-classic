@@ -4,18 +4,35 @@
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "xplay/include/d2_xplay_client.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
-#undef rename  // Win32PosixCrt.h macro collides with libc++ <filesystem> pulled in by <fstream> on Android NDK
-#undef fopen   // the same with <fstream> itself in the Windows build
-#include <fstream>
 #include <utility>
 #if D2_BACKEND_POSIX
 #include <sys/stat.h>
 #include "Source/StormMac/Win32Posix/DesktopDialogs.h"
 #if defined(_WIN32)
 #include <direct.h>
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
+#endif
+
+#if defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD
+#if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
+#error "D2_RELEASE_BUILD must not link the stub realm library"
+#endif
+#if !defined(D2_REALM_HOST) || !defined(D2_REALM_TRUST) || !defined(D2_APP_VERSION)
+#error "D2_RELEASE_BUILD requires D2_REALM_HOST, D2_REALM_TRUST, and D2_APP_VERSION"
+#endif
+static_assert(sizeof(D2_REALM_HOST) > 1, "D2_REALM_HOST must be non-empty for release builds");
+static_assert(sizeof(D2_REALM_TRUST) == 65, "D2_REALM_TRUST must be a 64-hex SHA-256 fingerprint");
+static_assert(sizeof(D2_APP_VERSION) > 1, "D2_APP_VERSION must be non-empty for release builds");
 #endif
 
 namespace Win32Posix {
@@ -67,6 +84,9 @@ void FakeBackend::SetInRealmGame(bool bInGame, std::string sAccount, std::string
 }
 
 bool FakeBackend::OpenSession() {
+    if (m_nLastOpenError != XP_OK) {
+        return false;
+    }
     m_bSessionOpen = true;
 #if D2_BACKEND_POSIX
     D2Net::SRC::RealmLink::SetActive(true);
@@ -228,6 +248,7 @@ XpApi XpApi::DefaultLinked() {
     t.build_info = xp_build_info;
     t.open = xp_open;
     t.close = xp_close;
+    t.sign_in_methods = xp_sign_in_methods;
     t.sign_in = xp_sign_in;
     t.signed_in = xp_signed_in;
     t.saved_login = xp_saved_login;
@@ -273,9 +294,11 @@ std::string XplayBackend::EncodeCrockford(const uint8_t* pBytes, size_t nLen) {
 
 bool XplayBackend::EnsureOpen() {
     if (m_bOpen) {
+        m_nLastOpenError = XP_OK;
         return true;
     }
     if (!m_tApi.abi_version || !m_tApi.open || m_tApi.abi_version() != XP_ABI_VERSION) {
+        m_nLastOpenError = XP_E_ABI;
         return false;
     }
 #if D2_BACKEND_POSIX
@@ -294,8 +317,10 @@ bool XplayBackend::EnsureOpen() {
     const int32_t rc = m_tApi.open(&tCfg);
     if (rc == XP_OK || rc == XP_E_STATE) {
         m_bOpen = true;
+        m_nLastOpenError = XP_OK;
         return true;
     }
+    m_nLastOpenError = rc;
 #if D2_BACKEND_POSIX
     D2Net::SRC::RealmLink::SetActive(false);
 #endif
@@ -309,6 +334,8 @@ bool XplayBackend::OpenSession() {
 void XplayBackend::CloseSession() {
     m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
+    m_eImmediateError = RealmWords::RealmError::None;
+    m_nLastOpenError = XP_OK;
     if (m_bOpen) {
         LetEngineGo();
     }
@@ -319,6 +346,10 @@ void XplayBackend::CloseSession() {
 #if D2_BACKEND_POSIX
     D2Net::SRC::RealmLink::SetActive(false);
 #endif
+}
+
+uint32_t XplayBackend::SignInMethods() const {
+    return m_tApi.sign_in_methods ? m_tApi.sign_in_methods() : 0u;
 }
 
 void XplayBackend::PrepareSignInChannel() {
@@ -334,9 +365,10 @@ void XplayBackend::PrepareSignInChannel() {
     }
 }
 
-void XplayBackend::FailImmediately(int32_t nXpReason) {
+void XplayBackend::FailImmediately(int32_t nXpReason, RealmWords::RealmError eError) {
     m_eStage = AuthStage::ImmediateError;
     m_nImmediateReason = nXpReason;
+    m_eImmediateError = eError;
 }
 
 bool XplayBackend::PickOwnerFile(std::string* psPathOut) {
@@ -376,7 +408,11 @@ std::string XplayBackend::BuildInfo() const {
 
 void XplayBackend::StartSavedLogin() {
     if (!EnsureOpen() || !m_tApi.sign_in) {
-        FailImmediately(XP_REASON_INTERNAL);
+        if (m_nLastOpenError == XP_E_NO_REALM) {
+            FailImmediately(XP_REASON_NONE, RealmWords::RealmError::NoRealm);
+        } else {
+            FailImmediately(XP_REASON_INTERNAL);
+        }
         return;
     }
     PrepareSignInChannel();
@@ -392,29 +428,18 @@ void XplayBackend::StartSavedLogin() {
 }
 
 void XplayBackend::StartAccountPassword(const std::string& sAccount, const std::string& sPassword) {
+    (void)sAccount;
     (void)sPassword;
-    if (!EnsureOpen() || !m_tApi.sign_in) {
-        FailImmediately(XP_REASON_INTERNAL);
-        return;
-    }
-    // Never save or log the password. Route via XP_SIGN_IN_SAVED when this device already holds a saved key
-    // (d2_xplay_client.h currently defines SAVED, INVITE, LINK_CODE and OWNER_FILE; seam adds password-only if needed).
-    PrepareSignInChannel();
-    xp_sign_in_request tReq{};
-    tReq.struct_size = sizeof(tReq);
-    tReq.method = XP_SIGN_IN_SAVED;
-    tReq.account = sAccount.c_str();
-    const int32_t rc = m_tApi.sign_in(&tReq);
-    if (rc == XP_OK) {
-        m_eStage = AuthStage::BnetOpening;
-    } else {
-        FailImmediately(XP_REASON_NO_SAVED_LOGIN);
-    }
+    FailImmediately(XP_REASON_NOT_ALLOWED);
 }
 
 void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) {
     if (!EnsureOpen() || !m_tApi.sign_in) {
-        FailImmediately(XP_REASON_INTERNAL);
+        if (m_nLastOpenError == XP_E_NO_REALM) {
+            FailImmediately(XP_REASON_NONE, RealmWords::RealmError::NoRealm);
+        } else {
+            FailImmediately(XP_REASON_INTERNAL);
+        }
         return;
     }
     PrepareSignInChannel();
@@ -436,7 +461,11 @@ void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, con
 void XplayBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                                      const std::string& sDeviceLabel) {
     if (!EnsureOpen() || !m_tApi.sign_in) {
-        FailImmediately(XP_REASON_INTERNAL);
+        if (m_nLastOpenError == XP_E_NO_REALM) {
+            FailImmediately(XP_REASON_NONE, RealmWords::RealmError::NoRealm);
+        } else {
+            FailImmediately(XP_REASON_INTERNAL);
+        }
         return;
     }
     PrepareSignInChannel();
@@ -456,42 +485,118 @@ void XplayBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen,
     }
 }
 
+bool ReadOwnerFileUnbuffered(const std::string& sFilePath, std::vector<uint8_t>* pOut) {
+    if (!pOut || sFilePath.empty()) {
+        return false;
+    }
+    pOut->clear();
+#if D2_BACKEND_POSIX
+#if defined(_WIN32)
+    const int fd = ::_open(sFilePath.c_str(), _O_RDONLY | _O_BINARY);
+    if (fd < 0) {
+        return false;
+    }
+    struct _stat64 st{};
+    if (::_fstat64(fd, &st) != 0 || !(st.st_mode & _S_IFREG) || st.st_size <= 0 || st.st_size > 65536) {
+        ::_close(fd);
+        return false;
+    }
+    std::vector<uint8_t> aBuf(static_cast<size_t>(st.st_size));
+    size_t nTotal = 0;
+    while (nTotal < aBuf.size()) {
+        const int nRead = ::_read(fd, aBuf.data() + nTotal, static_cast<unsigned>(aBuf.size() - nTotal));
+        if (nRead <= 0) {
+            RealmWords::SecureZero(aBuf.data(), aBuf.size());
+            ::_close(fd);
+            return false;
+        }
+        nTotal += static_cast<size_t>(nRead);
+    }
+    uint8_t bExtra = 0;
+    const int nExtra = ::_read(fd, &bExtra, 1);
+    ::_close(fd);
+    if (nExtra != 0) {
+        RealmWords::SecureZero(aBuf.data(), aBuf.size());
+        return false;
+    }
+    *pOut = std::move(aBuf);
+    return true;
+#else
+    const int fd = ::open(sFilePath.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 65536) {
+        ::close(fd);
+        return false;
+    }
+    std::vector<uint8_t> aBuf(static_cast<size_t>(st.st_size));
+    size_t nTotal = 0;
+    while (nTotal < aBuf.size()) {
+        const ssize_t nRead = ::read(fd, aBuf.data() + nTotal, aBuf.size() - nTotal);
+        if (nRead < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            RealmWords::SecureZero(aBuf.data(), aBuf.size());
+            ::close(fd);
+            return false;
+        }
+        if (nRead == 0) {
+            RealmWords::SecureZero(aBuf.data(), aBuf.size());
+            ::close(fd);
+            return false;
+        }
+        nTotal += static_cast<size_t>(nRead);
+    }
+    uint8_t bExtra = 0;
+    ssize_t nExtra = 0;
+    do {
+        nExtra = ::read(fd, &bExtra, 1);
+    } while (nExtra < 0 && errno == EINTR);
+    ::close(fd);
+    if (nExtra != 0) {
+        RealmWords::SecureZero(aBuf.data(), aBuf.size());
+        return false;
+    }
+    *pOut = std::move(aBuf);
+    return true;
+#endif
+#else
+    (void)sFilePath;
+    return false;
+#endif
+}
+
 void XplayBackend::StartOwnerFile(const std::string& sFilePath, const std::string& sAccount, const std::string& sPassword) {
     if (!EnsureOpen() || !m_tApi.sign_in) {
-        FailImmediately(XP_REASON_INTERNAL);
+        if (m_nLastOpenError == XP_E_NO_REALM) {
+            FailImmediately(XP_REASON_NONE, RealmWords::RealmError::NoRealm);
+        } else {
+            FailImmediately(XP_REASON_INTERNAL);
+        }
+        return;
+    }
+    if (!SupportsSignInMethod(XP_SIGN_IN_OWNER_FILE)) {
+        FailImmediately(XP_REASON_NOT_ALLOWED);
         return;
     }
     PrepareSignInChannel();
     std::vector<uint8_t> aFileBytes;
-    if (!sFilePath.empty()) {
-        std::ifstream f(sFilePath, std::ios::binary | std::ios::ate);
-        if (f) {
-            const std::streamsize nSize = f.tellg();
-            if (nSize > 0 && nSize <= 65536) {
-                aFileBytes.resize(static_cast<size_t>(nSize));
-                f.seekg(0, std::ios::beg);
-                if (!f.read(reinterpret_cast<char*>(aFileBytes.data()), nSize)) {
-                    RealmWords::SecureZero(aFileBytes.data(), aFileBytes.size());
-                    aFileBytes.clear();
-                }
-            }
-        }
-        if (aFileBytes.empty()) {
-            FailImmediately(XP_REASON_OWNER_FILE_BROKEN);
-            return;
-        }
+    if (!ReadOwnerFileUnbuffered(sFilePath, &aFileBytes)) {
+        FailImmediately(XP_REASON_OWNER_FILE_BROKEN);
+        return;
     }
     xp_sign_in_request tReq{};
     tReq.struct_size = sizeof(tReq);
     tReq.method = XP_SIGN_IN_OWNER_FILE;
     tReq.account = sAccount.c_str();
     tReq.password = sPassword.c_str();
-    tReq.owner_file = aFileBytes.empty() ? nullptr : aFileBytes.data();
+    tReq.owner_file = aFileBytes.data();
     tReq.owner_file_size = static_cast<uint32_t>(aFileBytes.size());
     const int32_t rc = m_tApi.sign_in(&tReq);
-    if (!aFileBytes.empty()) {
-        RealmWords::SecureZero(aFileBytes.data(), aFileBytes.size());
-    }
+    RealmWords::SecureZero(aFileBytes.data(), aFileBytes.size());
     if (rc == XP_OK) {
         m_eStage = AuthStage::BnetOpening;
     } else {
@@ -527,8 +632,11 @@ AuthResult XplayBackend::Poll() {
         m_eStage = AuthStage::Idle;
         tRes.bDone = true;
         tRes.nXpReason = m_nImmediateReason;
-        tRes.eError = RealmWords::RealmErrorFromXpReason(m_nImmediateReason);
+        tRes.eError = m_eImmediateError != RealmWords::RealmError::None
+                          ? m_eImmediateError
+                          : RealmWords::RealmErrorFromXpReason(m_nImmediateReason);
         m_nImmediateReason = XP_REASON_NONE;
+        m_eImmediateError = RealmWords::RealmError::None;
         return tRes;
     }
     if (!m_bOpen || !m_tApi.get_channel) {
@@ -632,50 +740,179 @@ void XplayBackend::LeaveRealmGame() {
     }
 }
 
-#if D2_BACKEND_POSIX || (defined(D2_XPLAY_LINKED) && D2_XPLAY_LINKED)
-static void EnsureDirExists(const std::string& sDir) {
-#if D2_BACKEND_POSIX
-#if defined(_WIN32)
-    const auto mkdir = [](const char* szDir, int) { return ::_mkdir(szDir); };
-#else
-    using ::mkdir;
-#endif
-    for (size_t i = 1; i < sDir.size(); ++i) {
-#if defined(_WIN32)
-        const bool bSeparator = sDir[i] == '/' || sDir[i] == '\\';
-#else
-        const bool bSeparator = sDir[i] == '/';
-#endif
-        if (bSeparator) {
-            mkdir(sDir.substr(0, i).c_str(), 0700);
+bool ParseFingerprintHex(const std::string& sHex, std::vector<uint8_t>* pOut) {
+    if (!pOut || sHex.size() != 64) {
+        return false;
+    }
+    std::vector<uint8_t> aBytes(32);
+    auto fnHex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+        if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+        return -1;
+    };
+    for (size_t i = 0; i < 32; ++i) {
+        const int nHi = fnHex(sHex[2 * i]);
+        const int nLo = fnHex(sHex[2 * i + 1]);
+        if (nHi < 0 || nLo < 0) {
+            return false;
+        }
+        aBytes[i] = static_cast<uint8_t>((nHi << 4) | nLo);
+    }
+    *pOut = std::move(aBytes);
+    return true;
+}
+
+bool IsAllZeroTrust(const std::vector<uint8_t>& aTrust) {
+    return aTrust.empty() || std::all_of(aTrust.begin(), aTrust.end(), [](uint8_t b) { return b == 0; });
+}
+
+bool IsPlaceholderHost(const std::string& sHost) {
+    if (sHost.empty() || sHost.size() > 255) {
+        return true;
+    }
+    std::string sLow;
+    sLow.reserve(sHost.size());
+    for (unsigned char c : sHost) {
+        if (c <= 0x20 || c > 0x7E) {
+            return true;
+        }
+        sLow.push_back(static_cast<char>(std::tolower(c)));
+    }
+    if (sLow.find("unconfigured") != std::string::npos || sLow.find("placeholder") != std::string::npos ||
+        sLow.find("todo") != std::string::npos) {
+        return true;
+    }
+    std::string sName = sLow;
+    if (!sName.empty() && sName.front() == '[') {
+        const size_t nClose = sName.find(']');
+        if (nClose != std::string::npos) {
+            sName = sName.substr(1, nClose - 1);
+        }
+    } else {
+        const size_t nFirstColon = sName.find(':');
+        if (nFirstColon != std::string::npos && sName.find(':', nFirstColon + 1) == std::string::npos) {
+            sName = sName.substr(0, nFirstColon);
         }
     }
-    mkdir(sDir.c_str(), 0700);
+    return sName.empty() || sName == "localhost" || sName == "127.0.0.1" || sName == "::1" || sName == "0.0.0.0";
+}
+
+bool IsPlaceholderVersion(const std::string& sVersion) {
+    return sVersion.empty() || sVersion.size() > 32 || !RealmWords::IsRenderableAscii(sVersion) || sVersion == "1.14d";
+}
+
+std::string DefaultLoginSubdir(const std::string& sAppDir) {
+    if (sAppDir.empty()) {
+        return "realm";
+    }
+    return (sAppDir.back() == '/' || sAppDir.back() == '\\') ? (sAppDir + "realm") : (sAppDir + "/realm");
+}
+
+bool EnsurePrivateLoginDir(const std::string& sDir) {
+    if (sDir.empty()) {
+        return false;
+    }
+#if D2_BACKEND_POSIX
+#if defined(_WIN32)
+    for (size_t i = 1; i < sDir.size(); ++i) {
+        if (sDir[i] == '/' || sDir[i] == '\\') {
+            ::_mkdir(sDir.substr(0, i).c_str());
+        }
+    }
+    ::_mkdir(sDir.c_str());
+    struct _stat64 st{};
+    return ::_stat64(sDir.c_str(), &st) == 0 && (st.st_mode & _S_IFDIR) != 0;
+#else
+    for (size_t i = 1; i < sDir.size(); ++i) {
+        if (sDir[i] == '/') {
+            ::mkdir(sDir.substr(0, i).c_str(), 0755);
+        }
+    }
+    ::mkdir(sDir.c_str(), 0700);
+    struct stat st{};
+    if (::lstat(sDir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != ::geteuid()) {
+        return false;
+    }
+    if ((st.st_mode & 0077) != 0) {
+        if (::chmod(sDir.c_str(), 0700) != 0 || ::lstat(sDir.c_str(), &st) != 0) {
+            return false;
+        }
+    }
+    return S_ISDIR(st.st_mode) && st.st_uid == ::geteuid() && (st.st_mode & 0077) == 0;
+#endif
 #else
     (void)sDir;
+    return false;
 #endif
 }
 
-static std::string DefaultXplayDataDir() {
-    if (const char* szDir = std::getenv("D2_XPLAY_DATA_DIR"); szDir && szDir[0] != '\0') {
-        EnsureDirExists(szDir);
-        return szDir;
+XplayConfig BuildXplayConfig(const std::string& sBuildHost, const std::string& sBuildTrustHex,
+                             const std::string& sBuildVersion, const char* szEnvHost, bool bReleaseBuild,
+                             const std::string& sDataDir, const std::string& sSourceUrl) {
+    XplayConfig tCfg;
+    tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
+    tCfg.sDataDir = sDataDir;
+    tCfg.sSourceOfferUrl = sSourceUrl;
+    if (bReleaseBuild) {
+        tCfg.sHost = IsPlaceholderHost(sBuildHost) ? "" : sBuildHost;
+        std::vector<uint8_t> aParsed;
+        if (ParseFingerprintHex(sBuildTrustHex, &aParsed) && !IsAllZeroTrust(aParsed)) {
+            tCfg.aTrust = std::move(aParsed);
+        } else {
+            tCfg.aTrust.assign(32, 0);
+        }
+        tCfg.sClientVersion = IsPlaceholderVersion(sBuildVersion) ? "" : sBuildVersion;
+    } else {
+        tCfg.sHost = (szEnvHost && szEnvHost[0] != '\0') ? std::string(szEnvHost) : sBuildHost;
+        std::vector<uint8_t> aParsed;
+        if (ParseFingerprintHex(sBuildTrustHex, &aParsed)) {
+            tCfg.aTrust = std::move(aParsed);
+        } else {
+            tCfg.aTrust.assign(32, 0);
+        }
+        tCfg.sClientVersion = IsPlaceholderVersion(sBuildVersion) ? "0.0.0-dev" : sBuildVersion;
     }
-    const std::string sDir = Win32Posix::AppSupportDir() + "/" D2_APP_NAME;
-    EnsureDirExists(sDir);
+    return tCfg;
+}
+
+#if D2_BACKEND_POSIX || (defined(D2_XPLAY_LINKED) && D2_XPLAY_LINKED)
+static std::string DefaultXplayDataDir() {
+    std::string sDir;
+    if (const char* szDir = std::getenv("D2_XPLAY_DATA_DIR"); szDir && szDir[0] != '\0') {
+        sDir = szDir;
+    } else {
+        sDir = DefaultLoginSubdir(Win32Posix::AppSupportDir() + "/" D2_APP_NAME);
+    }
+    EnsurePrivateLoginDir(sDir);
     return sDir;
 }
 
 static XplayConfig DefaultXplayConfig() {
-    XplayConfig tCfg;
-    if (const char* szHost = std::getenv("D2_XPLAY_HOST"); szHost && szHost[0] != '\0') {
-        tCfg.sHost = szHost;
-    }
-    tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
-    tCfg.aTrust.assign(32, 0);
-    tCfg.sDataDir = DefaultXplayDataDir();
-    tCfg.sClientVersion = "1.14d";
-    return tCfg;
+#if defined(D2_REALM_HOST)
+    const std::string sHost = D2_REALM_HOST;
+#else
+    const std::string sHost;
+#endif
+#if defined(D2_REALM_TRUST)
+    const std::string sTrust = D2_REALM_TRUST;
+#else
+    const std::string sTrust;
+#endif
+#if defined(D2_APP_VERSION)
+    const std::string sVersion = D2_APP_VERSION;
+#else
+    const std::string sVersion;
+#endif
+#if defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD
+    const char* szEnvHost = nullptr;
+    const bool bRelease = true;
+#else
+    const char* szEnvHost = std::getenv("D2_XPLAY_HOST");
+    const bool bRelease = false;
+#endif
+    return BuildXplayConfig(sHost, sTrust, sVersion, szEnvHost, bRelease, DefaultXplayDataDir(),
+                            RealmWords::ConfiguredSourceUrl());
 }
 
 static XplayBackend& DefaultXplay() {

@@ -39,6 +39,8 @@ enum class RealmError : uint32_t {
     OwnerFileMissing = 102,
     OwnerFileInvalid = 103,
     Disconnected = 104,    // Lost connection in game or lobby
+    NoRealm = 105,         // Build has no realm host or certificate configured
+    Linked = 106,          // Device linked while owner PC is still signed in
 };
 
 struct Message {
@@ -69,8 +71,8 @@ public:
 
     CodeInput(const CodeInput&) = delete;
     CodeInput& operator=(const CodeInput&) = delete;
-    CodeInput(CodeInput&&) noexcept = default;
-    CodeInput& operator=(CodeInput&&) noexcept = default;
+    CodeInput(CodeInput&& tOther) noexcept;
+    CodeInput& operator=(CodeInput&& tOther) noexcept;
 
     bool Type(char c);
     bool TypeText(const std::string& sText);
@@ -80,6 +82,7 @@ public:
     int ExpectedLength() const;
     int RawByteLength() const;
     int Length() const { return static_cast<int>(m_sChars.size()); }
+    size_t Capacity() const { return m_sChars.capacity(); }
     bool IsComplete() const { return Length() == ExpectedLength(); }
     bool IsEmpty() const { return m_sChars.empty(); }
 
@@ -103,8 +106,8 @@ public:
 
     SecretInput(const SecretInput&) = delete;
     SecretInput& operator=(const SecretInput&) = delete;
-    SecretInput(SecretInput&&) noexcept = default;
-    SecretInput& operator=(SecretInput&&) noexcept = default;
+    SecretInput(SecretInput&& tOther) noexcept;
+    SecretInput& operator=(SecretInput&& tOther) noexcept;
 
     bool Type(char c);
     void Delete();
@@ -112,6 +115,7 @@ public:
 
     bool IsEmpty() const { return m_sValue.empty(); }
     int Length() const { return static_cast<int>(m_sValue.size()); }
+    size_t Capacity() const { return m_sValue.capacity(); }
     std::string Masked() const;  // '*' per character, never reveals plain text
     const std::string& UnsafeValue() const { return m_sValue; }
 
