@@ -163,8 +163,12 @@ impl<I: ItemTranslator> Translator for World<I> {
                 };
                 states::wide(&mut cx, payload)
             }
+            // ffi has another reader for it. Here only what the items hold leaves first, so an answer comes after its items.
             ServerMessage::Mod { channel: ModChannel::PlayerPages, .. } => {
-                Err(Fault { reason: Reason::Internal, what: "a page message given to the world" })
+                if !self.items.may_pass(out)? {
+                    return Err(Fault { reason: Reason::Internal, what: "the items held another message back" });
+                }
+                Ok(())
             }
         }
     }

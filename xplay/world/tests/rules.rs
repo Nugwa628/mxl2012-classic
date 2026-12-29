@@ -5,7 +5,7 @@ mod common;
 
 use common::Game;
 use xplay_core::abi::Reason;
-use xplay_core::translate::ServerMessage;
+use xplay_core::translate::{ModChannel, ServerMessage};
 use xplay_world::World;
 
 #[test]
@@ -33,6 +33,16 @@ fn what_the_items_left_out_is_told_too() {
     assert_eq!(game.skipped(true, 0x9C), 0);
     game.world = World::new(common::tables(), common::NoItems { silent: true, ..Default::default() }, common::JOIN);
     assert_eq!(game.skipped(true, 0x9C), 1);
+}
+
+#[test]
+fn what_the_items_hold_leaves_before_a_message_of_the_charm_page() {
+    let held = [4];
+    let mut game = Game::new();
+    game.world = World::new(common::tables(), common::NoItems { held: Some(held.into()), ..Default::default() }, common::JOIN);
+    let mut page = || game.both(ServerMessage::Mod { channel: ModChannel::PlayerPages, payload: &[102, 0] }).unwrap();
+    assert_eq!(page(), (vec![held.to_vec()], vec![]));
+    assert_eq!(page(), (vec![], vec![]));
 }
 
 #[test]

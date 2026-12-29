@@ -47,13 +47,18 @@ pub struct NoItems {
     pub removed: Vec<u32>,
     /// Leaves item messages out.
     pub silent: bool,
+    /// Leaves before the next message that is no item.
+    pub held: Option<Vec<u8>>,
 }
 
 impl ItemTranslator for NoItems {
     fn item_message(&mut self, message: &[u8], out: &mut Output) -> Result<(), Fault> {
         if self.silent { Ok(()) } else { Ok(out.to_engine.push(message)?) }
     }
-    fn may_pass(&mut self, _: &mut Output) -> Result<bool, Fault> {
+    fn may_pass(&mut self, out: &mut Output) -> Result<bool, Fault> {
+        if let Some(held) = self.held.take() {
+            out.to_engine.push(&held)?;
+        }
         Ok(true)
     }
     fn item_removed(&mut self, guid: u32) {
