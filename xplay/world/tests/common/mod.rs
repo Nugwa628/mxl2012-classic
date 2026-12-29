@@ -86,7 +86,6 @@ impl Game {
         Self { world: World::new(tables(), NoItems::default(), JOIN) }
     }
 
-    /// What the engine and the server get for one message of the server.
     /// A game that has its own player already, unit [`OWN`].
     pub fn playing() -> Self {
         let mut game = Self::new();
@@ -96,6 +95,7 @@ impl Game {
         game
     }
 
+    /// What the engine and the server get for one message of the server.
     pub fn both(&mut self, message: ServerMessage<'_>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>), Fault> {
         let mut out = Output::default();
         self.world.server_message(message, &mut out)?;

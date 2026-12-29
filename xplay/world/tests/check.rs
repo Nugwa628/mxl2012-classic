@@ -596,3 +596,11 @@ fn what_needs_the_own_player_waits_for_it_and_never_loses_it() {
     let other = [0x0A, 0, 9, 0, 0, 0];
     assert_eq!(game.server(&other), vec![other.to_vec()]);
 }
+
+#[test]
+fn a_use_cursor_is_one_of_the_engines_pictures_or_cleared() {
+    for (picture, skill, passes) in [(0u8, 0u8, true), (9, 0, true), (0xFF, 0xFF, true), (10, 0, false), (0xFF, 0, false)] {
+        let p = [0x3F, picture, 1, 0, 0, 0, skill, skill];
+        assert_eq!(Game::playing().server(&p).len(), usize::from(passes), "picture {picture}, skill {skill:#x}");
+    }
+}

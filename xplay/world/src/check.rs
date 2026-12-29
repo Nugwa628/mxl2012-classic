@@ -33,6 +33,8 @@ const PLAYER_MODES: u8 = 20;
 const MOST_ITEM_BYTES: usize = 252;
 const GUILD_TAG_BYTES: usize = 3;
 const GUILD_NAME_BYTES: usize = 27;
+/// In the engine's own cursor file, which no mod table changes.
+const USE_CURSORS: u8 = 10;
 const STAT_LEVEL: u8 = 12;
 const PORTAL_BLUE: u16 = 0x3B;
 const PORTAL_RED: u16 = 0x3C;
@@ -108,6 +110,11 @@ pub(crate) fn wrong(p: &[u8], tables: &Tables, units: &Units) -> Option<&'static
             _ => Some("scmd.unit_type"),
         },
         0x2B | 0x40 | 0x6E..=0x72 | 0xA6 | 0xAE => Some("scmd.unused"),
+        0x3F => {
+            let picture = wire::u8_at(p, 1)?;
+            let cleared = picture == u8::MAX && wire::u16_at(p, 6)? == u16::MAX;
+            (!cleared && picture >= USE_CURSORS).then_some("scmd.picture")
+        }
         0x4C => {
             let kind = wire::u8_at(p, 1)?;
             if !casts(tables, kind, wire::u16_at(p, 6)?) {
