@@ -260,7 +260,6 @@ struct ModPick {
     std::string sArchiveDir;
     std::string sModId;
     std::string sError;
-    bool bKnownPatch = false;
 };
 
 std::string DescribeRefusal(const PhoneSetup::ModVerdict& tVerdict, bool bUnread) {
@@ -472,7 +471,6 @@ bool InspectModFolder(const std::string& sPickedDir, const std::string& sOrigina
     tInc.sPatchSha = sPatchSha;
     ptOut->sArchiveDir = aParentDirs[static_cast<size_t>(nFirstEntry)];
     ptOut->sModId = MakeSlugId(PhoneSetup::SuggestModName(tInc));
-    ptOut->bKnownPatch = PhoneSetup::FindKnownPatch(sPatchSha) != nullptr;
     return true;
 }
 #endif
@@ -553,6 +551,12 @@ std::string FolderKey(const std::string& sDir) {
     return sz;
 }
 
+// As the file system spells it: a drive letter, a slash or a link does not make it another folder.
+std::string RealDir(const std::string& sDir) {
+    char szReal[PATH_MAX];
+    return realpath(sDir.c_str(), szReal) ? szReal : sDir;
+}
+
 bool StoreSetting(const char* szSection, const std::string& sKey, const std::string& sValue) {
     return WritePrivateProfileStringA(szSection, sKey.c_str(), sValue.empty() ? nullptr : sValue.c_str(), POSIX_SettingsFile()) != 0;
 }
@@ -575,12 +579,11 @@ struct ModChoice {
 // says it is the same one. bNow: for this run too, not only for the next.
 ModChoice StoreMod(const ModPick& tPick, bool bNow) {
     ModChoice t;
-    char szReal[PATH_MAX];
-    t.sDir = realpath(tPick.sArchiveDir.c_str(), szReal) ? szReal : tPick.sArchiveDir;
-    t.sId = tPick.sModId;
+    t.sDir = RealDir(tPick.sArchiveDir);
     const char* szModEnv = getenv("D2_MOD");
-    const bool bIdGiven = szModEnv != nullptr && *szModEnv != '\0';
-    const std::string sOldDir = Setting("Paths", "ModDir"), sStoredId = Setting("Paths", "ModId");
+    const bool bIdGiven = szModEnv != nullptr && PhoneSetup::IsModId(szModEnv);
+    t.sId = bIdGiven ? szModEnv : tPick.sModId;
+    const std::string sOldDir = RealDir(Setting("Paths", "ModDir")), sStoredId = Setting("Paths", "ModId");
     t.sOldId = PhoneSetup::IsModId(sStoredId) ? sStoredId : std::string();
     if (!bIdGiven) {
         const std::string sPlayed = Setting("ModIds", FolderKey(t.sDir));
@@ -588,7 +591,7 @@ ModChoice StoreMod(const ModPick& tPick, bool bNow) {
             t.sId = t.sOldId;
         } else if (PhoneSetup::IsModId(sPlayed)) {
             t.sId = sPlayed;
-        } else if (!tPick.bKnownPatch && !t.sOldId.empty() && t.sId != t.sOldId) {
+        } else if (!t.sOldId.empty() && t.sId != t.sOldId) {
             const SameMod eSame = AskSameMod(t.sOldId);
             if (eSame == SameMod::NotSaid) {
                 t.bSaid = false;
@@ -597,15 +600,12 @@ ModChoice StoreMod(const ModPick& tPick, bool bNow) {
             t.sId = eSame == SameMod::Yes ? t.sOldId : t.sId;
         }
     }
-    // The folder goes first and comes back last: a program that ends in between asks again, and no folder stands beside another's id.
-    t.bStored = StoreSetting("Paths", "ModDir", "");
-    if (!bIdGiven) {
-        if (!t.sOldId.empty() && !sOldDir.empty()) {
-            t.bStored = StoreSetting("ModIds", FolderKey(sOldDir), t.sOldId) && t.bStored;
-        }
-        t.bStored = StoreSetting("ModIds", FolderKey(t.sDir), t.sId) && t.bStored;
-        t.bStored = (bNow ? ModId_Store(t.sId) : StoreSetting("Paths", "ModId", t.sId)) && t.bStored;
-    }
+    // What the old folder was played with is kept before the folder goes, and the new folder comes last: a program that ends in
+    // between asks again, and no folder stands beside another's id.
+    t.bStored = t.sOldId.empty() || sOldDir.empty() || StoreSetting("ModIds", FolderKey(sOldDir), t.sOldId);
+    t.bStored = StoreSetting("Paths", "ModDir", "") && t.bStored;
+    t.bStored = StoreSetting("ModIds", FolderKey(t.sDir), t.sId) && t.bStored;
+    t.bStored = (bNow ? ModId_Store(t.sId) : StoreSetting("Paths", "ModId", t.sId)) && t.bStored;
     t.bStored = (bNow ? ModDir_Store(t.sDir) : StoreSetting("Paths", "ModDir", t.sDir)) && t.bStored;
     return t;
 }

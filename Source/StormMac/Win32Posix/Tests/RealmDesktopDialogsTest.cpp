@@ -211,6 +211,11 @@ void TestKeptClose() {
     Win32Posix_KeepClose(true);
     Win32Posix_KeepClose(false);
     CHECK(TakeAll().nClose == 0);
+    PostMessageA(MainWindow(), 0x0010, 0, 0);  // already waiting when the game begins to load
+    Win32Posix_KeepClose(true);
+    CHECK(TakeAll().nClose == 0 && Win32Posix_QuitPending());
+    Win32Posix_KeepClose(false);
+    CHECK(TakeAll().nClose == 1);
 }
 
 std::string g_sUrl;
@@ -274,6 +279,15 @@ void TestPages(const fs::path& tRoot) {
     Write(tIni, sKept);
     CHECK(Pick(tNewer, "new") == "median-newer");
     CHECK(Pick(tMod, "new") == "kept-id");
+    // Another spelling of the same folder in the settings is not another folder.
+    Write(tIni, "[Paths]\nModDir=" + fs::canonical(tRoot).string() + "/./Median Next/\nModId=kept-id\n");
+    CHECK(Pick(tMod, "new") == "kept-id");
+    CHECK(Pick(tNewer, "new") == "median-newer" && Pick(tMod, "new") == "kept-id");
+    // D2_MOD names the characters of the folder it is picked with, and not those of the one before.
+    setenv("D2_MOD", "given-id", 1);
+    CHECK(Pick(tNewer, "") == "given-id");
+    unsetenv("D2_MOD");
+    CHECK(Pick(tMod, "") == "kept-id" && Pick(tNewer, "") == "given-id");
 
     std::string sPath;
     setenv("D2_PICK_FILES", "/x/one||/x/two", 1);
