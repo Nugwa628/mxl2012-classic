@@ -2,6 +2,7 @@
 
 #include "Source/D2Client/ClientModeInGame.h"
 #include "Source/D2Client/D2IniConfigStrc.h"
+#include "Source/D2Net/Src/RealmGame.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Game/Record.h"
 #include "Source/D2Client/Game/SCmd.h"
@@ -149,6 +150,11 @@ uint32_t __stdcall WaitForQServerConnection(uint32_t dwUnused) {
 
     DWORD dwNowTick;
     dwNowTick = GetTickCount();
+    if (D2Net::SRC::RealmGame::GetEnd().nReason) {
+      gnClientModeInitValue = 1;  // the game ends before its first frame, and the player reads the reason
+      D2GS_Connected = 0;
+      return 1;
+    }
     if (dwNowTick - gdwQServerStartTime > 0x2710) {
       GAME::Game::ConnectionRefused(6);
       gnClientModeInitValue = 1;
@@ -279,6 +285,9 @@ uint32_t __stdcall WaitForServerShutdown(uint32_t dwUnused) {
     DWORD dwNowTick = GetTickCount();
     if (dwNowTick - gdwLastPacketActivityTick > 10000) {
       return 1;
+    }
+    if (D2Net::SRC::RealmGame::IsOurs() && !D2Net::SRC::Client::IsConnected()) {
+      return 1;  // no goodbye will come
     }
 
     return (uint32_t)!D2GS_Connected;

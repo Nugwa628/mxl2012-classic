@@ -38,6 +38,7 @@
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/QuickMove.h"
 #include "Source/D2Client/UI/Text.h"
+#include "Source/D2Client/UI/RealmBoxes.h"
 #include "Source/D2Client/UI/WifiBoxes.h"
 #include "Source/D2Client/UI/ui.h"
 #include "Source/D2Client/Unit/CUnit.h"
@@ -50,6 +51,8 @@
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2MCPClient/D2MCPClient.h"
 #include "Source/D2Net/D2Net.h"
+#include "Source/D2Net/Src/RealmGame.h"
+#include "Source/D2Net/Src/RealmLog.h"
 #include "Source/D2Sound/D2Sound.h"
 #include "Source/D2Win/D2Win.h"
 #include "Source/D2gfx/D2gfx.public.h"
@@ -965,6 +968,7 @@ void __fastcall InGameDraw(int32_t bSkipCursor) {
 #if D2_WIFI_PLAY
     UI::WifiBoxes::Draw();
 #endif
+    UI::RealmBoxes::Draw();
     D2Win::Src::D2WinMain::RendererDrawOutOfGameScene();
     UI::ui::Unknown4(10, 10);
 #if D2_BACKEND_POSIX
@@ -2298,11 +2302,50 @@ static void EndWifiGame() {
 }
 #endif
 
+#if D2_HOST_CHECKS
+namespace RealmGame = D2Net::SRC::RealmGame;
+
+// What ConnectionRefused does, without its message: the player reads the realm's reason.
+static void EndRealmGame() {
+    UI::ui::CloseActivePanels(1, 0);
+    D2CLIENT_ExitVar3 = 1;
+    ServerLoadingComplete = 0;
+    D2GS_Connected = 0;
+    ClientModeInGame::SetExitVar1(0);
+}
+
+// nReason: 1.14d's own number, the one of its message.
+static void RefuseRealmGame(int32_t nReason) {
+    switch (nReason) {
+      case 6:
+        RealmGame::Finish(XP_REASON_NO_ANSWER);
+        break;
+      case 7:
+      case 8:
+        RealmGame::NoteGoodbye();
+        break;
+      case 0x13:
+        RealmGame::Finish(XP_REASON_GAME_FULL);
+        break;
+      default:
+        RealmGame::Finish(XP_REASON_NOT_ALLOWED, nReason);
+        break;
+    }
+    EndRealmGame();
+}
+#endif
+
 // 1.14d mac: 0006f148
 void __fastcall ConnectionRefused(int32_t nReason) {
 #if D2_WIFI_PLAY
     if (UI::WifiBoxes::IsOurs()) {
       EndWifiGame();
+      return;
+    }
+#endif
+#if D2_HOST_CHECKS
+    if (RealmGame::IsOurs()) {
+      RefuseRealmGame(nReason);
       return;
     }
 #endif
@@ -2641,6 +2684,24 @@ static void CheckWifiGame() {
 }
 #endif
 
+#if D2_HOST_CHECKS
+// The time limits are the ones below. In the world the player reads the reason first, elsewhere after the game.
+static void CheckRealmGame() {
+    if (D2CLIENT_ExitVar3) {
+      return;
+    }
+
+    const DWORD nNow = GetTickCount();
+    if (gLevelLoadInProgress ? nNow - gConnectLongTimeoutStartTick > 300000 : !ServerLoadingComplete && nNow - gConnectShortTimeoutStartTick > 30000) {
+      RealmGame::Finish(XP_REASON_NO_ANSWER);
+    }
+    const bool bWorld = ServerLoadingComplete && UNIT::CUnit::GetCurrentRoom();
+    if (RealmGame::GetEnd().nReason != XP_REASON_NONE && !(bWorld && UI::RealmBoxes::HasUnreadEnd())) {
+      EndRealmGame();
+    }
+}
+#endif
+
 // Client network timeout checks; triggers ConnectionRefused on long waits or failed connects.
 void __stdcall CheckConnectionTimeouts() {
     if (!(geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED)) {
@@ -2650,6 +2711,12 @@ void __stdcall CheckConnectionTimeouts() {
 #if D2_WIFI_PLAY
     if (UI::WifiBoxes::IsOurs()) {
       CheckWifiGame();
+      return;
+    }
+#endif
+#if D2_HOST_CHECKS
+    if (RealmGame::IsOurs()) {
+      CheckRealmGame();
       return;
     }
 #endif
@@ -2677,6 +2744,9 @@ void __stdcall CheckConnectionTimeouts() {
 static void EndStoppedGame() {
     if (!HostMessages::Stopped()) {
       return;
+    }
+    if (RealmGame::IsOurs()) {
+      RealmGame::Finish(XP_REASON_PROTOCOL);
     }
     if (!D2CLIENT_ExitVar3) {
       ConnectionRefused(7);
@@ -2708,6 +2778,8 @@ uint32_t __stdcall GameLoopFrame(uint32_t dwUnused) {
 #if D2_WIFI_PLAY
     UI::WifiBoxes::Frame();
 #endif
+    UI::RealmBoxes::Frame();
+    D2Net::SRC::RealmLog::Step();
 #if D2_BACKEND_POSIX
     Input::Frame();
 #endif
@@ -3138,6 +3210,11 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
 #if D2_WIFI_PLAY
     if (UI::WifiBoxes::HasEndScreen()) {
       _Message::MessageGameLoop((::fpGameLoopFunction)UI::WifiBoxes::StepEndScreen);
+    }
+#endif
+#if D2_HOST_CHECKS
+    if (UI::RealmBoxes::IsOurs()) {
+      _Message::MessageGameLoop((::fpGameLoopFunction)UI::RealmBoxes::StepEndScreen);
     }
 #endif
     uint32_t bLoadTimerActive = TimerIsActiveAndUpdate(&gLoadTimerDurationMs);
