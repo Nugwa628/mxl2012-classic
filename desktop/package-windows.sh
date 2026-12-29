@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # The Windows zip (no installer) from a build made with cmake/desktop-zig.cmake.
 #   package-windows.sh [--allow-stub] BUILD_DIR OUT_DIR
-# It refuses the scripted realm library (unless --allow-stub, for tests; the zip's name says so then), game or mod files, folders of
+# It refuses the scripted realm library (unless --allow-stub, for tests; the zip's name says so then), Wi-Fi play, folders of
 # this computer inside the programs, a console program, and DLLs that neither lie in the zip nor belong to Windows.
 set -euo pipefail
 
@@ -35,14 +35,13 @@ cp "$repo/LICENSE" "$repo/NOTICE" "$repo/android/SOURCE_OFFER.txt" "$stage/"
 sed "s/@NAME@/$name/g" "$repo/desktop/README-windows.txt" > "$stage/README-windows.txt"
 sed -i 's/\r*$/\r/' "$stage"/*.txt "$stage/LICENSE" "$stage/NOTICE"
 
-if [[ -n "$(find "$stage" -type f | grep -iE '\.(mpq|d2s|d2i|d2x|dc6|dcc|dt1|ds1|cof|tbl|bik|smk|wav|ogg|mp3|d2pstash|pdb)$' || true)" ]]; then
-    die "refusing to pack game or mod content"
-fi
+# Wi-Fi play talks about phones and can't use a mod folder the player picked: the desktop zips go without it.
+! grep -aFq "All phones need the same Wi-Fi" "$stage/$exe" || die "refusing to pack a build with Wi-Fi play (leave out D2_MBEDTLS_DIR)"
 
 python3 -I - "$stage" "$exe" "${HOME:-/home/}" "$repo" "$build" <<'PY'
 import pathlib, re, struct, sys
 stage, exe = pathlib.Path(sys.argv[1]), sys.argv[2]
-private = [p for p in ["/home/", "/d2work", "/storage/", *sys.argv[3:]] if len(p) > 1]
+private = [p for p in ["/home/", "/d2work", "/storage/", "/mnt/", "/media/", "/root/", *sys.argv[3:]] if len(p) > 1]
 # What every Windows 10 has. The C library (ucrt) is one part of Windows since then.
 system = {"kernel32", "user32", "gdi32", "advapi32", "shell32", "ole32", "oleaut32", "ws2_32", "winmm", "imm32", "version", "setupapi",
           "opengl32", "glu32", "bcrypt", "bcryptprimitives", "crypt32", "ntdll", "userenv", "secur32", "iphlpapi", "wintrust", "psapi", "ucrtbase"}
