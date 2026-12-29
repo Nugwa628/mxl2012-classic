@@ -1,0 +1,98 @@
+// The realm's own page of the player's inventory: page 6, 16x16 squares, its gold part for charms only. Ours, not reconstructed.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The server owns the page. A move is asked for with 0xEC and is done when the item's own messages say so; nothing here changes the inventory.
+//   ExtraPages.Rules.h    the messages' bytes, the moves under way, what fits where. No game header.
+//   ExtraPages.cpp        the messages and the moves.
+//   ExtraPages.View.h     which squares are seen and where they are. No game header.
+//   ExtraPages.Panel.cpp  the panel: picture, mouse, places for the controller.
+// All on the main thread. Outside the realm IsReady is false, and nothing of this is seen or sent.
+#pragma once
+
+#include "Source/D2Headers/d2_platform.h"
+
+#if D2_BACKEND_POSIX
+
+#include <stdint.h>
+
+#include "Source/StormMac/Win32Posix/Win32PosixPad.h"
+
+struct D2UnitStrc;
+
+namespace D2Client::UI::ExtraPages {
+
+constexpr int kPage = 6;     // eInventoryPage; pGrids[8]
+constexpr int kColumns = 16;
+constexpr int kRows = 16;
+constexpr int kCharmColumns = 10;  // the gold part, from the first square
+constexpr int kCharmRows = 6;
+
+// ---- messages and moves (ExtraPages.cpp) ----
+
+// In a realm game whose server has accepted us and has this page in its layout.
+bool IsReady();
+// A whole 0xEC message. One that is broken or unknown is left out.
+void HandleMessage(const uint8_t* pBytes, int nBytes);
+// Every frame.
+void Step(bool bPlaying);
+// A new connection, and the end of one.
+void Reset();
+
+enum Place : uint8_t {
+    kPlaceNo,    // outside, not a charm in the gold part, half in it, or on two items
+    kPlaceFree,
+    kPlaceSwap,  // on one item, which comes to the pointer
+};
+// What the server would say to pItem with its first square there. Only a guess for the colour: the server decides.
+Place WhatFits(D2UnitStrc* pItem, int nColumn, int nRow);
+// A click on a square of the page: lifts the item there, or puts down the one on the pointer. False: nothing was sent, and the game's sound for it was played.
+bool ClickSquare(int nColumn, int nRow);
+// To the other side, the bag or this page, where there is room for it. False as above.
+bool QuickMove(D2UnitStrc* pItem);
+// The pointer is a move's own: nothing the player presses may use it.
+bool IsUnderWay();
+// No other command may go out for this item.
+bool IsWaiting(D2UnitStrc* pItem);
+
+// ---- the panel (ExtraPages.Panel.cpp) ----
+
+// Drawn now, beside the inventory. Never while the stash, the cube, a shop, a trade or another panel has the left side.
+bool IsShown();
+// The button in the inventory; the choice is kept for the next time the inventory opens.
+bool IsButtonShown();
+void SetOpen(bool bOpen);
+bool IsOpen();
+// With the inventory's picture, and after the game's tooltips.
+void Draw();
+void DrawOnTop();
+// True when it was used: the original's click code is then left out.
+bool Click(int nX, int nY, ::Win32Posix::Pad::PointerButton eButton, bool bDown);
+bool Contains(int nX, int nY);
+// The item of the page under this point, or null.
+D2UnitStrc* ItemAt(int nX, int nY);
+// Touch's button: while it is on, a tap on an item sends it to the other side. It goes off when the panel closes.
+bool IsMoveOn();
+void SetMove(bool bOn);
+bool MoveAt(int nX, int nY);
+
+enum TargetKind : uint8_t {
+    kTargetSquares,  // the squares in view; the first one is nColumn, nRow of the page
+    kTargetScroll,   // nCode: 0 left, 1 right, 2 up, 3 down
+    kTargetButton,   // the button in the inventory
+    kTargetClose,
+};
+struct Target {
+    ::Win32Posix::Pad::PadRect rc;
+    TargetKind eKind;
+    int nCode;
+    int nColumn, nRow, nColumns, nRows;
+};
+constexpr int kMaxTargets = 8;
+int ListTargets(Target* pTargets, int nMax);
+void Press(const Target& tTarget);
+// Brings this square into view, for the controller that steps over the edge. False when it was already.
+bool ShowSquare(int nColumn, int nRow);
+
+}  // namespace D2Client::UI::ExtraPages
+
+#endif  // D2_BACKEND_POSIX
