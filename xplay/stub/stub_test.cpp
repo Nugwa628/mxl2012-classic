@@ -171,7 +171,7 @@ void Arguments() {
     Bad([](xp_config& t) { t.abi_version = 9; }, XP_E_ABI);
     Bad([](xp_config& t) { --t.struct_size; });
     Bad([](xp_config& t) { t.host = nullptr; });
-    Bad([](xp_config& t) { t.host = ""; });
+    Bad([](xp_config& t) { t.host = ""; }, XP_E_NO_REALM);
     Bad([](xp_config& t) { t.host = "\xff"; });
     Bad([](xp_config& t) { t.trust = nullptr; });
     Bad([](xp_config& t) { t.trust_size = 31; });
@@ -440,6 +440,77 @@ void Game() {
     Recv(XP_CHANNEL_GAME, XP_E_STATE, 0);
 }
 
+void Tables() {
+    constexpr uint32_t kSizes[] = {12, 2, 2, 16, 1, 1, 1, 40, 48, 36};
+    const Bytes aRows(200, 1);
+    auto Set = [&](uint32_t nKind, uint32_t nRows = 2) { return xp_set_tables(nKind, kSizes[nKind - 1], nRows, aRows.data()); };
+    auto Open = [] {
+        Join();
+        SAME(xp_open_channel(XP_CHANNEL_GAME), XP_OK);
+        return Settle(XP_CHANNEL_GAME);
+    };
+    xp_close();
+    SAME(Set(1), XP_E_STATE);
+    Fresh("delay=5 strict=1");
+    ToRealm();
+    for (uint32_t n = 1; n <= 10; ++n) {
+        SAME(Open().reason, XP_REASON_INTERNAL);
+        SAME(xp_set_tables(n, kSizes[n - 1], 2, nullptr), XP_E_ARGUMENT);
+        SAME(xp_set_tables(n, kSizes[n - 1] + 1, 2, aRows.data()), XP_E_ARGUMENT);
+        SAME(xp_set_tables(n, kSizes[n - 1] - 1, 2, aRows.data()), XP_E_ARGUMENT);
+        SAME(Set(n, 0), XP_E_ARGUMENT);
+        SAME(Set(n, XP_MAX_TABLE_ROWS + 1), XP_E_ARGUMENT);
+        SAME(Open().reason, XP_REASON_INTERNAL);
+        SAME(Set(n), XP_OK);
+    }
+    SAME(xp_set_tables(0, 1, 1, aRows.data()), XP_E_ARGUMENT);
+    SAME(xp_set_tables(11, 1, 1, aRows.data()), XP_E_ARGUMENT);
+    SAME(Set(3), XP_OK);
+    SAME(Open().state, XP_STATE_OPEN);
+    SAME(Set(3), XP_E_STATE);
+    xp_close_channel(XP_CHANNEL_GAME);
+    SAME(Set(3), XP_OK);
+
+    // A new client starts without them.
+    Fresh("delay=5 strict=1");
+    ToRealm();
+    SAME(Open().reason, XP_REASON_INTERNAL);
+}
+
+void NoRealm() {
+    xp_close();
+    SAME(xp_stub_script("strict=1"), XP_OK);
+    xp_config t = Config();
+    t.host = "";
+    SAME(xp_open(&t), XP_E_NO_REALM);
+    const uint8_t aZeros[32] = {};
+    t = Config();
+    t.trust = aZeros;
+    SAME(xp_open(&t), XP_E_NO_REALM);
+    SAME(xp_stub_script(""), XP_OK);
+    SAME(xp_open(&t), XP_OK);
+}
+
+// Linked, but the owner's PC is still signed in: the login is there, and the next sign-in uses it.
+void Linked() {
+    Fresh("delay=5");
+    SAME(xp_sign_out(), XP_OK);
+    xp_sign_in_request t = Invite("LINKED", nullptr);
+    t.method = XP_SIGN_IN_LINK_CODE;
+    SAME(xp_sign_in(&t), XP_OK);
+    SAME(Ended(XP_CHANNEL_BNET).reason, XP_REASON_LINKED);
+    xp_login_info tSaved = {};
+    tSaved.struct_size = sizeof(tSaved);
+    SAME(xp_saved_login(&tSaved), XP_OK);
+    SAME(tSaved.method, XP_SIGN_IN_LINK_CODE);
+    t = {};
+    t.struct_size = sizeof(t);
+    t.method = XP_SIGN_IN_SAVED;
+    SAME(xp_sign_in(&t), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    SAME(xp_sign_out(), XP_OK);
+}
+
 void Queues() {
     Fresh("delay=1 stall=1");
     SAME(SignIn(), XP_OK);
@@ -568,7 +639,7 @@ void Logs() {
 int main(int argc, char** argv) {
     struct { const char* sz; void (*fn)(); } aTests[] = {
         {"arguments", Arguments}, {"logins", Logins}, {"reasons", Reasons}, {"chat", Chat}, {"heroes", Heroes},
-        {"game", Game}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
+        {"game", Game}, {"tables", Tables}, {"no realm", NoRealm}, {"linked", Linked}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
     };
     std::filesystem::path tFolder = std::filesystem::temp_directory_path() /
         ("xplay-stub-test-" + std::to_string(Clock::now().time_since_epoch().count()));

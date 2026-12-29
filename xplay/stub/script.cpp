@@ -45,6 +45,7 @@ constexpr Reason kReasons[] = {
     R(STORAGE),
     R(OWNER_FILE_OLD),
     R(OTHER_OWNER),
+    R(LINKED),
     R(NO_ENDPOINT),
     R(TICKET),
     R(WARLOCK),
@@ -140,6 +141,7 @@ bool Word(std::string_view sKey, std::string_view s, Script* p) {
     if (sKey == "storage") return Flag(s, &p->bStorage);
     if (sKey == "stall") return Flag(s, &p->bStall);
     if (sKey == "fault") return Flag(s, &p->bFault);
+    if (sKey == "strict") return Flag(s, &p->bStrict);
     return false;
 }
 

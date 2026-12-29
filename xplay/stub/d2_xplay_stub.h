@@ -17,6 +17,8 @@
  *   storage=0                  the login can't be saved: STORAGE
  *   stall=1                    nothing that is sent gets taken: XP_E_FULL after 256 KiB
  *   fault=1                    the next call fails inside: XP_E_INTERNAL
+ *   strict=1                   as the real library: GAME ends with INTERNAL unless xp_set_tables brought every kind, and
+ *                              xp_open refuses a fingerprint of zeros with NO_REALM; else each is only a line in the log
  *
  * REASON is a name from the header without XP_REASON_, or its number. For trying the menus by hand: a code or an account name
  * that is such a name without underscores (BADCODE, RATELIMITED) ends the sign-in with it. Any other one is good. */

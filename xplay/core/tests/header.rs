@@ -42,6 +42,7 @@ fn every_number_is_the_headers() {
     let mut ours = BTreeMap::new();
     macro_rules! same { ($($name:ident)*) => { $(ours.insert(stringify!($name).to_owned(), i64::from($name));)* } }
     same!(ABI_VERSION TRUST_FINGERPRINT TRUST_CA SIGN_IN_SAVED SIGN_IN_INVITE SIGN_IN_LINK_CODE SIGN_IN_OWNER_FILE);
+    same!(MAX_TABLE_ROWS);
     same!(PRINCIPAL_NONE PRINCIPAL_OWNER PRINCIPAL_INVITED EVENT_BACKGROUND EVENT_FOREGROUND EVENT_NETWORK_CHANGED PAGES_CHANNEL);
     macro_rules! sizes { ($($name:ident)*) => { $(ours.insert(stringify!($name).to_owned(), $name as i64);)* } }
     sizes!(MAX_BNET_FRAME MAX_REALM_FRAME MAX_GAME_FRAME PAGES_HEADER PAGES_MAX_PAYLOAD);
@@ -57,6 +58,10 @@ fn every_number_is_the_headers() {
     list!("CHANNEL" Channel);
     list!("STATE" State);
     list!("REASON" Reason);
+    list!("TABLE" TableKind);
+    for kind in TableKind::ALL {
+        ours.insert(format!("ROW_{}", screaming(&format!("{kind:?}"))), kind.row_size() as i64);
+    }
     ours.insert("OK".into(), 0);
     ours.insert("CHANNEL_COUNT".into(), Channel::ALL.len() as i64);
     assert_eq!(ours, defines());

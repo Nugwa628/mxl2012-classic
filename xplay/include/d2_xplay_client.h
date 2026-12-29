@@ -51,6 +51,7 @@ extern "C" {
 #define XP_E_BUSY      (-8)  /* another thread is in xp_recv for this channel, or in xp_open, xp_close or xp_sign_out */
 #define XP_E_INTERNAL  (-9)  /* a fault inside the library was caught */
 #define XP_E_ABI       (-10) /* the header and the library don't fit together */
+#define XP_E_NO_REALM  (-11) /* xp_open: this build names no realm (an empty host, or a fingerprint of zeros) */
 
 /* ---- channels ---- */
 #define XP_CHANNEL_BNET   0  /* chat server; open means signed in */
@@ -80,7 +81,7 @@ extern "C" {
 #define XP_REASON_NO_ANSWER         12
 #define XP_REASON_CERTIFICATE       13  /* the server is not the one it should be; never offer to go on */
 
-#define XP_REASON_CLASSIC_OFF       20  /* this realm doesn't take 1.14d players (yet) */
+#define XP_REASON_CLASSIC_OFF       20  /* reached, and it is the right realm, but it doesn't take 1.14d players (yet) */
 #define XP_REASON_CLIENT_TOO_OLD    21
 #define XP_REASON_UNAVAILABLE       22  /* full, or down for maintenance; try later */
 
@@ -102,6 +103,9 @@ extern "C" {
 #define XP_REASON_STORAGE           45  /* the login could not be saved on this device */
 #define XP_REASON_OWNER_FILE_OLD    46  /* start D2R once on that PC, then take the file again */
 #define XP_REASON_OTHER_OWNER       47  /* this account belongs to another copy of D2R */
+#define XP_REASON_LINKED            48  /* good news that ends a sign-in with a link code: this device is linked, its login is
+                                         * saved and the code is used up, but the owner's PC is still signed in. Sign out
+                                         * there, then XP_SIGN_IN_SAVED; never the code again */
 
 #define XP_REASON_NO_ENDPOINT       60  /* the game channel was opened without a joined game */
 #define XP_REASON_TICKET            61  /* expired or refused; join again */
@@ -138,6 +142,8 @@ typedef struct xp_config {
 #define XP_SIGN_IN_INVITE      2u  /* code and account; makes the account and saves the login */
 #define XP_SIGN_IN_LINK_CODE   3u  /* code from the owner's PC; saves the login */
 #define XP_SIGN_IN_OWNER_FILE  4u  /* account, password and the owner's D2R file; saves nothing */
+/* There is no way in with an account and a password alone: the realm asks every such account for the owner's proof too.
+ * XP_SIGN_IN_SAVED ignores account and password, so it is never a way out for them. */
 
 typedef struct xp_sign_in_request {
     uint32_t       struct_size;
@@ -174,6 +180,32 @@ typedef struct xp_channel_info {
     uint32_t waiting;               /* frames that xp_recv would hand out now */
 } xp_channel_info;
 
+/* ---- the engine's tables, for xp_set_tables: the kinds, and the bytes of a row of each. reports/world-tables.md has the
+ *      layout of the rows and where the engine keeps them. ---- */
+#define XP_TABLE_STATS     1u
+#define XP_TABLE_SKILLS    2u
+#define XP_TABLE_MONSTERS  3u
+#define XP_TABLE_LOOKS     4u
+#define XP_TABLE_OBJECTS   5u
+#define XP_TABLE_STATES    6u
+#define XP_TABLE_CLASSES   7u
+#define XP_TABLE_ITEMS     8u
+#define XP_TABLE_RUNES     9u
+#define XP_TABLE_COUNTS    10u
+
+#define XP_ROW_STATS     12u
+#define XP_ROW_SKILLS    2u
+#define XP_ROW_MONSTERS  2u
+#define XP_ROW_LOOKS     16u
+#define XP_ROW_OBJECTS   1u
+#define XP_ROW_STATES    1u
+#define XP_ROW_CLASSES   1u
+#define XP_ROW_ITEMS     40u
+#define XP_ROW_RUNES     48u
+#define XP_ROW_COUNTS    36u
+
+#define XP_MAX_TABLE_ROWS  65536u
+
 /* ---- the library ---- */
 
 XP_API uint32_t XP_CALL xp_abi_version(void) XP_NOEXCEPT;
@@ -197,6 +229,18 @@ XP_API int32_t XP_CALL xp_saved_login(xp_login_info* out) XP_NOEXCEPT;
 /* Closes all channels and removes the saved login from this device, at most 3 seconds. The account stays. XP_OK also
  * without one; XP_E_STATE before xp_open. */
 XP_API int32_t XP_CALL xp_sign_out(void) XP_NOEXCEPT;
+
+/* ---- the engine's tables ---- */
+
+/* Gives the library one of the tables that the engine has loaded; a game is translated with them. One call for each kind,
+ * in any order. rows: row_size * row_count bytes, packed and little-endian, no alignment needed; copied before the call
+ * returns. A second call for a kind replaces the first. They stay until xp_close.
+ * After xp_open and before XP_CHANNEL_GAME is opened: XP_E_STATE without a client and while that channel is OPENING or
+ * OPEN. XP_E_ARGUMENT, before a row is read: null, an unknown kind, a row_size that is not the kind's XP_ROW_*, a
+ * row_count of 0 or above XP_MAX_TABLE_ROWS.
+ * What the rows say is judged when GAME opens: if a kind is missing or doesn't fit, the channel ends with
+ * XP_REASON_INTERNAL before anything is sent, and the log names the kind. */
+XP_API int32_t XP_CALL xp_set_tables(uint32_t kind, uint32_t row_size, uint32_t row_count, const void* rows) XP_NOEXCEPT;
 
 /* ---- channels ---- */
 

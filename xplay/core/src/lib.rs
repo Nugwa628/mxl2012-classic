@@ -6,4 +6,5 @@ pub mod frames;
 pub mod login;
 pub mod maps;
 pub mod pages;
+pub mod rows;
 pub mod translate;

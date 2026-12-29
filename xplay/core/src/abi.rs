@@ -31,6 +31,8 @@ pub const PAGES_CHANNEL: u16 = 6;
 pub const PAGES_HEADER: usize = 5;
 pub const PAGES_MAX_PAYLOAD: usize = 224;
 
+pub const MAX_TABLE_ROWS: u32 = 65536;
+
 macro_rules! numbers {
     ($(#[$doc:meta])* $name:ident { $($item:ident = $value:literal,)* }) => {
         $(#[$doc])*
@@ -68,6 +70,7 @@ numbers! {
         Busy = -8,
         Internal = -9,
         Abi = -10,
+        NoRealm = -11,
     }
 }
 
@@ -123,6 +126,7 @@ numbers! {
         Storage = 45,
         OwnerFileOld = 46,
         OtherOwner = 47,
+        Linked = 48,
         NoEndpoint = 60,
         Ticket = 61,
         Warlock = 62,
@@ -136,6 +140,37 @@ numbers! {
         NotTranslatable = 70,
         TooSlow = 71,
         Page = 72,
+    }
+}
+
+numbers! {
+    /// `XP_TABLE_*`: the engine's tables that `xp_set_tables` brings.
+    TableKind {
+        Stats = 1,
+        Skills = 2,
+        Monsters = 3,
+        Looks = 4,
+        Objects = 5,
+        States = 6,
+        Classes = 7,
+        Items = 8,
+        Runes = 9,
+        Counts = 10,
+    }
+}
+
+impl TableKind {
+    /// `XP_ROW_*`.
+    pub const fn row_size(self) -> usize {
+        match self {
+            Self::Stats => 12,
+            Self::Skills | Self::Monsters => 2,
+            Self::Looks => 16,
+            Self::Objects | Self::States | Self::Classes => 1,
+            Self::Items => 40,
+            Self::Runes => 48,
+            Self::Counts => 36,
+        }
     }
 }
 

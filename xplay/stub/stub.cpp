@@ -34,6 +34,9 @@ constexpr uint32_t kMaxFrame[XP_CHANNEL_COUNT] = {XP_MAX_BNET_FRAME, XP_MAX_REAL
 constexpr uint32_t kPatienceMs[XP_CHANNEL_COUNT] = {30000, 15000, 30000};
 constexpr const char* kNames[XP_CHANNEL_COUNT] = {"bnet", "realm", "game"};
 constexpr size_t kSendRoom = 256 * 1024, kReceiveRoom = 4 * 1024 * 1024, kLogLines = 256;
+constexpr uint32_t kRowSizes[] = {XP_ROW_STATS, XP_ROW_SKILLS, XP_ROW_MONSTERS, XP_ROW_LOOKS, XP_ROW_OBJECTS,
+                                 XP_ROW_STATES, XP_ROW_CLASSES, XP_ROW_ITEMS, XP_ROW_RUNES, XP_ROW_COUNTS};
+constexpr uint32_t kAllTables = (2u << XP_TABLE_COUNTS) - 2;
 constexpr uint32_t kLongestWaitMs = 1000, kStepMs = 20, kRefusedPagesMs = 500;
 
 // Lengths of the client's game messages: 0 may not be sent, 255 has its own length.
@@ -79,6 +82,8 @@ struct Client {
     Realm tRealm;
     std::optional<World> tWorld;
     uint64_t nGameOpen = 0;
+    uint32_t nTables = 0;  // bit n: kind n came
+    Bytes tLastTable;
     std::deque<std::string> aLog;
 };
 
@@ -102,6 +107,11 @@ void Empty(Channel& t) {
     t.aReceived.clear();
     t.aSent.clear();
     t.nReceived = t.nSent = 0;
+}
+
+// False as soon as xp_close has begun: what starts while it waits for the thread would outlive the client.
+bool IsOpen() {
+    return C.bOpen && !C.bStop;
 }
 
 void EndChannel(int32_t n, End tEnd) {
@@ -225,7 +235,11 @@ bool Step() {
             if (C.tScript.abHang[n] || t.nOpenAt >= t.nLimitAt) {
                 if (Now() >= t.nLimitAt) EndChannel(n, {XP_REASON_NO_ANSWER, 0});
             } else if (Now() >= t.nOpenAt) {
-                if (t.tOutcome.nReason != XP_REASON_NONE) EndChannel(n, t.tOutcome);
+                // The code did its work, so the login is there for the next time.
+                if (t.tOutcome.nReason == XP_REASON_LINKED && n == XP_CHANNEL_BNET && C.tPending &&
+                    C.tPending->nMethod == XP_SIGN_IN_LINK_CODE && !C.tScript.nSaved && !SaveLogin(*C.tPending))
+                    EndChannel(n, {XP_REASON_STORAGE, 0});
+                else if (t.tOutcome.nReason != XP_REASON_NONE) EndChannel(n, t.tOutcome);
                 else Opened(n);
             }
         }
@@ -376,15 +390,20 @@ int32_t XP_CALL xp_open(const xp_config* config) noexcept {
         const xp_config& t = *config;
         const bool bTrust = t.trust && ((t.trust_kind == XP_TRUST_FINGERPRINT && t.trust_size == 32) ||
                                         (t.trust_kind == XP_TRUST_CA && t.trust_size && t.trust_size <= 65536));
-        if (t.struct_size != sizeof(t) || !IsText(t.host, 1, 255) || (t.server_name && !IsText(t.server_name, 1, 255)) || !bTrust ||
+        if (t.struct_size != sizeof(t) || !IsText(t.host, 0, 255) || (t.server_name && !IsText(t.server_name, 1, 255)) || !bTrust ||
             !IsText(t.data_dir, 1, 4096) || !IsText(t.client_version, 1, 32))
             return XP_E_ARGUMENT;
         if (C.bOpen) return XP_E_STATE;
+        if (!*t.host) return XP_E_NO_REALM;
         if (!C.tGiven) {
             const char* sz = getenv("D2_XPLAY_STUB");
             std::optional<Script> tScript = ParseScript(sz ? sz : "");
             if (!tScript) Log("D2_XPLAY_STUB can't be read and is left out");
             C.tScript = tScript.value_or(Script());
+        }
+        if (t.trust_kind == XP_TRUST_FINGERPRINT && std::count(t.trust, t.trust + 32, 0) == 32) {
+            Log("a fingerprint of zeros: the real library refuses it");
+            if (C.tScript.bStrict) return XP_E_NO_REALM;
         }
         C.tLoginFile = std::filesystem::u8path(t.data_dir) / "xplay-stub-login";
         C.bStop = false;
@@ -407,6 +426,8 @@ int32_t XP_CALL xp_close(void) noexcept {
         C.tThread.join();
         tLock.lock();
         C.bOpen = false;
+        C.nTables = 0;
+        C.tLastTable.clear();
         Log("closed");
         return XP_OK;
     });
@@ -440,7 +461,7 @@ int32_t XP_CALL xp_sign_in(const xp_sign_in_request* request) noexcept {
             return XP_E_ARGUMENT;
         }
         const int32_t nState = C.aChannels[XP_CHANNEL_BNET].nState;
-        if (!C.bOpen || nState == XP_STATE_OPENING || nState == XP_STATE_OPEN) return XP_E_STATE;
+        if (!IsOpen() || nState == XP_STATE_OPENING || nState == XP_STATE_OPEN) return XP_E_STATE;
         if (t.method == XP_SIGN_IN_SAVED) {
             tLogin = SavedLogin();
             if (!tLogin) tOutcome.nReason = XP_REASON_NO_SAVED_LOGIN;
@@ -478,11 +499,25 @@ int32_t XP_CALL xp_sign_out(void) noexcept {
     });
 }
 
+int32_t XP_CALL xp_set_tables(uint32_t kind, uint32_t row_size, uint32_t row_count, const void* rows) noexcept {
+    return Call([&](Lock&) -> int32_t {
+        if (!kind || kind > XP_TABLE_COUNTS || row_size != kRowSizes[kind - 1] || !row_count || row_count > XP_MAX_TABLE_ROWS || !rows)
+            return XP_E_ARGUMENT;
+        const int32_t nState = C.aChannels[XP_CHANNEL_GAME].nState;
+        if (!IsOpen() || nState == XP_STATE_OPENING || nState == XP_STATE_OPEN) return XP_E_STATE;
+        // Reads every byte, so that a sanitizer sees rows shorter than the numbers say.
+        const uint8_t* p = static_cast<const uint8_t*>(rows);
+        Bytes(p, p + row_size * row_count).swap(C.tLastTable);
+        C.nTables |= 1u << kind;
+        return XP_OK;
+    });
+}
+
 int32_t XP_CALL xp_open_channel(int32_t channel) noexcept {
     return Call([&](Lock&) -> int32_t {
         if (channel != XP_CHANNEL_REALM && channel != XP_CHANNEL_GAME) return XP_E_ARGUMENT;
         const int32_t nState = C.aChannels[channel].nState;
-        if (!C.bOpen || nState == XP_STATE_OPENING || nState == XP_STATE_OPEN) return XP_E_STATE;
+        if (!IsOpen() || nState == XP_STATE_OPENING || nState == XP_STATE_OPEN) return XP_E_STATE;
         if (channel == XP_CHANNEL_REALM) {
             if (C.aChannels[XP_CHANNEL_BNET].nState != XP_STATE_OPEN) return XP_E_STATE;
             OpenChannel(channel, {});
@@ -497,7 +532,12 @@ int32_t XP_CALL xp_open_channel(int32_t channel) noexcept {
             tPlan.bCharmPage = C.tScript.ePages == Script::kPages;
             C.tWorld.emplace(tPlan, [](const uint8_t* p, uint32_t n) { Receive(XP_CHANNEL_GAME, p, n); });
         }
-        OpenChannel(channel, {tHero ? XP_REASON_NONE : XP_REASON_NO_ENDPOINT, 0});
+        End tOutcome{tHero ? XP_REASON_NONE : XP_REASON_NO_ENDPOINT, 0};
+        if (tHero && C.nTables != kAllTables) {
+            Log("a game without all of the engine's tables");
+            if (C.tScript.bStrict) tOutcome.nReason = XP_REASON_INTERNAL;
+        }
+        OpenChannel(channel, tOutcome);
         return XP_OK;
     });
 }

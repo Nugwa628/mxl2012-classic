@@ -29,6 +29,7 @@ struct Script {
     bool bStorage = true;
     bool bStall = false;
     bool bFault = false;
+    bool bStrict = false;
 };
 
 std::optional<Script> ParseScript(std::string_view sWords);
