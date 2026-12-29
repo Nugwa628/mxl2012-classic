@@ -195,6 +195,9 @@ void TestRename() {
     CHECK(Put(At("H\xc3\xa9ros"), "accent") && rename(At("H\xc3\xa9ros").c_str(), At("H\xc3\x89ROS").c_str()) == 0);
     CHECK(Get(At("h\xc3\xa9ros")) == "accent" && unlink(At("H\xc3\x89ROS").c_str()) == 0);
 
+    CHECK(mkdir(At("H\xc3\xa9ros").c_str(), 0755) == 0 && rename(At("H\xc3\xa9ros").c_str(), At("H\xc3\x89ROS").c_str()) == 0);
+    CHECK(rmdir(At("h\xc3\xa9ros").c_str()) == 0);
+
     const std::string sA = At("folder a"), sB = At("folder b");
     CHECK(mkdir(sA.c_str(), 0755) == 0 && mkdir(sB.c_str(), 0755) == 0 && Put(sA + "/x", "x") && Put(sB + "/y", "y"));
     CHECK(rename(sA.c_str(), sB.c_str()) == -1 && errno == ENOTEMPTY && Get(sB + "/y") == "y" && Get(sA + "/x") == "x");

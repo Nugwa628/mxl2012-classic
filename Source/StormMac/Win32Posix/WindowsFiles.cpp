@@ -463,9 +463,13 @@ bool RenameOnce(const std::wstring& sFrom, const std::wstring& sTo, bool bFolder
         return false;
     }
 #endif
-    // Whoever held the file at the refusal may have let go before IsHeld looks: only refusals in a row that nobody explains count.
+    // Whoever held the file at the refusal may have let go before IsHeld looks, and a mapped file refuses while IsHeld may open it:
+    // only refusals over 60 ms that nobody explains count.
     DWORD nError = ERROR_SUCCESS;
     for (int i = 0; i < 4; ++i) {
+        if (i > 0) {
+            Sleep(10 * i);
+        }
         if (MoveFileExW(sFrom.c_str(), sTo.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             return true;
         }

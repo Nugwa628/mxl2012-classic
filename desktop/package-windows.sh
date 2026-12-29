@@ -24,7 +24,8 @@ exe="$name.exe"
 stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 cp "$build/$exe" "$build/SDL3.dll" "$stage/"
 suffix=
-if grep -aFq "stub: a scripted realm" "$stage/$exe" $([[ -f "$build/d2_xplay_client.dll" ]] && echo "$build/d2_xplay_client.dll"); then
+programs=("$stage/$exe"); [[ ! -f "$build/d2_xplay_client.dll" ]] || programs+=("$build/d2_xplay_client.dll")
+if grep -aFq "stub: a scripted realm" "${programs[@]}"; then
     [[ $allow_stub -eq 1 ]] || die "refusing to pack the scripted realm library (--allow-stub for a test zip)"
     suffix=-stub
 else
