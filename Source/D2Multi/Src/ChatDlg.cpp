@@ -2243,16 +2243,16 @@ int __stdcall WaitMCPThreadDonePump(int nFrameIndex) {
 int __stdcall PollMCPCharLogonPump(int nFrameIndex) {
     D2MCPClient::McpConnect::ReadAndParsePacket();
     BOOL bCharLogonSuccess = D2MCPClient::McpConnect::GetCharLogonSuccess();
+    const bool bBnetGone = D2Net::SRC::RealmLink::IsActive() && !pNetworkUnknown->pfnIsSocketConnected();
 #if !D2_PLAIN_WIN32 && D2_OS_MAC
     // The Mac build tests only bit 0 of the restore result.
-    if (!bCharLogonSuccess && D2MCPClient::McpConnect::HasPeerName() && !(gnMCPConnectionRestoreResult & 1)) {
+    if (!bCharLogonSuccess && D2MCPClient::McpConnect::HasPeerName() && !(gnMCPConnectionRestoreResult & 1) && !bBnetGone) {
       return 1;
     }
 #else
     if (!bCharLogonSuccess) {
       int32_t bHasPeerName;
       bHasPeerName = D2MCPClient::McpConnect::HasPeerName();
-      const bool bBnetGone = D2Net::SRC::RealmLink::IsActive() && !pNetworkUnknown->pfnIsSocketConnected();
       if (bHasPeerName && !gnMCPConnectionRestoreResult && !bBnetGone) {
         return 1;
       }
@@ -4886,6 +4886,9 @@ uint32_t __stdcall RestoreMCPConnection() {
     }
 
     ChatDlg::FormsFreeListEx();
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      D2MCPClient::McpConnect::FreeMCP();  // after Cancel its thread still runs, and the title reads the result it writes
+    }
     return 0;
 }
 

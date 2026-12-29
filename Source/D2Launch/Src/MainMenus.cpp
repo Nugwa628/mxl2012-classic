@@ -8083,6 +8083,9 @@ BOOL __fastcall DeleteCharacterOnRealm(D2CharSelStrc * pCharSel, uint8_t * pszRe
     UIMenuPleaseWaitWithCancelButton();
     D2MCPClient::McpConnect::SendCharDelete(pCharSel->szCharname, 0);
     D2Win::Src::D2WinMain::MessagePump(PollMCPJoinGamePump);
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      return !D2MCPClient::McpConnect::GetD2GSJoinResult() && !sBnetGone();  // else the caller says why
+    }
     return 1;
 }
 

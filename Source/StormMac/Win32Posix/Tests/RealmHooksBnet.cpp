@@ -1257,6 +1257,30 @@ void WaitsWithoutBnet() {
     Check(Shown(D2Launch::Src::RealmScreens::EndWords(XP_REASON_CLOSED, 0)), "that says why: " + AllShown());
 }
 
+// A hero the realm doesn't delete, and an answer that never comes: neither counts as deleted or converted.
+void DeleteRefused() {
+    namespace Menus = D2Launch::MainMenus;
+    MenusUp();
+    g_bRunPumps = true;
+    static D2CharSelStrc tHero{};
+    strcpy(tHero.szCharname, "Stubby");
+    SignIn();
+    OpenRealm();
+    Give(XP_CHANNEL_REALM, RealmFrame(0x0a, Out().U16(0).U32(0x7a)));
+    Same(Menus::DeleteCharacterOnRealm(&tHero, (uint8_t*)"Stub"), 0, "refused");
+    Same(Mcp::GetD2GSJoinResult(), 0x7a, "with the realm's result");
+    Give(XP_CHANNEL_REALM, RealmFrame(0x0a, Out().U16(0).U32(0)));
+    Same(Menus::DeleteCharacterOnRealm(&tHero, (uint8_t*)"Stub"), 1, "deleted");
+    for (const bool bDelete : {true, false}) {
+        SignIn();
+        OpenRealm();
+        g_anRecv[XP_CHANNEL_REALM] = XP_E_ENDED;
+        const uint32_t nDone = bDelete ? Menus::DeleteCharacterOnRealm(&tHero, (uint8_t*)"Stub") : Menus::UpgradeCharacterToExpansion(&tHero, (uint8_t*)"Stub");
+        Same(nDone, 0, bDelete ? "REALM ends instead of the deletion" : "REALM ends instead of the conversion");
+        g_anRecv[XP_CHANNEL_REALM] = 0;
+    }
+}
+
 // A save of class 7, chosen by the menus themselves (no message) and by a button.
 void WarlockChosen() {
     namespace CS = D2Launch::CharSel;
@@ -2076,6 +2100,7 @@ int main(int argc, char** argv) {
         Case("reasons of an old session", OldReasons);
         Case("REALM ends before the list", EndsBeforeTheList);
         Case("waits without BNET", WaitsWithoutBnet);
+        Case("a deletion refused", DeleteRefused);
         Case("a Warlock chosen", WarlockChosen);
         Case("a thousand games", GameCache);
         Case("a full table of news", NewsTable);
