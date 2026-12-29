@@ -67,6 +67,7 @@ __attribute__((constructor(101))) void MakeHome() {
     }
     g_nHomeOwner = getpid();
     atexit(RemoveHome);
+    g_pfnBeforeEnd = RemoveHome;
     for (const char* sz : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"}) {
         setenv(sz, g_szHome, 1);
     }
@@ -83,8 +84,8 @@ __attribute__((constructor(101))) void MakeHome() {
 }
 
 // The functions whose arguments are kept, with the numbers of `Call` in recording.rs.
-enum class Call { CreateMonster = 1, ItemStat, Hotkey, CastOnUnit, CastAtPoint, Progress, StopSound, Precache, Cursor, LoadAct, AddRoom, RemoveRoom, LoadCofs, CreateMissile, Event, PlaySound, Talk, Send };
-const char* const kCallNames[] = {"", "CreateMonster", "HandleStatUpdatePacket", "SetSkillSlot", "ExecuteItemCastOnUnit", "ExecuteItemCastAtCoords", "ExecuteClientProgress", "StopAndClearSound", "PrecacheMonsterAllModes", "HandleItemCursorAssign", "AllocAct", "AddRoomData", "RemoveRoomData", "LoadMonsterCofArchive", "CreateMissile", "HandleEventMessagePacket", "SoundPlaySound", "HandleNpcInteractionPacket", "D2GSSendIntInt"};
+enum class Call { CreateMonster = 1, ItemStat, Hotkey, CastOnUnit, CastAtPoint, Progress, StopSound, Precache, Cursor, LoadAct, AddRoom, RemoveRoom, LoadCofs, CreateMissile, Event, PlaySound, Talk, Send, Connection };
+const char* const kCallNames[] = {"", "CreateMonster", "HandleStatUpdatePacket", "SetSkillSlot", "ExecuteItemCastOnUnit", "ExecuteItemCastAtCoords", "ExecuteClientProgress", "StopAndClearSound", "PrecacheMonsterAllModes", "HandleItemCursorAssign", "AllocAct", "AddRoomData", "RemoveRoomData", "LoadMonsterCofArchive", "CreateMissile", "HandleEventMessagePacket", "SoundPlaySound", "HandleNpcInteractionPacket", "D2GSSendIntInt", "SCmdConnectionState"};
 
 struct Called {
     Call eCall;
@@ -171,7 +172,7 @@ extern "C" void __wrap__ZN8D2Client4UNIT22HandleStatUpdatePacketEjcjit(uint32_t 
 
 extern "C" void __real__ZN8D2Client2UI8SpellSel12SetSkillSlotEiiii(int32_t nSlot, int32_t nSkill, int32_t nRight, int32_t nOwner);
 extern "C" void __wrap__ZN8D2Client2UI8SpellSel12SetSkillSlotEiiii(int32_t nSlot, int32_t nSkill, int32_t nRight, int32_t nOwner) {
-    Note(Call::Hotkey, {nSlot, nSkill, nRight != 0});
+    Note(Call::Hotkey, {nSlot, nSkill, nRight != 0, nOwner});
     __real__ZN8D2Client2UI8SpellSel12SetSkillSlotEiiii(nSlot, nSkill, nRight, nOwner);
 }
 
@@ -179,7 +180,7 @@ extern "C" void __real__ZN8D2Client6SKILLS9SkillsPal21ExecuteItemCastOnUnitEP10D
     D2UnitStrc* pUnit, eD2Skills eSkill, uint32_t nLevel, D2UnitStrc* pTarget, uint16_t nFlags);
 extern "C" void __wrap__ZN8D2Client6SKILLS9SkillsPal21ExecuteItemCastOnUnitEP10D2UnitStrcjiS3_t(
     D2UnitStrc* pUnit, eD2Skills eSkill, uint32_t nLevel, D2UnitStrc* pTarget, uint16_t nFlags) {
-    Note(Call::CastOnUnit, {GuidOf(pUnit), (int32_t)eSkill, (int32_t)nLevel, GuidOf(pTarget)});
+    Note(Call::CastOnUnit, {GuidOf(pUnit), (int32_t)eSkill, (int32_t)nLevel, GuidOf(pTarget), nFlags});
     __real__ZN8D2Client6SKILLS9SkillsPal21ExecuteItemCastOnUnitEP10D2UnitStrcjiS3_t(pUnit, eSkill, nLevel, pTarget, nFlags);
 }
 
@@ -187,7 +188,7 @@ extern "C" void __real__ZN8D2Client6SKILLS9SkillsPal23ExecuteItemCastAtCoordsEP1
     D2UnitStrc* pUnit, eD2Skills eSkill, uint32_t nLevel, uint32_t nX, uint32_t nY, uint16_t nFlags);
 extern "C" void __wrap__ZN8D2Client6SKILLS9SkillsPal23ExecuteItemCastAtCoordsEP10D2UnitStrcjiiit(
     D2UnitStrc* pUnit, eD2Skills eSkill, uint32_t nLevel, uint32_t nX, uint32_t nY, uint16_t nFlags) {
-    Note(Call::CastAtPoint, {GuidOf(pUnit), (int32_t)eSkill, (int32_t)nLevel, (int32_t)nX, (int32_t)nY});
+    Note(Call::CastAtPoint, {GuidOf(pUnit), (int32_t)eSkill, (int32_t)nLevel, (int32_t)nX, (int32_t)nY, nFlags});
     __real__ZN8D2Client6SKILLS9SkillsPal23ExecuteItemCastAtCoordsEP10D2UnitStrcjiiit(pUnit, eSkill, nLevel, nX, nY, nFlags);
 }
 
@@ -195,7 +196,7 @@ extern "C" void __real__ZN8D2Client6SKILLS6Skills25ExecuteClientProgressFuncEP10
     D2UnitStrc* pUnit, D2UnitStrc* pTarget, eD2Skills eSkill, int32_t nLevel, int32_t nX, int32_t nY, uint8_t nParam);
 extern "C" void __wrap__ZN8D2Client6SKILLS6Skills25ExecuteClientProgressFuncEP10D2UnitStrcS3_jiiih(
     D2UnitStrc* pUnit, D2UnitStrc* pTarget, eD2Skills eSkill, int32_t nLevel, int32_t nX, int32_t nY, uint8_t nParam) {
-    Note(Call::Progress, {GuidOf(pUnit), GuidOf(pTarget), (int32_t)eSkill, nLevel});
+    Note(Call::Progress, {GuidOf(pUnit), GuidOf(pTarget), (int32_t)eSkill, nLevel, nX, nY, nParam});
     __real__ZN8D2Client6SKILLS6Skills25ExecuteClientProgressFuncEP10D2UnitStrcS3_jiiih(pUnit, pTarget, eSkill, nLevel, nX, nY, nParam);
 }
 
@@ -203,7 +204,7 @@ extern "C" void __real__ZN8D2Client6SKILLS6Skills29ExecuteClientProgressWithAura
     D2UnitStrc* pUnit, D2UnitStrc* pTarget, eD2Skills eSkill, int32_t nLevel, int32_t nX, int32_t nY, int32_t nParam);
 extern "C" void __wrap__ZN8D2Client6SKILLS6Skills29ExecuteClientProgressWithAuraEP10D2UnitStrcS3_jiiii(
     D2UnitStrc* pUnit, D2UnitStrc* pTarget, eD2Skills eSkill, int32_t nLevel, int32_t nX, int32_t nY, int32_t nParam) {
-    Note(Call::Progress, {GuidOf(pUnit), GuidOf(pTarget), (int32_t)eSkill, nLevel});
+    Note(Call::Progress, {GuidOf(pUnit), GuidOf(pTarget), (int32_t)eSkill, nLevel, nX, nY, nParam});
     __real__ZN8D2Client6SKILLS6Skills29ExecuteClientProgressWithAuraEP10D2UnitStrcS3_jiiii(pUnit, pTarget, eSkill, nLevel, nX, nY, nParam);
 }
 
@@ -229,7 +230,7 @@ extern "C" void __wrap__ZN8D2Client2UI4Text24HandleEventMessagePacketEP19D2SCmdS
 
 extern "C" int __real__ZN8D2Client5Sound14SoundPlaySoundEjP10D2UnitStrciii(eD2Sounds eSound, D2UnitStrc* pUnit, int32_t nDelay, int32_t nVolume, int32_t nParam);
 extern "C" int __wrap__ZN8D2Client5Sound14SoundPlaySoundEjP10D2UnitStrciii(eD2Sounds eSound, D2UnitStrc* pUnit, int32_t nDelay, int32_t nVolume, int32_t nParam) {
-    Note(Call::PlaySound, {(int32_t)eSound});
+    Note(Call::PlaySound, {(int32_t)eSound, GuidOf(pUnit)});
     return __real__ZN8D2Client5Sound14SoundPlaySoundEjP10D2UnitStrciii(eSound, pUnit, nDelay, nVolume, nParam);
 }
 
@@ -318,7 +319,12 @@ constexpr uint32_t kMonGuid = 10;
 constexpr uint32_t kObjGuid = 20;
 constexpr uint32_t kItemGuid = 30;
 
-bool HasParam(int i) { return i % 5 == 0 || i == 83 || i == 98 || i == 151 || i == 188; }
+struct SentAs {
+    int nFirst, nLast;
+    uint8_t nBits, nParamBits;
+    bool bSigned;
+};
+constexpr SentAs kSentAs[] = {{0, 3, 11, 0, false}, {4, 4, 9, 0, false}, {12, 12, 9, 0, false}, {83, 83, 5, 3, true}, {97, 97, 15, 11, true}, {98, 98, 1, 8, false}, {155, 155, 7, 11, false}, {183, 183, 12, 0, true}, {188, 188, 3, 6, true}, {195, 195, 7, 17, true}, {342, 342, 11, 8, true}, {350, 350, 9, 0, false}, {355, 355, 16, 0, false}};
 
 // The same tables as made_up_rows() of recording.rs.
 void MakeWorldTables() {
@@ -359,34 +365,15 @@ void MakeWorldTables() {
     for (int i = 0; i < kWorldStats; i++) {
         D2ItemStatCostTxt& r = t.pTxtItemStatCost[i];
         r.stat = (uint16_t)i;
-        if (i >= 0 && i <= 3) {
-            r.sendBits = 11;
-            r.sendParamBits = 0;
-            r.aItemStatFlags[0] = 0;
-        } else if (i == 4 || i == 12 || i == 350) {
-            r.sendBits = 9;
-            r.sendParamBits = 0;
-            r.aItemStatFlags[0] = 0;
-        } else if (i == 97) {
-            r.sendBits = 15;
-            r.sendParamBits = 11;
-            r.aItemStatFlags[0] = 2;
-        } else if (i == 183) {
-            r.sendBits = 12;
-            r.sendParamBits = 0;
-            r.aItemStatFlags[0] = 2;
-        } else if (i == 355) {
-            r.sendBits = 16;
-            r.sendParamBits = 0;
-            r.aItemStatFlags[0] = 0;
-        } else {
-            r.sendBits = (uint8_t)(1 + (i % 32));
-            r.sendParamBits = HasParam(i) ? 16 : 0;
-            r.aItemStatFlags[0] = (i % 3 == 0) ? 2 : 0;
-        }
+        const uint8_t nParamBits = i % 5 == 0 || i == 151 ? 16 : 0;
+        const auto* pSent = std::find_if(std::begin(kSentAs), std::end(kSentAs), [&](const SentAs& s) { return i >= s.nFirst && i <= s.nLast; });
+        const SentAs sSent = pSent != std::end(kSentAs) ? *pSent : SentAs{i, i, (uint8_t)(1 + i % 32), nParamBits, i % 3 == 0};
+        r.sendBits = sSent.nBits;
+        r.sendParamBits = sSent.nParamBits;
+        r.aItemStatFlags[0] = sSent.bSigned ? 2 : 0;
         r.saveBits[0] = 8;
-        r.saveParamBits = HasParam(i) ? 16 : 0;
-        r.encode = (i == 20 || i == 97) ? 1 : (i == 25) ? 2 : (i == 30) ? 3 : 0;
+        r.saveParamBits = nParamBits;
+        r.encode = i == 97 ? 1 : i == 195 ? 2 : 0;
     }
 
     t.nTxtStatesSize = kWorldStates;
@@ -415,6 +402,9 @@ void MakeWorldTables() {
             t.pTxtMonStatsEx[i].aComponents[c] = i != 53 ? (uint8_t)((i + c) % 9) : c == 1 ? 1 : c == 5 ? 6 : 0;
         }
     }
+    for (int c = 0; c < 16; c++) {
+        t.pTxtMonStatsEx[1207].aComponents[c] = c < 10 && c != 6;
+    }
 
     t.nTxtSkillsCount = kWorldSkills;
     t.pTxtSkills = Zeroed<D2SkillsTxt>(kWorldSkills);
@@ -438,6 +428,7 @@ void MakeWorldTables() {
         }
     }
     t.pTxtSkills[27].srvdofunc = 0x4c;
+    t.pTxtSkills[31].anim = -1;
 
     t.nTxtMissilesSize = kWorldMissiles;
     t.pTxtMissiles = Zeroed<D2MissilesTxt>(kWorldMissiles);
@@ -542,11 +533,13 @@ void InstallWorldUnitsIntoAct() {
     memset(CUnit::ServerSideUnitHashTables, 0, sizeof(CUnit::ServerSideUnitHashTables));
     memset(CUnit::ClientSideUnitHashTables, 0, sizeof(CUnit::ClientSideUnitHashTables));
     CUnit::pPlayerUnit = nullptr;
-    MakeUnitAt(UNIT_PLAYER, kOwnGuid, 0, 100, 100);
+    // A skill of the item, and a shrine without anything but a sound.
+    D2Common::Skills::AddOrRemoveItemSkill(MakeUnitAt(UNIT_PLAYER, kOwnGuid, 0, 100, 100), kItemGuid, (eD2Skills)357, 1, 1, 0);
+    static D2ShrinesTxt s_tShrine = {1};
     MakeUnitAt(UNIT_PLAYER, kPeerGuid, 2, 108, 100);
     g_pMonster = MakeUnitAt(UNIT_MONSTER, kMonGuid, 0, 120, 120);
     MakeUnitAt(UNIT_MONSTER, 15, 11, 100, 100);
-    MakeUnitAt(UNIT_OBJECT, kObjGuid, 0x3b, 110, 105);
+    MakeUnitAt(UNIT_OBJECT, kObjGuid, 0x3b, 110, 105)->pUnitData.pUnitDataObject->pTxtShrinesLine = &s_tShrine;
     MakeUnitAt(UNIT_ITEM, kItemGuid, 0, 100, 100);
 }
 
@@ -609,6 +602,7 @@ bool PlayOne(const std::vector<uint8_t>& msg, std::string& sError) {
             }
         }
     } else {
+        Note(Call::Connection, {msg[0], msg[1]});
         SCmd::SCmdConnectionState(aBuf.data(), (uint32_t)msg.size());
     }
     if (HostMessages::Stopped()) {
@@ -620,8 +614,8 @@ bool PlayOne(const std::vector<uint8_t>& msg, std::string& sError) {
 }
 
 // What can be read from the engine, with the numbers of `Is` in recording.rs.
-enum class Is { Exists = 1, Class, Stat, State, StateStats, StateStat, Level, Charges, LeftHand, RightHand, CurrentSkill, Target, CastX, CastY, Overlay, SpawnClass, PortalArea, OwnerType, Owner, PartyArea, PartyLife, PortalFrom, PortalTo, PetKind, Difficulty, Expansion, Loaded, Left, MissileOwnerType, MissileOwner, Argument = 64 };
-const char* const kIsNames[] = {"", "exists", "class", "stat", "state", "number of stats in state", "state and stat", "level of skill", "charges of skill", "skill in the left hand", "skill in the right hand", "current skill", "target", "x of the cast", "y of the cast", "overlay", "class it spawns", "portal area", "type of the owner", "owner", "party area", "party life", "portal", "portal at the other end", "kind of pet", "difficulty", "expansion", "loaded", "left the game", "type of the missile's owner", "owner of the missile"};
+enum class Is { Exists = 1, Class, Stat, State, StateStats, StateStat, Level, Charges, LeftHand, RightHand, CurrentSkill, Target, CastX, CastY, Overlay, SpawnClass, PortalArea, OwnerType, Owner, PartyArea, PartyLife, PortalFrom, PortalTo, PetKind, Difficulty, Expansion, Loaded, Left, MissileOwnerType, MissileOwner, LeftItem, Name, X, Y, MissileRange, MissilePierce, Argument = 64 };
+const char* const kIsNames[] = {"", "exists", "class", "stat", "state", "number of stats in state", "state and stat", "level of skill", "charges of skill", "skill in the left hand", "skill in the right hand", "current skill", "target", "x of the cast", "y of the cast", "overlay", "class it spawns", "portal area", "type of the owner", "owner", "party area", "party life", "portal", "portal at the other end", "kind of pet", "difficulty", "expansion", "loaded", "left the game", "type of the missile's owner", "owner of the missile", "item of the skill in the left hand", "name", "x", "y", "range of the missile", "pierce of the missile"};
 
 constexpr uint8_t kRoster = 6;
 constexpr uint8_t kPets = 7;
@@ -655,51 +649,55 @@ struct Pinned {
 
 // Every message in its order: id, kind (n nothing, - no fault, a arguments, s state, c from the engine), unit, and a sum of what is compared.
 constexpr Pinned kManifest[] = {
-    {0xAF, '-', 255, 0, 0x00000000}, {0x00, '-', 255, 0, 0x00000000}, {0x01, 's', 255, 0, 0x6a4c0e4e}, {0x03, 'a', 255, 0, 0xa30f6786}, {0x02, '-', 255, 0, 0x00000000},
-    {0x0B, '-', 0, 1, 0x00000000}, {0x07, 'a', 255, 0, 0xa343fd66}, {0x04, '-', 255, 0, 0x00000000}, {0x5B, 's', 6, 1, 0xf15b217f}, {0x5B, 's', 6, 2, 0xa5562cad},
-    {0x59, 's', 0, 3, 0xa5562cad}, {0xAC, 's', 1, 11, 0xcdc78b14}, {0xAC, 's', 1, 12, 0x48b0b381}, {0xAC, 's', 1, 13, 0x88d72300}, {0xAC, 's', 1, 17, 0xd40c9b45},
-    {0xAC, 'n', 255, 0, 0x00000000}, {0xAC, 's', 1, 16, 0x18c1d571}, {0x51, 's', 2, 21, 0x1990cec8}, {0x51, 's', 2, 24, 0xd79d32d5}, {0x51, 's', 2, 22, 0x3a20e392},
-    {0x51, 'n', 255, 0, 0x00000000}, {0x0E, 'n', 255, 0, 0x00000000}, {0x60, 'n', 255, 0, 0x00000000}, {0x82, 'n', 255, 0, 0x00000000}, {0x82, 'n', 255, 0, 0x00000000},
-    {0x82, 's', 6, 1, 0x093514e1}, {0x7A, 's', 7, 40, 0x58474ad5}, {0x7A, 's', 7, 41, 0xccc4034c}, {0x7A, 's', 7, 42, 0x6ead02e3}, {0x81, 's', 7, 43, 0x002b1af2},
+    {0xAF, 'a', 255, 0, 0x545352fb}, {0xAF, 'n', 255, 0, 0x00000000}, {0x00, '-', 255, 0, 0x00000000}, {0x01, 's', 255, 0, 0x6a4c0e4e}, {0x03, 'a', 255, 0, 0xa30f6786},
+    {0x02, '-', 255, 0, 0x00000000}, {0x0B, '-', 0, 1, 0x00000000}, {0x07, 'a', 255, 0, 0xa343fd66}, {0x04, '-', 255, 0, 0x00000000}, {0x5B, 's', 6, 1, 0xf15b217f},
+    {0x5B, 's', 6, 2, 0xa5562cad}, {0x59, 's', 0, 429, 0x0a127747}, {0xAC, 's', 1, 11, 0xcdc78b14}, {0xAC, 's', 1, 12, 0x48b0b381}, {0xAC, 's', 1, 13, 0x88d72300},
+    {0xAC, 's', 1, 17, 0xd40c9b45}, {0xAC, 's', 1, 18, 0x8894d25d}, {0xAC, 'n', 255, 0, 0x00000000}, {0xAC, 's', 1, 16, 0x18c1d571}, {0x51, 's', 2, 21, 0x1990cec8},
+    {0x51, 's', 2, 24, 0xd79d32d5}, {0x51, 's', 2, 22, 0x3a20e392}, {0x51, 'n', 255, 0, 0x00000000}, {0x0E, 'n', 255, 0, 0x00000000}, {0x60, 'n', 255, 0, 0x00000000},
+    {0x82, 'n', 255, 0, 0x00000000}, {0x82, 'n', 255, 0, 0x00000000}, {0x82, 's', 6, 1, 0x093514e1}, {0x7A, 's', 7, 40, 0x58474ad5}, {0x7A, 's', 7, 41, 0xccc4034c},
+    {0x7A, 's', 7, 42, 0x6ead02e3}, {0x81, 's', 7, 43, 0x002b1af2}, {0x81, 's', 7, 44, 0x6ead02e3}, {0x7A, 's', 7, 41, 0xe7c3e5e4}, {0x7A, 's', 7, 42, 0xe7c3e5e4},
     {0x09, 's', 5, 50, 0x0dc6604d}, {0x0C, '-', 1, 10, 0x00000000}, {0x0D, '-', 0, 2, 0x00000000}, {0x0E, '-', 2, 20, 0x00000000}, {0x0F, '-', 0, 2, 0x00000000},
     {0x10, '-', 0, 2, 0x00000000}, {0x11, 's', 1, 10, 0x325141d2}, {0x11, 's', 1, 10, 0x221d10c8}, {0x11, 'n', 255, 0, 0x00000000}, {0x15, '-', 1, 10, 0x00000000},
     {0x16, '-', 1, 10, 0x00000000}, {0x18, '-', 0, 1, 0x00000000}, {0x19, 's', 0, 1, 0x6f8742c2}, {0x1A, 's', 0, 1, 0x4fc91d11}, {0x1B, 's', 0, 1, 0x63ebcecf},
     {0x1C, 's', 0, 1, 0xc2d640df}, {0x1D, 's', 0, 1, 0x2405ac4c}, {0x1E, 's', 0, 1, 0xee9dd238}, {0x1F, 's', 0, 1, 0x3d1d300a}, {0x20, 's', 0, 2, 0x1f7fda26},
     {0x1D, 's', 0, 1, 0xba35157a}, {0x1E, 's', 0, 1, 0xb4e10eae}, {0x1F, 's', 0, 1, 0x311dd21b}, {0x20, 's', 0, 2, 0x2be44cef}, {0x1D, 'n', 255, 0, 0x00000000},
-    {0x1D, 'n', 255, 0, 0x00000000}, {0x21, 's', 0, 1, 0x10b1ee69}, {0x22, 's', 0, 1, 0x467d34a8}, {0x23, 's', 0, 1, 0xac01da2c}, {0x21, 's', 0, 1, 0x656cb8f8},
-    {0x22, 's', 0, 1, 0x2add9621}, {0x23, 's', 0, 1, 0x7730b4d1}, {0x21, 'n', 255, 0, 0x00000000}, {0x22, 'n', 255, 0, 0x00000000}, {0x23, 's', 0, 1, 0xb59915c7},
-    {0x21, 'n', 255, 0, 0x00000000}, {0x22, 'n', 255, 0, 0x00000000}, {0x23, 's', 0, 1, 0xb59915c7}, {0x26, '-', 255, 0, 0x00000000}, {0x28, 'a', 255, 0, 0x52392a68},
-    {0x27, '-', 1, 10, 0x00000000}, {0x28, 'a', 1, 10, 0x8cd31d23}, {0x30, 'c', 1, 10, 0xb06deec7}, {0x28, 'a', 255, 0, 0xea43140c}, {0x28, 'a', 255, 0, 0x6e2a4bf2},
-    {0x29, '-', 255, 0, 0x00000000}, {0x2A, '-', 255, 0, 0x00000000}, {0x2C, '-', 1, 10, 0x00000000}, {0x3E, 'a', 4, 30, 0xc8bf7cf3}, {0x3E, 'a', 4, 30, 0xc076bc57},
-    {0x3E, 'a', 4, 30, 0x2feba894}, {0x3E, 'n', 255, 0, 0x00000000}, {0x3F, 'a', 4, 30, 0xecef86b9}, {0x3F, 'a', 4, 30, 0x4ea5078d}, {0x42, '-', 0, 1, 0x00000000},
-    {0x47, '-', 0, 1, 0x00000000}, {0x48, '-', 0, 1, 0x00000000}, {0x4C, 's', 1, 10, 0xfe5f402b}, {0x4D, 's', 1, 10, 0xaf9b1fb8}, {0x4C, 's', 1, 10, 0x26a63e95},
-    {0x4D, 's', 1, 10, 0x8e179d51}, {0x4C, 's', 1, 15, 0xe903c987}, {0x4D, 's', 1, 15, 0xbec00933}, {0x4C, 'n', 255, 0, 0x00000000}, {0x4D, 'n', 255, 0, 0x00000000},
-    {0x99, 'a', 1, 10, 0x0dc4dee8}, {0x9A, 'a', 1, 10, 0x2e1c4bdf}, {0x99, 'a', 1, 10, 0xd7a194e2}, {0x9A, 'a', 1, 10, 0xcdea02f5}, {0x99, 'n', 255, 0, 0x00000000},
-    {0x9A, 'n', 255, 0, 0x00000000}, {0xA3, 'a', 1, 10, 0x15d1dcf8}, {0xA5, 'a', 1, 10, 0x6015973d}, {0x7B, 'a', 255, 0, 0xc5599349}, {0xA3, 'n', 255, 0, 0x00000000},
-    {0xA5, 'n', 255, 0, 0x00000000}, {0x7B, 'a', 255, 0, 0x58772c04}, {0xA3, 'n', 255, 0, 0x00000000}, {0xA5, 'n', 255, 0, 0x00000000}, {0x7B, 'a', 255, 0, 0x58772c04},
-    {0x94, 's', 0, 1, 0xa7c926fb}, {0x94, 'n', 255, 0, 0x00000000}, {0x4E, '-', 255, 0, 0x00000000}, {0x4F, '-', 255, 0, 0x00000000}, {0x50, '-', 255, 0, 0x00000000},
-    {0x52, '-', 255, 0, 0x00000000}, {0x53, '-', 255, 0, 0x00000000}, {0x57, '-', 1, 10, 0x00000000}, {0x58, '-', 255, 0, 0x00000000}, {0x5A, 'a', 255, 0, 0x55ebc312},
-    {0x5A, 'a', 255, 0, 0x9e3eb253}, {0x5A, 'a', 255, 0, 0x81f62080}, {0x5A, 'a', 255, 0, 0xb2595070}, {0x5A, 'a', 255, 0, 0xf9160209}, {0x5A, 'a', 255, 0, 0x81f62080},
-    {0x5A, 'a', 255, 0, 0x3f07a0c4}, {0x5A, 'a', 255, 0, 0x8fedba49}, {0x5A, 'n', 255, 0, 0x00000000}, {0x5D, 'a', 255, 0, 0xce6f79d4}, {0x5D, 'a', 255, 0, 0xbd6db0dd},
-    {0x5D, 'n', 255, 0, 0x00000000}, {0x5E, '-', 255, 0, 0x00000000}, {0x5F, '-', 255, 0, 0x00000000}, {0x60, 's', 2, 20, 0xbc44c346}, {0x60, 'n', 255, 0, 0x00000000},
-    {0x61, '-', 255, 0, 0x00000000}, {0x62, '-', 1, 10, 0x00000000}, {0x63, '-', 255, 0, 0x00000000}, {0x65, '-', 6, 1, 0x00000000}, {0x67, '-', 1, 10, 0x00000000},
-    {0x68, '-', 1, 10, 0x00000000}, {0x69, '-', 1, 10, 0x00000000}, {0x6A, '-', 1, 10, 0x00000000}, {0x6B, '-', 1, 10, 0x00000000}, {0x6C, '-', 1, 10, 0x00000000},
-    {0x6D, '-', 1, 10, 0x00000000}, {0x73, 's', 0, 1, 0x33c611bc}, {0x73, 's', 0, 1, 0x574a3c92}, {0x73, 's', 0, 1, 0x540781f1}, {0x73, 's', 0, 1, 0x5379961d},
-    {0x73, 'n', 255, 0, 0x00000000}, {0x98, 's', 1, 10, 0xa21e92cd}, {0x98, 's', 1, 10, 0xf77805d3}, {0x98, 'n', 255, 0, 0x00000000}, {0xA4, 'a', 255, 0, 0x97304d35},
-    {0xA4, 'a', 255, 0, 0xd56c4ba8}, {0xA4, 'n', 255, 0, 0x00000000}, {0x9E, 's', 1, 10, 0x54197f94}, {0x9F, 's', 1, 10, 0x7042210b}, {0xA0, 's', 1, 10, 0x8ddf76ef},
-    {0xA1, 's', 1, 10, 0xda1bebae}, {0xA2, 's', 1, 10, 0xb7620eeb}, {0x9E, 'n', 255, 0, 0x00000000}, {0x74, '-', 255, 0, 0x00000000}, {0x75, '-', 6, 2, 0x00000000},
-    {0x76, '-', 0, 2, 0x00000000}, {0x77, '-', 255, 0, 0x00000000}, {0x78, '-', 255, 0, 0x00000000}, {0x79, '-', 255, 0, 0x00000000}, {0x7C, '-', 4, 30, 0x00000000},
-    {0x7D, '-', 0, 1, 0x00000000}, {0x7E, 'a', 255, 0, 0x606a2d80}, {0x7F, 's', 6, 2, 0xc1e2fc8b}, {0x7F, 's', 6, 2, 0x5c836ba0}, {0x89, '-', 255, 0, 0x00000000},
-    {0x8A, '-', 1, 10, 0x00000000}, {0x8B, '-', 6, 2, 0x00000000}, {0x8C, '-', 6, 2, 0x00000000}, {0x8D, '-', 6, 2, 0x00000000}, {0x8E, '-', 255, 0, 0x00000000},
-    {0x8F, '-', 255, 0, 0x00000000}, {0x90, '-', 6, 2, 0x00000000}, {0x91, '-', 255, 0, 0x00000000}, {0x92, '-', 0, 2, 0x00000000}, {0x95, '-', 0, 1, 0x00000000},
-    {0x96, '-', 0, 1, 0x00000000}, {0x97, '-', 255, 0, 0x00000000}, {0x9B, '-', 255, 0, 0x00000000}, {0xA7, 's', 1, 10, 0xa6cdc591}, {0xA9, 's', 1, 10, 0x80cb4b28},
-    {0xA8, 's', 1, 10, 0xb1093efc}, {0xA8, 's', 1, 10, 0x1d226543}, {0xA8, 's', 1, 10, 0x56d39736}, {0xA7, 's', 1, 10, 0x066eca5e}, {0xA8, 's', 1, 10, 0xc72c1166},
-    {0xA9, 's', 1, 10, 0x2c7144c7}, {0xA7, 'n', 255, 0, 0x00000000}, {0xA8, 's', 0, 1, 0x1feebeca}, {0xA8, 's', 1, 10, 0xaf67858c}, {0xAA, 's', 0, 2, 0x9eb41634},
-    {0xAA, 's', 0, 2, 0x00f722f5}, {0xAB, '-', 1, 10, 0x00000000}, {0x0A, 's', 1, 12, 0xe7c3e5e4}, {0x0A, 'n', 255, 0, 0x00000000}, {0x5C, 's', 6, 2, 0xe7c3e5e4},
-    {0x08, 'a', 255, 0, 0x92530259}, {0x05, 's', 255, 0, 0xe58d3fce}, {0x06, 's', 255, 0, 0x04e40cb8},
+    {0x1D, 'n', 255, 0, 0x00000000}, {0x21, 's', 0, 1, 0x10b1ee69}, {0x22, 's', 0, 1, 0x467d34a8}, {0x23, 's', 0, 1, 0x698f1821}, {0x21, 's', 0, 1, 0x656cb8f8},
+    {0x22, 's', 0, 1, 0x2add9621}, {0x23, 's', 0, 1, 0x63e89b10}, {0x21, 'n', 255, 0, 0x00000000}, {0x22, 'n', 255, 0, 0x00000000}, {0x23, 's', 0, 1, 0xb59915c7},
+    {0x21, 'n', 255, 0, 0x00000000}, {0x22, 'n', 255, 0, 0x00000000}, {0x23, 's', 0, 1, 0xb59915c7}, {0x21, 's', 0, 1, 0xe5528539}, {0x21, 's', 0, 1, 0x38b06d4a},
+    {0x26, '-', 255, 0, 0x00000000}, {0x28, 'a', 255, 0, 0x52392a68}, {0x27, '-', 1, 10, 0x00000000}, {0x28, 'a', 1, 10, 0x8cd31d23}, {0x30, 'c', 1, 10, 0xb06deec7},
+    {0x28, 'a', 255, 0, 0xea43140c}, {0x28, 'a', 255, 0, 0x6e2a4bf2}, {0x29, '-', 255, 0, 0x00000000}, {0x2A, '-', 255, 0, 0x00000000}, {0x2C, '-', 1, 10, 0x00000000},
+    {0x3E, 'a', 4, 30, 0xc8bf7cf3}, {0x3E, 'a', 4, 30, 0xc076bc57}, {0x3E, 'a', 4, 30, 0x2feba894}, {0x3E, 'n', 255, 0, 0x00000000}, {0x3F, 'a', 4, 30, 0xecef86b9},
+    {0x3F, 'a', 4, 30, 0x4ea5078d}, {0x3F, 'a', 4, 30, 0xbca22af3}, {0x42, '-', 0, 1, 0x00000000}, {0x47, '-', 0, 1, 0x00000000}, {0x48, '-', 0, 1, 0x00000000},
+    {0x4C, 's', 1, 10, 0x1549467f}, {0x4D, 's', 1, 10, 0xae14b6e7}, {0x4C, 's', 1, 10, 0x1a6ffd44}, {0x4D, 's', 1, 10, 0x34b0bf2b}, {0x4C, 's', 1, 15, 0xc9b36c3c},
+    {0x4D, 's', 1, 15, 0xcd3c1667}, {0x4C, 'n', 255, 0, 0x00000000}, {0x4D, 'n', 255, 0, 0x00000000}, {0x4C, 'n', 255, 0, 0x00000000}, {0x4D, 'n', 255, 0, 0x00000000},
+    {0x4D, 'a', 2, 20, 0x249b3728}, {0x99, 'a', 1, 10, 0x7666695a}, {0x9A, 'a', 1, 10, 0xcf41a56a}, {0x99, 'a', 1, 10, 0x9b5f6e80}, {0x9A, 'a', 1, 10, 0xbdb31330},
+    {0x99, 'n', 255, 0, 0x00000000}, {0x9A, 'n', 255, 0, 0x00000000}, {0xA3, 'a', 1, 10, 0x4736efdc}, {0xA5, 'a', 1, 10, 0x6015973d}, {0x7B, 'a', 255, 0, 0xced5d027},
+    {0xA3, 'n', 255, 0, 0x00000000}, {0xA5, 'n', 255, 0, 0x00000000}, {0x7B, 'a', 255, 0, 0xc95eef32}, {0xA3, 'n', 255, 0, 0x00000000}, {0xA5, 'n', 255, 0, 0x00000000},
+    {0x7B, 'a', 255, 0, 0xc95eef32}, {0x94, 's', 0, 1, 0xa7c926fb}, {0x94, 'n', 255, 0, 0x00000000}, {0x4E, '-', 255, 0, 0x00000000}, {0x4F, '-', 255, 0, 0x00000000},
+    {0x50, '-', 255, 0, 0x00000000}, {0x52, '-', 255, 0, 0x00000000}, {0x53, '-', 255, 0, 0x00000000}, {0x57, '-', 1, 10, 0x00000000}, {0x58, '-', 255, 0, 0x00000000},
+    {0x5A, 'a', 255, 0, 0x55ebc312}, {0x5A, 'a', 255, 0, 0x9e3eb253}, {0x5A, 'a', 255, 0, 0x81f62080}, {0x5A, 'a', 255, 0, 0xb2595070}, {0x5A, 'a', 255, 0, 0xf9160209},
+    {0x5A, 'a', 255, 0, 0x81f62080}, {0x5A, 'a', 255, 0, 0x3f07a0c4}, {0x5A, 'a', 255, 0, 0x8fedba49}, {0x5A, 'n', 255, 0, 0x00000000}, {0x5D, 'a', 255, 0, 0x03b266f3},
+    {0x5D, 'a', 255, 0, 0xec8b7cf2}, {0x5D, 'n', 255, 0, 0x00000000}, {0x5E, '-', 255, 0, 0x00000000}, {0x5F, '-', 255, 0, 0x00000000}, {0x60, 's', 2, 20, 0xbc44c346},
+    {0x60, 'n', 255, 0, 0x00000000}, {0x61, '-', 255, 0, 0x00000000}, {0x62, '-', 1, 10, 0x00000000}, {0x63, '-', 255, 0, 0x00000000}, {0x65, '-', 6, 1, 0x00000000},
+    {0x67, '-', 1, 10, 0x00000000}, {0x68, '-', 1, 10, 0x00000000}, {0x69, '-', 1, 10, 0x00000000}, {0x6A, '-', 1, 10, 0x00000000}, {0x6B, '-', 1, 10, 0x00000000},
+    {0x6C, '-', 1, 10, 0x00000000}, {0x6D, '-', 1, 10, 0x00000000}, {0x73, 's', 0, 1, 0x45abab9b}, {0x73, 's', 0, 1, 0x49baa7a5}, {0x73, 's', 0, 1, 0x1d64d026},
+    {0x73, 's', 0, 1, 0xacea663a}, {0x73, 'n', 255, 0, 0x00000000}, {0x98, 's', 1, 10, 0xa21e92cd}, {0x98, 's', 1, 10, 0xea443540}, {0x98, 's', 1, 10, 0xf77805d3},
+    {0x98, 'n', 255, 0, 0x00000000}, {0xA4, 'a', 255, 0, 0x97304d35}, {0xA4, 'a', 255, 0, 0xd56c4ba8}, {0xA4, 'n', 255, 0, 0x00000000}, {0x9E, 's', 1, 10, 0x54197f94},
+    {0x9F, 's', 1, 10, 0x7042210b}, {0xA0, 's', 1, 10, 0x8ddf76ef}, {0xA1, 's', 1, 10, 0xda1bebae}, {0xA2, 's', 1, 10, 0xb7620eeb}, {0x9E, 'n', 255, 0, 0x00000000},
+    {0x9F, 'n', 255, 0, 0x00000000}, {0xA0, 'n', 255, 0, 0x00000000}, {0xA1, 'n', 255, 0, 0x00000000}, {0xA2, 'n', 255, 0, 0x00000000}, {0x74, '-', 255, 0, 0x00000000},
+    {0x75, '-', 6, 2, 0x00000000}, {0x76, '-', 0, 2, 0x00000000}, {0x77, '-', 255, 0, 0x00000000}, {0x78, '-', 255, 0, 0x00000000}, {0x79, '-', 255, 0, 0x00000000},
+    {0x7C, '-', 4, 30, 0x00000000}, {0x7D, '-', 0, 1, 0x00000000}, {0x7E, 'a', 255, 0, 0x606a2d80}, {0x7F, 's', 6, 2, 0xc1e2fc8b}, {0x7F, 's', 6, 2, 0x5c836ba0},
+    {0x89, '-', 255, 0, 0x00000000}, {0x8A, '-', 1, 10, 0x00000000}, {0x8B, '-', 6, 2, 0x00000000}, {0x8C, '-', 6, 2, 0x00000000}, {0x8D, '-', 6, 2, 0x00000000},
+    {0x8E, '-', 255, 0, 0x00000000}, {0x8F, '-', 255, 0, 0x00000000}, {0x90, '-', 6, 2, 0x00000000}, {0x91, '-', 255, 0, 0x00000000}, {0x92, '-', 0, 2, 0x00000000},
+    {0x95, '-', 0, 1, 0x00000000}, {0x96, '-', 0, 1, 0x00000000}, {0x97, '-', 255, 0, 0x00000000}, {0x9B, '-', 255, 0, 0x00000000}, {0xA7, 's', 1, 10, 0xa6cdc591},
+    {0xA9, 's', 1, 10, 0x80cb4b28}, {0xA8, 's', 1, 10, 0xb1093efc}, {0xA8, 's', 1, 10, 0x1d226543}, {0xA8, 's', 1, 10, 0x56d39736}, {0xA7, 's', 1, 10, 0x066eca5e},
+    {0xA8, 's', 1, 10, 0xc72c1166}, {0xA9, 's', 1, 10, 0x2c7144c7}, {0xA7, 'n', 255, 0, 0x00000000}, {0xA8, 's', 0, 1, 0x1feebeca}, {0xA8, 's', 1, 10, 0xaf67858c},
+    {0xA7, 's', 1, 10, 0xe2652545}, {0xA8, 's', 1, 10, 0x88e70e70}, {0xAA, 's', 0, 2, 0x9eb41634}, {0xAA, 's', 0, 2, 0x00f722f5}, {0xAA, 's', 0, 2, 0xf3bdd866},
+    {0xAB, '-', 1, 10, 0x00000000}, {0x0A, 's', 1, 12, 0xe7c3e5e4}, {0x0A, 'n', 255, 0, 0x00000000}, {0x5C, 's', 6, 2, 0xe7c3e5e4}, {0x08, 'a', 255, 0, 0x92530259},
+    {0x05, 's', 255, 0, 0xe58d3fce}, {0x06, 's', 255, 0, 0x04e40cb8},
 };
 // Ids compared by the engine's state, by the arguments of its functions, and only played without a fault.
-constexpr size_t kIdCounts[3] = {41, 16, 64};
+constexpr size_t kIdCounts[3] = {41, 17, 63};
 
 template <class... T>
 std::string Text(const char* szFormat, T... aValues) {
@@ -730,6 +728,10 @@ std::optional<int32_t> UnitFact(Is eWhat, const uint16_t (&aAt)[3], D2UnitStrc* 
             return !pSkill ? -1 : eWhat == Is::Level ? pSkill->nLevel : pSkill->nQuantity;
         }
         case Is::LeftHand: return SkillOf(D2Common::Units::GetLeftSkill(p));
+        case Is::LeftItem: return D2Common::Units::GetLeftSkill(p) ? D2Common::Units::GetLeftSkill(p)->nOwnerGUID : -2;
+        case Is::Name: return FirstFour(p->pUnitData.pUnitDataPlayer->szCharName);
+        case Is::X: return pPath ? pPath->Coords.tSubtile.nPosX : -1;
+        case Is::Y: return pPath ? pPath->Coords.tSubtile.nPosY : -1;
         case Is::RightHand: return SkillOf(D2Common::Units::GetRightSkill(p));
         case Is::CurrentSkill: return SkillOf(p->pSkillsList->pCurrentSkill);
         case Is::Target: return pPath ? GuidOf(pPath->pTargetUnit) : -1;
@@ -773,6 +775,8 @@ std::optional<int32_t> Read(const Fact& f, const Step& s) {
         case Is::Loaded: return D2Client::GAME::Game::ServerLoadingComplete;
         case Is::Left: return D2CLIENT_ExitVar3 != 0;
         case Is::MissileOwnerType: return g_pMissile ? std::optional<int32_t>((int32_t)g_pMissile->eOwnerType) : std::nullopt;
+        case Is::MissileRange: return D2Common::Units::Missile::GetCurrentFrame(g_pMissile);
+        case Is::MissilePierce: return g_pMissile ? StatsEx::StatsGetCurrentStat(g_pMissile, UNITSTAT_pierce_idx, 0) : -1;
         case Is::MissileOwner: return g_pMissile ? std::optional<int32_t>((int32_t)g_pMissile->nOwnerGUID) : std::nullopt;
         default: break;
     }

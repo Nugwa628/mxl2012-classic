@@ -34,8 +34,10 @@ const STAT: Pair = (368, 183);
 const STATE: Pair = (260, 206);
 const MONSTER: Pair = (1042, 944);
 const PARTED: Pair = (648, 648);
+const PARTED_B: Pair = (1282, 1207);
 const BOSS: Pair = (80, 81);
 const SKILL: Pair = (429, 357);
+const SKILL_B: Pair = (430, 358);
 const MISSILE: Pair = (1017, 959);
 const OVERLAY: Pair = (500, 459);
 const SOUND: Pair = (11913, 1248);
@@ -50,7 +52,7 @@ const PET_A: Pair = (20, 20);
 const PET_B: Pair = (21, 6);
 const CLASS: Pair = (7, 2);
 /// Rows that only the realm has, without anything to show for them.
-const NO_STAT: u16 = 183;
+const NO_STAT: u16 = 185;
 const NO_STATE: u16 = 200;
 const NO_MONSTER: u16 = 734;
 const NO_SKILL: u16 = 374;
@@ -60,13 +62,24 @@ const NO_SOUND: u16 = 4900;
 const NO_OBJECT: u16 = 573;
 /// Its parameter is a skill.
 const SKILL_STAT: u16 = 97;
+/// Their parameters are what they are named after; the one of a level has a skill too.
+const CLASS_STAT: u16 = 83;
+const STATE_STAT: u16 = 98;
+const MONSTER_STAT: u16 = 155;
+const TAB_STAT: u16 = 188;
+const LEVEL_STAT: u16 = 195;
+const TYPE_STAT: u16 = 342;
+const NARROW_STATE: Pair = (232, 186);
+const ITEM_TYPE: Pair = (109, 103);
+/// No player has its animation.
+const STILL_SKILL: u16 = 31;
 /// Its value is a skill.
 const FROM_SKILL: u16 = 350;
 /// Its value is a monster in the state 142.
 const TURNS_INTO: u16 = 355;
 
 /// The realm's stat, bits of its value and of its parameter, signed.
-const WIDTHS: [(u16, u8, u8, bool); 7] = [
+const WIDTHS: [(u16, u8, u8, bool); 14] = [
     (1, 11, 0, false),
     (2, 11, 0, false),
     (3, 11, 0, false),
@@ -74,10 +87,18 @@ const WIDTHS: [(u16, u8, u8, bool); 7] = [
     (FROM_SKILL, 11, 0, false),
     (TURNS_INTO, 16, 0, false),
     (STAT.0, 12, 0, true),
+    (NO_STAT, 12, 0, true),
+    (CLASS_STAT, 5, 3, true),
+    (STATE_STAT, 1, 8, false),
+    (MONSTER_STAT, 7, 11, false),
+    (TAB_STAT, 3, 6, true),
+    (LEVEL_STAT, 7, 17, true),
+    (TYPE_STAT, 11, 8, true),
 ];
 /// The realm's monster and the number of choices of its parts.
-const LOOKS: [(u16, [u8; 16]); 2] = [
+const LOOKS: [(u16, [u8; 16]); 3] = [
     (PARTED.0, [5, 3, 0, 3, 3, 0, 1, 1, 3, 3, 3, 3, 1, 0, 0, 0]),
+    (PARTED_B.0, [3, 3, 3, 3, 3, 1, 4, 0, 3, 3, 3, 0, 0, 0, 0, 0]),
     (MONSTER_A.0, [0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
 ];
 
@@ -129,12 +150,17 @@ fn made_up_rows(maps: &MapBundle) -> EngineTables {
         97 => (15, 11, true),
         183 => (12, 0, true),
         355 => (16, 0, false),
-        _ => {
-            (1 + (n % 32) as u8, if n.is_multiple_of(5) || [83, 98, 151, 188].contains(&n) { 16 } else { 0 }, n.is_multiple_of(3))
-        }
+        83 => (5, 3, true),
+        98 => (1, 8, false),
+        155 => (7, 11, false),
+        188 => (3, 6, true),
+        195 => (7, 17, true),
+        342 => (11, 8, true),
+        _ => (1 + (n % 32) as u8, if n.is_multiple_of(5) || n == 151 { 16 } else { 0 }, n.is_multiple_of(3)),
     };
     let parts = |n: usize| match n {
         53 => [0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        1207 => [1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
         _ => std::array::from_fn(|c| ((n + c) % 9) as u8),
     };
     EngineTables {
@@ -142,9 +168,8 @@ fn made_up_rows(maps: &MapBundle) -> EngineTables {
             .map(|n| {
                 let (bits, param_bits, signed) = send(n);
                 let encode = match n {
-                    20 | 97 => 1,
-                    25 => 2,
-                    30 => 3,
+                    97 => 1,
+                    195 => 2,
                     _ => 0,
                 };
                 StatRow { send: SendWidth { bits, param_bits, signed }, encode }
@@ -153,7 +178,7 @@ fn made_up_rows(maps: &MapBundle) -> EngineTables {
         monsters: (0..rows(Table::MonStats)).map(|n| (n % rows(Table::MonStats2)) as u16).collect(),
         looks: (0..rows(Table::MonStats2)).map(parts).collect(),
         skills: (0..rows(Table::Skills))
-            .map(|n| SkillRow { anim: (n % 20) as u8, charges: n % 7 == 0, starts: n % 2 == 0 })
+            .map(|n| SkillRow { anim: if n == 31 { 0xFF } else { (n % 20) as u8 }, charges: n % 7 == 0, starts: n % 2 == 0 })
             .collect(),
         objects: vec![0xFF; rows(Table::Objects)],
         item_states: (0..rows(Table::States)).map(|n| n % 2 == 0).collect(),
@@ -314,16 +339,23 @@ fn parts(looks: &Tsv, at: usize) -> Res<[u8; 16]> {
 /// Compares the numbers above with the tables of both games. A complaint has numbers only.
 fn check_numbers(native: &Path, classic: &Path) -> Res<()> {
     type Named<'a> = (&'a str, &'a str, &'a [Pair], &'a [u16]);
-    let tables: [Named<'_>; 10] = [
+    let tables: [Named<'_>; 12] = [
         ("itemstatcost", "stat", &[STAT, (1, 1), (SKILL_STAT, SKILL_STAT), (FROM_SKILL, FROM_SKILL)], &[NO_STAT]),
-        ("states", "state", &[STATE, (142, 142)], &[NO_STATE]),
-        ("monstats", "id", &[MONSTER, PARTED, (0, 0)], &[NO_MONSTER, MONSTER_A.0, MONSTER_B.0]),
+        (
+            "itemstatcost",
+            "stat",
+            &[CLASS_STAT, STATE_STAT, MONSTER_STAT, TAB_STAT, LEVEL_STAT, TYPE_STAT].map(|stat| (stat, stat)),
+            &[],
+        ),
+        ("states", "state", &[STATE, NARROW_STATE, (142, 142)], &[NO_STATE]),
+        ("monstats", "id", &[MONSTER, PARTED, PARTED_B, (0, 0)], &[NO_MONSTER, MONSTER_A.0, MONSTER_B.0]),
         ("superuniques", "superunique", &[BOSS], &[]),
-        ("skills", "skill", &[SKILL, (0, 0), (27, 27)], &[NO_SKILL, SKILL_A.0]),
+        ("skills", "skill", &[SKILL, SKILL_B, (0, 0), (27, 27), (STILL_SKILL, STILL_SKILL)], &[NO_SKILL, SKILL_A.0]),
         ("missiles", "missile", &[MISSILE, (1, 1)], &[NO_MISSILE, MISSILE_A.0, MISSILE_B.0]),
         ("overlay", "overlay", &[OVERLAY, (1, 1)], &[NO_OVERLAY]),
         ("sounds", "sound", &[SOUND, (1, 1)], &[NO_SOUND]),
-        ("charstats", "class", &[(0, 0)], &[CLASS.0]),
+        ("charstats", "class", &[(0, 0), (2, 2)], &[CLASS.0]),
+        ("itemtypes", "itemtype", &[ITEM_TYPE], &[]),
         ("pettype", "pet type", &[(0, 0), (7, 7)], &[PET_A.0, PET_B.0]),
     ];
     for (stem, column, same, only) in tables {
@@ -403,6 +435,12 @@ enum Is {
     Left,
     MissileOwnerType,
     MissileOwner,
+    LeftItem,
+    Name,
+    X,
+    Y,
+    MissileRange,
+    MissilePierce,
     Argument = 64,
 }
 
@@ -427,6 +465,7 @@ enum Call {
     PlaySound,
     Talk,
     Send,
+    Connection,
 }
 
 type Fact = (u8, [u16; 3], i32);
@@ -437,6 +476,8 @@ const PETS: u8 = 7;
 const NOBODY: Unit = (0xFF, 0);
 const OWN: Unit = (0, 1);
 const PEER: Unit = (0, 2);
+/// Its number is a skill that moves.
+const THIRD: Unit = (0, SKILL.0 as u32);
 const MON: Unit = (1, 10);
 const PET: Unit = (1, 15);
 const OBJ: Unit = (2, 20);
@@ -519,6 +560,11 @@ impl Recorder {
         let facts = facts.into();
         let kind = if facts.is_empty() { Kind::NoFault } else { Kind::Facts };
         self.step(raw.first().copied().unwrap_or(0), ServerMessage::Packet(raw), kind, unit, facts);
+    }
+
+    /// Comes out as another message than it went in.
+    fn becomes(&mut self, id: u8, raw: &[u8], unit: Unit, facts: Vec<Fact>) {
+        self.step(id, ServerMessage::Packet(raw), Kind::Facts, unit, facts);
     }
 
     fn nothing(&mut self, raw: &[u8]) {
@@ -619,7 +665,8 @@ fn sent(stats: &[(u16, u16, i32)]) -> Vec<StateStat> {
 }
 
 fn game_starts(rec: &mut Recorder) {
-    rec.feed(&[0xAF, 1], NOBODY, []);
+    rec.feed(&[0xAF, 1], NOBODY, call(Call::Connection, &[0xAF, 0]));
+    rec.nothing(&[0xAF, 1]);
     rec.feed(&[0x00], NOBODY, []);
     let mode = [is(Is::Difficulty, &[], 1), is(Is::Expansion, &[], 1)];
     rec.feed(&msg(0x01, 8, &[(1, B(1)), (6, B(1)), (7, B(1))]), NOBODY, mode);
@@ -633,8 +680,9 @@ fn game_starts(rec: &mut Recorder) {
         let joined = msg(0x5B, 36, &[(1, W(36)), (3, D(guid)), (7, B(class as u8)), (8, S(name)), (24, W(50))]);
         rec.feed(&joined, (ROSTER, guid), [is(Is::Class, &[], shown.into())]);
     }
-    let player = msg(0x59, 26, &[(1, D(3)), (5, B(CLASS.0 as u8)), (6, S(b"Peer")), (22, W(105)), (24, W(105))]);
-    rec.feed(&player, (0, 3), [is(Is::Class, &[], CLASS.1.into())]);
+    let player = msg(0x59, 26, &[(1, D(THIRD.1)), (5, B(CLASS.0 as u8)), (6, S(b"Peer")), (22, W(104)), (24, W(106))]);
+    let named = is(Is::Name, &[], i32::from_le_bytes(*b"Peer"));
+    rec.feed(&player, THIRD, [is(Is::Class, &[], CLASS.1.into()), named, is(Is::X, &[], 104), is(Is::Y, &[], 106)]);
 }
 
 fn monsters(rec: &mut Recorder) -> Res<()> {
@@ -688,6 +736,12 @@ fn monsters(rec: &mut Recorder) -> Res<()> {
             facts: vec![own(2, 0, 9), own(FROM_SKILL, 0, SKILL.1.into())],
             ..plain_monster(17, PARTED)
         },
+        Monster {
+            parts: Some((std::array::from_fn(|part| if part == 6 { 3 } else { 0 }), [0; 16])),
+            stats: vec![stat(1, 0, 8)],
+            facts: vec![own(1, 0, 8)],
+            ..plain_monster(18, PARTED_B)
+        },
     ];
     for monster in &all {
         rec.feed(&monster.message()?, (1, monster.guid), monster.expected());
@@ -728,8 +782,14 @@ fn objects_and_pets(rec: &mut Recorder) {
         let (unit, facts) = pet(id, monster, kind.1.into());
         rec.feed(&msg(0x7A, 13, &raw), unit, facts);
     }
-    let (unit, facts) = pet(MERC, MONSTER, 7);
-    rec.feed(&msg(0x81, 20, &[(1, B(7)), (2, W(MONSTER.0)), (4, D(OWN.1)), (8, D(MERC))]), unit, facts);
+    for (id, kind) in [(MERC, (7, 7)), (MERC + 1, PET_B)] {
+        let (unit, facts) = pet(id, MONSTER, kind.1.into());
+        rec.feed(&msg(0x81, 20, &[(1, B(kind.0 as u8)), (2, W(MONSTER.0)), (4, D(OWN.1)), (8, D(id))]), unit, facts);
+    }
+    for (id, kind, monster) in [(41, PET_A.0, MONSTER_A.0), (42, PET_B.0, NO_MONSTER)] {
+        let goes = msg(0x7A, 13, &[(2, B(kind as u8)), (3, W(monster)), (5, D(OWN.1)), (9, D(id))]);
+        rec.feed(&goes, (PETS, id), [is(Is::Exists, &[], 0)]);
+    }
 }
 
 fn units_move(rec: &mut Recorder) {
@@ -773,17 +833,21 @@ fn stats_and_skills(rec: &mut Recorder) {
 
     let level = |skill, level| msg(0x21, 12, &[(3, D(OWN.1)), (7, W(skill)), (9, B(level))]);
     let charges = |skill, count| msg(0x22, 12, &[(3, D(OWN.1)), (7, W(skill)), (9, B(count))]);
-    let hand = |skill, left| msg(0x23, 13, &[(2, D(OWN.1)), (6, B(left)), (7, W(skill)), (9, D(u32::MAX))]);
-    for ((skill, shown), n) in [((0, 0), 3), (SKILL, 7)] {
+    let hand = |skill, left, item| msg(0x23, 13, &[(2, D(OWN.1)), (6, B(left)), (7, W(skill)), (9, D(item))]);
+    for ((skill, shown), n, item) in [((0, 0), 3, u32::MAX), (SKILL, 7, ITEM.1)] {
         rec.feed(&level(skill, n), OWN, [is(Is::Level, &[shown], n.into())]);
         rec.feed(&charges(skill, n + 2), OWN, [is(Is::Charges, &[shown], i32::from(n) + 2)]);
-        rec.feed(&hand(skill, 1), OWN, [is(Is::LeftHand, &[], shown.into())]);
+        rec.feed(&hand(skill, 1, item), OWN, [is(Is::LeftHand, &[], shown.into()), is(Is::LeftItem, &[], item as i32)]);
     }
     for skill in [NO_SKILL, SKILL_A.0] {
         rec.nothing(&level(skill, 1));
         rec.nothing(&charges(skill, 1));
-        rec.feed(&hand(skill, 0), OWN, [is(Is::RightHand, &[], 0)]);
+        rec.feed(&hand(skill, 0, ITEM.1), OWN, [is(Is::RightHand, &[], 0)]);
     }
+    rec.feed(&level(SKILL_B.0, 5), OWN, [is(Is::Level, &[SKILL_B.1], 5)]);
+    // Byte 2 beside a level of 0 takes the skill away.
+    let away = msg(0x21, 12, &[(2, B(1)), (3, D(OWN.1)), (7, W(SKILL_B.0))]);
+    rec.feed(&away, OWN, [is(Is::Level, &[SKILL_B.1], -1)]);
 }
 
 fn talk_and_items(rec: &mut Recorder) -> Res<()> {
@@ -813,7 +877,7 @@ fn talk_and_items(rec: &mut Recorder) -> Res<()> {
         rec.feed(&item_stat(stat, param, value, worn)?, ITEM, call(Call::ItemStat, &arguments));
     }
     rec.nothing(&item_stat(NO_STAT, 0, 5, false)?);
-    for (slot, skill, shown) in [(0xFF, 0xFFFF, 0xFFFF), (1, SKILL.0, SKILL.1)] {
+    for (slot, skill, shown) in [(0xFF, 0xFFFF, 0xFFFF), (1, SKILL.0, SKILL.1), (2, NO_SKILL, 0)] {
         let raw = msg(0x3F, 8, &[(1, B(slot)), (2, D(ITEM.1)), (6, W(skill))]);
         rec.feed(&raw, ITEM, call(Call::Cursor, &[ITEM.1 as i32, slot.into(), shown.into()]));
     }
@@ -824,50 +888,71 @@ fn talk_and_items(rec: &mut Recorder) -> Res<()> {
     Ok(())
 }
 
+const FLAGS: u16 = 2;
+
 fn on_unit(id: u8, who: Unit, skill: u16, target: Unit) -> Vec<u8> {
-    let target = [(9, B(target.0)), (10, D(target.1))];
+    let target = [(9, B(target.0)), (10, D(target.1)), (14, W(if id == 0x99 { FLAGS } else { 0 }))];
     msg(id, 16, &[&[(1, B(who.0)), (2, D(who.1)), (6, W(skill)), (8, B(3))][..], &target].concat())
 }
 
 fn at_point(id: u8, who: Unit, skill: u16, x: u16, y: u16) -> Vec<u8> {
-    msg(id, 17, &[(1, B(who.0)), (2, D(who.1)), (6, D(skill.into())), (10, B(3)), (11, W(x)), (13, W(y))])
+    msg(
+        id,
+        17,
+        &[
+            (1, B(who.0)),
+            (2, D(who.1)),
+            (6, D(skill.into())),
+            (10, B(4)),
+            (11, W(x)),
+            (13, W(y)),
+            (15, B(if id == 0x9A { FLAGS as u8 } else { 0 })),
+        ],
+    )
 }
+
+/// The harness has a shrine with it.
+const SHRINE_SOUND: i32 = 0xA71;
 
 fn casts(rec: &mut Recorder) {
     for (who, target, (skill, shown), x) in [(MON, OWN, (0, 0), 101), (MON, PEER, SKILL, 103), (PET, MON, SKILL_A, 105)] {
-        let cast = |target, x, y| {
+        let cast = |level, target, x, y| {
             let current = is(Is::CurrentSkill, &[], shown.into());
-            [current, is(Is::Target, &[], target), is(Is::CastX, &[], x), is(Is::CastY, &[], y)]
+            [current, is(Is::Level, &[shown], level), is(Is::Target, &[], target), is(Is::CastX, &[], x), is(Is::CastY, &[], y)]
         };
-        let [current, at, ..] = cast(target.1 as i32, 0, 0);
-        rec.feed(&on_unit(0x4C, who, skill, target), who, [current, at]);
-        rec.feed(&at_point(0x4D, who, skill, x, x + 1), who, cast(-1, x.into(), i32::from(x) + 1));
+        let [current, level, at, ..] = cast(3, target.1 as i32, 0, 0);
+        rec.feed(&on_unit(0x4C, who, skill, target), who, [current, level, at]);
+        rec.feed(&at_point(0x4D, who, skill, x, x + 1), who, cast(4, -1, x.into(), i32::from(x) + 1));
     }
     rec.nothing(&on_unit(0x4C, MON, NO_SKILL, OWN));
     rec.nothing(&at_point(0x4D, MON, NO_SKILL, 100, 100));
+    rec.nothing(&on_unit(0x4C, PEER, STILL_SKILL, OWN));
+    rec.nothing(&at_point(0x4D, PEER, STILL_SKILL, 100, 100));
+    // A shrine names the player who uses it, where others have a skill.
+    rec.feed(&at_point(0x4D, OBJ, THIRD.1 as u16, 0, 0), OBJ, call(Call::PlaySound, &[SHRINE_SOUND, THIRD.1 as i32]));
     for (skill, shown) in [SKILL, SKILL_A] {
         let who = MON.1 as i32;
-        let on = call(Call::CastOnUnit, &[who, shown.into(), 3, OWN.1 as i32]);
+        let on = call(Call::CastOnUnit, &[who, shown.into(), 3, OWN.1 as i32, FLAGS.into()]);
         rec.feed(&on_unit(0x99, MON, skill, OWN), MON, on);
-        let at = call(Call::CastAtPoint, &[who, shown.into(), 3, 107, 108]);
+        let at = call(Call::CastAtPoint, &[who, shown.into(), 4, 107, 108, FLAGS.into()]);
         rec.feed(&at_point(0x9A, MON, skill, 107, 108), MON, at);
     }
     rec.nothing(&on_unit(0x99, MON, NO_SKILL, OWN));
     rec.nothing(&at_point(0x9A, MON, NO_SKILL, 100, 100));
 
     let progress = |skill| {
-        let who = [(6, B(1)), (7, D(MON.1)), (11, B(0)), (12, D(OWN.1))];
-        msg(0xA3, 24, &[&[(1, B(1)), (2, W(skill)), (4, W(3))][..], &who].concat())
+        let who = [(6, B(1)), (7, D(MON.1)), (11, B(0)), (12, D(OWN.1)), (16, D(111)), (20, D(112))];
+        msg(0xA3, 24, &[&[(1, B(2)), (2, W(skill)), (4, W(3))][..], &who].concat())
     };
-    rec.feed(&progress(SKILL.0), MON, call(Call::Progress, &[MON.1 as i32, OWN.1 as i32, SKILL.1.into(), 3]));
+    rec.feed(&progress(SKILL.0), MON, call(Call::Progress, &[MON.1 as i32, OWN.1 as i32, SKILL.1.into(), 3, 111, 112, 2]));
     let stop = |skill| msg(0xA5, 8, &[(1, B(1)), (2, D(MON.1)), (6, W(skill))]);
     rec.feed(&stop(27), MON, call(Call::StopSound, &[MON.1 as i32, 27]));
-    let hotkey = |slot, skill| msg(0x7B, 8, &[(1, B(slot)), (2, W(skill)), (4, D(u32::MAX))]);
-    rec.feed(&hotkey(1, SKILL.0), NOBODY, call(Call::Hotkey, &[1, SKILL.1.into(), 0]));
+    let hotkey = |slot, skill| msg(0x7B, 8, &[(1, B(slot)), (2, W(skill)), (4, D(ITEM.1))]);
+    rec.feed(&hotkey(1, SKILL.0), NOBODY, call(Call::Hotkey, &[1, SKILL.1.into(), 0, ITEM.1 as i32]));
     for skill in [NO_SKILL, SKILL_A.0] {
         rec.nothing(&progress(skill));
         rec.nothing(&stop(skill));
-        rec.feed(&hotkey(2, skill | 0x8000), NOBODY, call(Call::Hotkey, &[2, -1, 1]));
+        rec.feed(&hotkey(2, skill | 0x8000), NOBODY, call(Call::Hotkey, &[2, -1, 1, ITEM.1 as i32]));
     }
     let row = |at, skill, level| [(at, W(skill)), (at + 2, B(level))];
     let list = |rows: [[(usize, V); 2]; 4]| {
@@ -913,7 +998,7 @@ fn events(rec: &mut Recorder) {
 
     let sound = |row| msg(0x5D, 6, &[(1, B(0x21)), (2, B(0x10)), (4, W(row))]);
     for (row, shown) in [(1, 1), SOUND] {
-        rec.feed(&sound(row), NOBODY, call(Call::PlaySound, &[shown.into()]));
+        rec.feed(&sound(row), NOBODY, call(Call::PlaySound, &[shown.into(), -1]));
     }
     rec.nothing(&sound(NO_SOUND));
     rec.feed(&msg(0x5E, 38, &[]), NOBODY, []);
@@ -948,18 +1033,21 @@ fn monsters_act(rec: &mut Recorder) {
     rec.feed(&msg(0x6D, 10, &[(1, D(mon)), (5, W(120)), (7, W(120)), (9, B(120))]), MON, []);
 
     let missile = |row| {
-        let from = [(5, W(row)), (7, D(101)), (11, D(102)), (15, D(121)), (19, D(122))];
-        msg(0x73, 32, &from.into_iter().chain([(26, D(own)), (30, B(3))]).collect::<Vec<_>>())
+        let from = [(5, W(row)), (7, D(101)), (11, D(102)), (15, D(121)), (19, D(122)), (23, W(77))];
+        msg(0x73, 32, &from.into_iter().chain([(26, D(own)), (30, B(3)), (31, B(5))]).collect::<Vec<_>>())
     };
     for (row, shown) in [(1, 1), MISSILE, MISSILE_A, MISSILE_B] {
         let mut facts = call(Call::CreateMissile, &[shown.into(), 101, 102, 121, 122, 3]);
         facts.extend([is(Is::MissileOwnerType, &[], 0), is(Is::MissileOwner, &[], own as i32)]);
+        facts.extend([is(Is::MissileRange, &[], 77), is(Is::MissilePierce, &[], 5)]);
         rec.feed(&missile(row), OWN, facts);
     }
     rec.nothing(&missile(NO_MISSILE));
 
     let spawns = |monster| msg(0x98, 7, &[(1, D(mon)), (5, W(monster))]);
-    rec.feed(&spawns(MONSTER.0), MON, [is(Is::SpawnClass, &[], MONSTER.1.into())]);
+    for (monster, shown) in [MONSTER, MONSTER_A] {
+        rec.feed(&spawns(monster), MON, [is(Is::SpawnClass, &[], shown.into())]);
+    }
     rec.feed(&spawns(0xFFFF), MON, [is(Is::SpawnClass, &[], -1)]);
     rec.nothing(&spawns(NO_MONSTER));
     let precache = |monster| msg(0xA4, 3, &[(1, W(monster))]);
@@ -975,7 +1063,9 @@ fn monsters_act(rec: &mut Recorder) {
     rec.feed(&stat(0xA0, 10, 1, D(1000)), MON, has(1000));
     rec.feed(&stat(0xA1, 7, 1, B(25)), MON, has(1025));
     rec.feed(&stat(0xA2, 8, 1, W(75)), MON, has(1100));
-    rec.nothing(&stat(0x9E, 7, NO_STAT as u8, B(11)));
+    for (id, length, value) in [(0x9E, 7, B(11)), (0x9F, 8, W(300)), (0xA0, 10, D(1000)), (0xA1, 7, B(25)), (0xA2, 8, W(75))] {
+        rec.nothing(&stat(id, length, NO_STAT as u8, value));
+    }
 }
 
 fn players_and_trade(rec: &mut Recorder) {
@@ -1033,6 +1123,29 @@ fn states(rec: &mut Recorder) -> Res<()> {
     rec.feed(&skill, OWN, has_state(3, &[(FROM_SKILL, 0, SKILL.1.into())]));
     let other = set(MON, 142, &[(TURNS_INTO, 0, MONSTER_B.0.into())])?;
     rec.feed(&other, MON, [is(Is::Class, &[], MONSTER_B.1.into())]);
+    rec.becomes(0xA7, &set(MON, 7, &[(NO_STAT, 0, 5)])?, MON, has_state(7, &[]));
+    // A class or a tab of one that only the realm has takes its stat along. The engine reads a parameter's highest bit as a sign.
+    let tab = |class: u16| class << 3 | 1;
+    let level = |skill: u16| skill << 6 | 9;
+    let named = [
+        (CLASS_STAT, 2, 4),
+        (CLASS_STAT, CLASS.0, 5),
+        (STATE_STAT, NARROW_STATE.0, 1),
+        (MONSTER_STAT, MONSTER.0, 9),
+        (TAB_STAT, tab(2), 2),
+        (TAB_STAT, tab(CLASS.0), 3),
+        (LEVEL_STAT, level(SKILL.0), -6),
+        (TYPE_STAT, ITEM_TYPE.0, 30),
+    ];
+    let shown = [
+        (CLASS_STAT, 2, 4),
+        (STATE_STAT, NARROW_STATE.1 | 0xFF00, 1),
+        (MONSTER_STAT, MONSTER.1, 9),
+        (TAB_STAT, tab(2), 2),
+        (LEVEL_STAT, level(SKILL.1), -6),
+        (TYPE_STAT, ITEM_TYPE.1, 30),
+    ];
+    rec.feed(&set(MON, 9, &named)?, MON, has_state(9, &shown));
 
     // A state behind a list of stats, then two lists. The engine adds them to what the unit has.
     let (unit_type, unit_id) = PEER;
@@ -1046,6 +1159,9 @@ fn states(rec: &mut Recorder) -> Res<()> {
     let first = sent(&[(1, 0, 61), (SKILL_STAT, SKILL.0, 62)]);
     let second = sent(&[(3, 0, 63), (STAT.0, 0, -64)]);
     rec.feed(&all(vec![(6, Some(first)), (8, Some(second))])?, PEER, facts);
+    let mut facts = has_state(7, &[]);
+    facts.extend(has_state(9, &[(1, 0, 12)]));
+    rec.feed(&all(vec![(7, Some(sent(&[(NO_STAT, 0, 5)]))), (9, Some(sent(&[(1, 0, 12)])))])?, PEER, facts);
     Ok(())
 }
 
