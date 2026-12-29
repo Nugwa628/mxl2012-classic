@@ -755,7 +755,8 @@ int __stdcall PollMCPJoinD2GSPump(int nFrameIndex) {
       nCheckResult = D2MCPClient::McpConnect::GetD2GSGameToken();
       if (!nCheckResult) {
         nCheckResult = D2MCPClient::McpConnect::GetD2GSJoinResult();
-        if (!nCheckResult && !gnMCPCreateGamePendingFlag) {
+        const bool bBnetGone = D2Net::SRC::RealmLink::IsActive() && !pNetworkUnknown->pfnIsSocketConnected();
+        if (!nCheckResult && !gnMCPCreateGamePendingFlag && !bBnetGone) {
           return 1;
         }
       }
@@ -846,7 +847,8 @@ int __stdcall ProcessGameListEntry(D2ControlStrc * pControl) {
     if (!bStatusVisible) {
       return 0;
     }
-    if (D2Net::SRC::RealmLink::IsActive() && !D2MCPClient::McpConnect::HasPeerName()) {
+    const bool bRealm = D2Net::SRC::RealmLink::IsActive();
+    if (bRealm && !D2MCPClient::McpConnect::HasPeerName()) {
       return 1;  // the lobby says why the realm ended
     }
 
@@ -857,9 +859,12 @@ int __stdcall ProcessGameListEntry(D2ControlStrc * pControl) {
       D2Lang::Unicode::UNISYS::WideToMultiByte(aGameName, (uint16_t*)pwszGameName, 0x100);
       Fog::Src::String::FogString::SMemTitleCaseString((char*)aPassword);
       Fog::Src::String::FogString::SMemTitleCaseString(aGameName);
-      int32_t bHasPeerName = D2MCPClient::McpConnect::HasPeerName();
+      int32_t bHasPeerName = bRealm || D2MCPClient::McpConnect::HasPeerName();
       if (bHasPeerName) {
-        ChatDlg::JoinGame(0, (char*)aPassword, aGameName, nullptr);
+        const BOOL bAsked = ChatDlg::JoinGame(0, (char*)aPassword, aGameName, nullptr);
+        if (bRealm && !bAsked) {
+          return 1;
+        }
         UIMenuDestroyLobbyAndJoinGameForms();
         pwszLocaleStr = D2Lang::StrTable::strtable::GetLocaleString(0x147b);
         ChatDlg::UIMenuPrintSmallTitleOnCenterScreen(pwszLocaleStr, nullptr);
@@ -1829,7 +1834,8 @@ BOOL __stdcall MCPPrepareGameCreatePacket(D2ControlStrc * pControl) {
     if (!D2Win::Src::D2WinMain::GetControlVisible(gUIGameListCreateButton)) {
       return 0;
     }
-    if (D2Net::SRC::RealmLink::IsActive() && !D2MCPClient::McpConnect::HasPeerName()) {
+    const bool bRealm = D2Net::SRC::RealmLink::IsActive();
+    if (bRealm && !D2MCPClient::McpConnect::HasPeerName()) {
       return 1;  // the lobby says why the realm ended
     }
 
@@ -1842,7 +1848,7 @@ BOOL __stdcall MCPPrepareGameCreatePacket(D2ControlStrc * pControl) {
 
       uint16_t* pwszPassword = D2Win::Src::D2WinEditBox::FormsTextInputGetValue(&gUIGameListGameNameEditBox->sControl);
       uint16_t* pwszDescription = D2Win::Src::D2WinEditBox::FormsTextInputGetValue(&gUIGameListGamePasswordEditBox->sControl);
-      if (D2MCPClient::McpConnect::HasPeerName()) {
+      if (bRealm || D2MCPClient::McpConnect::HasPeerName()) {
         uint16_t* pwszMaxPlayers = D2Win::Src::D2WinEditBox::FormsTextInputGetValue(&gUIGameListMaxPlayersEditBox->sControl);
         sGameCreatePacket.nAlways1 = 1;
         if (D2Win::Src::D2WinButton::IsPressed(gUIGameListLevelRestrictionCheckbox)) {
@@ -1868,7 +1874,7 @@ BOOL __stdcall MCPPrepareGameCreatePacket(D2ControlStrc * pControl) {
         return 0;
       }
 
-      if (!D2MCPClient::McpConnect::HasPeerName()) {
+      if (!bRealm && !D2MCPClient::McpConnect::HasPeerName()) {
         BOOL bHardcore = D2IniData_multiplayer->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Hardcore;
         BOOL bExpansion = D2IniData_multiplayer->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Expansion;
         if (bHardcore) {
@@ -1919,8 +1925,12 @@ BOOL __stdcall MCPPrepareGameCreatePacket(D2ControlStrc * pControl) {
         }
       }
 
-      ChatDlg::CreateGame(&sGameCreatePacket, Fog::Src::Safesock::GetLocalIp());
-      if (!D2MCPClient::McpConnect::HasPeerName()) {
+      const uint32_t bAsked = ChatDlg::CreateGame(&sGameCreatePacket, Fog::Src::Safesock::GetLocalIp());
+      if (bRealm && !bAsked) {
+        UpdateGameListFilter();
+        return 1;
+      }
+      if (!bRealm && !D2MCPClient::McpConnect::HasPeerName()) {
         ChatDlg::UIMenuPrintSmallTitleOnCenterScreen(D2Lang::StrTable::strtable::GetLocaleString(0x147b), nullptr);
         UpdateGameListFilter();
         return 1;

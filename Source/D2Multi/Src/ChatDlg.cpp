@@ -29,6 +29,7 @@
 #include "Source/D2Win/D2WinTimer.h"
 #include "Source/D2Launch/Src/MainMenus.h"
 #include "Source/D2Launch/Src/RealmScreens.h"
+#include "Source/D2Launch/Src/RealmWords.h"
 #include "Source/D2MCPClient/Src/McpRealm.h"
 
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
@@ -2251,7 +2252,8 @@ int __stdcall PollMCPCharLogonPump(int nFrameIndex) {
     if (!bCharLogonSuccess) {
       int32_t bHasPeerName;
       bHasPeerName = D2MCPClient::McpConnect::HasPeerName();
-      if (bHasPeerName && !gnMCPConnectionRestoreResult) {
+      const bool bBnetGone = D2Net::SRC::RealmLink::IsActive() && !pNetworkUnknown->pfnIsSocketConnected();
+      if (bHasPeerName && !gnMCPConnectionRestoreResult && !bBnetGone) {
         return 1;
       }
     }
@@ -3646,6 +3648,10 @@ uint32_t __fastcall CreateGame(mcp0x03data * pMcpData, char * szServerIp) {
     void* nAddress;
     int32_t nHasPeer;
     uint16_t* pwszError;
+    const bool bRealm = D2Net::SRC::RealmLink::IsActive();
+    if (bRealm && !D2MCPClient::McpConnect::HasPeerName()) {
+      return 0;  // the lobby says why the realm ended
+    }
     if (!OOGUtilities::DisableControlCallback) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x559);
       exit(-1);
@@ -3658,7 +3664,7 @@ uint32_t __fastcall CreateGame(mcp0x03data * pMcpData, char * szServerIp) {
     strcpy(OOGUtilities::D2IniData_multiplayer->szGameDescription, pMcpData->szGameDescription);
     OOGUtilities::gpChatFormList = 0x1;
     if (OOGUtilities::D2IniData_multiplayer->szCharacterRealm[0] != '\0') {
-      nHasPeer = D2MCPClient::McpConnect::HasPeerName();
+      nHasPeer = bRealm || D2MCPClient::McpConnect::HasPeerName();
       if (nHasPeer) {
         OOGUtilities::D2IniData_multiplayer->nGAMETYPE = GAMETYPE_BNET_BETA;
         do {
@@ -3687,13 +3693,17 @@ uint32_t __fastcall CreateGame(mcp0x03data * pMcpData, char * szServerIp) {
 // Battle.net game creation and joining functions - handle both realm and open bnet modes
 // 1.14d mac: 002d20b0
 BOOL __fastcall JoinGame(int16_t nJoinId, char * szGameName, char * szPassword, char * szServerIp) {
+    const bool bRealm = D2Net::SRC::RealmLink::IsActive();
+    if (bRealm && !D2MCPClient::McpConnect::HasPeerName()) {
+      return FALSE;  // the lobby says why the realm ended
+    }
     OOGUtilities::gpChatFormList = 0x2;
     SetDestroyCallback(0, OOGUtilities::DisableControlCallback);
     OOGUtilities::D2IniData_multiplayer->nJOINID = nJoinId;
     strcpy(OOGUtilities::D2IniData_multiplayer->szGAMENAME, szGameName);
     strcpy(OOGUtilities::D2IniData_multiplayer->szGamePassword, szPassword);
     if (OOGUtilities::D2IniData_multiplayer->szCharacterRealm[0] != '\0') {
-      if (D2MCPClient::McpConnect::HasPeerName()) {
+      if (bRealm || D2MCPClient::McpConnect::HasPeerName()) {
         OOGUtilities::D2IniData_multiplayer->nGAMETYPE = GAMETYPE_BNET;
         do {
           CreateJoinGameRequestId++;
@@ -4588,13 +4598,13 @@ int __stdcall JoinOrCreateGame(DWORD dwUnused) {
     if (gpChatFormList == 2 && gdwGameJoinRequestTick > 0) {
       if (GetTickCount() - gdwGameJoinRequestTick > 30000) {
         gpChatFormList = 0;
-        /* Join Failed */
-        ChatDlg::UIMenuDrawSpecificJoinGameError(D2Lang::StrTable::strtable::GetLocaleString(0x1415), nullptr);
 #if D2_BACKEND_POSIX
         if (D2Net::SRC::RealmLink::IsActive()) {
           sShowRealmRefusal(2);
-        }
+        } else
 #endif
+        /* Join Failed */
+        ChatDlg::UIMenuDrawSpecificJoinGameError(D2Lang::StrTable::strtable::GetLocaleString(0x1415), nullptr);
         gdwGameJoinRequestTick = 0;
       }
     }
@@ -4850,6 +4860,10 @@ uint32_t __stdcall RestoreMCPConnection() {
     uint16_t* pwszMessage = D2Lang::StrTable::strtable::GetLocaleString(0x147b);
     ChatDlg::UIMenuPrintSmallTitleOnCenterScreen(pwszMessage, OOG::PrintCallbackSetFlag);
     uint32_t* pPeerData = (uint32_t*)pNetworkUnknown->pfnSendLogonRealmEx(D2IniData_multiplayer->szCharacterRealm, "password");
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      D2MCPClient::McpRealm::Forget();
+      D2MCPClient::McpConnect::SetD2GSJoinResult(!pPeerData ? 2 : *pPeerData > 8 ? 0 : D2Launch::Src::RealmWords::kNotLetIn);
+    }
     if (!(pPeerData && *pPeerData > 8)) {
       return 0;
     }
@@ -4866,7 +4880,7 @@ uint32_t __stdcall RestoreMCPConnection() {
           D2Win::Src::D2WinMain::MessagePump(PollMCPCharLogonPump);
           ChatDlg::FormsFreeListEx();
           nResult = D2MCPClient::McpConnect::GetD2GSJoinResult();
-          return (uint32_t)!nResult;
+          return (uint32_t)(!nResult && (!D2Net::SRC::RealmLink::IsActive() || pNetworkUnknown->pfnIsSocketConnected()));
         }
       }
     }
