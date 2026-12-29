@@ -1654,11 +1654,17 @@ void Frame() {
     if (gbEngineNext) {
         gbEngineNext = false;
         gfnNext = nullptr;
-        ShowEngineCharacters();
+        if (D2Net::SRC::RealmLink::IsActive()) {
+            ShowEngineCharacters();
+        }
     }
 }
 
 void EndSession() {
+    if (gbEngineNext) {
+        gbEngineNext = false;
+        gfnNext = nullptr;
+    }
     ForgetScreen();
     if (D2Net::SRC::RealmLink::IsActive()) {
         RB::ActiveBackend().CloseSession();
@@ -1669,7 +1675,7 @@ void LeaveToTitle() {
 #if D2_BACKEND_POSIX
     int32_t nReason = XP_REASON_NONE;
     uint32_t nDetail = 0;
-    if (!Launcher::gpBNetCallbacks->pfnIsSocketConnected()) {
+    if (!Launcher::gpBNetCallbacks || !Launcher::gpBNetCallbacks->pfnIsSocketConnected()) {
         nReason = Bnclient::BnRealm::EndReason(&nDetail);
         if (nReason == XP_REASON_NONE) {
             nReason = D2MCPClient::McpRealm::EndReason(&nDetail);
