@@ -222,7 +222,7 @@ bool EnsurePrivateLoginDir(const std::string& sDir);
 bool ReadOwnerFileUnbuffered(const std::string& sFilePath, std::vector<uint8_t>* pOut);
 XplayConfig BuildXplayConfig(const std::string& sBuildHost, const std::string& sBuildTrustHex,
                              const std::string& sBuildVersion, const char* szEnvHost, bool bReleaseBuild,
-                             const std::string& sDataDir, const std::string& sSourceUrl);
+                             const std::string& sDataDir, const std::string& sSourceUrl, const char* szEnvTrust = nullptr);
 
 // Real C-ABI backend speaking xplay/include/d2_xplay_client.h (works with both xplay/stub and xplay/ffi).
 class XplayBackend final : public IBackend {

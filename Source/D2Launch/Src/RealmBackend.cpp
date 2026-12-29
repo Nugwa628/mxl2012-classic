@@ -846,7 +846,7 @@ bool EnsurePrivateLoginDir(const std::string& sDir) {
 
 XplayConfig BuildXplayConfig(const std::string& sBuildHost, const std::string& sBuildTrustHex,
                              const std::string& sBuildVersion, const char* szEnvHost, bool bReleaseBuild,
-                             const std::string& sDataDir, const std::string& sSourceUrl) {
+                             const std::string& sDataDir, const std::string& sSourceUrl, const char* szEnvTrust) {
     XplayConfig tCfg;
     tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
     tCfg.sDataDir = sDataDir;
@@ -867,6 +867,9 @@ XplayConfig BuildXplayConfig(const std::string& sBuildHost, const std::string& s
             tCfg.aTrust = std::move(aParsed);
         } else {
             tCfg.aTrust.assign(32, 0);
+        }
+        if (szEnvTrust && ParseFingerprintHex(szEnvTrust, &aParsed)) {
+            tCfg.aTrust = std::move(aParsed);
         }
         tCfg.sClientVersion = IsPlaceholderVersion(sBuildVersion) ? "0.0.0-dev" : sBuildVersion;
     }
@@ -905,13 +908,15 @@ static XplayConfig DefaultXplayConfig() {
     static volatile const char* const s_pReleaseMarker = ReleaseBuildMarker();
     (void)s_pReleaseMarker;
     const char* szEnvHost = nullptr;
+    const char* szEnvTrust = nullptr;
     const bool bRelease = true;
 #else
     const char* szEnvHost = std::getenv("D2_XPLAY_HOST");
+    const char* szEnvTrust = std::getenv("D2_XPLAY_TRUST");
     const bool bRelease = false;
 #endif
     return BuildXplayConfig(sHost, sTrust, sVersion, szEnvHost, bRelease, DefaultXplayDataDir(),
-                            RealmWords::ConfiguredSourceUrl());
+                            RealmWords::ConfiguredSourceUrl(), szEnvTrust);
 }
 
 static XplayBackend& DefaultXplay() {
