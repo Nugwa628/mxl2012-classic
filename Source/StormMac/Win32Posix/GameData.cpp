@@ -6,6 +6,9 @@
 // folder found is the game's InstallPath (InstallPath_Record), as the install folder is on Windows.
 // A mod (D2_MOD) starts only when it is installed whole, on top of the same originals.
 #if D2_BACKEND_POSIX
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 
 #include <SDL3/SDL.h>
 #include <limits.h>

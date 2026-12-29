@@ -5,6 +5,7 @@
 
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.h"
+#include "Source/D2Client/Game/Game.data.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Input/Background.h"
 #include "Source/D2Client/Input/ControlsGame.h"
