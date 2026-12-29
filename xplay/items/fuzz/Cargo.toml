@@ -12,6 +12,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4.7"
 xplay-items = { path = ".." }
+xplay-core = { path = "../../core" }
 
 [[bin]]
 name = "wire"
