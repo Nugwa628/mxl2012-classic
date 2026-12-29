@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#undef rename  // Win32PosixCrt.h macro collides with libc++ <filesystem> pulled in by <fstream> on Android NDK
 #include <fstream>
 #include <utility>
 #if D2_BACKEND_POSIX
