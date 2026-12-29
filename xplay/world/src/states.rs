@@ -42,7 +42,7 @@ fn hand_on(cx: &mut Cx<'_>, id: u8, message: StateMessage) -> Result<(), Fault> 
         cx.skip(id, "a state of a unit that has none in 1.14d");
         return Ok(());
     }
-    let new = match message {
+    let mut new = match message {
         StateMessage::On { state, .. } => {
             let Some(state) = classic_state(cx, id, unit_type, state) else { return Ok(()) };
             StateMessage::On { unit_type, unit_id, state }
@@ -53,7 +53,7 @@ fn hand_on(cx: &mut Cx<'_>, id: u8, message: StateMessage) -> Result<(), Fault> 
         }
         StateMessage::Set { state, stats, .. } => {
             let Some(state) = classic_state(cx, id, unit_type, state) else { return Ok(()) };
-            let stats = classic_stats(cx, id, stats);
+            let stats = classic_stats(cx, id, Some(state), stats);
             if stats.is_empty() {
                 StateMessage::On { unit_type, unit_id, state }
             } else {
@@ -65,7 +65,7 @@ fn hand_on(cx: &mut Cx<'_>, id: u8, message: StateMessage) -> Result<(), Fault> 
             let mut new = Vec::new();
             for (state, stats) in states {
                 if let Some(state) = classic_state(cx, id, unit_type, state) {
-                    let stats = stats.map(|stats| classic_stats(cx, id, stats)).filter(|stats| !stats.is_empty());
+                    let stats = stats.map(|stats| classic_stats(cx, id, Some(state), stats)).filter(|stats| !stats.is_empty());
                     new.push((state, stats));
                 }
             }
@@ -73,11 +73,18 @@ fn hand_on(cx: &mut Cx<'_>, id: u8, message: StateMessage) -> Result<(), Fault> 
         }
     };
     let tables = cx.tables;
-    match new.to_server_message_for_profile(DataProfile::Legacy114d, |stat| tables.width(stat)) {
-        Ok(message) => cx.to_engine(&message.encode()),
-        Err(_) => {
-            cx.skip(id, "too many states for one message");
-            Ok(())
+    loop {
+        if let Ok(message) = new.to_server_message_for_profile(DataProfile::Legacy114d, |stat| tables.width(stat)) {
+            return cx.to_engine(&message.encode());
+        }
+        // The state has to arrive, or taking it away later would mean nothing.
+        let shorter = match &mut new {
+            StateMessage::Set { stats, .. } => stats.pop().is_some(),
+            _ => false,
+        };
+        cx.skip(id, if shorter { "a stat too many for one message" } else { "too many states for one message" });
+        if !shorter {
+            return Ok(());
         }
     }
 }
@@ -91,19 +98,8 @@ fn classic_state(cx: &mut Cx<'_>, id: u8, unit_type: u8, native: u16) -> Option<
     Some(state)
 }
 
-/// The stats that 1.14d has, each counted under `id` if it is left out or cut.
-pub(crate) fn classic_stats(cx: &mut Cx<'_>, id: u8, stats: Vec<StateStat>) -> Vec<StateStat> {
-    let mut out = Vec::new();
-    for stat in stats {
-        match cx.tables.sent(stat) {
-            Ok((stat, cut)) => {
-                if cut {
-                    cx.skip(id, "a stat's value cut to the 1.14d width");
-                }
-                out.push(stat);
-            }
-            Err(why) => cx.skip(id, why),
-        }
-    }
-    out
+/// The stats of a state, or of a monster itself, that 1.14d has. Each one left out is counted under `id`.
+pub(crate) fn classic_stats(cx: &mut Cx<'_>, id: u8, state: Option<u16>, stats: Vec<StateStat>) -> Vec<StateStat> {
+    let tables = cx.tables;
+    stats.into_iter().filter_map(|stat| tables.sent(state, stat).map_err(|why| cx.skip(id, why)).ok()).collect()
 }

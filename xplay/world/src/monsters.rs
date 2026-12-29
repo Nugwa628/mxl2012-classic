@@ -147,7 +147,7 @@ fn first_modifiers(tables: &Tables, class: MonsterClassId, has_parts: bool, raw:
     let flags = 6 + usize::try_from(parts).ok()?;
     let boss = if *bits.get(flags + 2)? { 16 } else { 0 };
     let tenth = flags + 5 + boss + 8 * MOST_MODIFIERS;
-    let more = bits.get(tenth..)?.chunks_exact(8).position(|modifier| !modifier.contains(&true))?;
+    let more = bits.get(tenth..)?.as_chunks::<8>().0.iter().position(|modifier| !modifier.contains(&true))?;
     bits.drain(tenth..tenth + 8 * more);
     Some(bits.chunks(8).map(|byte| byte.iter().rev().fold(0, |all, &bit| all << 1 | u8::from(bit))).collect())
 }
@@ -178,7 +178,7 @@ fn assign(cx: &mut Cx<'_>, p: &[u8]) -> Result<Translated, Fault> {
         });
     }
     let stats = bits.stats.iter().map(|&s| whole_value(cx.tables, s)).collect();
-    bits.stats = classic_stats(cx, 0xAC, stats)
+    bits.stats = classic_stats(cx, 0xAC, None, stats)
         .into_iter()
         .map(|s| SentStat { stat: s.stat, param: s.param, value: s.value as u32 })
         .collect();

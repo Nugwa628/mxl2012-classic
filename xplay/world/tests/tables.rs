@@ -100,3 +100,13 @@ fn a_monster_may_have_no_look_but_not_a_wrong_one() {
     rows.monsters[1753] = 1210;
     assert_eq!(Tables::new(maps, rows).unwrap_err(), TableError::Value("monstats"));
 }
+
+#[test]
+fn a_value_that_names_a_row_moves_with_it() {
+    let t = tables();
+    assert_eq!(t.named(None, 350, 429), Some(Ok(357)));
+    assert_eq!(t.named(Some(41), 350, 391), Some(Err("only D2R has it")), "a stand-in is another skill");
+    assert_eq!(t.named(Some(142), 355, 743), Some(Ok(11)), "a stand-in shows the monster");
+    assert_eq!(t.named(Some(142), 355, -1), Some(Err("a number that the realm's table does not have")));
+    assert_eq!((t.named(Some(41), 355, 743), t.named(None, 6, 429)), (None, None));
+}

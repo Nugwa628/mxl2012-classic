@@ -15,6 +15,11 @@ const NO_LOOK: u16 = 0xFFFF;
 /// Both engines keep 16 bits of a stat's parameter.
 const MOST_PARAM: u32 = 0xFFFF;
 const LEVEL_BITS: u32 = 6;
+/// `modifierlist_skill`: the skill that a state comes from.
+const MODIFIER_SKILL: u16 = 350;
+/// `shortparam1`: in the state `changeclass` the monster that the unit turns into, elsewhere an amount.
+const SHORT_PARAM: u16 = 355;
+const CHANGE_CLASS: u16 = 142;
 /// Skill tabs of a class.
 const TABS: u32 = 3;
 
@@ -156,18 +161,31 @@ impl Tables {
         moved.filter(|&p| p <= MOST_PARAM).map(|p| (stat, p)).ok_or("a stat about something that 1.14d does not have")
     }
 
-    /// A stat of a state or a monster as a 1.14d server sends it, and whether its value had to be cut.
-    pub fn sent(&self, s: StateStat) -> Result<(StateStat, bool), &'static str> {
+    /// The 1.14d row that the value of a 1.14d stat names, None where a value is only an amount. `state` is the 1.14d
+    /// state that the stat belongs to.
+    pub fn named(&self, state: Option<u16>, stat: u16, value: i32) -> Option<Result<u16, &'static str>> {
+        let row = value as u32;
+        match (stat, state) {
+            (MODIFIER_SKILL, _) => Some(self.exact(Table::Skills, row)),
+            (SHORT_PARAM, Some(CHANGE_CLASS)) => Some(self.shown(Table::MonStats, row)),
+            _ => None,
+        }
+    }
+
+    /// A stat of a state or a monster as a 1.14d server sends it.
+    pub fn sent(&self, state: Option<u16>, s: StateStat) -> Result<StateStat, &'static str> {
         let (stat, param) = self.stat(s.stat, s.param)?;
         let new = self.width(stat).filter(|w| w.bits > 0).ok_or("a stat that no 1.14d server sends")?;
         if u64::from(param) >> new.param_bits != 0 {
             return Err("a stat's parameter out of range");
         }
-        let wide = self.native_width(s.stat).is_some_and(|old| !old.signed && old.bits == 32);
-        let value = if wide { i64::from(s.value as u32) } else { s.value.into() };
+        let value = self.named(state, stat, s.value).transpose()?.map_or(s.value, i32::from);
         let half = 1i64 << (new.bits - 1);
-        let fits = if new.signed { value.clamp(-half, half - 1) } else { value.clamp(0, 2 * half - 1) };
-        Ok((StateStat { stat, param, value: fits as i32 }, fits != value))
+        let fits = match new.signed {
+            true => (-half..half).contains(&value.into()),
+            false => i64::from(value as u32) < 2 * half,
+        };
+        if fits { Ok(StateStat { stat, param, value }) } else { Err("a stat's value too large for 1.14d") }
     }
 
     /// How the realm sends a stat.

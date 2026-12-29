@@ -107,17 +107,71 @@ fn a_state_whose_stats_are_all_left_out_is_only_on() {
     assert_eq!(read(&t, &some), set(0, 3, vec![stat(6, 0, 2)]));
 }
 
-#[test]
-fn a_value_too_wide_for_1_14d_is_cut_and_counted() {
+/// A game whose stats 350 and 355 have the widths of the real tables.
+fn game_with_ids() -> (Arc<Tables>, Game) {
     let maps = Arc::new(MapBundle::median().unwrap());
     let mut rows = made_up_rows(&maps);
-    rows.stats[350] = StatRow { send: SendWidth { bits: 9, param_bits: 0, signed: false }, encode: 0 };
-    let t = Arc::new(Tables::new(maps, rows).unwrap());
-    let mut game = Game { world: World::new(t.clone(), NoItems::default(), JOIN) };
-    for (value, wanted, cut) in [(511, 511, 0), (512, 511, 1), (2047, 511, 2)] {
-        assert_eq!(read(&t, &send(&mut game, &t, &set(0, 3, vec![stat(350, 0, value)]))), set(0, 3, vec![stat(350, 0, wanted)]));
-        assert_eq!(game.skipped(true, 0xA8), cut);
+    for (row, bits) in [(350, 9), (355, 16)] {
+        rows.stats[row] = StatRow { send: SendWidth { bits, param_bits: 0, signed: false }, encode: 0 };
     }
+    let t = Arc::new(Tables::new(maps, rows).unwrap());
+    (t.clone(), Game { world: World::new(t, NoItems::default(), JOIN) })
+}
+
+#[test]
+fn a_skill_in_a_stats_value_gets_its_number() {
+    let (t, mut game) = game_with_ids();
+    let sent = game.server(&[0xA8, 0, 1, 0, 0, 0, 0x0C, 0x29, 0x5E, 0xB5, 0xE6, 0x7F]);
+    assert_eq!(sent, [[0xA8, 0, 1, 0, 0, 0, 0x0C, 0x29, 0x5E, 0xCB, 0xFE, 0x07]]);
+    assert_eq!(read(&t, &send(&mut game, &t, &set(0, 3, vec![stat(350, 0, 569)]))), set(0, 3, vec![stat(350, 0, 511)]));
+    let given = all(1, vec![(3, Some(vec![stat(350, 0, 429)]))]);
+    assert_eq!(read(&t, &send(&mut game, &t, &given)), all(1, vec![(3, Some(vec![stat(350, 0, 357)]))]));
+    let wide = send(&mut game, &t, &set(0, 260, vec![stat(350, 0, 429)]));
+    assert!(matches!(read(&t, &wide), StateMessage::Set { stats, .. } if stats == [stat(350, 0, 357)]));
+    assert!(game.world_is_quiet());
+}
+
+#[test]
+fn a_skill_that_does_not_fit_or_does_not_exist_is_left_out() {
+    let (t, mut game) = game_with_ids();
+    // 886 is 512 there, 391 a stand-in, 360 only the realm's and 1500 nobody's.
+    for (at, skill) in [886, 391, 360, 1500].into_iter().enumerate() {
+        let sent = send(&mut game, &t, &set(0, 3, vec![stat(350, 0, skill), stat(6, 0, 1)]));
+        assert_eq!(read(&t, &sent), set(0, 3, vec![stat(6, 0, 1)]), "{skill}");
+        assert_eq!(game.skipped(true, 0xA8), at as u64 + 1);
+    }
+}
+
+#[test]
+fn a_monster_turns_into_its_1_14d_number() {
+    let (t, mut game) = game_with_ids();
+    for (class, wanted) in [(5, 5), (751, 734), (743, 11)] {
+        let sent = send(&mut game, &t, &set(1, 142, vec![stat(355, 0, class)]));
+        assert_eq!(read(&t, &sent), set(1, 142, vec![stat(355, 0, wanted)]));
+        // In any other state this is no monster.
+        let other = set(1, 3, vec![stat(355, 0, class)]);
+        assert_eq!(read(&t, &send(&mut game, &t, &other)), other);
+    }
+    assert!(game.world_is_quiet());
+    let sent = send(&mut game, &t, &set(1, 142, vec![stat(355, 0, 734)]));
+    assert_eq!(read(&t, &sent), on(1, 142), "without the stat the engine changes nothing");
+    assert_eq!(game.skipped(true, 0xA8), 1);
+}
+
+#[test]
+fn a_state_with_too_many_stats_loses_the_last_ones() {
+    let (t, mut game) = (tables(), Game::new());
+    // State 255 with stat 31 (10 bits, and 32 of value) a hundred times. No encoder makes one that long.
+    let fields = [(31u32, 10), (7, 32)].repeat(100).into_iter().chain([(0x3FF, 10)]);
+    let bits: Vec<_> = fields.flat_map(|(value, width)| (0..width).map(move |bit| value >> bit & 1)).collect();
+    let mut payload = vec![0xA8, 0, 0x11, 0x22, 0x33, 0x44, 255, 0];
+    payload.extend(bits.chunks(8).map(|byte| byte.iter().rev().fold(0, |all, &bit| all << 1 | bit as u8)));
+    let message = ServerMessage::Mod { channel: ModChannel::WideStates, payload: &payload };
+    let sent = game.both(message).unwrap().0;
+    // 47 stats of 41 bits, the end mark and the 8 bytes before them are 250 bytes.
+    let StateMessage::Set { stats, .. } = read(&t, &sent) else { panic!("{sent:?}") };
+    assert_eq!(stats, [stat(31, 0, 7); 47]);
+    assert_eq!(game.skipped(true, 0xA8), 53);
 }
 
 #[test]
