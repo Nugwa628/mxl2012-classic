@@ -1,6 +1,7 @@
 // The game without a player: signs in at a test realm on this machine, joins a game and leaves the rest to RealmJoinCoreCommands.cpp.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Source/Bnclient/BnRealm.h"
+#include "Source/Bnclient/BnSend.h"
 #include "Source/D2Client/D2IniConfigStrc.h"
 #include "Source/D2Client/mcp0x03data.h"
 #include "Source/D2Launch/D2Launch.globals.h"
@@ -348,7 +349,7 @@ void NeedGood(const char* szWhat) {
 }
 
 void EnterRealm(D2IniConfigStrc* pIni) {
-    const uint8_t* pRealms = (const uint8_t*)D2Launch::Launcher::gpBNetCallbacks->pfnSendQueryRealms2(0);
+    const uint8_t* pRealms = (const uint8_t*)Bnclient::BnSend::SendQueryRealms2();
     uint32_t nRealms = 0;
     if (pRealms) {
         std::memcpy(&nRealms, pRealms + 4, sizeof(nRealms));
