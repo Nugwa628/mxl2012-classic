@@ -17,9 +17,9 @@ constexpr uint32_t kReadWaitMs = 100, kPollMs = 10, kAnswerWaitMs = 15000;
 constexpr uint32_t kFailed = 2;                                        // D2GSJoinResult: no connection
 constexpr uint32_t kGameName = 31, kGameText = 32, kInfoText = 31;     // D2McpGameInfoStrc
 constexpr uint32_t kPlayers = 16, kPlayerName = 15, kHeadWord = 0xff, kLeastLooks = 33;
-constexpr uint32_t kLooksClass = 13, kClasses = 8;                     // from 1, the Warlock is the last
+constexpr uint32_t kLooksClass = 13, kClasses = 8;                     // from 1, the Warlock is the last; a 0 ends the looks before kLeastLooks
 constexpr uint32_t kLadderRoom = 28672;                                // gMCPGameListBuffer, whose last 8 bytes hold the client's module handle
-constexpr uint32_t kLadderHead = 8, kGroupHead = 12, kEntryHead = 12, kLadderClasses = 7;
+constexpr uint32_t kLadderHead = 8, kGroupHead = 12, kEntryHead = 12, kLadderClasses = 8;
 constexpr uint32_t kLastRank = 2000, kGroupEntries = 0x100, kLadderName = 0x10;  // ReceiveLadderData's own
 constexpr uint32_t kListDone = 0xfffffffe, kNoGame = 0xffffffff;
 

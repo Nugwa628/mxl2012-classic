@@ -3845,7 +3845,7 @@ namespace D2Multi::ChatDlg {
 // Updates ladder board display after player click - renders rank cells with class colors and experience
 void __fastcall HandleChatListClick(int32_t nStartRank, int32_t nRankCount, int32_t nEntryIndex, char nFilterMode, uint8_t * nLadderData) {
     // Static local variables (originally global data)
-    static char * gaszPlayerClassTokens[7] = { (char*)"ama", (char*)"sor", (char*)"nec", (char*)"pal", (char*)"bar", (char*)"dru", (char*)"asn" }; D2_STATIC_GUARD(gaszPlayerClassTokens, "D2Multi::ChatDlg::HandleChatListClick::gaszPlayerClassTokens");
+    static char * gaszPlayerClassTokens[8] = { (char*)"ama", (char*)"sor", (char*)"nec", (char*)"pal", (char*)"bar", (char*)"dru", (char*)"asn", (char*)"war" }; D2_STATIC_GUARD(gaszPlayerClassTokens, "D2Multi::ChatDlg::HandleChatListClick::gaszPlayerClassTokens");
 
     int nCmp;
     char* pbCopySrc;
@@ -3923,7 +3923,7 @@ void __fastcall HandleChatListClick(int32_t nStartRank, int32_t nRankCount, int3
 
       strcat(sRowBuf.szName, (char*)pbEntry);
       D2Win::Src::D2WinTextBox::SetLineCellTextA(g_pLadderBoardTextBox, sRowBuf.szName, nStartRank, 1);
-      D2Win::Src::D2WinTextBox::SetLineCellTextA(g_pLadderBoardTextBox, gaszPlayerClassTokens[nClass], nStartRank, 2);
+      D2Win::Src::D2WinTextBox::SetLineCellTextA(g_pLadderBoardTextBox, nClass < (int)_countof(gaszPlayerClassTokens) ? gaszPlayerClassTokens[nClass] : (char*)"", nStartRank, 2);
       _itoa(nLevel, szNumBuf, 10);
       D2Win::Src::D2WinTextBox::SetLineCellTextA(g_pLadderBoardTextBox, szNumBuf, nStartRank, 3);
       for (nCmp = 0; nCmp < 0x80; nCmp++) { ((uint32_t*)sRowBuf.wszCell)[nCmp] = 0; }
