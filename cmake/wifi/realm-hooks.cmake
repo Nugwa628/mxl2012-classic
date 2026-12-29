@@ -23,6 +23,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=D2CRASH_ReportHalt
         -Wl,--wrap=GetTickCount
         -Wl,--wrap=xp_recv
+        -Wl,--wrap=xp_send
         -Wl,--wrap=_ZN10Win32Posix3Pad14SetTouchScreenEm
         -Wl,--wrap=_ZN8D2Client4GAME11RealmTables4SendEv
         -Wl,--wrap=_ZN8D2Client8_Message15MessageGameLoopEPFjjE

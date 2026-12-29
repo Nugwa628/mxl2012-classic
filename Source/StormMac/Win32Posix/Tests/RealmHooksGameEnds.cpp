@@ -46,6 +46,7 @@ namespace {
 int s_nChecks = 0, s_nFailures = 0;
 std::string s_sCase;
 std::atomic<uint32_t> s_nTickBase{0};
+std::atomic<bool> s_bSlowLeave{false};  // see __wrap_xp_send
 std::atomic<bool> s_bNoStart{false};  // the server never says AF 00
 int s_nPanelsClosed = 0, s_nEndScreens = 0;
 void* s_pRoom = nullptr;
@@ -108,6 +109,13 @@ BOOL __wrap__ZN5Storm21SMsgBreakHandlerChainEPv(void*) { return TRUE; }
 // No game files, so no tables: RealmHooksTables.cpp is about them.
 bool __wrap__ZN8D2Client4GAME11RealmTables4SendEv() { return true; }
 
+int32_t __real_xp_send(int32_t, const uint8_t*, uint32_t);
+// The reading thread hears the realm's answer to the message that leaves before the sender goes on.
+int32_t __wrap_xp_send(int32_t nChannel, const uint8_t* p, uint32_t n) {
+    const int32_t nResult = __real_xp_send(nChannel, p, n);
+    if (s_bSlowLeave && nChannel == XP_CHANNEL_GAME && n && p[0] == 0x69) std::this_thread::sleep_for(100ms);
+    return nResult;
+}
 int32_t __real_xp_recv(int32_t, uint8_t*, uint32_t, uint32_t*, uint32_t);
 int32_t __wrap_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) {
     const int32_t nResult = __real_xp_recv(nChannel, p, nCapacity, pn, nMs);
@@ -286,6 +294,9 @@ void Early(const char* szCase, const char* szScript, int32_t nReason) {
 
 void Tests() {
     GoodGame("a good game");
+    s_bSlowLeave = true;
+    GoodGame("the answer to leaving comes at once");
+    s_bSlowLeave = false;
 
     Early("no ticket", "delay=5 game=TICKET", XP_REASON_TICKET);
     Early("full", "delay=5 game=GAME_FULL", XP_REASON_GAME_FULL);

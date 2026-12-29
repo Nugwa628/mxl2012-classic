@@ -248,10 +248,11 @@ uint32_t Send(const uint8_t* pBytes, uint32_t nBytes) {
     if (!nBytes) {
         return 0;
     }
-    const int32_t nResult = nBytes <= XP_MAX_GAME_FRAME ? xp_send(XP_CHANNEL_GAME, pBytes, nBytes) : XP_E_ARGUMENT;
-    if (pBytes[0] == kLeave && GetEnd().nReason == XP_REASON_NONE) {
-        s_bLeft = true;
+    if (pBytes[0] == kLeave) {  // before it is sent: the answer to it can be read at once
+        std::lock_guard<std::mutex> tLock(s_tLock);
+        s_bLeft = s_bLeft || s_tEnd.nReason == XP_REASON_NONE;
     }
+    const int32_t nResult = nBytes <= XP_MAX_GAME_FRAME ? xp_send(XP_CHANNEL_GAME, pBytes, nBytes) : XP_E_ARGUMENT;
     switch (nResult) {
         case XP_OK:
             return nBytes;
