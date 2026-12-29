@@ -230,6 +230,25 @@ fn a_held_item_that_is_removed_keeps_its_name() {
     assert_eq!((guids(&out), text(&out[0]), text(&out[3])), (vec![1, 2, 3, 1], 109, 109));
 }
 
+/// A mercenary's or a dead hero's item is marked as removed and still has its runes behind it.
+#[test]
+fn a_removed_parent_with_runes_behind_it() {
+    let mut run = Run::new();
+    let mut gone = runeword(SWORD, 2);
+    gone.flags |= flag::REMOVED;
+    let gone = world(1, &gone, &tables());
+    run.push(&gone).push(&rune_in(2, 1, 1)).push(&rune_in(3, 1, 2));
+    assert_eq!((guids(&run.take()), run.t.held()), (vec![1, 2, 3], 0));
+
+    run.push(&word(1, SWORD, 2)).push(&rune_in(2, 1, 1)).push(&rune_in(3, 1, 2)).take();
+    run.push(&gone);
+    assert_eq!((text(&run.out[0]), run.t.held()), (102, 0));
+    let out = run.push(&rune_in(2, 1, 1)).push(&rune_in(3, 1, 2)).push(&FOREIGN).take();
+    assert_eq!(guids(&out), [1, 2, 3, 0]);
+    assert!(out[..3].iter().all(|o| matches!(o, Output::Item { .. })), "{out:?}");
+    assert_eq!(run.push(&gone).take().iter().map(text).collect::<Vec<_>>(), [102]);
+}
+
 #[test]
 fn an_unreadable_item_replaces_no_record() {
     let t = tables();

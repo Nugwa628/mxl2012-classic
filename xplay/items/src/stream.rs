@@ -8,8 +8,9 @@
 //! - [`Translator::flush`] releases it when no packet follows (the connection ended).
 //! - A parent whose runes did not come leaves with the name it had before, or with the blank text and
 //!   [`Event::RunewordUnresolved`].
-//! - A parent that is being removed never has runes behind it and is not held. Neither is one with a known name in the
-//!   single packets that take an item out of a container, off the body or out of a shop.
+//! - A parent that is being removed is not held: its name is known from before. When it leaves a mercenary or a body, its
+//!   runes still follow; they go through one by one.
+//! - Nor is one with a known name in the single packets that take an item out of a container, off the body or out of a shop.
 //!
 //! # An item that can't be translated
 //! [`Output::Refused`] says why and carries what 1.14d gets instead. That is a stand-in in 1.14d's own short form,
