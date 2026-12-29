@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "xplay-world-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.7"
+xplay-world = { path = ".." }
+xplay-core = { path = "../../core" }
+d2-gs = { path = "../../../../d2-proto/crates/d2-gs" }
+d2-tables = { path = "../../../../d2-proto/crates/d2-tables" }
+
+[[bin]]
+name = "stream"
+path = "fuzz_targets/stream.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

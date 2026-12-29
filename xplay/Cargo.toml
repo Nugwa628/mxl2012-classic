@@ -3,7 +3,7 @@
 resolver = "3"
 members = ["core", "ffi", "net", "pages", "world"]
 # items joins by adding itself; its fuzz targets need a nightly compiler.
-exclude = ["items/fuzz"]
+exclude = ["items/fuzz", "world/fuzz"]
 
 [workspace.package]
 version = "0.1.0"
