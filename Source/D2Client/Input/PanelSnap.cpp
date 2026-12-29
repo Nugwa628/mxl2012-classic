@@ -183,10 +183,10 @@ void AddGrid(PanelList* pList, const D2GridScreenCoordinates& tCoords, D2UnitStr
     }
     const GridShape tGrid = {tCoords.nPixelLeft, tCoords.nTop, tCoords.nCellWidth, tCoords.nCellHeight, tCoords.nGridCols, tCoords.nGridRows};
     const int iStart = pList->nItems;
-    GridItem aItems[160];
-    int anUnits[160];
+    GridItem aItems[kMaxGridItems];
+    int anUnits[kMaxGridItems];
     int nItems = 0;
-    for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pOwner->pInventory); pNode && nItems < 160;
+    for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pOwner->pInventory); pNode && nItems < kMaxGridItems;
          pNode = D2Common::INVENTORY::Inventory::GetNextItem(pNode)) {
         D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetCarriedItem(pNode);
         if (!pItem) {

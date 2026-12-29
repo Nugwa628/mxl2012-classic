@@ -20,6 +20,8 @@ inline ::Win32Posix::Pad::PadRect PortraitForFinger(const ::Win32Posix::Pad::Pad
 
 // ---- item grids ----
 
+constexpr int kMaxGridItems = 256;  // grid cells a single inventory page can hold
+
 struct GridShape {
     int nLeft, nTop;  // game pixels
     int nCellWidth, nCellHeight;

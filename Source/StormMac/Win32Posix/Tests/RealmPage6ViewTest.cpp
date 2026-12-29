@@ -181,19 +181,24 @@ void TestPlacementMatchesSnapPlaces() {
 }
 
 void Test256ItemsInGrid() {
+    PAD_CHECK(D2Client::Input::kMaxGridItems >= 256);
     const ViewLayout t = LayoutFor(1068, 600);
     const D2Client::Input::GridShape tShape = {t.rcGrid.nLeft, t.rcGrid.nTop, kViewCell, kViewCell, 16, 16};
     D2Client::Input::GridItem aItems[256];
+    int nListed = 0;
     for (int r = 0; r < 16; r++) {
         for (int c = 0; c < 16; c++) {
-            aItems[r * 16 + c] = {c, r, 1, 1};
+            if (nListed < D2Client::Input::kMaxGridItems) {
+                aItems[nListed++] = {c, r, 1, 1};
+            }
         }
     }
+    PAD_CHECK(nListed == 256);
     Pad::SnapItem aOut[Pad::kMaxSnapItems];
-    const int nOut = D2Client::Input::ListGrid(tShape, aItems, 256, aOut, Pad::kMaxSnapItems);
+    const int nOut = D2Client::Input::ListGrid(tShape, aItems, nListed, aOut, Pad::kMaxSnapItems);
     PAD_CHECK(nOut == 256);
     PAD_CHECK(aOut[255].nId == 255);
-    PAD_CHECK(D2Client::Input::FindFreePlace(tShape, aItems, 256, 1, 1) == -1);
+    PAD_CHECK(D2Client::Input::FindFreePlace(tShape, aItems, nListed, 1, 1) == -1);
 }
 
 }  // namespace
