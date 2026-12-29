@@ -7,7 +7,7 @@ use xplay_items::reverse::{CLIENT_PACKETS, Carries, WITHOUT_GUID, check};
 
 /// Where the guids of an item stand in each packet; every other field is a unit, a place, an amount or a choice.
 /// (opcode, length, offsets of item guids, offset of a skill number)
-const FIELDS: [(u8, usize, &[usize], Option<usize>); 37] = [
+const FIELDS: [(u8, usize, &[usize], Option<usize>); 38] = [
     (0x13, 9, &[5], None),
     (0x16, 13, &[5], None),
     (0x17, 5, &[1], None),
@@ -43,6 +43,7 @@ const FIELDS: [(u8, usize, &[usize], Option<usize>); 37] = [
     (0x4F, 7, &[], None),
     (0x50, 9, &[], None),
     (0x51, 9, &[5], Some(1)),
+    (0x60, 1, &[], None),
     (0x61, 3, &[], None),
     (0x63, 5, &[1], None),
 ];
@@ -55,6 +56,7 @@ fn every_item_packet_is_listed_once_and_holds_no_item() {
         let known = check(&packet).unwrap().unwrap_or_else(|| panic!("{opcode:#x}"));
         assert_eq!((known.opcode, known.length), (opcode, length));
         assert_eq!(known.carries == Carries::Skill, skill.is_some(), "{opcode:#x}");
+        assert_eq!(WITHOUT_GUID.iter().any(|p| p.opcode == opcode), guids.is_empty(), "{opcode:#x}");
         assert!(guids.iter().all(|g| g + 4 <= length));
     }
 }
@@ -73,7 +75,7 @@ fn skill_packets_are_reported_and_not_changed() {
 #[test]
 fn wrong_lengths_and_other_packets() {
     for (opcode, length, ..) in FIELDS {
-        for wrong in [1, length - 1, length + 1] {
+        for wrong in [1, length - 1, length + 1].into_iter().filter(|n| *n != length && *n > 0) {
             assert_eq!(check(&vec![opcode; wrong]), Err(Error::BadLength { said: length, is: wrong }));
         }
     }

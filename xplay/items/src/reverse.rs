@@ -35,6 +35,7 @@
 //! | 0x4F button | button, two halves of a number (gold) | as it is |
 //! | 0x50 drop gold | player, amount | as it is |
 //! | 0x51 bind skill key | skill (15 bits) and hand, key, guid of the granting item or -1 | reported, `world` moves the skill |
+//! | 0x60 swap weapon sets | nothing | as it is |
 //! | 0x61 mercenary's item | body location | as it is |
 //!
 //! The prices in 0x32 and 0x33 are what the client showed; the realm works out its own.
@@ -61,8 +62,8 @@ const fn numbers(opcode: u8, length: usize) -> ClientPacket {
     ClientPacket { opcode, length, carries: Carries::Numbers }
 }
 
-/// Every client packet that concerns items; the table above in code.
-pub static CLIENT_PACKETS: [ClientPacket; 34] = [
+/// The client packets that name an item by its guid. With [`WITHOUT_GUID`], the table above in code.
+pub static CLIENT_PACKETS: [ClientPacket; 32] = [
     numbers(0x13, 9),
     numbers(0x16, 13),
     numbers(0x17, 5),
@@ -70,7 +71,6 @@ pub static CLIENT_PACKETS: [ClientPacket; 34] = [
     numbers(0x19, 5),
     numbers(0x1A, 9),
     numbers(0x1B, 9),
-    numbers(0x1C, 3),
     numbers(0x1D, 9),
     numbers(0x1E, 9),
     numbers(0x1F, 17),
@@ -87,7 +87,6 @@ pub static CLIENT_PACKETS: [ClientPacket; 34] = [
     numbers(0x2A, 9),
     numbers(0x32, 17),
     numbers(0x33, 17),
-    numbers(0x34, 5),
     numbers(0x35, 17),
     numbers(0x37, 5),
     numbers(0x38, 13),
@@ -99,8 +98,9 @@ pub static CLIENT_PACKETS: [ClientPacket; 34] = [
     numbers(0x63, 5),
 ];
 
-/// Item packets without a guid: the realm knows the item from the place or amount.
-pub static WITHOUT_GUID: [ClientPacket; 3] = [numbers(0x4F, 7), numbers(0x50, 9), numbers(0x61, 3)];
+/// Item packets without the guid of an item: the realm knows the items from the place, the amount or the hero.
+pub static WITHOUT_GUID: [ClientPacket; 6] =
+    [numbers(0x1C, 3), numbers(0x34, 5), numbers(0x4F, 7), numbers(0x50, 9), numbers(0x60, 1), numbers(0x61, 3)];
 
 /// The entry of a client packet about items, `None` for any other packet. The packet itself goes on unchanged; one of
 /// the wrong length is an error and must not go on.
