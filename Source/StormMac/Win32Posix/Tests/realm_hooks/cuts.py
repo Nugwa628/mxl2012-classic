@@ -9,7 +9,7 @@ import time
 
 import phases as phases_mod
 import runner
-from screens import GAME_BOX, LIST_WORDS, LOBBY_WORDS, SIGNIN_WORDS, SMALL_BOX, STILL_PIXELS, changed_pixels, message_faults
+from screens import GAME_BOX, LIST_PIXELS, LIST_WORDS, LOBBY_WORDS, SIGNIN_WORDS, SMALL_BOX, STILL_PIXELS, WORDS_PIXELS, changed_pixels, message_faults
 
 BASE = "delay=20 seconds=60"
 # Longer than the way from a channel's opening to the button that sends the question.
@@ -127,7 +127,13 @@ class CutRun:
         self.before = self.sess.shot(self.out / "_before.bmp", as_png=False)
 
     def message(self, box: tuple[int, int, int, int], dismiss: tuple[int, int] | str) -> None:
-        self.faults += message_faults(self.sess, self.before, self.picture, box, dismiss)
+        least = LIST_PIXELS if box == LIST_WORDS else WORDS_PIXELS
+        self.faults += message_faults(self.sess, self.before, self.picture, box, dismiss, min_words=least)
+
+    def refusal(self) -> None:
+        self.message(LOBBY_WORDS, runner.LOBBY_CREATE_XY)
+        if changed_pixels(self.out / "_news.bmp", self.picture, LOBBY_WORDS) <= STILL_PIXELS:
+            self.faults.append("the lobby's news stands where the refusal belongs")
 
     def opened(self, channel: str) -> int:
         return self.sess.info(channel)["opened"]
@@ -245,7 +251,7 @@ class CutRun:
             self.faults.append(f"REALM ended at a refusal: {got}")
         self.sess.script(BASE)
         if not drop:
-            self.message(LOBBY_WORDS, runner.LOBBY_CREATE_XY)
+            self.refusal()
             return
         self.message(SMALL_BOX, SMALL_BOX_OK)
         if case.channel == "bnet":

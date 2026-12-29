@@ -611,6 +611,27 @@ class MessageTests(FastCase):
         got = screens.message_faults(self.sess, before, self.tmp / "shown.png", screens.SMALL_BOX, (400, 322))
         self.assertTrue(any("no words" in f for f in got), got)
 
+    def test_a_list_that_only_loads_shows_no_message(self) -> None:
+        picture(self.tmp / "_before.bmp", "characters")
+        cut = cuts.CutRun(self.sess, self.tmp, strict=True)
+        for pixels, good in ((363, False), (756, True)):
+            cut.faults = []
+            with mock.patch.object(screens, "lit_pixels", lambda *_a, n=pixels: n):
+                cut.message(screens.LIST_WORDS, (98, 555))
+            self.assertEqual(any("no words" in f for f in cut.faults), not good, cut.faults)
+
+    def test_the_lobbys_news_is_no_refusal(self) -> None:
+        cut = cuts.CutRun(self.sess, self.tmp, strict=True)
+        cut.message = lambda *_a: None
+        cut.picture = picture(self.tmp / "shown.png", "NEWS")
+        picture(self.tmp / "_news.bmp", "NEWS")
+        cut.refusal()
+        self.assertEqual(len(cut.faults), 1)
+        cut.faults = []
+        picture(self.tmp / "shown.png", "full")
+        cut.refusal()
+        self.assertEqual(cut.faults, [])
+
 
 class CutTests(FastCase):
     def setUp(self) -> None:

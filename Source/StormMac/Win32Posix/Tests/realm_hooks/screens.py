@@ -20,6 +20,7 @@ LOBBY_FOOT = (0, 450, 800, 600)
 CHANGED_PIXELS = 1000
 STILL_PIXELS = 300
 WORDS_PIXELS = 300
+LIST_PIXELS = 550  # "CONNECTING..." on the empty list has 363, the messages have 750 and more
 
 
 def _image_sig(path: pathlib.Path) -> bytes:
@@ -81,6 +82,7 @@ def message_faults(
     *,
     stay_s: float = 1.2,
     after_s: float = 0.9,
+    min_words: int = WORDS_PIXELS,
 ) -> list[str]:
     """Wants words in box that were not there in before, stay while nothing is pressed, and go at the click or key."""
     held, after = (picture.with_name(f"_{which}.bmp") for which in ("held", "after"))
@@ -102,7 +104,7 @@ def message_faults(
     words = lit_pixels(shown, box)
     if came < CHANGED_PIXELS:
         faults.append(f"no message came: {came} pixels differ from the screen before")
-    if words < WORDS_PIXELS:
+    if words < min_words:
         faults.append(f"no words on the screen: {words} bright pixels")
     if moved > STILL_PIXELS:
         faults.append(f"the message did not stay: {moved} pixels changed without a key or click")
