@@ -206,7 +206,8 @@ fi
 
 # Check bundled legal assets exist and match repo files.
 for pair in "assets/LICENSE-AGPL-3.0.txt:${REPO_ROOT}/LICENSE" \
-            "assets/NOTICE.txt:${REPO_ROOT}/NOTICE"; do
+            "assets/NOTICE.txt:${REPO_ROOT}/NOTICE" \
+            "assets/THIRD_PARTY_LICENSES.txt:${REPO_ROOT}/THIRD_PARTY_LICENSES.txt"; do
     asset="${pair%%:*}"
     src="${pair#*:}"
     if grep -qx "${asset}" <<< "${LISTING}"; then
@@ -227,6 +228,15 @@ if grep -qx "assets/NOTICE.txt" <<< "${LISTING}"; then
         ok "bundled assets/NOTICE.txt matches xplay/Cargo.lock"
     else
         bad "bundled assets/NOTICE.txt is out of date with xplay/Cargo.lock (run python3 android/gen-rust-notices.py)"
+    fi
+fi
+
+if grep -qx "assets/THIRD_PARTY_LICENSES.txt" <<< "${LISTING}"; then
+    unzip -p "${APK}" "assets/THIRD_PARTY_LICENSES.txt" > "${TMPDIR}/tp_lic_check.tmp"
+    if python3 "${SCRIPT_DIR}/gen-third-party-licenses.py" --check --offline --output "${TMPDIR}/tp_lic_check.tmp" >/dev/null 2>&1; then
+        ok "bundled assets/THIRD_PARTY_LICENSES.txt matches 3rdparty/ and linked crates"
+    else
+        bad "bundled assets/THIRD_PARTY_LICENSES.txt is out of date (run python3 android/gen-third-party-licenses.py --offline)"
     fi
 fi
 

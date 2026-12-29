@@ -16,11 +16,12 @@ import java.nio.charset.StandardCharsets;
  * Reads the bundled legal texts from APK assets (synced from repo LICENSE, NOTICE and android/SOURCE_OFFER.txt).
  */
 final class AboutPage {
-    private enum View { OVERVIEW, SOURCE_OFFER, LICENSE, NOTICES }
+    private enum View { OVERVIEW, SOURCE_OFFER, LICENSE, NOTICES, THIRD_PARTY }
 
     private static final String ASSET_SOURCE_OFFER = "SOURCE_OFFER.txt";
     private static final String ASSET_LICENSE = "LICENSE-AGPL-3.0.txt";
     private static final String ASSET_NOTICES = "NOTICE.txt";
+    private static final String ASSET_THIRD_PARTY = "THIRD_PARTY_LICENSES.txt";
 
     private final SetupActivity mScreen;
     private View mView = View.OVERVIEW;
@@ -64,6 +65,9 @@ final class AboutPage {
             case NOTICES:
                 showDocument(R.string.about_notices, ASSET_NOTICES);
                 break;
+            case THIRD_PARTY:
+                showDocument(R.string.about_third_party, ASSET_THIRD_PARTY);
+                break;
             default:
                 showOverview();
                 break;
@@ -96,6 +100,7 @@ final class AboutPage {
         mScreen.addDim(mScreen.getString(R.string.about_data_note, mScreen.getString(R.string.app_name)));
 
         mScreen.addButton(R.string.setup_back, false, this::goBack);
+        mScreen.addButton(R.string.about_third_party, false, () -> open(View.THIRD_PARTY));
         mScreen.addButton(R.string.about_notices, false, () -> open(View.NOTICES));
         mScreen.addButton(R.string.about_license, false, () -> open(View.LICENSE));
         mScreen.addButton(R.string.about_source_offer, true, () -> open(View.SOURCE_OFFER));

@@ -200,5 +200,6 @@
     <string name="about_source_offer">Source offer</string>
     <string name="about_license">AGPL-3.0 licence</string>
     <string name="about_notices">Notices</string>
+    <string name="about_third_party">Third-party licences</string>
     <string name="about_unreadable">Could not read %1$s.</string>
 </resources>

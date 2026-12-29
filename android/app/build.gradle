@@ -78,6 +78,7 @@ def syncLegalAssets = tasks.register("syncLegalAssets", Copy) {
     from(file("../../NOTICE")) {
         rename { "NOTICE.txt" }
     }
+    from(file("../../THIRD_PARTY_LICENSES.txt"))
     from(file("../SOURCE_OFFER.txt")) {
         filter { line -> line.replace("@D2_SOURCE_URL@", effectiveSourceUrlText) }
     }
