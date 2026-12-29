@@ -433,6 +433,16 @@ int32_t XP_CALL xp_close(void) noexcept {
     });
 }
 
+uint32_t XP_CALL xp_sign_in_methods(void) noexcept {
+    uint32_t nMethods = 1u << XP_SIGN_IN_SAVED | 1u << XP_SIGN_IN_INVITE | 1u << XP_SIGN_IN_LINK_CODE;
+    try {
+        Lock tLock(C.tLock);
+        if (C.tScript.bOwnerFile) nMethods |= 1u << XP_SIGN_IN_OWNER_FILE;
+    } catch (...) {
+    }
+    return nMethods;
+}
+
 int32_t XP_CALL xp_sign_in(const xp_sign_in_request* request) noexcept {
     return Call([&](Lock&) -> int32_t {
         if (!request || request->struct_size != sizeof(*request)) return XP_E_ARGUMENT;
@@ -468,6 +478,7 @@ int32_t XP_CALL xp_sign_in(const xp_sign_in_request* request) noexcept {
         }
         if (t.method == XP_SIGN_IN_INVITE || t.method == XP_SIGN_IN_LINK_CODE) tOutcome.nReason = ReasonNamed(t.code);
         if (t.account && t.method != XP_SIGN_IN_SAVED && !tOutcome.nReason) tOutcome.nReason = ReasonNamed(t.account);
+        if (t.method == XP_SIGN_IN_OWNER_FILE && !C.tScript.bOwnerFile) tOutcome.nReason = XP_REASON_NOT_ALLOWED;
         OpenChannel(XP_CHANNEL_BNET, tOutcome);
         C.tLogin.reset();
         C.tPending = tLogin;

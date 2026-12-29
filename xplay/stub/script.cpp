@@ -139,6 +139,7 @@ bool Word(std::string_view sKey, std::string_view s, Script* p) {
     if (sKey == "delay") return Number(s, &p->nDelayMs);
     if (sKey == "seconds") return Number(s, &p->nSeconds);
     if (sKey == "storage") return Flag(s, &p->bStorage);
+    if (sKey == "owner_file") return Flag(s, &p->bOwnerFile);
     if (sKey == "stall") return Flag(s, &p->bStall);
     if (sKey == "fault") return Flag(s, &p->bFault);
     if (sKey == "strict") return Flag(s, &p->bStrict);

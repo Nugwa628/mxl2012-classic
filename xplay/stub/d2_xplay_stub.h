@@ -15,6 +15,7 @@
  *   seconds=N                  the world's length, 60; then GAME ends with GAME_OVER
  *   saved=none|owner|invited   the login that is saved on this device; without it the one that really is
  *   storage=0                  the login can't be saved: STORAGE
+ *   owner_file=0               a build that can't use an owner's file; xp_sign_in_methods says so once xp_open has the script
  *   stall=1                    nothing that is sent gets taken: XP_E_FULL after 256 KiB
  *   fault=1                    the next call fails inside: XP_E_INTERNAL
  *   strict=1                   as the real library: GAME ends with INTERNAL unless xp_set_tables brought every kind, and

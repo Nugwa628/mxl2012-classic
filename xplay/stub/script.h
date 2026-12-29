@@ -27,6 +27,7 @@ struct Script {
     uint32_t nSeconds = 60;
     std::optional<uint32_t> nSaved;     // XP_PRINCIPAL_*
     bool bStorage = true;
+    bool bOwnerFile = true;
     bool bStall = false;
     bool bFault = false;
     bool bStrict = false;

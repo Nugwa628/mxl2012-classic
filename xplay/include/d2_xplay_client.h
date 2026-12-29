@@ -220,6 +220,11 @@ XP_API int32_t XP_CALL xp_close(void) XP_NOEXCEPT;
 
 /* ---- sign-in: opens XP_CHANNEL_BNET ---- */
 
+/* The ways to sign in that this build has: bit n for method n, so 1u << XP_SIGN_IN_SAVED and so on. The same at every call,
+ * good at any time. A menu offers no other. One that is missing ends the sign-in with XP_REASON_NOT_ALLOWED before anything
+ * is sent. */
+XP_API uint32_t XP_CALL xp_sign_in_methods(void) XP_NOEXCEPT;
+
 /* Starts it; the state of XP_CHANNEL_BNET tells the rest. XP_E_STATE while that channel is OPENING or OPEN. */
 XP_API int32_t XP_CALL xp_sign_in(const xp_sign_in_request* request) XP_NOEXCEPT;
 /* The one signed in now. XP_E_STATE if nobody is. */

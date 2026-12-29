@@ -262,6 +262,17 @@ void Logins() {
     CHECK(t.principal == XP_PRINCIPAL_OWNER && !strcmp(t.account, "Boss"));
     SAME(xp_saved_login(&t), XP_E_EMPTY);
 
+    SAME(xp_sign_in_methods(), 0x1e);
+
+    // A build without it.
+    Fresh("delay=1 owner_file=0");
+    SAME(xp_sign_in_methods(), 0xe);
+    SAME(xp_sign_in(&tOwner), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_NOT_ALLOWED);
+    SAME(SignIn(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    SAME(xp_sign_out(), XP_OK);
+
     Fresh("delay=1 storage=0");
     SAME(SignIn(), XP_OK);
     SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_STORAGE);
