@@ -149,6 +149,10 @@ fn resurrect_merc(cx: &mut Cx<'_>, p: &[u8]) -> Result<(), Fault> {
         cx.skip(0x62, "mercenary is not dead");
         return Ok(());
     }
+    if !cx.units.ask_revive() {
+        cx.skip(0x62, "asked already");
+        return Ok(());
+    }
     cx.to_server(p)
 }
 

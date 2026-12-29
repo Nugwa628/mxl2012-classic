@@ -233,6 +233,14 @@ fn resurrect_merc_passes_only_when_own_mercenary_is_dead() {
     );
     assert_eq!(game.engine(&revive), vec![revive.clone()]);
 
+    // A second one before the answer would delete the living mercenary and its items.
+    assert!(game.engine(&revive).is_empty());
+    // No gold: it is still dead and may be asked for again.
+    game.server(
+        &ServerMessage::NpcTransaction(s2c::NpcTransaction { transaction_type: 0, result: 9, pad_03: 0, unit_id: 0, gold: 0 })
+            .encode(),
+    );
+
     // Another player's mercenary assignment does not clear our dead mercenary state.
     game.server(
         &ServerMessage::AssignMerc(s2c::AssignMerc {

@@ -236,7 +236,7 @@ fn charges_are_one_to_three() {
 
 #[test]
 fn a_missile_gets_its_1_14d_number() {
-    let mut game = Game::new();
+    let mut game = Game::playing();
     assert_eq!(game.server(&missile(5)), [missile(5)]);
     assert_eq!(game.server(&missile(742)), [missile(684)]);
     assert_eq!(game.server(&missile(699)), [missile(250)], "a sigil stands there as a totem");

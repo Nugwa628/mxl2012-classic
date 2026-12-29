@@ -67,6 +67,8 @@ impl ItemTranslator for NoItems {
     fn reset(&mut self) {}
 }
 
+pub const OWN: u32 = 0x7EAD_0001;
+
 pub const JOIN: Join = Join { token: 0x1122_3344, game_id: 0x5566, class_id: 1, name: *b"Tester\0\0\0\0\0\0\0\0\0\0" };
 
 pub fn tables() -> Arc<Tables> {
@@ -85,6 +87,15 @@ impl Game {
     }
 
     /// What the engine and the server get for one message of the server.
+    /// A game that has its own player already, unit [`OWN`].
+    pub fn playing() -> Self {
+        let mut game = Self::new();
+        let mut join = vec![0x0B, 0];
+        join.extend_from_slice(&OWN.to_le_bytes());
+        assert_eq!(game.server(&join).len(), 1);
+        game
+    }
+
     pub fn both(&mut self, message: ServerMessage<'_>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>), Fault> {
         let mut out = Output::default();
         self.world.server_message(message, &mut out)?;

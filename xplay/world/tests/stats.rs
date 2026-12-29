@@ -15,7 +15,7 @@ use xplay_core::translate::ServerMessage as Msg;
 #[test]
 fn wide_control_and_player_stats_narrow_remap_and_drop_above_254() {
     let tables = common::tables();
-    let mut game = Game::new();
+    let mut game = Game::playing();
 
     // Equal stat below 255 (e.g. stat 0 strength).
     let s1d = set_attribute_for_profile(DataProfile::D2r34Extended, 0, 42).unwrap();
@@ -79,7 +79,7 @@ fn wide_control_and_player_stats_narrow_remap_and_drop_above_254() {
 
 #[test]
 fn stat_12_level_is_checked_against_max_levels() {
-    let mut game = Game::new();
+    let mut game = Game::playing();
     // Made-up tables have max_levels = 150.
     let ok = set_attribute_for_profile(DataProfile::D2r34Extended, 12, 150).unwrap();
     let ok_want = set_attribute_for_profile(DataProfile::Legacy114d, 12, 150).unwrap();

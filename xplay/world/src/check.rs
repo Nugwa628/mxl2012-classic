@@ -52,6 +52,9 @@ pub(crate) fn wrong(p: &[u8], tables: &Tables, units: &Units) -> Option<&'static
     if let Some(why) = wrong_size(id, p) {
         return Some(why);
     }
+    if units.own.is_none() && needs_own_player(id, p) {
+        return Some("scmd.no_player");
+    }
     match id {
         0x01 => (wire::u8_at(p, 1)? >= DIFFICULTIES).then_some("scmd.difficulty"),
         0x03 => (wire::u8_at(p, 1)? >= ACTS || usize::from(wire::u16_at(p, 6)?) >= LEVELS).then_some("scmd.act"),
@@ -65,6 +68,7 @@ pub(crate) fn wrong(p: &[u8], tables: &Tables, units: &Units) -> Option<&'static
             }
             wrong_new_unit(wire::u32_at(p, 2)?, wire::u16_at(p, 7)?, wire::u16_at(p, 9)?, false)
         }
+        0x0A => (wire::u8_at(p, 1)? == PLAYER && units.own == wire::u32_at(p, 2)).then_some("scmd.no_player"),
         0x0B => {
             if wire::u8_at(p, 1)? != PLAYER {
                 Some("scmd.unit_type")
@@ -256,6 +260,12 @@ pub(crate) fn wrong(p: &[u8], tables: &Tables, units: &Units) -> Option<&'static
         }
         _ => None,
     }
+}
+
+/// The engine ends the game on these before its own player is there.
+fn needs_own_player(id: u8, p: &[u8]) -> bool {
+    matches!(id, 0x19..=0x1F | 0x53 | 0x5F | 0x60 | 0x63 | 0x73 | 0x74 | 0x77 | 0x7E)
+        || (id == 0x58 && wire::u8_at(p, 5) == Some(5))
 }
 
 fn has_unit_type(id: u8) -> bool {

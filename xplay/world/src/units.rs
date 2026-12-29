@@ -36,6 +36,8 @@ pub struct Units {
     living_mercs: HashMap<u32, u32>,
     /// True after 0x9B reports a dead hireling and until 0x9B(0xFFFF) or 0x81/0x7A revives/replaces it.
     own_merc_dead: bool,
+    /// A 0x62 is on its way: the server would take a second one for a living mercenary and delete it with its items.
+    revive_asked: bool,
 }
 
 impl Units {
@@ -58,6 +60,7 @@ impl Units {
     #[must_use]
     pub fn add_object(&mut self, guid: u32, class: u16) -> bool {
         self.dropped_objects.remove(&guid);
+        self.closed_portals.remove(&guid);
         self.objects.insert(guid, class);
         self.objects.len() <= MOST
     }
@@ -107,6 +110,12 @@ impl Units {
         self.own_merc_dead && self.own.is_none_or(|own| !self.living_mercs.contains_key(&own))
     }
 
+    /// True once for each answer of the server (0x2A or 0x9B).
+    #[must_use]
+    pub fn ask_revive(&mut self) -> bool {
+        !std::mem::replace(&mut self.revive_asked, true)
+    }
+
     /// Tracks own player and mercenary liveness across modules (0x0B, 0x7A, 0x81, 0x9B, 0x5C).
     pub fn observe_server(&mut self, p: &[u8]) {
         match p.first().copied() {
@@ -128,7 +137,9 @@ impl Units {
                     self.note_living_merc(owner, pet_id);
                 }
             }
+            Some(0x2A) => self.revive_asked = false,
             Some(0x9B) => {
+                self.revive_asked = false;
                 if let Some(name_id) = wire::u16_at(p, 1) {
                     if name_id == u16::MAX {
                         self.own_merc_dead = false;

@@ -191,10 +191,20 @@ fn every_pass_message_from_the_server_goes_through_byte_for_byte() {
     assert_eq!(PASS_IDS, expected.as_slice(), "all 81 pass rows of PACKETS.md");
 
     for &id in PASS_IDS {
-        let mut game = Game::new();
+        let mut game = if id == 0x0B { Game::new() } else { Game::playing() };
         let frame = valid_s2c_pass(id);
         assert_eq!(game.server(&frame), vec![frame.clone()], "pass S2C 0x{id:02X}");
     }
+}
+
+#[test]
+fn a_new_object_with_the_number_of_a_closed_portal_is_open() {
+    let mut game = Game::playing();
+    game.server(&[0x51, 2, 9, 0, 0, 0, 0x3B, 0, 10, 0, 20, 0, 0, 137]);
+    let click = [0x13, 2, 0, 0, 0, 9, 0, 0, 0];
+    assert!(game.engine(&click).is_empty());
+    game.server(&[0x51, 2, 9, 0, 0, 0, 5, 0, 10, 0, 20, 0, 0, 0]);
+    assert_eq!(game.engine(&click), vec![click.to_vec()]);
 }
 
 #[test]
@@ -246,7 +256,7 @@ fn use_stackable_item_0x3f_never_drops_for_skill_and_keeps_ffff() {
 #[test]
 fn world_object_0x51_tracks_class_drops_native_only_and_followups_and_forgets_on_0x0a() {
     let tables = common::tables();
-    let mut game = Game::new();
+    let mut game = Game::playing();
 
     // Shared object passes and is remembered.
     let chest = ServerMessage::WorldObject(s2c::WorldObject {

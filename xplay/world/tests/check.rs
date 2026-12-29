@@ -52,7 +52,7 @@ fn unit_type_checks_allow_valid_and_drop_invalid_types() {
 
 #[test]
 fn colors_difficulty_act_level_cutscene_environment_and_modifiers_are_checked() {
-    let mut game = Game::new();
+    let mut game = Game::playing();
 
     // 0x01 difficulty < 3
     let ok_diff = ServerMessage::GameFlags(s2c::GameFlags { difficulty: 2, arena_flags: 0, expansion: 1, ladder: 0 }).encode();
@@ -192,7 +192,7 @@ fn colors_difficulty_act_level_cutscene_environment_and_modifiers_are_checked() 
 
 #[test]
 fn waypoint_cube_hotkey_missile_owner_and_preset_talk_are_checked() {
-    let mut game = Game::new();
+    let mut game = Game::playing();
 
     // 0x63 waypoint signature in {0, 0x101, 0x102}
     for sig in [0u16, 0x101, 0x102] {
@@ -430,7 +430,7 @@ fn warp_batch_positions_guids_and_f7_blocked_opcodes_are_checked() {
 fn casts_progress_and_assign_npc_unit_and_target_types_and_guid_are_checked() {
     use d2_gs::skill_casts::CastPacket;
 
-    let mut game = Game::new();
+    let mut game = Game::playing();
 
     // 0x4C, 0x99: moving caster + target_type < 6 passes; non-moving caster (object/item) or target_type >= 6 dropped.
     for queued in [false, true] {
@@ -577,4 +577,22 @@ fn casts_progress_and_assign_npc_unit_and_target_types_and_guid_are_checked() {
     bad_ac_guid[1..5].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(game.server(&bad_ac_guid).is_empty());
     assert_eq!(game.skipped(true, 0xAC), 1);
+}
+
+#[test]
+fn what_needs_the_own_player_waits_for_it_and_never_loses_it() {
+    let early: [&[u8]; 4] = [&[0x19, 5], &[0x1D, 0, 0, 5], &[0x5F, 1, 0, 0, 0], &[0x58, 1, 0, 0, 0, 5, 1]];
+    for p in early {
+        let mut game = Game::new();
+        assert!(game.server(p).is_empty(), "0x{:02X} without a player", p[0]);
+        assert_eq!(game.skipped(true, p[0]), 1);
+        assert_eq!(Game::playing().server(p).len(), 1, "0x{:02X} with a player", p[0]);
+    }
+
+    let mut gone = vec![0x0A, 0];
+    gone.extend_from_slice(&common::OWN.to_le_bytes());
+    let mut game = Game::playing();
+    assert!(game.server(&gone).is_empty());
+    let other = [0x0A, 0, 9, 0, 0, 0];
+    assert_eq!(game.server(&other), vec![other.to_vec()]);
 }
