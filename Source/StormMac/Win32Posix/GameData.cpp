@@ -8,6 +8,7 @@
 #if D2_BACKEND_POSIX
 
 #include <SDL3/SDL.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -310,9 +311,12 @@ bool InspectModFolder(const std::string& sPickedDir, const std::string& sOrigina
             const std::string sRel = tCur.sRel + "/" + sName;
             if (tEntry.is_symlink(ec)) {
                 ec.clear();
-                continue;
-            }
-            if (tEntry.is_directory(ec)) {
+                const fs::file_status tTarget = fs::status(tEntry.path(), ec);
+                if (ec || !fs::is_regular_file(tTarget)) {
+                    ec.clear();
+                    continue;
+                }
+            } else if (tEntry.is_directory(ec)) {
                 ec.clear();
                 if (strcasecmp(sName.c_str(), "data") == 0) {
                     fs::directory_iterator tDataIt(tEntry.path(), fs::directory_options::skip_permission_denied, ec);
@@ -326,16 +330,17 @@ bool InspectModFolder(const std::string& sPickedDir, const std::string& sOrigina
                     aStack.push_back({tEntry.path(), sRel, tCur.nDepth + 1});
                 }
                 continue;
-            }
-            ec.clear();
-            if (!tEntry.is_regular_file(ec) || ec) {
+            } else {
                 ec.clear();
-                continue;
+                if (!tEntry.is_regular_file(ec) || ec) {
+                    ec.clear();
+                    continue;
+                }
             }
             if (!CountsForModFile(sName)) {
                 continue;
             }
-            const auto nBytes = tEntry.file_size(ec);
+            const auto nBytes = fs::file_size(tEntry.path(), ec);
             if (ec) {
                 ec.clear();
                 bUnread = true;
@@ -500,8 +505,8 @@ bool LocateMod(bool bAskedGame) {
     const char* szModEnv = getenv("D2_MOD");
     const char* szModDirEnv = getenv("D2_MOD_DIR");
     const bool bHasModDirEnv = szModDirEnv && *szModDirEnv;
-    char szIniModDir[MAX_PATH] = "";
-    char szIniMpqDir[MAX_PATH] = "";
+    char szIniModDir[PATH_MAX] = "";
+    char szIniMpqDir[PATH_MAX] = "";
     const bool bHasStoredModDir =
         GetPrivateProfileStringA("Paths", "ModDir", "", szIniModDir, sizeof(szIniModDir), POSIX_SettingsFile()) &&
         *szIniModDir;

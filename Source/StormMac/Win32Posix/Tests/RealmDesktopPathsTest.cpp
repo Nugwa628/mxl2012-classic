@@ -328,6 +328,58 @@ void TestFirstStartPickAndRemember() {
     CHECK(sErr.find("d2data.mpq") != std::string::npos);
 }
 
+void TestLongPathAndSymlinks() {
+    const std::string sHome = g_sRoot + "/home_ls";
+    const std::string sGame = g_sRoot + "/game_ls";
+    mkdir(sHome.c_str(), 0755);
+    mkdir(sGame.c_str(), 0755);
+    WriteFileData(sGame + "/d2data.mpq", TestArchive::Make(2000, 1));
+    WriteFileData(sGame + "/Patch_D2.mpq", TestArchive::Make(2000, 2));
+
+    // Point 6: mod path over 259 characters is stored whole and read back without asking again.
+    std::string sLongMod = g_sRoot + "/lp";
+    mkdir(sLongMod.c_str(), 0755);
+    for (int i = 0; i < 6; ++i) {
+        sLongMod += "/segment_0123456789_abcdefghij_klmnopqrstuvwxyz_" + std::to_string(i);
+        mkdir(sLongMod.c_str(), 0755);
+    }
+    CHECK(sLongMod.size() > 270);
+    WriteFileData(sLongMod + "/Patch_D2.mpq", TestArchive::Make(3300, 8));
+    const std::string sXdgLong = g_sRoot + "/xdg_long";
+    mkdir(sXdgLong.c_str(), 0755);
+    std::string sErr;
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgLong,
+                                "D2_PICK_FOLDERS=" + sGame + "|" + sLongMod}, &sErr) == 10);
+    // Second run with empty D2_PICK_FOLDERS fails if ModDir was truncated and re-prompts.
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgLong, "D2_PICK_FOLDERS="}, &sErr) == 10);
+    CHECK(FieldOf(ReadAll(g_sOut), "modmpq") == sLongMod);
+
+    // Point 7: symlinked Patch_D2.mpq is accepted; symlinked dirs, dangling links and loops are ignored.
+    const std::string sSymTarget = g_sRoot + "/sym_target";
+    const std::string sSymMod = g_sRoot + "/sym_mod";
+    const std::string sSymDirOnly = g_sRoot + "/sym_dir_only";
+    for (const std::string& d : {sSymTarget, sSymMod, sSymDirOnly}) {
+        mkdir(d.c_str(), 0755);
+    }
+    WriteFileData(sSymTarget + "/Patch_D2.mpq", TestArchive::Make(3400, 9));
+    CHECK(symlink((sSymTarget + "/Patch_D2.mpq").c_str(), (sSymMod + "/Patch_D2.mpq").c_str()) == 0);
+    CHECK(symlink(sSymMod.c_str(), (sSymMod + "/loop_dir").c_str()) == 0);
+    CHECK(symlink("/nonexistent/missing.mpq", (sSymMod + "/broken.mpq").c_str()) == 0);
+    CHECK(symlink("self.mpq", (sSymMod + "/self.mpq").c_str()) == 0);
+    CHECK(symlink(sSymTarget.c_str(), (sSymDirOnly + "/linked_sub").c_str()) == 0);
+
+    const std::string sXdgSym = g_sRoot + "/xdg_sym";
+    mkdir(sXdgSym.c_str(), 0755);
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgSym,
+                                "D2_PICK_FOLDERS=" + sGame + "|" + sSymMod}, &sErr) == 10);
+    CHECK(FieldOf(ReadAll(g_sOut), "modmpq") == sSymMod);
+
+    const std::string sXdgSymDir = g_sRoot + "/xdg_sym_dir";
+    mkdir(sXdgSymDir.c_str(), 0755);
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgSymDir,
+                                "D2_PICK_FOLDERS=" + sGame + "|" + sSymDirOnly + "|"}, &sErr) == 20);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -361,6 +413,7 @@ int main(int argc, char** argv) {
     TestSharedDirIdentity();
     TestModDirPrecedenceAndReadOnly();
     TestFirstStartPickAndRemember();
+    TestLongPathAndSymlinks();
 
     printf("realm-desktop-paths: %d checks, %d failed\n", g_nChecks, g_nFailures);
     if (g_nFailures == 0) {
