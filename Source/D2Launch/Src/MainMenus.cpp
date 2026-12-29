@@ -7059,6 +7059,16 @@ void __fastcall ShowPopupWithCancel(uint16_t * wszText, pfnUIMenuInstance pfnMen
     ShowPopupDialog(wszText, pfnMenuInstance, 1);
 }
 
+void ShowRealmTrouble(uint16_t wEngineText, pfnUIMenuInstance pfnOnOk) {
+#if D2_BACKEND_POSIX
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      ShowTextBox(Src::RealmScreens::TroubleWords(D2MCPClient::McpConnect::GetD2GSJoinResult()).c_str(), pfnOnOk);
+      return;
+    }
+#endif
+    ShowPopupDialog(D2Lang::StrTable::strtable::GetLocaleString(wEngineText), pfnOnOk, 1);
+}
+
 // 1.14d mac: 002c4cb2
 void __fastcall UIMenuCreateSmallPopup(uint16_t * wszTitle, pfnUIMenuInstance pfnMenuInstance) {
     FormsFreeList();
@@ -7274,10 +7284,12 @@ static void sCreateUnifiedTitleMenu(BOOL bIsExpansion) {
     sCreatePhoneButton(nRealmY + 0x50, "FILES AND CHARACTERS", sOnPressFiles);
 }
 
-void ShowTextBox(const char * szText) {
+void ShowTextBox(const char * szText) { ShowTextBox(szText, FormsFreeList); }
+
+void ShowTextBox(const char * szText, pfnUIMenuInstance pfnOnOk) {
     uint16_t awText[256];
     D2Lang::toUnicode(awText, (char*)szText, _countof(awText));
-    ShowPopupNoCancel(awText, FormsFreeList);
+    ShowPopupNoCancel(awText, pfnOnOk);
     // Its one button says Cancel. The box with OK has no Escape key, by which the controller finds a box's answer.
     D2Win::Src::D2WinButton::SetTextWithFont((::D2WinButton*)FORMS_pList[1], 10, D2Lang::StrTable::strtable::GetLocaleString(0x13ee), 0);
     ::D2WinTextBox* pTextBox = (::D2WinTextBox*)FORMS_pList[2];
@@ -8127,8 +8139,7 @@ int __fastcall SelectedCharBnetSingleTcpIp(D2CharSelStrc * charName, eD2PlayerSt
         case 1:
           return 0;
         case 2: {
-          uint16_t* pszLocaleMsg = D2Lang::StrTable::strtable::GetLocaleString(0x145b);
-          ShowPopupDialog(pszLocaleMsg, CloseAndLaunchCharSelect, 1);
+          ShowRealmTrouble(0x145b, CloseAndLaunchCharSelect);
           return 1;
         }
       }
@@ -8147,8 +8158,7 @@ int __fastcall SelectedCharBnetSingleTcpIp(D2CharSelStrc * charName, eD2PlayerSt
             nErrStringId = 0x145b;
             break;
         }
-        uint16_t* pszLocaleMsg = D2Lang::StrTable::strtable::GetLocaleString(nErrStringId);
-        ShowPopupDialog(pszLocaleMsg, CloseAndLaunchCharSelect, 1);
+        ShowRealmTrouble(nErrStringId, CloseAndLaunchCharSelect);
         return 1;
       }
 
@@ -8156,10 +8166,10 @@ int __fastcall SelectedCharBnetSingleTcpIp(D2CharSelStrc * charName, eD2PlayerSt
       UIMenuPleaseWaitWithCancelButton();
       D2Win::Src::D2WinMain::MessagePump(PollMCPCharLogonPump);
       const int nJoinResult = D2MCPClient::McpConnect::GetD2GSJoinResult();
-      if (nJoinResult == 0x46 || !D2MCPClient::McpConnect::HasPeerName()) {
+      const bool bRefused = nJoinResult == 0x46 || (nJoinResult && nJoinResult != 0x7b && D2Net::SRC::RealmLink::IsActive());
+      if (bRefused || !D2MCPClient::McpConnect::HasPeerName()) {
         FormsFreeList();
-        uint16_t* pszLocaleMsg = D2Lang::StrTable::strtable::GetLocaleString(0x140d);
-        ShowPopupDialog(pszLocaleMsg, CloseAndLaunchCharSelect, 1);
+        ShowRealmTrouble(0x140d, CloseAndLaunchCharSelect);
         return 0;
       }
 
@@ -8826,7 +8836,6 @@ uint32_t __stdcall UIMenuCreateHeroSinglePlayerThunk(D2ControlMsg * pControlMsg)
 // 1.14d mac: 002c63eb
 void __stdcall MCPHandleCharCreation() {
     uint16_t* wszMessage;
-    uint16_t wErrorStringId;
     uint16_t wszErrorSuffix[256];
     uint16_t wszCharNameForMsg[256];
     uint16_t wszErrorMsg[256];
@@ -8835,6 +8844,10 @@ void __stdcall MCPHandleCharCreation() {
     uint8_t* pszPreferredRealm = (uint8_t*)CharSel::GetPreferedRealm();
     uint32_t nConnectResult = ConnectToRealm(pszPreferredRealm, 0);
     if (nConnectResult >= 0x1 && nConnectResult <= 0x2) {
+      if (nConnectResult == 2 && D2Net::SRC::RealmLink::IsActive()) {
+        ShowRealmTrouble(0x145b, CloseAndLaunchCharSelect);
+        return;
+      }
       UIMenuCreateHeroSinglePlayer();
       return;
     }
@@ -8860,6 +8873,10 @@ void __stdcall MCPHandleCharCreation() {
           }
 
           nJoinResult = D2MCPClient::McpConnect::GetD2GSJoinResult();
+          if (nJoinResult && D2Net::SRC::RealmLink::IsActive() && !D2MCPClient::McpConnect::HasPeerName()) {
+            ShowRealmTrouble(0x145b, CloseAndLaunchCharSelect);
+            return;
+          }
           if (nJoinResult) {
             if (nJoinResult != 0x14) {
               Fog::File::CONTAINER_InitializeBuffer(wszCharNameW, 2, 100, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
@@ -8905,30 +8922,23 @@ void __stdcall MCPHandleCharCreation() {
     nJoinResult = D2MCPClient::McpConnect::GetD2GSJoinResult();
     switch (nJoinResult) {
       case 2:
-        wErrorStringId = 0x145b;
-      wszMessage = D2Lang::StrTable::strtable::GetLocaleString(wErrorStringId);
-      ShowPopupDialog(wszMessage, CloseAndLaunchCharSelect, 1);
+        ShowRealmTrouble(0x145b, CloseAndLaunchCharSelect);
       return;
       case 10:
 
       case 0xb:
 
       case 0xc:
-        wszMessage = D2Lang::StrTable::strtable::GetLocaleString(0x145d);
-      ShowPopupDialog(wszMessage, UIMenuCreateHeroSinglePlayer, 1);
+        ShowRealmTrouble(0x145d, UIMenuCreateHeroSinglePlayer);
       return;
       case 71:
         {
-          wErrorStringId = 0x145c;
-          wszMessage = D2Lang::StrTable::strtable::GetLocaleString(wErrorStringId);
-          ShowPopupDialog(wszMessage, CloseAndLaunchCharSelect, 1);
+          ShowRealmTrouble(0x145c, CloseAndLaunchCharSelect);
           return;
         }
     }
 
-    wErrorStringId = 0x145c;
-    wszMessage = D2Lang::StrTable::strtable::GetLocaleString(wErrorStringId);
-    ShowPopupDialog(wszMessage, CloseAndLaunchCharSelect, 1);
+    ShowRealmTrouble(0x145c, CloseAndLaunchCharSelect);
 }
 
 // LOG IN button (string 5288) of the Battle.net login form, also the submit callback of its account and password edit boxes. With pControl NULL returns to the main menu. Otherwise, if the password-change button is visible, saves account and password to the launcher settings, logs in through EnterEmailMessagePumper and goes on to character select (Battle.net), the save-file character select, or hero creation.

@@ -10,6 +10,7 @@
 #include "Source/D2Launch/Src/RealmScreens.h"
 #include "Source/D2Launch/Src/RealmWords.h"
 #include "Source/D2MCPClient/D2MCPClient.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Multi/Src/ChatDlg.h"
 #include "Source/D2Sound/D2Sound.h"
 #include "Source/D2Win/D2Win.h"
@@ -1592,6 +1593,19 @@ BOOL __stdcall HandleKeyNavClassic(D2ControlMsg * pKeyMsg) {
 // 1.14d mac: 002c09ca
 static void sSetStatusMessage(int32_t nStatusCode) {
     uint16_t wLocaleStrId;
+#if D2_BACKEND_POSIX
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      uint16_t awReason[256];
+      D2Lang::toUnicode(awReason, (char*)Src::RealmScreens::TroubleWords(nStatusCode).c_str(), _countof(awReason));
+      gbCharSelArrowsHidden = 1;
+      gnCharSelBNetLoadState = 0;
+      D2Win::Src::D2WinTextBox::ClearAllLines(gpCharSelStatusTextBox);
+      D2Win::Src::D2WinTextBox::SetText(gpCharSelStatusTextBox, awReason, 4, false, 0);
+      D2Win::Src::D2WinMain::SetControlVisible(gpControlCharSelArrows, 0);
+      ResetRealmLineColors();
+      return;
+    }
+#endif
     switch (nStatusCode) {
       case 0x7e:
         {
@@ -1672,6 +1686,10 @@ BOOL __stdcall InitRealmSelection() {
     return 1;
 
 fail:
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      Src::RealmScreens::LeaveToTitle();
+      return 0;
+    }
     MainMenus::ShowPopupWithCancel(D2Lang::StrTable::strtable::GetLocaleString(wErrorStrId), MainMenus::UIMenuMainMenu);
     return 0;
 }
@@ -1951,6 +1969,7 @@ void __stdcall ParseRealmCharList(char * szRealmName, char * szText, int32_t bSh
 // 1.14d mac: 002c07c4
 BOOL __stdcall OnPressPumpRealmCharListLoad(D2ControlMsg * pControlMsg) {
     char* szText;
+    BOOL bReading;
     switch (gnCharSelBNetLoadState) {
       case 1:
         ResetRealmLineColors();
@@ -1977,13 +1996,16 @@ BOOL __stdcall OnPressPumpRealmCharListLoad(D2ControlMsg * pControlMsg) {
         break;
       case 3:
         ShowWaitTimeout();
-        D2MCPClient::McpConnect::ReadAndParsePacket();
+        bReading = D2MCPClient::McpConnect::ReadAndParsePacket();
         szText = (char*)D2MCPClient::McpConnect::GetCharListPacket();
         if (szText) {
           gnCharSelBNetLoadState = 0;
           ResetRealmLineColors();
 
           ParseRealmCharList(gszPendingRealmName, szText, 1);
+        }
+        else if (!bReading && D2Net::SRC::RealmLink::IsActive()) {
+          sSetStatusMessage(D2MCPClient::McpConnect::GetD2GSJoinResult());
         }
         break;
     }
@@ -2016,6 +2038,12 @@ static void sRequestRealmCharList(char * szRealmName) {
 
     BOOL bIsConnected = Launcher::gpBNetCallbacks->pfnIsSocketConnected();
     if (!bIsConnected) {
+#if D2_BACKEND_POSIX
+      if (D2Net::SRC::RealmLink::IsActive()) {
+        MainMenus::ShowTextBox(Src::RealmScreens::TroubleWords(0).c_str(), MainMenus::UIMenuMainMenu);
+        return;
+      }
+#endif
       uint16_t* pwszErrorMsg;
       pwszErrorMsg = D2Lang::StrTable::strtable::GetLocaleString(0x14e3);
       MainMenus::ShowPopupWithCancel(pwszErrorMsg, MainMenus::UIMenuMainMenu);
@@ -2146,6 +2174,10 @@ void __stdcall UIMenuCharacterSelectAllGameTypes() {
     if (MainMenus::OogCurrentCharSelectionMode == CHAR_SELECTION_BNET) {
       MainMenus::QueryAndBuildRealmList();
       nSlotIndex = MainMenus::GetRealmCount();
+      if (nSlotIndex <= 0 && D2Net::SRC::RealmLink::IsActive()) {
+        Src::RealmScreens::LeaveToTitle();
+        return;
+      }
       switch (nSlotIndex) {
         case -1:
           {
@@ -2338,7 +2370,7 @@ BOOL __stdcall HandleUpdateToExpansion(D2ControlMsg * pControlMsg) {
           D2Lang::Unicode::UNISYS::WideToMultiByte((char*)aszCommandAnsi, (uint16_t*)pwszCommandString, 0xff);
           if (!MainMenus::UpgradeCharacterToExpansion(pSelectedCharacter, aszCommandAnsi)) {
             if (D2MCPClient::McpConnect::GetD2GSJoinResult() != 0x7b) {
-              MainMenus::ShowPopupWithCancel(D2Lang::StrTable::strtable::GetLocaleString(0x145b), CharSel::UIMenuCharacterSelectAllGameTypes);
+              MainMenus::ShowRealmTrouble(0x145b, CharSel::UIMenuCharacterSelectAllGameTypes);
             } else {
               Fog::File::CONTAINER_InitializeBuffer(awszFormattedMsg, 2, 0x100, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
               Fog::File::CONTAINER_InitializeBuffer(awszCharName, 2, 0x100, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
@@ -2368,7 +2400,6 @@ BOOL __stdcall HandleUpdateToExpansion(D2ControlMsg * pControlMsg) {
 
 // 1.14d mac: 002c0289
 BOOL __stdcall StartGameWithSelectedCharacter(D2ControlMsg * pControlMsg) {
-    uint16_t* pwszErrorMsg;
     uint8_t aszCommandAnsi[256];
     int nCharIndex = 0;
     D2CharSelStrc* pCharSel = CharSel::D2CharSelStrcFirst;
@@ -2403,8 +2434,7 @@ BOOL __stdcall StartGameWithSelectedCharacter(D2ControlMsg * pControlMsg) {
           gnCharSelLoadedCharCount = 0;
           pbCommandAnsi = (char*)aszCommandAnsi;
         } else {
-          pwszErrorMsg = D2Lang::StrTable::strtable::GetLocaleString(0x145b);
-          MainMenus::ShowPopupWithCancel(pwszErrorMsg, CharSel::UIMenuCharacterSelectAllGameTypes);
+          MainMenus::ShowRealmTrouble(0x145b, CharSel::UIMenuCharacterSelectAllGameTypes);
           gbCharSelectInProgress = 0;
           return 1;
         }

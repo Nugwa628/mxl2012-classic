@@ -300,6 +300,8 @@ void __fastcall UIMenuCrashingCantTestIt(uint16_t * wszText1, uint16_t * wszText
 void __fastcall ShowPopupDialog(uint16_t * wszText, pfnUIMenuInstance pfnMenuInstance, int32_t bHasCancel);
 void __fastcall ShowPopupNoCancel(uint16_t * wszText, pfnUIMenuInstance pfnMenu);
 void __fastcall ShowPopupWithCancel(uint16_t * wszText, pfnUIMenuInstance pfnMenuInstance);
+// A box with one of the engine's texts; on the realm with the realm's reason in words instead (RealmScreens::TroubleWords).
+void ShowRealmTrouble(uint16_t wEngineText, pfnUIMenuInstance pfnOnOk);
 void __fastcall UIMenuCreateSmallPopup(uint16_t * wszTitle, pfnUIMenuInstance pfnMenuInstance);
 BOOL __stdcall DismissPopup(struct D2ControlStrc * pControl);
 void __stdcall PlayExpansionIntro();
