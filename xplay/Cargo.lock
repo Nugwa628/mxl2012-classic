@@ -1576,6 +1576,7 @@ dependencies = [
  "bnet-crypt-vm",
  "d2-bnet",
  "d2-gs",
+ "d2-tables",
  "d2-tickets",
  "d2-transport",
  "getrandom 0.4.4",

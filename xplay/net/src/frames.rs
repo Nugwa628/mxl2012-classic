@@ -12,7 +12,7 @@ use xplay_core::abi::{MAX_BNET_FRAME, MAX_REALM_FRAME, Reason};
 use crate::{Ended, OnStop, Stop, lock};
 
 /// The transport takes no wait of zero, and what has already come should still be read at the deadline.
-const LEAST_WAIT: Duration = Duration::from_millis(1);
+pub(crate) const LEAST_WAIT: Duration = Duration::from_millis(1);
 
 /// How long a call may take: until `until`, or until `stop`.
 #[derive(Clone, Copy)]
