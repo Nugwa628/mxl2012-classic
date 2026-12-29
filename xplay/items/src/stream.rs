@@ -138,6 +138,11 @@ impl Translator {
         self.held.as_ref().map_or(0, |h| h.parts.len())
     }
 
+    /// Whether the packet is one of those a held parent waits for. Before any other packet [`Self::push`] releases what is held.
+    pub fn waits_for(&self, packet: &[u8]) -> bool {
+        self.held.as_ref().is_some_and(|held| Frame::parse(packet).is_ok_and(|frame| held.expects(&frame)))
+    }
+
     /// Takes the next packet from the realm and appends what leaves now.
     pub fn push(&mut self, packet: &[u8], out: &mut Vec<Output>) {
         if !is_item(packet) {

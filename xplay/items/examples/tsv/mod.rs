@@ -74,6 +74,7 @@ pub fn read(path: &str) -> Res<Rows> {
                     complete: complete == "1",
                 });
             }
+            ["size", "setitems" | "uniqueitems", _] => {}
             _ => return Err(format!("not a table row: {line}").into()),
         }
     }

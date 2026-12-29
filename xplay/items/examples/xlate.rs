@@ -13,8 +13,8 @@ use xplay_items::{Error, Event, LegacyTables, Output, Translator, maps, save};
 
 const USAGE: &str = "xlate --tables T wire|save-to-native|save-to-legacy IN OUT\nxlate dump-maps";
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+fn hex(bytes: impl AsRef<[u8]>) -> String {
+    bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn event(e: &Event) -> Value {
@@ -31,61 +31,98 @@ fn event(e: &Event) -> Value {
     }
 }
 
-/// What one case gives: its packets or record, its events, and the first error.
+/// What one case gives: its fields, its events, and the first error.
 struct Answer {
-    field: &'static str,
-    value: Value,
+    fields: Vec<(&'static str, Value)>,
     events: Vec<Value>,
     error: Option<String>,
+}
+
+/// The guid of a server 0x0A that removes an item (unit type 4).
+fn removed_item(packet: &[u8]) -> Option<u32> {
+    match *packet {
+        [0x0A, 4, a, b, c, d] => Some(u32::from_le_bytes([a, b, c, d])),
+        _ => None,
+    }
+}
+
+/// One case on its way through: a translator and what came out of it.
+struct Run<'a> {
+    translator: Translator,
+    packets: &'a [Vec<u8>],
+    out: Vec<String>,
+    kept: Vec<Value>,
+    events: Vec<Value>,
+    error: Option<String>,
+}
+
+impl Run<'_> {
+    /// Takes the outputs of the next packets. Each packet has one output, in order, so `kept` counts along.
+    fn take(&mut self, outputs: &mut Vec<Output>) {
+        for output in outputs.drain(..) {
+            let packet = &self.packets[self.kept.len()];
+            let (guid, seen) = match output {
+                Output::Foreign => {
+                    self.out.push(hex(packet));
+                    self.kept.push(Value::Null);
+                    continue;
+                }
+                Output::Item { guid, packet, events } => {
+                    self.out.push(hex(&packet));
+                    (Some(guid), events)
+                }
+                Output::Refused { guid, reason, stand_in, events } => {
+                    let reason = reason.to_string();
+                    self.events.push(json!({"kind": "refused", "guid": guid, "reason": reason, "stand_in": stand_in.is_some()}));
+                    self.error.get_or_insert(reason);
+                    self.out.extend(stand_in.map(|p| hex(&p)));
+                    (guid, events)
+                }
+            };
+            self.kept.push(json!(guid.and_then(|g| self.translator.native_packet(g)).map(hex)));
+            for e in &seen {
+                let mut e = event(e);
+                e["guid"] = json!(guid);
+                self.events.push(e);
+            }
+        }
+    }
 }
 
 fn wire(case: &Value, tables: &LegacyTables) -> Res<Answer> {
     let packets = case["packets"].as_array().ok_or("no packets")?;
     let packets = packets.iter().map(|p| unhex(p.as_str().ok_or("a packet is no text")?)).collect::<Res<Vec<_>>>()?;
-    let mut translator = Translator::new(tables.clone());
-    let (mut out, mut events, mut error) = (Vec::new(), Vec::new(), None);
-    let mut foreign = packets.iter().filter(|p| !xplay_items::packet::is_item(p));
+    let translator = Translator::new(tables.clone());
+    let mut run = Run { translator, packets: &packets, out: Vec::new(), kept: Vec::new(), events: Vec::new(), error: None };
     let mut outputs = Vec::new();
     for packet in &packets {
-        translator.push(packet, &mut outputs);
-    }
-    translator.flush(&mut outputs);
-    for output in outputs {
-        let (guid, seen) = match output {
-            Output::Foreign => {
-                out.extend(foreign.next().map(|p| hex(p)));
-                continue;
-            }
-            Output::Item { guid, packet, events } => {
-                out.push(hex(&packet));
-                (Some(guid), events)
-            }
-            Output::Refused { guid, reason, stand_in, events: seen } => {
-                events.push(json!({"kind": "refused", "guid": guid, "reason": reason.to_string(), "stand_in": stand_in.is_some()}));
-                error.get_or_insert(reason.to_string());
-                out.extend(stand_in.map(|p| hex(&p)));
-                (guid, seen)
-            }
-        };
-        for e in &seen {
-            let mut e = event(e);
-            e["guid"] = json!(guid);
-            events.push(e);
+        // As `push` does it, but `kept` is read before the packet can replace a record.
+        if !run.translator.waits_for(packet) {
+            run.translator.flush(&mut outputs);
+            run.take(&mut outputs);
+        }
+        run.translator.push(packet, &mut outputs);
+        run.take(&mut outputs);
+        if let Some(guid) = removed_item(packet) {
+            run.translator.forget(guid);
         }
     }
-    Ok(Answer { field: "packets", value: json!(out), events, error })
+    run.translator.flush(&mut outputs);
+    run.take(&mut outputs);
+    let fields = vec![("packets", json!(run.out)), ("native_kept", json!(run.kept))];
+    Ok(Answer { fields, events: run.events, error: run.error })
 }
 
 fn records(case: &Value, change: impl Fn(&[u8]) -> Result<(Vec<u8>, Vec<Event>), Error>) -> Res<Answer> {
     let (bytes, events) = change(&unhex(case["records_hex"].as_str().ok_or("no records_hex")?)?)?;
-    Ok(Answer { field: "records_hex", value: json!(hex(&bytes)), events: events.iter().map(event).collect(), error: None })
+    Ok(Answer { fields: vec![("records_hex", json!(hex(&bytes)))], events: events.iter().map(event).collect(), error: None })
 }
 
 fn run(command: &str, tables: &LegacyTables, input: &str, output: &str) -> Res<()> {
     let from: Box<dyn BufRead> = if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(BufReader::new(File::open(input)?)) };
     let mut to: Box<dyn Write> =
         if output == "-" { Box::new(BufWriter::new(io::stdout().lock())) } else { Box::new(BufWriter::new(File::create(output)?)) };
-    let (field, empty) = if command == "wire" { ("packets", json!([])) } else { ("records_hex", json!("")) };
+    let empty = if command == "wire" { vec![("packets", json!([])), ("native_kept", json!([]))] } else { vec![("records_hex", json!(""))] };
     for line in from.lines() {
         let line = line?;
         let case: Result<Value, _> = serde_json::from_str(&line);
@@ -95,9 +132,11 @@ fn run(command: &str, tables: &LegacyTables, input: &str, output: &str) -> Res<(
             "save-to-native" => records(&case, |b| Ok((save::to_native(b, tables)?, Vec::new()))),
             _ => records(&case, |b| save::to_legacy(b, tables)),
         });
-        let a = answer.unwrap_or_else(|e| Answer { field, value: empty.clone(), events: Vec::new(), error: Some(e.to_string()) });
+        let a = answer.unwrap_or_else(|e| Answer { fields: empty.clone(), events: Vec::new(), error: Some(e.to_string()) });
         let mut line = json!({"case_id": id, "events": a.events, "error": a.error});
-        line[a.field] = a.value;
+        for (field, value) in a.fields {
+            line[field] = value;
+        }
         writeln!(to, "{line}")?;
     }
     Ok(to.flush()?)
