@@ -67,18 +67,43 @@ bool SetTestServer(TestServer pfn);
 
 // ---- the panel (ExtraPages.Panel.cpp) ----
 
+enum Page : uint8_t {
+    kPageGrid,
+    kPageBonuses,
+};
+
 // Drawn now, beside the inventory. Never while the stash, the cube, a shop, a trade or another panel has the left side.
 bool IsShown();
-// The button in the inventory; the choice is kept for the next time the inventory opens.
+// The button in the inventory; hidden when the Options switch is off, while key and controller still open the panel.
 bool IsButtonShown();
+bool IsButtonOptionOn();
+void SetButtonOption(bool bOn);
 void SetOpen(bool bOpen);
 bool IsOpen();
+Page CurrentPage();
+void SetPage(Page ePage);
+bool IsByCharm();
+void SetByCharm(bool bByCharm);
+// Shift+I with the inventory open: closed -> grid -> bonuses -> closed.
+bool CycleByKey();
+// Scroll the bonus list by nDeltaLines (negative = up, positive = down). True when the scroll offset moved.
+bool CanScrollBonuses(int nDeltaLines);
+bool ScrollBonuses(int nDeltaLines);
 // With the inventory's picture, and after the game's tooltips.
 void Draw();
+void DrawTip();
 void DrawOnTop();
-// True when it was used: the original's click code is then left out.
+// True when it was used: the original's click/wheel/key code is then left out.
 bool Click(int nX, int nY, ::Win32Posix::Pad::PointerButton eButton, bool bDown);
+bool Wheel(int nX, int nY, int nDelta);
+bool HandleKeyDown(uint32_t nVirtualKey, bool bRepeat);
+bool HandleTouchDrag(bool bFingerDown, int nX, int nY);
+void Hover(int nX, int nY);
+bool IsDraggingScroll();
 bool Contains(int nX, int nY);
+uint64_t PanelKey();
+void NoteHidden();
+void FreeResources();
 // The item of the page under this point, or null.
 D2UnitStrc* ItemAt(int nX, int nY);
 // Touch's button: while it is on, a tap on an item sends it to the other side. It goes off when the panel closes.
@@ -87,9 +112,13 @@ void SetMove(bool bOn);
 bool MoveAt(int nX, int nY);
 
 enum TargetKind : uint8_t {
-    kTargetSquares,  // the 10x6 squares; the first one is nColumn, nRow of the page
-    kTargetButton,   // the button in the inventory
-    kTargetClose,
+    kTargetSquares,    // the 10x6 squares; the first one is nColumn, nRow of the page
+    kTargetButton,     // the button in the inventory
+    kTargetClose,      // close button on the charm panel
+    kTargetPageGrid,   // switch to grid page
+    kTargetPageStats,  // switch to bonuses page
+    kTargetListMode,   // sum / by charm toggle (bonus page only)
+    kTargetBonusList,  // the bonus text box (for controller D-pad scroll-then-step)
 };
 struct Target {
     ::Win32Posix::Pad::PadRect rc;
@@ -97,7 +126,7 @@ struct Target {
     int nCode;
     int nColumn, nRow, nColumns, nRows;
 };
-constexpr int kMaxTargets = 8;
+constexpr int kMaxTargets = 12;
 int ListTargets(Target* pTargets, int nMax);
 void Press(const Target& tTarget);
 

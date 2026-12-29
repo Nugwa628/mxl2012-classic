@@ -41,6 +41,7 @@
 #include "Source/D2Headers/d2_platform.h"
 #if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/QuickMove.h"
 #include "Source/D2Client/UI/StashCube.h"
 #include "Source/D2Client/UI/StashTabs.h"
@@ -2989,6 +2990,12 @@ static void __stdcall sHandleHighResDropClick(int32_t nMouseY, D2UIMouseMsgStrc 
 void __stdcall HandleInventoryRightClick(D2UIMouseMsgStrc * pMsg) {
     int32_t nY = (int32_t)pMsg->uLParam.sMousePos.nMouseY;
     int32_t nX = (int32_t)pMsg->uLParam.sMousePos.nMouseX;
+#if D2_BACKEND_POSIX
+    if (!Panel::CalcBeltSlotIndex(pMsg) && ExtraPages::Click(nX, nY, ::Win32Posix::Pad::kPointerLeft, false)) {
+      ConsumeInputEvent(pMsg);
+      return;
+    }
+#endif
     gbInvPanelButtonPressed = 0;
     gnInvUnusedClearedOnClick = 0;
     D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
@@ -3165,6 +3172,14 @@ void __stdcall HandleMouseMove(D2UIMouseMsgStrc * pMsg) {
 
     const int nX = pMsg->uLParam.sMousePos.nMouseX;
     const int nY = pMsg->uLParam.sMousePos.nMouseY;
+#if D2_BACKEND_POSIX
+    if (!Panel::CalcBeltSlotIndex(pMsg) && (ExtraPages::IsDraggingScroll() || ExtraPages::Contains(nX, nY))) {
+      ExtraPages::Hover(nX, nY);
+      pMsg->bHandled = 1;
+      pMsg->dwResult = 0;
+      return;
+    }
+#endif
     D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
     InitializeiInventoryPages();
     D2InventoryStrc* pInventory = pPlayer->pInventory;
@@ -7991,7 +8006,15 @@ void __stdcall DrawInventory() {
       }
     }
 
+#if D2_BACKEND_POSIX
+    ExtraPages::Draw();
+#endif
     LoadItemDesc(pDescUnit, bOtherUnit);
+#if D2_BACKEND_POSIX
+    if (!pItemToDescribe) {
+      ExtraPages::DrawTip();
+    }
+#endif
 }
 
 // 1.14d mac: 000b4483
@@ -8479,6 +8502,10 @@ void __stdcall ClickItemHandler(D2UIMouseMsgStrc * pMsg) {
     int32_t nMouseY = pMsg->uLParam.sMousePos.nMouseY;
     int32_t nMouseX = pMsg->uLParam.sMousePos.nMouseX;
 #if D2_BACKEND_POSIX
+    if (!Panel::CalcBeltSlotIndex(pMsg) && ExtraPages::Click(nMouseX, nMouseY, ::Win32Posix::Pad::kPointerLeft, true)) {
+      ConsumeInputEvent(pMsg);
+      return;
+    }
     if (QuickMove::IsUnderWay()) {
       ConsumeInputEvent(pMsg);
       return;
@@ -8688,6 +8715,12 @@ void __stdcall InputInventoryRightClick(D2UIMouseMsgStrc * pMsg) {
     if (Panel::CalcBeltSlotIndex(pMsg)) {
       return;
     }
+#if D2_BACKEND_POSIX
+    if (ExtraPages::Click(nMouseX, nMouseY, ::Win32Posix::Pad::kPointerRight, true)) {
+      ConsumeInputEvent(pMsg);
+      return;
+    }
+#endif
     if (nMouseX < pInventoryScreenCoordinates.nLeft || nMouseX >= pInventoryScreenCoordinates.nRight || nMouseY < pInventoryScreenCoordinates.nTop || nMouseY > pInventoryScreenCoordinates.nBottom) {
       return;
     }
@@ -9608,6 +9641,21 @@ BOOL PadLiftItem(D2UnitStrc* pItem) {
 void PadDropItem(D2UnitStrc* pItem) {
     Input::NoteDropped(pItem);
     GAME::Msg::D2GSSendInt(0x17, UnitGetId(pItem));
+}
+
+void SetHoveredItem(D2UnitStrc* pItem, int nCenterX, int nTopY, int nBottomY) {
+    gbInvItemUnderCursorExists = 1;
+    gpInvHoveredItem = pItem;
+    pItemToDescribe = pItem;
+    gaInventoryItemSlots = nCenterX;
+    nInventoryContextMode = nCenterX;
+    gaInventoryState = nTopY;
+    pInventoryContextUi = nBottomY;
+    gnItemDescTitleMaxWidth = 1;
+}
+
+D2UnitStrc* GetHoveredItem() {
+    return gpInvHoveredItem;
 }
 #endif
 

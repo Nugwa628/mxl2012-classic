@@ -54,6 +54,7 @@
 #include "Source/D2Client/UI/Waypoint.h"
 #include "Source/D2Client/UI/WideLayout.h"
 #if D2_BACKEND_POSIX
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/StormMac/Win32Posix/StashFile.h"
 #endif
@@ -4680,7 +4681,11 @@ uint32_t __fastcall DrawGetVisibleViewportBounds(int * pnBounds) {
     pnBounds[1] = 0;
     pnBounds[3] = ScreenSizeX;
     if (!Draw::GFX_bShowUIFlag.TradePrompt && !Draw::GFX_bShowUIFlag.StashMenu && !Draw::GFX_bShowUIFlag.CubeMenu && !Draw::GFX_bShowUIFlag.NpcShop && !Draw::GFX_bShowUIFlag.GuildVault && !Draw::GFX_bShowUIFlag.SteegStone) {
-      if (Draw::GFX_bShowUIFlag._x1D || Draw::GFX_bShowUIFlag.PartyMenu || Draw::GFX_bShowUIFlag.CharStat || Draw::GFX_bShowUIFlag.Quest || Draw::GFX_bShowUIFlag.MercMenu || Draw::GFX_bShowUIFlag.UnusedScroll || Draw::GFX_bShowUIFlag.WaypointMenu) {
+      if (Draw::GFX_bShowUIFlag._x1D || Draw::GFX_bShowUIFlag.PartyMenu || Draw::GFX_bShowUIFlag.CharStat || Draw::GFX_bShowUIFlag.Quest || Draw::GFX_bShowUIFlag.MercMenu || Draw::GFX_bShowUIFlag.UnusedScroll || Draw::GFX_bShowUIFlag.WaypointMenu
+#if D2_BACKEND_POSIX
+          || ExtraPages::IsShown()
+#endif
+          ) {
         *pnBounds = ScreenSizeX / 2;
       }
       if (Draw::GFX_bShowUIFlag.Inventory || Draw::GFX_bShowUIFlag.Skill) {
@@ -5184,6 +5189,24 @@ void __stdcall DrawOverlayEnteringAreaX() {
     }
 }
 
+#if D2_BACKEND_POSIX
+static void __stdcall sInputExtraPagesWheel(D2UIMouseMsgStrc* pMsg) {
+    const short nDelta = GET_WHEEL_DELTA_WPARAM(pMsg->nWParam);
+    if (ExtraPages::Wheel(Cursor::GetMouseX(), Cursor::GetMouseY(), nDelta)) {
+      Inv::ConsumeInputEvent(pMsg);
+    }
+}
+static void __stdcall sInputExtraPagesKeyDown(D2UIMouseMsgStrc* pMsg) {
+    if (ExtraPages::HandleKeyDown(static_cast<uint32_t>(pMsg->nWParam), (pMsg->uLParam.nLParam & 0x40000000U) != 0)) {
+      Inv::ConsumeInputEvent(pMsg);
+    }
+}
+static D2UIFlagInitStrc s_aExtraPagesInit[2] = {
+    {0x0, 0x20a, &sInputExtraPagesWheel},
+    {0x0, 0x100, &sInputExtraPagesKeyDown},
+};
+#endif
+
 // 1.14d mac: 000f82a0
 void __fastcall SetUiFlagInit(eD2UIvars eUIVar) {
     // Static local variables (originally global data)
@@ -5280,6 +5303,9 @@ void __fastcall SetUiFlagInit(eD2UIvars eUIVar) {
       case UI_INVENTORY:
         Inv::ResetInventoryState();
       _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), gUIFlagDrawConsoleInit, 4);
+#if D2_BACKEND_POSIX
+      _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), s_aExtraPagesInit, 2);
+#endif
       return;
       case UI_CHATBOX:
         Chat::InitIME();
@@ -5437,6 +5463,10 @@ void __fastcall UnregisterHandlersForPanel(eD2UIvars ePanel) {
       case UI_INVENTORY:
         CloseCurrentDialog();
       _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), gUIFlagDrawConsoleInit, 4);
+#if D2_BACKEND_POSIX
+      _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), s_aExtraPagesInit, 2);
+      ExtraPages::NoteHidden();
+#endif
       UpdateCursorAnimationTimer();
       return;
       case UI_CHATBOX:
@@ -5689,6 +5719,20 @@ DWORD __fastcall SetUIFlag(eD2UIvars eUI, eD2UIvarsSetType neD2UIvarsSetType, DW
           break;
         }
       if (nValue) {
+#if D2_BACKEND_POSIX
+        if (eUI == UI_INVENTORY && ExtraPages::IsShown()) {
+          Path::TypeOfUiOverlayOverWorld(3);
+        } else {
+          Path::TypeOfUiOverlayOverWorld(1);
+          if (bAdjustMouse) {
+            nValue = ScreenSizeX / 4;
+            if (nValue2 > nValue) {
+              Cursor::SetMouseXY(nValue2 - nValue, y);
+              break;
+            }
+          }
+        }
+#else
         Path::TypeOfUiOverlayOverWorld(1);
         if (bAdjustMouse) {
           nValue = ScreenSizeX / 4;
@@ -5697,6 +5741,7 @@ DWORD __fastcall SetUIFlag(eD2UIvars eUI, eD2UIvarsSetType neD2UIvarsSetType, DW
             break;
           }
         }
+#endif
       } else {
         Path::TypeOfUiOverlayOverWorld(0);
         if (bAdjustMouse && nValue2 < ScreenSizeX / 2) {
@@ -5749,7 +5794,11 @@ DWORD __fastcall SetUIFlag(eD2UIvars eUI, eD2UIvarsSetType neD2UIvarsSetType, DW
       if (nValue) {
         Path::TypeOfUiOverlayOverWorld(3);
       } else {
+#if D2_BACKEND_POSIX
+        Path::TypeOfUiOverlayOverWorld(ExtraPages::IsShown() ? 3 : 1);
+#else
         Path::TypeOfUiOverlayOverWorld(1);
+#endif
       }
 
       break;
@@ -6190,6 +6239,9 @@ void __stdcall FreeDraw() {
     ShopFreeAssets();
     ui::CloseCurrentDialog();
     Inv::FreeBodySlotImages();
+#if D2_BACKEND_POSIX
+    ExtraPages::FreeResources();
+#endif
     ui::FreeHoradricCubeAssets();
     QuestLog::FreeQuestImagesThunk();
     Inv::FreeShopTabImages();
@@ -6481,6 +6533,7 @@ void __fastcall DrawUI(D2GameViewStrc * pGameView) {
     ui::DrawArenaKillCount();
 #if D2_BACKEND_POSIX
     StashTabs::DrawOnTop();
+    ExtraPages::DrawOnTop();
 #endif
     ui::DrawDeathMessage();
     Source::ClientEngine::DrawOverlaySecondsLeftToGameThunk();
