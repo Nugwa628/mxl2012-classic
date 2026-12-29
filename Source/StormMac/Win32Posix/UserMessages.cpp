@@ -626,7 +626,7 @@ void TranslateSdlEvent(const SDL_Event& tEvent) {
             Post(hWnd, kWmSetFocus, (WPARAM)hOld, 0);
         }
         if (Wnd* pWnd = WndFromHandle(hWnd)) {
-            SDL_StartTextInput(pWnd->pSdlWindow);
+            StartWindowTextInput(pWnd->pSdlWindow);
         }
         ApplyCursor();
         break;

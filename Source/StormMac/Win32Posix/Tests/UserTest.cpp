@@ -3739,6 +3739,43 @@ static int RunTests() {
     Check(PeekMessageA(&tMsg, nullptr, 0, 0, 1) && tMsg.message == 0x0012 && tMsg.wParam == 3, "WM_QUIT taken");
     Check(!Win32Posix_QuitPending(), "taken: no quit");
 
+    Begin("text input properties for secret and code fields");
+    Check(Win32Posix::MakeTextInputProperties(Pad::kTextInputNormal) == 0, "normal text input uses default SDL properties");
+    if (SDL_PropertiesID nCodeProps = Win32Posix::MakeTextInputProperties(Pad::kTextInputCode)) {
+        Check(SDL_GetNumberProperty(nCodeProps, SDL_PROP_TEXTINPUT_TYPE_NUMBER, -1) == SDL_TEXTINPUT_TYPE_TEXT,
+              "code input uses text type");
+        Check(SDL_GetNumberProperty(nCodeProps, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, -1) == SDL_CAPITALIZE_NONE,
+              "code input disables autocapitalization");
+        Check(SDL_GetBooleanProperty(nCodeProps, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, true) == false,
+              "code input disables autocorrection");
+        Check(SDL_GetBooleanProperty(nCodeProps, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, true) == false,
+              "code input is single-line");
+        SDL_DestroyProperties(nCodeProps);
+    } else {
+        Check(false, "code text input properties allocated");
+    }
+    if (SDL_PropertiesID nSecretProps = Win32Posix::MakeTextInputProperties(Pad::kTextInputSecret)) {
+        Check(SDL_GetNumberProperty(nSecretProps, SDL_PROP_TEXTINPUT_TYPE_NUMBER, -1) ==
+                  SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN,
+              "secret input uses hidden password type");
+        Check(SDL_GetNumberProperty(nSecretProps, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, -1) == SDL_CAPITALIZE_NONE,
+              "secret input disables autocapitalization");
+        Check(SDL_GetBooleanProperty(nSecretProps, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, true) == false,
+              "secret input disables autocorrection");
+        Check(SDL_GetBooleanProperty(nSecretProps, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, true) == false,
+              "secret input is single-line");
+        SDL_DestroyProperties(nSecretProps);
+    } else {
+        Check(false, "secret text input properties allocated");
+    }
+    Pad::SetTextInputMode(Pad::kTextInputSecret);
+    Check(Pad::GetTextInputMode() == Pad::kTextInputSecret, "SetTextInputMode switches to secret");
+    Check(SDL_TextInputActive(Win32Posix_GetSdlWindow(hWnd)), "text input stays active after secret mode switch");
+    Pad::SetTextInputMode(Pad::kTextInputCode);
+    Check(Pad::GetTextInputMode() == Pad::kTextInputCode, "SetTextInputMode switches to code");
+    Pad::SetTextInputMode(Pad::kTextInputNormal);
+    Check(Pad::GetTextInputMode() == Pad::kTextInputNormal, "SetTextInputMode restores normal");
+
     Begin("quit: DestroyWindow and GetMessageA");
     s_bCloseDestroys = true;
     PostMessageA(hWnd, 0x0010, 0, 0);

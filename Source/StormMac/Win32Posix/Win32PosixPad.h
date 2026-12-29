@@ -747,8 +747,16 @@ bool IsSameRemapControl(float fAX, float fAY, float fBX, float fBY);
 
 // ---- text entry (UserWindow.cpp) ----
 
+enum TextInputMode : uint8_t {
+    kTextInputNormal,
+    kTextInputCode,
+    kTextInputSecret,
+};
+
 // Android's screen keyboard while an edit box has the focus; call every frame. The view moves to keep pBox (game pixels, unused when off) above it.
 void SetTextEntry(bool bOn, const PadRect* pBox = nullptr);
+void SetTextInputMode(TextInputMode eMode);
+TextInputMode GetTextInputMode();
 
 // ---- Android's Back (UserMessages.cpp) ----
 

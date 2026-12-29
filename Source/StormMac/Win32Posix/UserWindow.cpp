@@ -37,6 +37,7 @@ static void LogSdlError(const char* szWhat) {
 #ifdef __ANDROID__
 static std::atomic<bool> s_bTextEntry;  // what Pad::SetTextEntry last asked for; the activity reads it on its own thread
 #endif
+static Pad::TextInputMode s_eTextInputMode = Pad::kTextInputNormal;
 
 // SDL is brought up on first use, on the thread that uses it first: that thread owns the
 // windows and pumps the events, as the thread that creates a window owns its queue on Windows.
@@ -247,13 +248,43 @@ void ClientToSdl(const Wnd* pWnd, int nX, int nY, float* pfX, float* pfY) {
     *pfY = fOffY + ((float)nY + 0.5f) * fScale;
 }
 
+SDL_PropertiesID MakeTextInputProperties(Pad::TextInputMode eMode) {
+    if (eMode == Pad::kTextInputNormal) {
+        return 0;
+    }
+    SDL_PropertiesID nProps = SDL_CreateProperties();
+    if (!nProps) {
+        return 0;
+    }
+    const SDL_TextInputType eType =
+        eMode == Pad::kTextInputSecret ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN : SDL_TEXTINPUT_TYPE_TEXT;
+    SDL_SetNumberProperty(nProps, SDL_PROP_TEXTINPUT_TYPE_NUMBER, eType);
+    SDL_SetNumberProperty(nProps, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
+    SDL_SetBooleanProperty(nProps, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+    SDL_SetBooleanProperty(nProps, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
+    return nProps;
+}
+
+void StartWindowTextInput(SDL_Window* pWindow) {
+    if (!pWindow) {
+        return;
+    }
+    const SDL_PropertiesID nProps = MakeTextInputProperties(s_eTextInputMode);
+    if (nProps) {
+        SDL_StartTextInputWithProperties(pWindow, nProps);
+        SDL_DestroyProperties(nProps);
+    } else {
+        SDL_StartTextInput(pWindow);
+    }
+}
+
 #ifdef __ANDROID__
 // SDL reads the hint when text input stops as well as when it starts: only under "1" does the stop hide a keyboard.
 static void RestartTextInput(SDL_Window* pWindow, bool bKeyboard) {
     SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");
     SDL_StopTextInput(pWindow);
     SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, bKeyboard ? "1" : "0");
-    SDL_StartTextInput(pWindow);
+    StartWindowTextInput(pWindow);
 }
 
 // A box of game pixels in SDL's window coordinates, where the picture is now.
@@ -285,12 +316,35 @@ static bool CursorInBox(const Wnd* pWnd, const Pad::PadRect& tBox) {
 }
 #endif
 
+void Pad::SetTextInputMode(TextInputMode eMode) {
+    if (eMode == s_eTextInputMode) {
+        return;
+    }
+    s_eTextInputMode = eMode;
+#ifndef __ANDROID__
+    HWND hWnd = MainWindow();
+    Wnd* pWnd = hWnd ? WndFromHandle(hWnd) : nullptr;
+    SDL_Window* pWindow = pWnd ? pWnd->pSdlWindow : nullptr;
+    if (pWindow && SDL_TextInputActive(pWindow)) {
+        SDL_StopTextInput(pWindow);
+        StartWindowTextInput(pWindow);
+    }
+#endif
+}
+
+Pad::TextInputMode Pad::GetTextInputMode() {
+    return s_eTextInputMode;
+}
+
 void Pad::SetTextEntry(bool bOn, const PadRect* pBox) {
 #ifdef __ANDROID__
     static SDL_Rect s_tArea;  // what SDL_SetTextInputArea last had
     static bool s_bShowAgain;  // turned on while a hide was still under way, so SDL did not ask for the keyboard
+    static TextInputMode s_eLastMode = kTextInputNormal;
     bool bChanged = bOn != s_bTextEntry;
+    bool bModeChanged = s_eTextInputMode != s_eLastMode;
     s_bTextEntry = bOn;
+    s_eLastMode = s_eTextInputMode;
     bool bPressed = SeeLeftPress();  // on every call, so the tap that gave the box its focus is used up with it
     HWND hWnd = MainWindow();
     Wnd* pWnd = hWnd ? WndFromHandle(hWnd) : nullptr;
@@ -308,21 +362,21 @@ void Pad::SetTextEntry(bool bOn, const PadRect* pBox) {
     bool bShown = SDL_ScreenKeyboardShown(pWindow);
     if (!bOn) {
         s_bShowAgain = false;
-        if (bChanged || bShown) {  // a keyboard asked for just before turning off comes up only now
+        if (bChanged || bShown || bModeChanged) {  // a keyboard asked for just before turning off comes up only now
             RestartTextInput(pWindow, false);
         }
-    } else if (bChanged || bMoved || (bPressed && !bShown && pBox && CursorInBox(pWnd, *pBox))) {
+    } else if (bChanged || bMoved || bModeChanged || (bPressed && !bShown && pBox && CursorInBox(pWnd, *pBox))) {
         s_bShowAgain = bShown;
         RestartTextInput(pWindow, true);
     } else if (!SDL_TextInputActive(pWindow)) {
         // Back closed the keyboard and SDL stopped text input: physical keys need it, the player keeps the keyboard shut.
         s_bShowAgain = false;
         SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
-        SDL_StartTextInput(pWindow);
+        StartWindowTextInput(pWindow);
         SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");  // still wanted: a later focus gain may bring it back
     } else if (s_bShowAgain && !bShown) {
         s_bShowAgain = false;
-        SDL_StartTextInput(pWindow);
+        StartWindowTextInput(pWindow);
     }
 #else
     (void)bOn;
@@ -804,7 +858,7 @@ BOOL ShowWindow(HWND hWnd, int nCmdShow) {
             SDL_ShowWindow(pWindow);
             if (nCmdShow != 4 && nCmdShow != 7 && nCmdShow != 8 && nCmdShow != 2 && nCmdShow != 6) {
                 SDL_RaiseWindow(pWindow);
-                SDL_StartTextInput(pWindow);
+                StartWindowTextInput(pWindow);
             }
         }
 #else
@@ -832,7 +886,7 @@ BOOL ShowWindow(HWND hWnd, int nCmdShow) {
         }
         if (bShow && nCmdShow != 4 && nCmdShow != 7 && nCmdShow != 8 && nCmdShow != 2 && nCmdShow != 6) {
             SDL_RaiseWindow(pWindow);
-            SDL_StartTextInput(pWindow);
+            StartWindowTextInput(pWindow);
         }
 #endif
     }

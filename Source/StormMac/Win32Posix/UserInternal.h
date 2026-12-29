@@ -331,6 +331,8 @@ void UpdateFullscreen(Wnd* pWnd);
 void UpdateAllFullscreen();
 void OnSdlResized(HWND hWnd, int nWidth, int nHeight);
 void OnSdlMoved(HWND hWnd);
+SDL_PropertiesID MakeTextInputProperties(Pad::TextInputMode eMode);
+void StartWindowTextInput(SDL_Window* pWindow);
 
 // ---- UserMessages.cpp ----
 void Enqueue(const MSG& tMsg);
