@@ -17,10 +17,15 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.util.Arrays;
+import java.util.List;
 
 /** What the game's activity and the setup screen share. */
 final class AppSupport {
     private static final long START_NEXT_MS = 60000;
+    private static final List<String> DEBUG_ENV_KEYS = Arrays.asList("D2_XPLAY_HOST", "D2_XPLAY_TRUST",
+            "D2_XPLAY_DATA_DIR", "D2_POSIX_SCRIPT", "D2_PAD_TEST", "D2_PHONE_MENU", "D2_XPLAY_LOG");
 
     private AppSupport() {
     }
@@ -43,6 +48,35 @@ final class AppSupport {
                 Log.w(BuildConfig.APP_NAME, "Failed to chmod realm dir", e);
             }
             setEnvIfPresent("D2_XPLAY_DATA_DIR", realm);
+        }
+        loadDebugEnv(context);
+    }
+
+    /** Debug builds only: KEY=VALUE lines of a private file that only adb's run-as can write. Never an intent extra. */
+    private static void loadDebugEnv(Context context) {
+        if (!BuildConfig.DEBUG) {
+            return;
+        }
+        File file = new File(context.getFilesDir(), "debug-env.txt");
+        if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) || !file.isFile() || file.length() > 16 * 1024) {
+            return;
+        }
+        try {
+            for (String line : new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).split("\n")) {
+                if (line.endsWith("\r")) {
+                    line = line.substring(0, line.length() - 1);
+                }
+                int equals = line.indexOf('=');
+                if (line.startsWith("#") || equals < 0) {
+                    continue;
+                }
+                String key = line.substring(0, equals);
+                if (DEBUG_ENV_KEYS.contains(key)) {
+                    Os.setenv(key, line.substring(equals + 1), true);
+                }
+            }
+        } catch (IOException | ErrnoException | IllegalArgumentException e) {
+            Log.w(BuildConfig.APP_NAME, "Failed to apply debug-env.txt");
         }
     }
 
