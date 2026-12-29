@@ -3138,8 +3138,10 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     static BOOL gbExitingGamePadding; D2_STATIC_GUARD_BSS(gbExitingGamePadding, "D2Client::GAME::Game::PfModesEnterGame::gbExitingGamePadding");
 
 #if D2_BACKEND_POSIX
-    // Before a local or hosted game loads its hero, which is long before the client reads its first message.
-    UI::ExtraPages::SwitchOff();
+    // Before a local or hosted game loads its hero. A realm's page is on since the connection's 0xAF (HostMessages::Reset).
+    if (!HostMessages::IsRealm()) {
+      UI::ExtraPages::SwitchOff();
+    }
 #endif
 
     tagMSG sMsg;

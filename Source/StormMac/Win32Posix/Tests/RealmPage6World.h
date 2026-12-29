@@ -165,6 +165,19 @@ void MakeStart() {
     g_pMonster = MakeMonster(kGuid);
 }
 
+void MakeHero() {
+    g_pPlayer = MakeMonster(kPlayer);
+    g_pPlayer->eUnitType = UNIT_PLAYER;
+    g_pPlayer->pSkillsList = Zeroed<D2SkillListStrc>();
+    g_pPlayer->pInventory = Inv::CreatePlayerInventory(nullptr, g_pPlayer);
+    CUnit::ServerSideUnitHashTables[UNIT_MONSTER][kPlayer & 0x7f] = nullptr;
+    CUnit::ServerSideUnitHashTables[UNIT_PLAYER][kPlayer & 0x7f] = g_pPlayer;
+    CUnit::pPlayerUnit = g_pPlayer;
+    for (eD2UnitStat e : {UNITSTAT_strength, UNITSTAT_dexterity, UNITSTAT_level}) {
+        StatsEx::SetUnitStat(g_pPlayer, e, 50, 0);
+    }
+}
+
 void MakeWorld(bool bRealm) {
     D2Net::SRC::RealmLink::SetActive(bRealm);
     HostMessages::Reset();
@@ -179,16 +192,7 @@ void MakeWorld(bool bRealm) {
     t.nTxtUniqueItemsSize = kFew;
     t.pTxtUniqueItems = Zeroed<D2UniqueItemsTxt>(kFew);
     t.pTxtUniqueItems[kOnce].carry1 = t.pTxtUniqueItems[kOnceToo].carry1 = 1;
-    g_pPlayer = MakeMonster(kPlayer);
-    g_pPlayer->eUnitType = UNIT_PLAYER;
-    g_pPlayer->pSkillsList = Zeroed<D2SkillListStrc>();
-    g_pPlayer->pInventory = Inv::CreatePlayerInventory(nullptr, g_pPlayer);
-    CUnit::ServerSideUnitHashTables[UNIT_MONSTER][kPlayer & 0x7f] = nullptr;
-    CUnit::ServerSideUnitHashTables[UNIT_PLAYER][kPlayer & 0x7f] = g_pPlayer;
-    CUnit::pPlayerUnit = g_pPlayer;
-    for (eD2UnitStat e : {UNITSTAT_strength, UNITSTAT_dexterity, UNITSTAT_level}) {
-        StatsEx::SetUnitStat(g_pPlayer, e, 50, 0);
-    }
+    MakeHero();
 }
 
 extern "C" void __real__ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates(int32_t, int32_t, D2GridScreenCoordinates*);

@@ -8,6 +8,7 @@ d2_add_test(d2_realm_page6_rules_test d2_realm_page6_rules_test)
 #   d2_realm_page6_messages_test  what a realm's server can send.
 #   d2_realm_page6_items_test     the page's squares and the bonuses of its charms.
 #   d2_realm_page6_bonuses_test   the list of what its charms give.
+#   d2_realm_page6_game_test      the page through whole games, one after another.
 #   d2_realm_page6_moves_test     the moves to and from it, with a server that is slow or says no.
 # They have to hold without Wi-Fi play too, whose two functions the tests then bring themselves.
 if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND NOT CMAKE_HOST_WIN32)
@@ -65,4 +66,36 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client4GAME3Msg20D2GSSendIntIntIntIntEhiiii
         -Wl,--wrap=_ZN8D2Client4UNIT7UnitSnd15PlayPlayerSoundEP10D2UnitStrct
         -Wl,--wrap=_ZN8D2Client4UNIT18SoundGetIdFromUnitEP10D2UnitStrc)
+    _realm_page6_test(d2_realm_page6_game_test RealmPage6Game
+        -Wl,--wrap=xp_has_player_pages
+        -Wl,--wrap=_ZN8D2Client4GAME3Msg14SendCreateGameEPcj
+        -Wl,--wrap=_ZN8D2Client4GAME3Msg13SendGameLogonEsi
+        -Wl,--wrap=_ZN8D2Client8_Message15MessageGameLoopEPFjjE
+        -Wl,--wrap=_ZN8D2Client4UNIT5CUnit12FreeAllUnitsEv
+        -Wl,--wrap=_ZN8D2Client8_Message25RegisterEventHandlerBatchEPvP16D2UIFlagInitStrci
+        -Wl,--wrap=_ZN8D2Client8_Message27UnregisterEventHandlerBatchEPvP16D2UIFlagInitStrci
+        -Wl,--wrap=_ZN8D2Client6Engine3Gfx17ClearAllModeFlagsEP10D2UnitStrci
+        -Wl,--wrap=_ZN8D2Client6Engine3Gfx15LoadUnitModeCofEP10D2UnitStrci
+        -Wl,--wrap=_ZN8D2Client6Cursor12UIInitCursorEi
+        -Wl,--wrap=_ZN8D2Client6Cursor12UIFreeCursorEv
+        -Wl,--wrap=_ZN8D2Client6Warden4InitEj
+        -Wl,--wrap=_ZN8D2Client5Input5FrameEv
+        -Wl,--wrap=_ZN8D2Client5Sound8SoundHdr4InitEi
+        -Wl,--wrap=_ZN8D2Client5Sound8SoundHdr8ShutdownEv
+        -Wl,--wrap=_ZN8D2Client5Sound8SoundHdr15ShutdownCleanupEv
+        -Wl,--wrap=_ZN7D2Sound3Src10D2SoundSmp15FreeSoundBufferEj
+        -Wl,--wrap=_ZN8D2Client2UI9MiniPanel13InitMiniPanelEv
+        -Wl,--wrap=_ZN8D2Client2UI4Draw14LoadingsScreenEv
+        -Wl,--wrap=_ZN8D2Client2UI4Draw8LoadGameEi
+        -Wl,--wrap=_ZN8D2Client2UI4Draw18AdjustMemoryBudgetEP17D2PoolManagerStrci
+        -Wl,--wrap=_ZN8D2Client2UI4Draw34GfxShutdownSpriteCacheAndCofSystemEi
+        -Wl,--wrap=_ZN8D2Client2UI4Draw8FreeDrawEv
+        -Wl,--wrap=_ZN8D2Client4GAME8PalShift7InitPalEv
+        -Wl,--wrap=_ZN8D2Client4GAME8PalShift16FreeGamePalShiftEv
+        -Wl,--wrap=_ZN5D2CMP7Pallete23PaletteInitItemPalettesEv
+        -Wl,--wrap=_ZN5D2CMP3SRC11SpriteCache18CancelPendingLoadsEv
+        -Wl,--wrap=_ZN5D2CMP3SRC11SpriteCache6UnlockEv
+        -Wl,--wrap=_ZN8D2Client4Draw7Weather15FreeDC6GraphicsEv
+        -Wl,--wrap=_ZN8D2Client4GAME6Record20SaveGameRecordToFileEv
+        -Wl,--wrap=_ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates)
 endif()
