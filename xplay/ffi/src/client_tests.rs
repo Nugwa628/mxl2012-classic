@@ -600,6 +600,52 @@ fn a_game_goes_through_the_translator() {
     test.close();
 }
 
+/// Leaves out this many different things.
+struct LeavesOut(usize);
+
+impl Translator for LeavesOut {
+    fn server_message(&mut self, _: ServerMessage<'_>, _: &mut Output) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    fn engine_message(&mut self, _: &[u8], _: &mut Output) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    fn idle(&mut self, _: u64, _: &mut Output) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    fn skipped(&self) -> Vec<Skipped> {
+        (0..self.0).map(|n| Skipped { from_server: true, id: n as u8, why: "no such thing", count: n as u64 + 1 }).collect()
+    }
+}
+
+#[test]
+fn a_game_s_end_accounts_for_all_it_left_out() {
+    let lines = |count| {
+        let test = Test::new(&[]);
+        test.log.line("before");
+        let node = || Box::new(Node(Arc::clone(&test.fake), Vec::new()));
+        drop(play::line(node(), node(), Box::new(LeavesOut(count)), Arc::default(), Arc::clone(&test.log)));
+        let lines = test.lines();
+        test.close();
+        lines
+    };
+    for count in [0, 25, 128] {
+        let lines = lines(count);
+        assert_eq!(lines.len(), count + 1);
+        assert_eq!(lines[0], "before", "the log has room for all");
+        for (n, line) in lines[1..].iter().enumerate() {
+            assert_eq!(*line, format!("left out {} of the server's {n:#04x}: no such thing", n + 1));
+        }
+    }
+    let lines = lines(200);
+    assert_eq!(lines.len(), 1 + 128 + 1);
+    assert_eq!(lines[0], "before");
+    assert_eq!(lines[129], "and 72 more skipped entries");
+}
+
 #[test]
 fn the_translator_s_answer_waits_for_no_beat() {
     let test = Test::new(&[]);

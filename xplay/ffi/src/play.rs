@@ -25,7 +25,8 @@ const PAGES: u8 = 0xEC;
 const ENTERED: u8 = 0x6B;
 /// How often the translator may hand out what it held back.
 const BEAT: Duration = Duration::from_millis(50);
-const MOST_LINES: usize = 24;
+/// Half of what the log keeps, so that a game's end leaves the lines before it.
+const MOST_LINES: usize = 128;
 
 /// The reading half of a game's connection.
 pub trait FromServer: Send {
@@ -152,9 +153,13 @@ impl Play {
 impl Drop for Play {
     /// The game is over: what 1.14d did not get to see.
     fn drop(&mut self) {
-        for left_out in self.translator.skipped().iter().take(MOST_LINES) {
+        let skipped = self.translator.skipped();
+        for left_out in skipped.iter().take(MOST_LINES) {
             let from = if left_out.from_server { "server" } else { "game" };
             self.log.line(&format!("left out {} of the {from}'s {:#04x}: {}", left_out.count, left_out.id, left_out.why));
+        }
+        if skipped.len() > MOST_LINES {
+            self.log.line(&format!("and {} more skipped entries", skipped.len() - MOST_LINES));
         }
     }
 }
