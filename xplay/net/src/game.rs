@@ -25,6 +25,8 @@ const COMPRESSION: u8 = 0xaf;
 /// The server's refusal of a login, with a number.
 const REFUSAL: u8 = 0xb4;
 const SKILLS: u8 = 0x94;
+const WARDEN: u8 = 0xae;
+const LONGEST_WARDEN: u16 = 0x1fd;
 /// The realm's own messages. From here on another sizer knows them.
 const EVENTS: u8 = 0xe0;
 /// The length of every message is known long before this many bytes.
@@ -188,6 +190,10 @@ fn measure_first(bytes: &[u8]) -> Result<Option<usize>, Ended> {
             Some(MOD_HEADER + size)
         }
         [EVENTS..=0xff, ..] => event_len(bytes).map_err(|_| protocol("a message that this client doesn't know"))?,
+        // The common sizer takes only these three bytes and would read the rest as messages of the game.
+        [WARDEN, low, high, ..] if u16::from_le_bytes([low, high]) > LONGEST_WARDEN => {
+            return Err(protocol("a message with a wrong length"));
+        }
         // The common sizer wants 9 bytes, which a hero without skills doesn't have.
         [SKILLS, count, ..] => Some(3 * (usize::from(count) + 2)),
         _ => match s2c_frame_len_for_profile(bytes, DataProfile::D2r34Extended) {

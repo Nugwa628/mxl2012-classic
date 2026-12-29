@@ -700,9 +700,13 @@ fn a_send_ends_at_the_deadline() {
 
 #[test]
 fn a_length_shorter_than_its_own_header_is_refused() {
-    for message in
-        [&[0x3e, 1, 0, 0][..], &[0x9c, 0, 1, 0], &[0x16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &[0xec, 0, 0, 1, 0, 9]]
-    {
+    for message in [
+        &[0x3e, 1, 0, 0][..],
+        &[0x9c, 0, 1, 0],
+        &[0x16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        &[0xec, 0, 0, 1, 0, 9],
+        &[0xae, 0xfe, 1, 0],
+    ] {
         assert_eq!(measure(message).map_err(|ended| ended.reason), Err(Reason::Protocol), "{message:x?}");
     }
 }
@@ -878,6 +882,23 @@ fn a_server_behind_a_router_is_knocked_at() {
         });
         player.open(joined).unwrap().enter();
     });
+}
+
+#[test]
+fn nobody_knocks_after_a_stop() {
+    let (node, silent) = (FakeNode::start(echo), Silent::start());
+    let (player, stop) = (Player::device(), Stop::new());
+    let joined = Endpoint { reach: JoinReach::Punch, ..player.join(&node, &[silent.addr()]) };
+    thread::scope(|scope| {
+        let running = scope.spawn(|| Game::open(joined, &player.seat, &player.dialer, &stop, limit()).err().unwrap());
+        silent.wait_for_a_packet();
+        stop.stop();
+        assert!(running.join().unwrap().is_stopped());
+    });
+    stop.wait_alone();
+    assert_eq!(Arc::strong_count(player.dialer.endpoint()), 1, "somebody still knocks");
+    // The usual row is eight; one may have been on its way.
+    assert!(silent.count_packets() <= 1);
 }
 
 #[test]

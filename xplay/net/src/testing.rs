@@ -53,6 +53,12 @@ impl Silent {
     pub fn wait_for_a_packet(&self) {
         self.0.recv(&mut [0; 2048]).unwrap();
     }
+
+    /// What is there now.
+    pub fn count_packets(&self) -> usize {
+        self.0.set_nonblocking(true).unwrap();
+        std::iter::from_fn(|| self.0.recv(&mut [0; 2048]).ok()).count()
+    }
 }
 
 pub fn realm(server: &Server) -> Realm {

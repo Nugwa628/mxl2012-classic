@@ -22,13 +22,16 @@ fn left(until: Instant) -> Duration {
     until.saturating_duration_since(Instant::now())
 }
 
-/// Runs `work` on its own thread, because nothing can end it early; its result goes to `done`.
+/// Runs `work` on its own thread, because nothing can end it early; its result goes to `done`. `stop` counts the thread.
 fn beside<T: Send + 'static>(
     name: &str,
+    stop: &Stop,
     done: mpsc::Sender<Option<T>>,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<(), Ended> {
+    let beside = stop.beside();
     let run = move || {
+        let _beside = beside;
         // Nobody may want it any more.
         let _ = done.send(Some(work()));
     };
@@ -60,7 +63,7 @@ pub(crate) fn wait_beside<T: Send + 'static>(
         let done = done.clone();
         move || drop(done.send(None))
     })?;
-    beside(name, done, work)?;
+    beside(name, stop, done, work)?;
     match results.recv_timeout(left(until)) {
         Ok(Some(result)) => Ok(Some(result)),
         Ok(None) => Err(Ended::stopped()),
@@ -142,7 +145,9 @@ impl Dialer {
             }
             if let Some(addr) = next.next() {
                 let (endpoint, trust) = (Arc::clone(&self.0), trust.clone());
-                beside("xplay-dial", done.clone(), move || endpoint.connect_timeout(addr, alpn, &trust, None, left(until)))?;
+                beside("xplay-dial", stop, done.clone(), move || {
+                    endpoint.connect_timeout(addr, alpn, &trust, None, left(until))
+                })?;
                 running += 1;
             } else if running == 0 {
                 return Err(if failed.reason == Reason::NoAnswer { unless_offline(to, failed) } else { failed });

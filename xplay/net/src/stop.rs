@@ -16,6 +16,7 @@ pub struct Stop(Arc<Shared>);
 struct Shared {
     state: Mutex<State>,
     stopped: Condvar,
+    alone: Condvar,
 }
 
 #[derive(Default)]
@@ -23,6 +24,8 @@ struct State {
     stopped: bool,
     next: u64,
     wakes: Vec<(u64, Wake)>,
+    /// Threads that go on for a while after the call that needed them.
+    beside: usize,
 }
 
 /// Holds a wake-up in place; without it the wake-up is forgotten.
@@ -38,7 +41,29 @@ impl Drop for OnStop {
     }
 }
 
+/// Belongs to a thread that runs beside a call, see [`Stop::beside`].
+pub struct Beside(Arc<Shared>);
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        lock(&self.0.state).beside -= 1;
+        self.0.alone.notify_all();
+    }
+}
+
 impl Stop {
+    /// For a thread that nothing can end early: it holds this until it is done.
+    pub fn beside(&self) -> Beside {
+        lock(&self.0.state).beside += 1;
+        Beside(Arc::clone(&self.0))
+    }
+
+    /// Waits until every thread is gone that a call with this token has started.
+    pub fn wait_alone(&self) {
+        let waited = self.0.alone.wait_while(lock(&self.0.state), |state| state.beside > 0);
+        drop(waited.unwrap_or_else(PoisonError::into_inner));
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -124,6 +149,34 @@ mod tests {
         *lock(&slot) = Some(guard);
         stop.stop();
         assert!(lock(&slot).is_none());
+    }
+
+    #[test]
+    fn it_waits_for_the_threads_beside() {
+        let stop = Stop::new();
+        stop.wait_alone();
+        let (go, wait) = mpsc::channel::<()>();
+        let (first, second) = (stop.beside(), stop.clone().beside());
+        let threads = [first, second].map(|beside| {
+            let stop = stop.clone();
+            move || {
+                assert!(stop.pause(Duration::from_secs(60)).is_err());
+                drop(beside);
+            }
+        });
+        let running = threads.map(thread::spawn);
+        let waiter = thread::spawn({
+            let stop = stop.clone();
+            move || {
+                stop.wait_alone();
+                drop(go);
+            }
+        });
+        assert_eq!(wait.recv_timeout(Duration::from_millis(50)), Err(mpsc::RecvTimeoutError::Timeout));
+        stop.stop();
+        assert_eq!(wait.recv_timeout(Duration::from_secs(20)), Err(mpsc::RecvTimeoutError::Disconnected));
+        waiter.join().unwrap();
+        running.into_iter().for_each(|thread| thread.join().unwrap());
     }
 
     #[test]

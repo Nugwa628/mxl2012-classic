@@ -235,17 +235,29 @@ fn check(endpoint: &Endpoint, seat: &SeatKey) -> Result<SeatTicketBody, Ended> {
     Ok(body)
 }
 
-/// Opens the way through the player's router to a server that opens one too. Gives the first address that answered; what still
-/// knocks at the others gives up by itself in less than two seconds.
+/// Opens the way through the player's router to a server that opens one too. Gives the first address that answered. Nobody knocks
+/// again after that, nor after a stop or the deadline.
 fn punch(dialer: &Dialer, to: &[SocketAddr], nonce: [u8; 32], call: Call<'_>) -> Result<Option<SocketAddr>, Ended> {
     let (endpoint, to) = (Arc::clone(dialer.endpoint()), to.to_vec());
+    let wanted = Arc::new(());
+    let (still, stop) = (Arc::downgrade(&wanted), call.stop.clone());
     let found = wait_beside("xplay-knock", call.stop, call.until, move || {
         let (answered, answers) = mpsc::channel();
         for peer in to {
-            let (endpoint, answered) = (Arc::clone(&endpoint), answered.clone());
+            let (endpoint, answered, still, beside) = (Arc::clone(&endpoint), answered.clone(), still.clone(), stop.beside());
             let one = move || {
-                let outcome = endpoint.punch_and_wait(peer, &nonce, PunchDirection::ClientToNode, PunchConfig::default());
-                if let Ok(PunchOutcome::PeerVerified { from, .. }) = outcome {
+                let _beside = beside;
+                let usual = PunchConfig::default();
+                // One by one, for the transport can't end a row of them.
+                let mut knocks = (0..usual.burst_count).take_while(|_| still.strong_count() > 0);
+                let found = knocks.find_map(|_| {
+                    let once = PunchConfig { burst_count: 1, ..usual };
+                    match endpoint.punch_and_wait(peer, &nonce, PunchDirection::ClientToNode, once) {
+                        Ok(PunchOutcome::PeerVerified { from, .. }) => Some(from),
+                        _ => None,
+                    }
+                });
+                if let Some(from) = found {
                     // Nobody may want it any more.
                     let _ = answered.send(canonical_addr(from));
                 }
@@ -255,8 +267,9 @@ fn punch(dialer: &Dialer, to: &[SocketAddr], nonce: [u8; 32], call: Call<'_>) ->
         }
         drop(answered);
         answers.recv().ok()
-    })?;
-    Ok(found.flatten())
+    });
+    drop(wanted);
+    Ok(found?.flatten())
 }
 
 impl Game {
