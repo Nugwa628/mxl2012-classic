@@ -16,14 +16,21 @@ ABIS=("arm64-v8a" "x86_64")
 
 usage() {
     cat <<'EOF'
-Usage: build-apk.sh [--xplay=rust|stub] [--offline] [--apk-only] [-h|--help]
+Usage: build-apk.sh [--release] [--xplay=rust|stub] [--offline] [--apk-only] [-h|--help]
 
 Build native Android libraries (arm64-v8a, x86_64) including the realm library
-(Rust staticlib by default, or the C++ stub), stage jniLibs, and assemble the debug APK
-(signed with the debug key only).
+(Rust staticlib by default, or the C++ stub), stage jniLibs, and assemble the APK.
 D2_MBEDTLS_DIR names the folder android/get-mbedtls.sh made; without it, the APK has no Wi-Fi play.
 
 Options:
+  --release     Build a guarded, non-debuggable release APK. Requires:
+                  - --xplay=rust (never stub)
+                  - D2_SOURCE_URL (public https:// AGPL Corresponding Source URL)
+                  - D2_REALM_HOST (non-loopback realm hostname)
+                  - D2_REALM_TRUST (64-hex SHA-256 fingerprint, 'system', or CA PEM file)
+                  - D2_RELEASE_KEYSTORE, D2_RELEASE_KEY_ALIAS, and
+                    D2_RELEASE_STORE_PASSWORD (or _FILE) + D2_RELEASE_KEY_PASSWORD (or _FILE)
+                    (never D2Pocket's key or debug.keystore; never auto-generated)
   --xplay=MODE  Realm library backend: rust (default) or stub
   --offline     Pass CARGO_NET_OFFLINE=true without fetching crates first
   --apk-only    Skip native CMake/Rust build and jniLibs staging; run Gradle only
@@ -32,9 +39,14 @@ EOF
 }
 
 APK_ONLY=0
+RELEASE=0
 OFFLINE="${CARGO_NET_OFFLINE:-0}"
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --release)
+            RELEASE=1
+            shift
+            ;;
         --apk-only)
             APK_ONLY=1
             shift
@@ -62,6 +74,85 @@ done
 if [[ "${D2_XPLAY}" != "rust" && "${D2_XPLAY}" != "stub" ]]; then
     echo "Error: --xplay must be 'rust' or 'stub', got '${D2_XPLAY}'" >&2
     exit 1
+fi
+
+read_secret_var() {
+    local val_var="$1" file_var="$2"
+    local val="${!val_var:-}" file="${!file_var:-}"
+    if [[ -n "${val}" ]]; then
+        printf '%s' "${val}"
+        return 0
+    fi
+    if [[ -n "${file}" && -f "${file}" ]]; then
+        tr -d '\r\n' < "${file}"
+        return 0
+    fi
+    return 1
+}
+
+if [[ "${RELEASE}" -eq 1 ]]; then
+    if [[ "${D2_XPLAY}" != "rust" ]]; then
+        echo "Error: --release requires --xplay=rust (refusing to package C++ stub)" >&2
+        exit 1
+    fi
+    if [[ -z "${D2_SOURCE_URL:-}" ]] || [[ ! "${D2_SOURCE_URL}" =~ ^https?://[^[:space:]]+$ ]]; then
+        echo "Error: --release requires D2_SOURCE_URL=https://... (AGPL Corresponding Source URL)" >&2
+        exit 1
+    fi
+    if grep -qiE 'unconfigured|localhost|127\.0\.0\.1|::1|todo|placeholder' <<< "${D2_SOURCE_URL}"; then
+        echo "Error: --release refused placeholder/loopback D2_SOURCE_URL: ${D2_SOURCE_URL}" >&2
+        exit 1
+    fi
+    if [[ -z "${D2_REALM_HOST:-}" ]] || [[ "${D2_REALM_HOST}" =~ [[:space:]] ]] || \
+       grep -qiE '^(localhost|127\.0\.0\.1|::1|0\.0\.0\.0)$|unconfigured|todo|placeholder' <<< "${D2_REALM_HOST}"; then
+        echo "Error: --release requires a non-loopback, non-placeholder D2_REALM_HOST" >&2
+        exit 1
+    fi
+    if [[ -z "${D2_REALM_TRUST:-}" ]]; then
+        echo "Error: --release requires D2_REALM_TRUST (64-hex SHA-256 fingerprint, 'system', or CA PEM file)" >&2
+        exit 1
+    fi
+    if [[ "${D2_REALM_TRUST}" =~ ^0+$ ]]; then
+        echo "Error: --release refused all-zero placeholder D2_REALM_TRUST" >&2
+        exit 1
+    fi
+    if [[ "${D2_REALM_TRUST}" != "system" ]] && [[ ! "${D2_REALM_TRUST}" =~ ^[0-9a-fA-F]{64}$ ]] && [[ ! -f "${D2_REALM_TRUST}" ]]; then
+        echo "Error: --release D2_REALM_TRUST must be 'system', a 64-hex SHA-256 fingerprint, or an existing CA PEM file" >&2
+        exit 1
+    fi
+    if [[ -z "${D2_RELEASE_KEYSTORE:-}" ]]; then
+        echo "Error: --release requires D2_RELEASE_KEYSTORE (path to signing keystore; never auto-generated and never D2Pocket's key)" >&2
+        exit 1
+    fi
+    if [[ ! -f "${D2_RELEASE_KEYSTORE}" ]]; then
+        echo "Error: --release keystore not found: ${D2_RELEASE_KEYSTORE}" >&2
+        exit 1
+    fi
+    KS_REAL="$(realpath -m "${D2_RELEASE_KEYSTORE}")"
+    KS_LOWER="${KS_REAL,,}"
+    if [[ "${KS_LOWER}" == *"debug.keystore"* || "${KS_LOWER}" == *"/.android/"* || "${KS_LOWER}" == *"d2pocket"* ]]; then
+        echo "Error: --release refused forbidden keystore path (debug or D2Pocket signing folder): ${D2_RELEASE_KEYSTORE}" >&2
+        exit 1
+    fi
+    if [[ -n "${D2POCKET_SIGNING:-}" ]]; then
+        D2P_REAL="$(realpath -m "${D2POCKET_SIGNING}")"
+        if [[ "${KS_REAL}" == "${D2P_REAL}" || "${KS_REAL}" == "${D2P_REAL}"/* ]]; then
+            echo "Error: --release refused keystore inside D2POCKET_SIGNING: ${D2_RELEASE_KEYSTORE}" >&2
+            exit 1
+        fi
+    fi
+    if [[ -z "${D2_RELEASE_KEY_ALIAS:-}" ]]; then
+        echo "Error: --release requires D2_RELEASE_KEY_ALIAS" >&2
+        exit 1
+    fi
+    if ! read_secret_var D2_RELEASE_STORE_PASSWORD D2_RELEASE_STORE_PASSWORD_FILE >/dev/null; then
+        echo "Error: --release requires D2_RELEASE_STORE_PASSWORD or D2_RELEASE_STORE_PASSWORD_FILE" >&2
+        exit 1
+    fi
+    if ! read_secret_var D2_RELEASE_KEY_PASSWORD D2_RELEASE_KEY_PASSWORD_FILE >/dev/null; then
+        echo "Error: --release requires D2_RELEASE_KEY_PASSWORD or D2_RELEASE_KEY_PASSWORD_FILE" >&2
+        exit 1
+    fi
 fi
 
 LOCAL_PROPERTIES="${SCRIPT_DIR}/local.properties"
@@ -123,6 +214,9 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
             -DSDL3_DIR="${SDL3_DIR}" \
             -DD2_MBEDTLS_DIR="${D2_MBEDTLS_DIR:-}" \
             -DD2_SOURCE_URL="${D2_SOURCE_URL:-}" \
+            -DD2_RELEASE_BUILD="$([[ "${RELEASE}" -eq 1 ]] && echo ON || echo OFF)" \
+            -DD2_REALM_HOST="${D2_REALM_HOST:-}" \
+            -DD2_REALM_TRUST="${D2_REALM_TRUST:-}" \
             ${CCACHE_ARGS[@]+"${CCACHE_ARGS[@]}"}
 
         # d2_modern is EXCLUDE_FROM_ALL and outputs libmain.so.
@@ -144,9 +238,22 @@ GRADLE_ARGS=(--no-daemon --console=plain)
 if [[ -n "${D2_SOURCE_URL:-}" ]]; then
     GRADLE_ARGS+=(-P "D2_SOURCE_URL=${D2_SOURCE_URL}")
 fi
-(cd "${SCRIPT_DIR}" && export ANDROID_HOME="${ANDROID_SDK_ROOT}" ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" && ./gradlew "${GRADLE_ARGS[@]}" assembleDebug </dev/null)
+if [[ "${RELEASE}" -eq 1 ]]; then
+    GRADLE_TASK="assembleRelease"
+    GRADLE_ARGS+=(
+        -P "D2_RELEASE_BUILD=1"
+        -P "D2_REALM_HOST=${D2_REALM_HOST}"
+        -P "D2_REALM_TRUST=${D2_REALM_TRUST}"
+        -P "D2_RELEASE_KEYSTORE=${D2_RELEASE_KEYSTORE}"
+        -P "D2_RELEASE_KEY_ALIAS=${D2_RELEASE_KEY_ALIAS}"
+    )
+    APK_PATH="${SCRIPT_DIR}/app/build/outputs/apk/release/app-release.apk"
+else
+    GRADLE_TASK="assembleDebug"
+    APK_PATH="${SCRIPT_DIR}/app/build/outputs/apk/debug/app-debug.apk"
+fi
+(cd "${SCRIPT_DIR}" && export ANDROID_HOME="${ANDROID_SDK_ROOT}" ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" && ./gradlew "${GRADLE_ARGS[@]}" "${GRADLE_TASK}" </dev/null)
 
-APK_PATH="${SCRIPT_DIR}/app/build/outputs/apk/debug/app-debug.apk"
 if [[ ! -f "${APK_PATH}" ]]; then
     echo "Error: expected APK not found: ${APK_PATH}" >&2
     exit 1
@@ -154,7 +261,7 @@ fi
 
 APK_SIZE="$(du -h "${APK_PATH}" | cut -f1)"
 APK_BYTES="$(wc -c < "${APK_PATH}" | tr -d '[:space:]')"
-echo "APK built (xplay=${D2_XPLAY}): ${APK_PATH} (${APK_SIZE}, ${APK_BYTES} bytes)"
+echo "APK built (mode=$([[ "${RELEASE}" -eq 1 ]] && echo release || echo debug), xplay=${D2_XPLAY}): ${APK_PATH} (${APK_SIZE}, ${APK_BYTES} bytes)"
 if [[ "${APK_ONLY}" -eq 0 && -z "${D2_MBEDTLS_DIR:-}" ]]; then
     echo "NOTE: this APK has no Wi-Fi play, because D2_MBEDTLS_DIR is not set (see android/get-mbedtls.sh)."
 fi

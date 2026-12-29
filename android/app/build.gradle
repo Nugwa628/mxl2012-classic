@@ -25,6 +25,48 @@ if (rawSourceUrl && !(rawSourceUrl ==~ /^https?:\/\/\S+$/)) {
 def effectiveSourceUrlText = rawSourceUrl ?: "UNCONFIGURED-SOURCE-URL (not for release; set D2_SOURCE_URL)"
 def escapedSourceUrl = rawSourceUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
+def readPropOrEnv = { String name ->
+    (findProperty(name)?.toString() ?: System.getenv(name) ?: "").trim()
+}
+def readSecretPropOrEnv = { String name, String fileName ->
+    def direct = readPropOrEnv(name)
+    if (direct) return direct
+    def path = readPropOrEnv(fileName)
+    if (path) {
+        def f = file(path)
+        if (f.isFile()) return f.getText("UTF-8").trim()
+    }
+    return ""
+}
+def isForbiddenKeystore = { File f ->
+    def canonical = f.canonicalPath
+    def lower = canonical.toLowerCase(Locale.ROOT)
+    if (lower.contains("debug.keystore") || lower.contains("/.android/") || lower.contains("d2pocket")) {
+        return true
+    }
+    def d2pSigning = System.getenv("D2POCKET_SIGNING")?.trim()
+    if (d2pSigning) {
+        def d2pCanon = file(d2pSigning).canonicalPath
+        if (canonical == d2pCanon || canonical.startsWith(d2pCanon + File.separator)) {
+            return true
+        }
+    }
+    return false
+}
+
+def releaseRealmHost = readPropOrEnv("D2_REALM_HOST")
+def releaseRealmTrust = readPropOrEnv("D2_REALM_TRUST")
+def releaseKeystorePath = readPropOrEnv("D2_RELEASE_KEYSTORE")
+def releaseKeyAlias = readPropOrEnv("D2_RELEASE_KEY_ALIAS")
+def releaseStorePassword = readSecretPropOrEnv("D2_RELEASE_STORE_PASSWORD", "D2_RELEASE_STORE_PASSWORD_FILE")
+def releaseKeyPassword = readSecretPropOrEnv("D2_RELEASE_KEY_PASSWORD", "D2_RELEASE_KEY_PASSWORD_FILE")
+def hasValidReleaseSigning = (releaseKeystorePath
+        && file(releaseKeystorePath).isFile()
+        && !isForbiddenKeystore(file(releaseKeystorePath))
+        && releaseKeyAlias
+        && releaseStorePassword
+        && releaseKeyPassword)
+
 def generatedIdentityResDir = layout.buildDirectory.dir("generated/res/identity")
 def generatedLegalAssetsDir = layout.buildDirectory.dir("generated/assets/legal")
 
@@ -109,14 +151,30 @@ android {
         }
     }
 
-    // Debug key only: never read D2Pocket's release signing key or its folder.
+    // Signing: debug uses Android debug key; release uses ONLY a build-time keystore (never D2Pocket's key).
+    signingConfigs {
+        if (hasValidReleaseSigning) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
+            debuggable true
             signingConfig signingConfigs.debug
         }
         release {
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasValidReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
@@ -130,20 +188,56 @@ tasks.named("preBuild").configure {
     dependsOn(syncLegalAssets)
 }
 
-def verifySourceUrlForRelease = tasks.register("verifySourceUrlForRelease") {
+def verifyReleaseBuild = tasks.register("verifyReleaseBuild") {
     doLast {
         if (!rawSourceUrl || !(rawSourceUrl ==~ /^https?:\/\/\S+$/)) {
             throw new GradleException("Release build requires D2_SOURCE_URL=https://... (AGPL-3.0-or-later Corresponding Source URL)")
         }
-        def lower = rawSourceUrl.toLowerCase(Locale.ROOT)
-        if (lower.contains("unconfigured") || lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("todo") || lower.contains("placeholder")) {
+        def lowerUrl = rawSourceUrl.toLowerCase(Locale.ROOT)
+        if (lowerUrl.contains("unconfigured") || lowerUrl.contains("localhost") || lowerUrl.contains("127.0.0.1") || lowerUrl.contains("::1") || lowerUrl.contains("todo") || lowerUrl.contains("placeholder")) {
             throw new GradleException("Release build refused placeholder/loopback D2_SOURCE_URL: ${rawSourceUrl}")
+        }
+        if (!releaseRealmHost || (releaseRealmHost ==~ /.*\s.*/) || (releaseRealmHost.toLowerCase(Locale.ROOT) ==~ /^(localhost|127\.0\.0\.1|::1|0\.0\.0\.0)$/) || releaseRealmHost.toLowerCase(Locale.ROOT).contains("unconfigured") || releaseRealmHost.toLowerCase(Locale.ROOT).contains("placeholder") || releaseRealmHost.toLowerCase(Locale.ROOT).contains("todo")) {
+            throw new GradleException("Release build requires a non-loopback, non-placeholder D2_REALM_HOST")
+        }
+        if (!releaseRealmTrust || (releaseRealmTrust ==~ /^0+$/)) {
+            throw new GradleException("Release build requires a non-placeholder D2_REALM_TRUST (64-hex SHA-256, 'system', or CA PEM file)")
+        }
+        if (releaseRealmTrust != "system" && !(releaseRealmTrust ==~ /^[0-9a-fA-F]{64}$/) && !file(releaseRealmTrust).isFile()) {
+            throw new GradleException("Release build D2_REALM_TRUST must be 'system', a 64-hex SHA-256 fingerprint, or an existing CA PEM file")
+        }
+        if (!releaseKeystorePath) {
+            throw new GradleException("Release build requires D2_RELEASE_KEYSTORE (build-time path; never auto-created and never D2Pocket's key)")
+        }
+        def ksFile = file(releaseKeystorePath)
+        if (!ksFile.isFile()) {
+            throw new GradleException("Release keystore not found: ${releaseKeystorePath}")
+        }
+        if (isForbiddenKeystore(ksFile)) {
+            throw new GradleException("Release build refused forbidden keystore path (debug or D2Pocket signing folder): ${releaseKeystorePath}")
+        }
+        if (!releaseKeyAlias || !releaseStorePassword || !releaseKeyPassword) {
+            throw new GradleException("Release build requires D2_RELEASE_KEY_ALIAS, D2_RELEASE_STORE_PASSWORD (or _FILE), and D2_RELEASE_KEY_PASSWORD (or _FILE)")
+        }
+        // Ensure staged native libraries exist for both ABIs and do not contain stub or placeholder markers.
+        ["arm64-v8a", "x86_64"].each { abi ->
+            def libMain = file("src/main/jniLibs/${abi}/libmain.so")
+            if (!libMain.isFile()) {
+                throw new GradleException("Release build missing staged native library: ${libMain} (run android/build-apk.sh --release)")
+            }
+            def raw = new String(libMain.bytes, "ISO-8859-1")
+            if (raw.contains("stub: a scripted realm")) {
+                throw new GradleException("Release build refused stub library in ${libMain} (build with --xplay=rust)")
+            }
+            if (raw.contains("UNCONFIGURED-SOURCE-URL")) {
+                throw new GradleException("Release build refused unconfigured source URL marker in ${libMain}")
+            }
         }
     }
 }
 tasks.configureEach { task ->
-    if (task.name.toLowerCase(Locale.ROOT).contains("release") && task.name != "verifySourceUrlForRelease") {
-        task.dependsOn(verifySourceUrlForRelease)
+    if (task.name.toLowerCase(Locale.ROOT).contains("release") && task.name != "verifyReleaseBuild") {
+        task.dependsOn(verifyReleaseBuild)
     }
 }
 

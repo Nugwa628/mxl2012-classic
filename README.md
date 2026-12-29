@@ -33,7 +33,7 @@ export D2_MBEDTLS_DIR="$ANDROID_SDK_ROOT/mbedtls-4.1.2"
 android/build-apk.sh
 ```
 
-Builds are signed with the Android debug key only. The display name and application ID are configured in one place: [`android/app-identity.properties`](android/app-identity.properties).
+Debug builds are signed with the Android debug key only. Release builds (`android/build-apk.sh --release`) refuse the C++ stub and placeholders, produce a non-debuggable APK, and require `D2_SOURCE_URL`, `D2_REALM_HOST`, `D2_REALM_TRUST`, and a build-time signing keystore (`D2_RELEASE_KEYSTORE`, `D2_RELEASE_KEY_ALIAS`, and passwords; never auto-created and never D2Pocket's signing key). The display name and application ID are configured in one place: [`android/app-identity.properties`](android/app-identity.properties).
 
 ## License & Corresponding Source
 

@@ -6,15 +6,31 @@
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 <path-to-apk> [--expect-rust]" >&2
+    echo "Usage: $0 <path-to-apk> [--expect-rust] [--release]" >&2
     exit 1
 fi
 
 APK="$1"
+shift
 EXPECT_RUST=0
-if [[ "${2:-}" == "--expect-rust" ]]; then
-    EXPECT_RUST=1
-fi
+RELEASE_MODE=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --expect-rust)
+            EXPECT_RUST=1
+            shift
+            ;;
+        --release)
+            RELEASE_MODE=1
+            EXPECT_RUST=1
+            shift
+            ;;
+        *)
+            echo "FAIL: unknown flag: $1" >&2
+            exit 1
+            ;;
+    esac
+done
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
@@ -66,6 +82,14 @@ else
     bad "manifest missing allowNativeHeapPointerTagging=false"
 fi
 
+if [[ "${RELEASE_MODE}" -eq 1 ]]; then
+    if grep -qE 'android:debuggable(\([^)]*\))?=\(type 0x12\)0xffffffff|android:debuggable.*=true' <<< "${MANIFEST}"; then
+        bad "release APK manifest has android:debuggable=true"
+    else
+        ok "release APK manifest is not debuggable"
+    fi
+fi
+
 for suffix in setup shortcut restart; do
     if grep -q "taskAffinity.*=\"${APP_ID}\.${suffix}\"" <<< "${MANIFEST}"; then
         ok "manifest taskAffinity=${APP_ID}.${suffix}"
@@ -80,7 +104,26 @@ else
     ok "manifest has no com.d2pocket.app taskAffinity"
 fi
 
-SHORTCUTS="$("${AAPT2}" dump xmltree "${APK}" --file res/xml/shortcuts.xml)"
+RESOURCES="$("${AAPT2}" dump resources "${APK}")"
+apk_res_path() {
+    python3 -c '
+import re, sys
+res_name, dump = sys.argv[1], sys.argv[2]
+found = False
+for line in dump.splitlines():
+    if "resource " in line:
+        found = line.rstrip().endswith(" " + res_name)
+    elif found:
+        m = re.search(r"\(file\)\s+(\S+)", line)
+        if m:
+            print(m.group(1))
+            sys.exit(0)
+sys.exit(1)
+' "$1" "${RESOURCES}"
+}
+
+SHORTCUTS_FILE="$(apk_res_path "xml/shortcuts")"
+SHORTCUTS="$("${AAPT2}" dump xmltree "${APK}" --file "${SHORTCUTS_FILE}")"
 if grep -q "targetPackage.*=\"${APP_ID}\"" <<< "${SHORTCUTS}" && \
    grep -q 'targetClass.*="com\.d2pocket\.app\.FilesShortcutActivity"' <<< "${SHORTCUTS}"; then
     ok "shortcuts.xml targets ${APP_ID} / com.d2pocket.app.FilesShortcutActivity"
@@ -89,8 +132,10 @@ else
 fi
 
 # Check backup & transfer rules exclude legacy internal login folder (files/<APP_NAME>).
-BACKUP_XML="$("${AAPT2}" dump xmltree "${APK}" --file res/xml/backup_rules.xml)"
-EXTRACT_XML="$("${AAPT2}" dump xmltree "${APK}" --file res/xml/data_extraction_rules.xml)"
+BACKUP_FILE="$(apk_res_path "xml/backup_rules")"
+EXTRACT_FILE="$(apk_res_path "xml/data_extraction_rules")"
+BACKUP_XML="$("${AAPT2}" dump xmltree "${APK}" --file "${BACKUP_FILE}")"
+EXTRACT_XML="$("${AAPT2}" dump xmltree "${APK}" --file "${EXTRACT_FILE}")"
 BACKUP_CHECK_ERR="$(python3 - "${APP_NAME}" "${BACKUP_XML}" "${EXTRACT_XML}" <<'PY'
 import re, sys
 
@@ -180,6 +225,14 @@ if grep -qx "assets/SOURCE_OFFER.txt" <<< "${LISTING}"; then
     unzip -p "${APK}" "assets/SOURCE_OFFER.txt" > "${TMPDIR}/source_offer.tmp"
     if grep -q "@D2_SOURCE_URL@" "${TMPDIR}/source_offer.tmp"; then
         bad "bundled assets/SOURCE_OFFER.txt still contains unexpanded @D2_SOURCE_URL@ token"
+    elif [[ "${RELEASE_MODE}" -eq 1 ]]; then
+        if grep -qiE "UNCONFIGURED-SOURCE-URL|localhost|127\.0\.0\.1|TODO|PLACEHOLDER" "${TMPDIR}/source_offer.tmp"; then
+            bad "release assets/SOURCE_OFFER.txt contains placeholder/loopback source URL"
+        elif grep -qE "https?://[^[:space:]]+" "${TMPDIR}/source_offer.tmp"; then
+            ok "release assets/SOURCE_OFFER.txt contains configured Corresponding Source URL"
+        else
+            bad "release assets/SOURCE_OFFER.txt missing http(s) Corresponding Source URL"
+        fi
     else
         ok "bundled assets/SOURCE_OFFER.txt present with @D2_SOURCE_URL@ expanded"
     fi
@@ -187,13 +240,23 @@ else
     bad "missing bundled legal asset assets/SOURCE_OFFER.txt"
 fi
 
-# Check debug-key-only signing (CN=Android Debug).
+# Check APK signature: debug mode expects CN=Android Debug; release mode refuses debug key.
 if [[ -x "${APKSIGNER}" ]]; then
     CERTS="$("${APKSIGNER}" verify --print-certs "${APK}" 2>&1 || true)"
-    if grep -q "CN=Android Debug" <<< "${CERTS}"; then
-        ok "APK signed with Android debug key only (CN=Android Debug)"
+    if [[ "${RELEASE_MODE}" -eq 1 ]]; then
+        if ! "${APKSIGNER}" verify "${APK}" >/dev/null 2>&1; then
+            bad "release APK failed apksigner verify"
+        elif grep -q "CN=Android Debug" <<< "${CERTS}"; then
+            bad "release APK is signed with Android debug key (CN=Android Debug)"
+        else
+            ok "release APK is signed with a non-debug certificate"
+        fi
     else
-        bad "APK signing check failed (expected CN=Android Debug): ${CERTS}"
+        if grep -q "CN=Android Debug" <<< "${CERTS}"; then
+            ok "APK signed with Android debug key only (CN=Android Debug)"
+        else
+            bad "APK signing check failed (expected CN=Android Debug): ${CERTS}"
+        fi
     fi
 fi
 
@@ -242,6 +305,13 @@ print("\n".join(bad))
                     bad "${ENTRY} contains stub xp_build_info"
                 else
                     ok "${ENTRY} has no stub xp_build_info marker"
+                fi
+            fi
+            if [[ "${RELEASE_MODE}" -eq 1 ]]; then
+                if grep -aFq "UNCONFIGURED-SOURCE-URL" "${OUT}"; then
+                    bad "release ${ENTRY} contains UNCONFIGURED-SOURCE-URL placeholder"
+                else
+                    ok "release ${ENTRY} has no UNCONFIGURED-SOURCE-URL placeholder"
                 fi
             fi
         fi
