@@ -241,6 +241,7 @@ struct Screen {
 
 Screen gScreen;
 std::function<void()> gfnNext;
+bool gbEngineNext = false;  // gfnNext shows an engine screen: Frame() does that, not Tick()
 
 // Sensitive form inputs: ALWAYS wiped with SecureZero via Clear() on submit, cancel, error, or exit.
 struct RealmFormState {
@@ -608,7 +609,8 @@ BOOL __fastcall Tick(D2ControlStrc*) {
                 gForm.sSignedInAccount = tRes.sAccount;
                 gForm.aChars = tRes.aCharacters;
                 gForm.nSelectedChar = 0;
-                Go(tRes.bEngineTookOver ? ShowEngineCharacters : ShowCharListScreen);
+                gbEngineNext = tRes.bEngineTookOver;
+                Go(gbEngineNext ? ShowEngineCharacters : ShowCharListScreen);
             } else {
                 SetError(tRes.eError, tRes.nXpReason, tRes.nXpDetail);
                 Go(ShowErrorScreen);
@@ -618,6 +620,9 @@ BOOL __fastcall Tick(D2ControlStrc*) {
         }
     }
 
+    if (gbEngineNext) {
+        return 1;
+    }
     if (gfnNext) {
         auto fn = std::move(gfnNext);
         gfnNext = nullptr;
@@ -1643,6 +1648,14 @@ void OpenRealm() {
     RB::SetEngineLink({TakeOver, Launcher::DisconnectFromBnet});
     RB::ActiveBackend().OpenSession();
     ShowChooseMethod();
+}
+
+void Frame() {
+    if (gbEngineNext) {
+        gbEngineNext = false;
+        gfnNext = nullptr;
+        ShowEngineCharacters();
+    }
 }
 
 void EndSession() {

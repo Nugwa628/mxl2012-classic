@@ -22,6 +22,10 @@ namespace D2Launch::Src::RealmScreens {
 // Opens the Online Realm sign-in chooser from the title menu.
 void OpenRealm();
 
+// Between two frames of the title's message loop. The engine's characters have a message loop of their own, which frees
+// controls: opened while the screen is drawn, they would free what is being drawn.
+void Frame();
+
 // Ends the realm's session: first the engine's connections, then the library, then the flag. Nothing without the realm.
 // MainMenus::UIMenuMainMenu calls it, so every way to the title does.
 void EndSession();
