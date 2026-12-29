@@ -31,6 +31,7 @@
 #if D2_WIFI_PLAY
 #include "Source/D2Launch/Src/WifiScreens.h"
 #endif
+#include "Source/D2MCPClient/Src/McpConnect.h"
 #include "Source/D2MCPClient/Src/McpRealm.h"
 #include "Source/D2Multi/Src/ChatDlg.h"
 #include "Source/D2Net/Src/RealmLink.h"
@@ -1403,6 +1404,8 @@ bool TakeOver(const char* szAccount) {
     }
     Launcher::InitNetworkLobbyQueue(pIni);
     std::snprintf(pIni->szLastBnetAccount, sizeof(pIni->szLastBnetAccount), "%s", szAccount);
+    D2MCPClient::McpRealm::Forget();
+    D2MCPClient::McpConnect::SetD2GSJoinResult(0);
     return Bnclient::BnRealm::SignedIn();
 #else
     (void)szAccount;
@@ -1671,25 +1674,20 @@ void EndSession() {
     ForgetScreen();
     if (D2Net::SRC::RealmLink::IsActive()) {
         RB::ActiveBackend().CloseSession();
+        D2MCPClient::McpRealm::Forget();
+        D2MCPClient::McpConnect::SetD2GSJoinResult(0);
     }
 }
 
 void LeaveToTitle() {
 #if D2_BACKEND_POSIX
-    int32_t nReason = XP_REASON_NONE;
-    uint32_t nDetail = 0;
+    std::string sWhy;
     if (!Launcher::gpBNetCallbacks || !Launcher::gpBNetCallbacks->pfnIsSocketConnected()) {
-        nReason = Bnclient::BnRealm::EndReason(&nDetail);
-        if (nReason == XP_REASON_NONE) {
-            nReason = D2MCPClient::McpRealm::EndReason(&nDetail);
-        }
-        if (nReason == XP_REASON_NONE) {
-            nReason = XP_REASON_CLOSED;
-        }
+        sWhy = TroubleWords(D2MCPClient::McpConnect::GetD2GSJoinResult());
     }
     MainMenus::UIMenuMainMenu();
-    if (nReason != XP_REASON_NONE) {
-        MainMenus::ShowTextBox(EndWords(nReason, nDetail).c_str());
+    if (!sWhy.empty()) {
+        MainMenus::ShowTextBox(sWhy.c_str());
     }
 #endif
 }
@@ -1703,6 +1701,10 @@ std::string TroubleWords(int32_t nResult) {
     }
     if (nReason != XP_REASON_NONE) {
         return EndWords(nReason, nDetail);
+    }
+    // 0x32 and 0x33: a game was described, the list of games is complete.
+    if (nResult == 0 || nResult == 0x32 || nResult == 0x33) {
+        return EndWords(XP_REASON_CLOSED, 0);
     }
 #endif
     return RW::RefusalWords(nResult);

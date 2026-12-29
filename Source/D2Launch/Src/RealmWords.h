@@ -142,6 +142,8 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
 RealmError RealmErrorFromXpReason(int32_t nReason);
 // Why the realm refused a character or a game: the result in its answers 0x01, 0x03, 0x04 and 0x07.
 std::string RefusalWords(int32_t nResult);
+// Results of our own beside them: the realm refused the logon to it, and it has no realm to choose.
+constexpr int32_t kNotLetIn = 0x100, kNoRealms = 0x101;
 
 std::string ChooseMethodIntro(bool bHasOwnerFile, Platform ePlatform);
 std::string SavedLoginSubtitle(Platform ePlatform);

@@ -662,6 +662,8 @@ std::string RefusalWords(int32_t nResult) {
         case 0x7d: return "Ladder characters and others cannot play in the same game.";
         case 0x7e:
         case 0x7f: return ErrorWords(RealmError::Banned, Platform::Desktop).aParagraphs[0];
+        case kNotLetIn: return "The realm did not let you in. Try again in a few minutes.";
+        case kNoRealms: return "There is no realm to play on right now. Try again in a few minutes.";
         default: return "The realm did not accept this. Try again in a few minutes.";
     }
 }

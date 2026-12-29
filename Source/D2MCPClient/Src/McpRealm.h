@@ -15,6 +15,8 @@ enum class Verdict { Use, Drop, Broken };
 
 // XP_REASON_* of a connection that ended by itself, else 0. It stays until the next connection, also after FreeMCP.
 int32_t EndReason(uint32_t* pnDetail = nullptr);
+// Main thread, without a connection: the reason belongs to a session that is over.
+void Forget();
 
 // Main thread, before the connection's thread starts and to end it: Close, then wait for the thread, then Closed.
 void Begin();
@@ -32,6 +34,7 @@ Verdict CheckFrame(uint8_t* pFrame, uint32_t* pnSize);
 
 #else
 
+inline void Forget() {}
 inline void Begin() {}
 inline void Close() {}
 inline void Closed() {}

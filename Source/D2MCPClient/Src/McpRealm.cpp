@@ -209,6 +209,11 @@ int32_t EndReason(uint32_t* pnDetail) {
     return g_nReason;
 }
 
+void Forget() {
+    g_nReason = XP_REASON_NONE;
+    g_nDetail = 0;
+}
+
 Verdict CheckFrame(uint8_t* pFrame, uint32_t* pnSize) {
     if (!*pnSize || *pnSize > XP_MAX_REALM_FRAME) return Verdict::Broken;
     Frame t(pFrame + 1, *pnSize - 1);
@@ -253,8 +258,7 @@ Verdict CheckFrame(uint8_t* pFrame, uint32_t* pnSize) {
 }
 
 void Begin() {
-    g_nReason = XP_REASON_NONE;
-    g_nDetail = 0;
+    Forget();
     g_bLastPoll = false;
     g_bReady = false;
     g_bUnsent = false;
@@ -362,6 +366,7 @@ bool ReadOne() {
 
 int32_t Send(const char* pFrame, uint32_t nSize) {
     const int32_t nResult = IsOurs() ? xp_send(XP_CHANNEL_REALM, (const uint8_t*)pFrame, nSize) : XP_E_STATE;
+    if (g_bReady && (nResult == XP_E_STATE || nResult == XP_E_ENDED)) NoteFailure(nResult);
     // Create and join: their windows wait for an answer.
     if (nResult != XP_OK && (pFrame[0] == 0x03 || pFrame[0] == 0x04)) g_bUnsent = true;
     return nResult == XP_OK ? (int32_t)nSize : nResult;
