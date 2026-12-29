@@ -337,6 +337,12 @@ void ForgetScreen() {
     gScreen.nDeafUntilMs = nDeaf;
 }
 
+void SetError(RW::RealmError eError, int32_t nXpReason = XP_REASON_NONE, uint32_t nXpDetail = 0) {
+    gForm.eError = eError;
+    gForm.nXpReason = nXpReason;
+    gForm.nXpDetail = nXpDetail;
+}
+
 void WipeSecrets() {
     gForm.tLinkCode.Clear();
     gForm.tInviteCode.Clear();
@@ -604,9 +610,7 @@ BOOL __fastcall Tick(D2ControlStrc*) {
                 gForm.nSelectedChar = 0;
                 Go(tRes.bEngineTookOver ? ShowEngineCharacters : ShowCharListScreen);
             } else {
-                gForm.eError = tRes.eError;
-                gForm.nXpReason = tRes.nXpReason;
-                gForm.nXpDetail = tRes.nXpDetail;
+                SetError(tRes.eError, tRes.nXpReason, tRes.nXpDetail);
                 Go(ShowErrorScreen);
             }
         } else if (!gForm.bWaitScreenShown && NowMs() - gForm.nWaitSinceMs >= kPleaseWaitAfterMs) {
@@ -801,7 +805,9 @@ void ShowErrorScreen() {
     });
     if (tMsg.bCanRetry && !tMsg.sPrimaryButton.empty()) {
         gScreen.pFirst = AddNext(tMsg.sPrimaryButton, [] {
-            if (gForm.fnRetry) {
+            // The realm doesn't know the saved login: once more would only be refused again.
+            const bool bNoLogin = gForm.nXpReason == XP_REASON_UNKNOWN_DEVICE || gForm.nXpReason == XP_REASON_NO_SAVED_LOGIN;
+            if (gForm.fnRetry && !bNoLogin) {
                 auto fn = gForm.fnRetry;
                 Go(std::move(fn));
             } else {
@@ -1363,7 +1369,7 @@ void ShowOwnerFile() {
             Go(ShowOwnerFile);
         } else if (IsPhoneUi()) {
             gForm.bOwnerFileReady = false;
-            gForm.eError = RW::RealmError::OwnerFileMissing;
+            SetError(RW::RealmError::OwnerFileMissing);
             gForm.fnReturnOnBack = ShowOwnerFile;
             gForm.fnRetry = ShowOwnerFile;
             Go(ShowErrorScreen);
@@ -1534,7 +1540,7 @@ void ShowCharListScreen() {
         }
         const RW::RealmError eErr = RB::ActiveBackend().SelectCharacter(tCh);
         if (eErr != RW::RealmError::None) {
-            gForm.eError = eErr;
+            SetError(eErr);
             gForm.fnReturnOnBack = ShowCharListScreen;
             gForm.fnRetry = ShowCharListScreen;
             Go(ShowErrorScreen);
