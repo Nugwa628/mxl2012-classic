@@ -1256,6 +1256,10 @@ BOOL __stdcall SelectCharHandler(D2ControlMsg * pControlMsg) {
         const std::string sFull = tWhy.sTitle + ". " + (tWhy.aParagraphs.empty() ? "" : tWhy.aParagraphs[0]);
 #if D2_BACKEND_POSIX
         MainMenus::ShowTextBox(sFull.c_str());
+        // Return's animation leaves the screen's OK half pressed: the next click anywhere would press it again.
+        if (pControlMsg->pControl && pControlMsg->pControl->neD2FormType == FORM_Button) {
+          ((::D2WinButton*)pControlMsg->pControl)->nClickAnimState = 0;
+        }
 #else
         uint16_t awMsg[256];
         D2Lang::toUnicode(awMsg, const_cast<char*>(sFull.c_str()), _countof(awMsg));
