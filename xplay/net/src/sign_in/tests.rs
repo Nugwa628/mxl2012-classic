@@ -12,7 +12,7 @@ use d2_bnet::wire::{Body, CBytes};
 use xplay_core::login::{OwnerProofParts, ProofBinding, ProofPurpose};
 
 use super::*;
-use crate::testing::{Gate, Memory, SERVER_TOKEN, Server, limit};
+use crate::testing::{Gate, Memory, SERVER_TOKEN, Server, limit, realm};
 
 const INVITE: &str = "0123-4567-89ab-cdef";
 const LINK: &str = "0123 4567";
@@ -60,7 +60,7 @@ fn owner(refuses: Option<Reason>) -> SignIn {
 }
 
 fn sign_in(server: &Server, how: SignIn, store: &dyn LoginStore) -> Result<Gateway, Ended> {
-    Gateway::sign_in(&server.realm(), how, store, &Stop::new(), limit())
+    Gateway::sign_in(&realm(server), how, store, &Stop::new(), limit())
 }
 
 fn failed(server: &Server, how: SignIn, store: &dyn LoginStore) -> Ended {
@@ -384,9 +384,9 @@ fn what_can_t_be_right_is_not_sent() {
 #[test]
 fn a_gateway_with_another_certificate_gets_nothing() {
     let (server, store) = (Server::start(), Memory::default());
-    let realm = Realm::new(&server.addr().to_string(), None, crate::Trust::Fingerprint([1; 32])).unwrap();
+    let other = Realm::new(&server.addr().to_string(), None, crate::Trust::Fingerprint([1; 32])).unwrap();
     for how in [invite("new"), owner(None)] {
-        let ended = Gateway::sign_in(&realm, how, &store, &Stop::new(), limit()).err().unwrap();
+        let ended = Gateway::sign_in(&other, how, &store, &Stop::new(), limit()).err().unwrap();
         assert_eq!(ended.reason, Reason::Certificate);
     }
     assert_eq!((server.connections(), store.get(Slot::Pending)), (0, None));
@@ -581,7 +581,7 @@ fn in_phase(by_owner: bool, phase: usize, act: Act) {
         }
     });
     let client = thread::spawn({
-        let (realm, stop, store) = (server.realm(), stop.clone(), Arc::clone(&store));
+        let (realm, stop, store) = (realm(&server), stop.clone(), Arc::clone(&store));
         let until = if act == Act::Silent { Instant::now() + Duration::from_secs(2) } else { limit() };
         let how = if by_owner { owner(None) } else { invite("new") };
         move || Gateway::sign_in(&realm, how, &*store, &stop, until).err().expect("signed in")

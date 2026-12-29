@@ -4,12 +4,14 @@
 //! stop, lie or hang up at any step. What the function panics with fails the test when the server is finished.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+mod gateway;
 mod node;
 mod pages;
 mod relay;
 #[cfg(test)]
 mod tests;
 
+pub use gateway::{Gate, Lobby, SERVER_TOKEN, Server, choose_on_gateway, heroes};
 pub use node::{FakeNode, GAME_ID, GAME_TOKEN, Offer, PAGES_ID, Seat, close, device_grant, owner_grant};
 pub use pages::CharmPages;
 pub use relay::{Link, Relay};

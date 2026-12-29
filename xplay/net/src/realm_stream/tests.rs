@@ -1,48 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::Shutdown;
 use std::sync::mpsc;
 use std::thread;
 
 use d2_bnet::frame::mcp_frame;
-use d2_bnet::wire::{CBytes, Ipv4};
-use d2_transport::quic::QuicStream;
+use d2_bnet::wire::Ipv4;
 
 use super::*;
-use crate::testing::{Gate, limit, not_late, signed_in};
-
-/// The gateway's side of a realm stream.
-struct Lobby(QuicStream);
-
-impl Lobby {
-    fn accept(gate: &Gate) -> Self {
-        let mut stream = gate.conn.accept_bi().unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        let mut first = [0];
-        stream.read_exact(&mut first).unwrap();
-        assert_eq!(first, [PROTOCOL_BNCS]);
-        Self(stream)
-    }
-
-    fn read(&mut self) -> Option<(u8, Vec<u8>)> {
-        let mut header = [0; 3];
-        self.0.read_exact(&mut header).map_err(not_late).ok()?;
-        let mut body = vec![0; usize::from(u16::from_le_bytes([header[0], header[1]])) - 3];
-        self.0.read_exact(&mut body).map_err(not_late).ok()?;
-        Some((header[2], body))
-    }
-
-    fn take<T: Body>(&mut self, id: u8) -> T {
-        let (got, body) = self.read().expect("the client is gone");
-        assert_eq!(got, id);
-        T::from_body(&body).unwrap()
-    }
-
-    fn send(&mut self, id: u8, body: &impl Body) {
-        self.0.write_all(&mcp_frame(id, &body.to_body().unwrap()).unwrap()).unwrap();
-    }
-}
+use crate::testing::{Gate, Lobby, choose_on_gateway, heroes, limit, signed_in};
 
 struct Client {
     reader: RealmReader,
@@ -87,17 +54,6 @@ fn in_lobby<T: Send + 'static>(play: impl FnOnce(&mut Lobby) -> T + Send + 'stat
     (Client::new(gateway), gate)
 }
 
-fn heroes(of: &[(&str, u8)]) -> server::CharList2 {
-    let looks = |class: u8| {
-        let mut looks = vec![0xff; 33];
-        looks[13] = class + 1;
-        CBytes(looks)
-    };
-    let characters =
-        of.iter().map(|&(name, class)| server::Character2 { expiration: 1, name: name.into(), statstring: looks(class) });
-    server::CharList2 { requested: 8, total: of.len() as u32, characters: characters.collect() }
-}
-
 fn logon(name: &str) -> client::CharLogon {
     client::CharLogon { name: name.into() }
 }
@@ -118,13 +74,7 @@ fn endpoint(request_id: u16, ticket: &[u8]) -> server::JoinGameEndpoint {
     }
 }
 
-/// Lists one hero and lets it in, on both sides.
-fn choose_on_gateway(lobby: &mut Lobby) {
-    lobby.send(0x19, &heroes(&[("Hero", 3)]));
-    assert_eq!(lobby.take::<client::CharLogon>(0x07), logon("hero"));
-    lobby.send(0x07, &server::CharLogon { result: 0 });
-}
-
+/// The client's side of [`choose_on_gateway`].
 fn choose(client: &mut Client) {
     assert_eq!(client.read()[0], 0x19);
     assert_eq!(client.send(0x07, &logon("hero")), None);

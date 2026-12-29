@@ -1,0 +1,224 @@
+//! The gateway: the sign-in, the chat's stream and the one for characters and games.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use std::io::{self, Read, Write};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use d2_bnet::device_auth::{DeviceRefusal, DeviceReply, DeviceRequest, SignedInAs};
+use d2_bnet::frame::{PROTOCOL_BNCS, bncs_frame, mcp_frame};
+use d2_bnet::hash::{CLASSIC_VERSION, modern_check_revision};
+use d2_bnet::wire::{Body, CBytes};
+use d2_bnet::{bncs_client as client, bncs_server as server, mcp_client as realm_client, mcp_server as realm_server};
+use d2_transport::quic::{ALPN_GATEWAY, Identity, QuicConn, QuicEndpoint, QuicListener, QuicStream, ServerEndpointConfig};
+
+use crate::{PATIENCE, on_free_port};
+
+/// A QUIC server with the gateway's protocol name and a certificate of its own for `realm.test`.
+pub struct Server {
+    endpoint: Arc<QuicEndpoint>,
+    listener: Arc<QuicListener>,
+    identity: Identity,
+}
+
+impl Server {
+    pub fn start() -> Self {
+        let identity = Identity::generate_self_signed(&["realm.test".into()]).unwrap();
+        let config = |addr| ServerEndpointConfig::new(addr, identity.clone(), vec![ALPN_GATEWAY.to_vec()]);
+        let (endpoint, listener) = on_free_port(|addr| QuicEndpoint::server(config(addr)));
+        Self { endpoint, listener: Arc::new(listener), identity }
+    }
+
+    pub fn addr(&self) -> SocketAddr {
+        self.endpoint.local_addr().unwrap()
+    }
+
+    pub fn fingerprint(&self) -> [u8; 32] {
+        self.identity.fingerprint()
+    }
+
+    pub fn cert(&self) -> Vec<u8> {
+        self.identity.leaf_der().to_vec()
+    }
+
+    /// How many clients took the certificate since the last call.
+    pub fn connections(&self) -> usize {
+        self.listener.set_nonblocking(true).unwrap();
+        std::iter::from_fn(|| self.listener.accept_conn().ok()).map(|conn| conn.close(0, b"")).count()
+    }
+
+    /// Runs one gateway after the other, each for the next client. The thread's result tells what they saw.
+    pub fn serve<T: Send + 'static>(&self, gate: impl FnOnce(&mut dyn FnMut() -> Gate) -> T + Send + 'static) -> JoinHandle<T> {
+        let listener = Arc::clone(&self.listener);
+        thread::spawn(move || gate(&mut || Gate::accept(listener.accept_conn().unwrap())))
+    }
+}
+
+/// An end is what a test may wait for, silence is not.
+fn not_late(error: io::Error) {
+    assert_ne!(error.kind(), io::ErrorKind::TimedOut, "the client neither sends nor ends");
+}
+
+/// The gateway's side of one connection. It checks what a real one would.
+pub struct Gate {
+    pub conn: QuicConn,
+    pub stream: QuicStream,
+    pub client_token: u32,
+    nonces: u8,
+}
+
+pub const SERVER_TOKEN: u32 = 0x0102_0304;
+
+impl Gate {
+    fn accept(conn: QuicConn) -> Self {
+        let mut stream = conn.accept_bi().unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        let mut first = [0];
+        stream.read_exact(&mut first).unwrap();
+        assert_eq!(first, [PROTOCOL_BNCS]);
+        Self { conn, stream, client_token: 0, nonces: 0 }
+    }
+
+    /// The next frame's id and body; `None` when the client is gone.
+    pub fn read(&mut self) -> Option<(u8, Vec<u8>)> {
+        let mut header = [0; 4];
+        self.stream.read_exact(&mut header).map_err(not_late).ok()?;
+        assert_eq!(header[0], 0xff);
+        let mut body = vec![0; usize::from(u16::from_le_bytes([header[2], header[3]])) - 4];
+        self.stream.read_exact(&mut body).map_err(not_late).ok()?;
+        Some((header[1], body))
+    }
+
+    pub fn take<T: Body>(&mut self, id: u8) -> T {
+        let (got, body) = self.read().expect("the client is gone");
+        assert_eq!(got, id);
+        T::from_body(&body).unwrap()
+    }
+
+    pub fn send(&mut self, id: u8, body: &impl Body) {
+        self.stream.write_all(&bncs_frame(id, &body.to_body().unwrap()).unwrap()).unwrap();
+    }
+
+    /// The answer to 0x50, with a ping before it as the real one sends.
+    pub fn info(&mut self) {
+        let info: client::AuthInfo = self.take(0x50);
+        assert_eq!(info, client::AuthInfo::classic_lod());
+        self.send(0x25, &server::Ping { cookie: 77 });
+        let value_string = CBytes(b"AAECAw==".to_vec());
+        self.send(0x50, &server::AuthInfo { server_token: SERVER_TOKEN, value_string, ..Default::default() });
+        assert_eq!(self.take::<client::Ping>(0x25).cookie, 77);
+    }
+
+    pub fn check(&mut self) {
+        let check: client::AuthCheck = self.take(0x51);
+        let answer = modern_check_revision(b"AAECAw==", CLASSIC_VERSION).unwrap();
+        assert_eq!(check, client::AuthCheck::modern(check.client_token, &answer, "").unwrap());
+        self.client_token = check.client_token;
+        self.send(0x51, &server::AuthCheck::default());
+    }
+
+    fn nonce(&mut self) -> [u8; 32] {
+        self.nonces += 1;
+        [self.nonces; 32]
+    }
+
+    pub fn announced(&mut self) {
+        assert_eq!(self.take::<DeviceRequest>(0xe8), DeviceRequest::Announce { forms: 1, mod_channels: 3 });
+        let nonce = self.nonce();
+        self.send(0xe8, &DeviceReply::Announced { forms: 1, nonce });
+    }
+
+    /// Up to the first request with a key.
+    pub fn greet(&mut self) {
+        self.info();
+        self.check();
+        self.announced();
+    }
+
+    /// A signed request whose signature is good for this connection and the last nonce.
+    pub fn device(&mut self) -> DeviceRequest {
+        let request: DeviceRequest = self.take(0xe8);
+        let binding = d2_tickets::ProofBinding { exporter: self.conn.channel_binding().unwrap(), nonce: [self.nonces; 32] };
+        let (key, signature) = request.proof().unwrap();
+        d2_tickets::verify_device_login(key, signature, &binding, &request.signed_part().unwrap().unwrap()).unwrap();
+        request
+    }
+
+    pub fn let_in(&mut self, principal: SignedInAs, account: &str) {
+        self.send(0xe8, &DeviceReply::SignedIn { principal, account: account.into() });
+    }
+
+    pub fn refuse(&mut self, reason: DeviceRefusal) {
+        let next_nonce = Some(self.nonce());
+        self.send(0xe8, &DeviceReply::Refused { reason, next_nonce });
+    }
+
+    pub fn refuse_and_close(&mut self, reason: DeviceRefusal) {
+        self.send(0xe8, &DeviceReply::Refused { reason, next_nonce: None });
+        self.finish();
+    }
+
+    /// Everything sent still arrives before the end.
+    pub fn finish(&mut self) {
+        let _ = self.stream.finish_and_drain(Duration::from_secs(5));
+    }
+
+    /// Waits until the client has closed, and takes nothing more from it.
+    pub fn gone(&mut self) {
+        assert_eq!(self.read(), None);
+    }
+}
+
+/// The gateway's side of a realm stream.
+pub struct Lobby(pub QuicStream);
+
+impl Lobby {
+    pub fn accept(gate: &Gate) -> Self {
+        let mut stream = gate.conn.accept_bi().unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        let mut first = [0];
+        stream.read_exact(&mut first).unwrap();
+        assert_eq!(first, [PROTOCOL_BNCS]);
+        Self(stream)
+    }
+
+    /// The next frame's id and body; `None` when the client is gone.
+    pub fn read(&mut self) -> Option<(u8, Vec<u8>)> {
+        let mut header = [0; 3];
+        self.0.read_exact(&mut header).map_err(not_late).ok()?;
+        let mut body = vec![0; usize::from(u16::from_le_bytes([header[0], header[1]])) - 3];
+        self.0.read_exact(&mut body).map_err(not_late).ok()?;
+        Some((header[2], body))
+    }
+
+    pub fn take<T: Body>(&mut self, id: u8) -> T {
+        let (got, body) = self.read().expect("the client is gone");
+        assert_eq!(got, id);
+        T::from_body(&body).unwrap()
+    }
+
+    pub fn send(&mut self, id: u8, body: &impl Body) {
+        self.0.write_all(&mcp_frame(id, &body.to_body().unwrap()).unwrap()).unwrap();
+    }
+}
+
+/// The list of these heroes, name and class.
+pub fn heroes(of: &[(&str, u8)]) -> realm_server::CharList2 {
+    let looks = |class: u8| {
+        let mut looks = vec![0xff; 33];
+        looks[13] = class + 1;
+        CBytes(looks)
+    };
+    let characters =
+        of.iter().map(|&(name, class)| realm_server::Character2 { expiration: 1, name: name.into(), statstring: looks(class) });
+    realm_server::CharList2 { requested: 8, total: of.len() as u32, characters: characters.collect() }
+}
+
+/// Lists the hero of class 3 and lets it in, when the client chooses it by the name `hero`.
+pub fn choose_on_gateway(lobby: &mut Lobby) {
+    lobby.send(0x19, &heroes(&[("Hero", 3)]));
+    assert_eq!(lobby.take::<realm_client::CharLogon>(0x07), realm_client::CharLogon { name: "hero".into() });
+    lobby.send(0x07, &realm_server::CharLogon { result: 0 });
+}

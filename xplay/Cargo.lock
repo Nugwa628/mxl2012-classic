@@ -1543,6 +1543,7 @@ version = "0.1.0"
 name = "xplay-fakes"
 version = "0.1.0"
 dependencies = [
+ "d2-bnet",
  "d2-gs",
  "d2-mod",
  "d2-tickets",
@@ -1572,6 +1573,7 @@ dependencies = [
  "rustix",
  "sha2 0.11.3",
  "xplay-core",
+ "xplay-fakes",
  "xplay-world",
 ]
 
