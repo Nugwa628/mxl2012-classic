@@ -25,6 +25,7 @@
 #include "Source/D2Client/Game/Wall2.h"
 #include "Source/D2Client/Sound/Sound.h"
 #include "Source/D2Client/Source/ClientEngine.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Automap.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/Path.h"
@@ -1684,6 +1685,9 @@ void __fastcall TeleportUnitToPosition(D2UnitStrc * pUnit, int32_t nX, int32_t n
             {
               D2Win::Src::D2WinPalette::LoadActPalette(pLevelsTxt->Pal);
               D2CMP::Pallete::PaletteSetAct((uint32_t)(uint8_t)pLevelsTxt->Pal);
+#if D2_BACKEND_POSIX
+              UI::ExtraPages::FreeResources();  // its pictures are made in the level's colours
+#endif
             }
           }
         }
