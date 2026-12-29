@@ -260,12 +260,9 @@ fn shadows_are_the_realms_bytes_and_bounded() {
     run.push(&packet);
     assert_eq!(run.t.native_packet(1), Some(&packet[..]));
     assert_eq!(run.t.native_record(1), Some(&packet[8..]));
-    // The client's form lost a stat; the source is the shadow all the same.
-    let Output::Item { packet: shown, .. } = &run.out[0] else { panic!() };
-    let shown = shown.clone();
-    assert_eq!(run.t.native_record_or(1, &shown[8..]).unwrap(), &packet[8..]);
+    // The client's form lost a stat, so there is no record without the shadow.
     run.t.forget(1);
-    assert_ne!(run.t.native_record_or(1, &shown[8..]).unwrap(), &packet[8..]);
+    assert_eq!((run.t.native_record(1), run.t.native_packet(1)), (None, None));
 
     run.push(&packet).take();
     let ring = plain(RING);

@@ -114,19 +114,10 @@ impl Translator {
         self.shadows.get(&guid).map(|s| &*s.packet)
     }
 
-    /// The realm's own record of an item: the bits it sent. This, never the 1.14d form, is the source of a native item.
+    /// The realm's own record of an item: the bits it sent. It is the only source of a native item. `None` means that the
+    /// item isn't known (any more) and what names it has to be refused; the 1.14d form is lossy and never a substitute.
     pub fn native_record(&self, guid: u32) -> Option<&[u8]> {
         self.native_packet(guid).and_then(|p| Frame::parse(p).ok()).map(|f| f.bits)
-    }
-
-    /// The native record of an item the client names: the realm's own if there is one; only an item the realm never
-    /// sent is made from the 1.14d record.
-    pub fn native_record_or(&self, guid: u32, legacy: &[u8]) -> Result<Vec<u8>, Error> {
-        if let Some(record) = self.native_record(guid) {
-            return Ok(record.to_vec());
-        }
-        let item = codec::read_wire(legacy, self.tables.view(Side::Legacy))?;
-        codec::write_wire(&convert::to_native(&item, &self.tables)?, self.tables.view(Side::Native))
     }
 
     pub fn shadows(&self) -> usize {
