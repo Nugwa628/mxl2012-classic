@@ -918,7 +918,8 @@ void TooLarge() {
         CHECK(ComesTo(a[0].get(), *a[i], kSeed + uint32_t(i), INVPAGE_INVENTORY));
         CHECK(a[0]->OnServer(Offered, 0, 0, 0, 0, kNames[i]) == 0);
     }
-    CHECK(a[1]->Stash(2, 0));
+    // Heard only once no move is under way, and an open trade is saved as it was before.
+    CHECK(Soon([&] { return a[1]->Stash(2, 0) && a[0]->OnServer(TradeState, 0, 0, 0, 0, kNames[1]) == 0; }));
     CHECK(a[0]->OnServer(Unfill, 0, 0, 0, 0, kNames[1]) > 0);
     a[0]->OnServer(Refuse, 0);
 
