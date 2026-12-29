@@ -1,0 +1,35 @@
+mxl2012-pocket for Linux (x86_64)
+=================================
+
+No installer is needed.
+
+1. Unzip this archive into any folder you choose.
+2. Start the game by running ./diablo2 from that folder.
+3. On the first start, choose two folders:
+   - Your own Diablo II 1.14d (Lord of Destruction) folder containing d2data.mpq.
+   - Your Median XL folder containing its Patch_D2.mpq.
+   Your game and mod files are only read and are never copied or modified.
+   The next start remembers both folders and opens straight into the game.
+
+Settings and saves
+------------------
+Your settings (Win32Posix.ini), registry file, and saves are kept in:
+  ~/.local/share/mxl2012-pocket
+(or $XDG_DATA_HOME/mxl2012-pocket if XDG_DATA_HOME is set).
+This folder is separate from any other Diablo II installation.
+
+Controller
+----------
+Mouse and keyboard work right away. Plug in a game controller and press
+any button to switch to controller input automatically; use the Escape
+menu in game to view controls or remap buttons.
+
+Removing the game
+-----------------
+Delete the folder you unpacked this zip into.
+To also remove your settings and saves, delete ~/.local/share/mxl2012-pocket.
+
+Licence
+-------
+Licensed under the GNU AGPL-3.0-or-later. See LICENSE, NOTICE, and
+SOURCE_OFFER.txt in this folder. No Blizzard or mod files are included.

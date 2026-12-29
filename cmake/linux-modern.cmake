@@ -27,7 +27,16 @@ option(REDIVIVUS_SERVER
 
 # char is signed, as on Windows, macOS and x86 Linux: arm64 Linux makes it unsigned, and the
 # decompiled code reads signed counts and offsets through char (the RLE blitters' runs, ...).
-add_compile_options(-fsigned-char)
+add_compile_options(-fsigned-char
+    "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=."
+    "-ffile-prefix-map=${CMAKE_BINARY_DIR}=build")
+if(D2_MBEDTLS_DIR)
+    add_compile_options("-ffile-prefix-map=${D2_MBEDTLS_DIR}=mbedtls")
+endif()
+if(SDL3_DIR)
+    get_filename_component(_d2_sdl3_prefix "${SDL3_DIR}/../../.." REALPATH)
+    add_compile_options("-ffile-prefix-map=${_d2_sdl3_prefix}=sdl3")
+endif()
 # The target axes reach every C++ and Objective-C++ unit, the ones that are not given d2_platform.h
 # too (the Win32Posix layer reads only its own host headers): D2Arch.h detects them.
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/Source/D2Headers/D2Arch.h>")
@@ -189,7 +198,12 @@ if(SDL3_FOUND AND TARGET OpenGL::GL AND TARGET OpenGL::GLU)
     # The tree's packed records keep 1.14d's offsets, so pointers in their static tables fall on
     # 4-byte boundaries; ELF relative relocations take them as they are (no -no_fixup_chains).
     # The executable finds an SDL3 shipped beside it (the release tarball) before the system's.
-    set_target_properties(d2_modern PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
+    set_target_properties(d2_modern PROPERTIES
+        BUILD_WITH_INSTALL_RPATH ON
+        INSTALL_RPATH "$ORIGIN"
+        INSTALL_RPATH_USE_LINK_PATH OFF)
+    add_custom_command(TARGET d2_modern POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE_DIR:d2_modern>/libSDL3.so.0")
     # GetProcAddress on the program's own module is dlsym on it (Win32Posix/KernelProcess.cpp),
     # which finds what a Mach-O executable exports by default and an ELF one only with -rdynamic.
     set_target_properties(d2_modern PROPERTIES ENABLE_EXPORTS ON)
@@ -387,6 +401,9 @@ target_link_libraries(d2_save_skills_test PRIVATE -Wl,--gc-sections Threads::Thr
 
 include("${CMAKE_SOURCE_DIR}/cmake/tests.cmake")
 d2_add_layer_tests()
+if(TEST d2_user_test)
+    set_property(TEST d2_user_test APPEND PROPERTY ENVIRONMENT "D2_TEST_TOUCH=1")
+endif()
 d2_add_test(d2_safe_write_test d2_safe_write_test)
 d2_add_test(d2_save_skills_test d2_save_skills_test)
 d2_add_test(d2_stack_test d2_stack_test DATA SKIP_REGULAR_EXPRESSION "SKIP: ")
