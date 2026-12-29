@@ -6,14 +6,23 @@ use std::fmt;
 use std::sync::Arc;
 
 use d2_gs::unit_states::SendWidth;
-use xplay_core::maps::{MapBundle, Table};
+use xplay_core::maps::{Classic, MapBundle, Table};
+
+use crate::native;
+
+/// `MonStatsEx` of a monster whose look the tables don't have. The engine makes no such monster if its parts are sent.
+const NO_LOOK: u16 = 0xFFFF;
+/// Both engines keep 16 bits of a stat's parameter.
+const MOST_PARAM: u32 = 0xFFFF;
+const LEVEL_BITS: u32 = 6;
+/// Skill tabs of a class.
+const TABS: u32 = 3;
 
 /// Rows in the order of the loaded tables, all of them.
 #[derive(Clone, Debug, Default)]
 pub struct EngineTables {
-    /// `sendBits`, `sendParamBits` and bit 1 of the flags (signed) of D2ItemStatCostTxt.
-    pub stats: Vec<SendWidth>,
-    /// `MonStatsEx` of D2MonStatsTxt: the row in `looks`.
+    pub stats: Vec<StatRow>,
+    /// `MonStatsEx` of D2MonStatsTxt: the row in `looks`, 0xFFFF for none.
     pub monsters: Vec<u16>,
     /// `aComponents` of D2MonStats2Txt.
     pub looks: Vec<[u8; 16]>,
@@ -24,6 +33,13 @@ pub struct EngineTables {
     pub item_states: Vec<bool>,
     /// `ExperienceGetMaxLevel` of each class.
     pub max_levels: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatRow {
+    /// `sendBits`, `sendParamBits` and bit 1 of the flags (signed) of D2ItemStatCostTxt.
+    pub send: SendWidth,
+    pub encode: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -74,10 +90,10 @@ impl Tables {
         if let Some((name, ..)) = sizes.iter().find(|&&(_, rows, table)| rows != maps.classic_rows(table)) {
             return Err(TableError::Rows(name));
         }
-        if engine.stats.iter().any(|s| s.bits > 32 || s.param_bits > 32) {
+        if engine.stats.iter().any(|s| s.send.bits > 32 || s.send.param_bits > 32) {
             return Err(TableError::Value("itemstatcost"));
         }
-        if engine.monsters.iter().any(|&row| usize::from(row) >= engine.looks.len()) {
+        if engine.monsters.iter().any(|&row| row != NO_LOOK && usize::from(row) >= engine.looks.len()) {
             return Err(TableError::Value("monstats"));
         }
         Ok(Self { maps, engine })
@@ -98,5 +114,66 @@ impl Tables {
 
     pub fn native(&self, table: Table, classic: u32) -> Option<u16> {
         self.maps.to_native(table, classic)
+    }
+
+    /// The 1.14d row that is the same thing: for numbers that mean something, not only show it.
+    pub fn exact(&self, table: Table, native: u32) -> Option<u16> {
+        match self.maps.to_classic(table, native) {
+            Classic::Same(row) => Some(row),
+            _ => None,
+        }
+    }
+
+    /// A stat and its parameter in 1.14d numbers. What the parameter counts (a skill, a level and a skill, a state, a
+    /// monster, a class, a tab of a class, a type of item) moves too. The error says why the stat is left out.
+    pub fn stat(&self, native: u16, param: u32) -> Result<(u16, u32), &'static str> {
+        let stat = match self.maps.to_classic(Table::ItemStatCost, native.into()) {
+            Classic::Same(row) => row,
+            Classic::Unknown => return Err("a stat the realm's table does not have"),
+            Classic::StandIn(_) | Classic::Dropped => return Err("no 1.14d stat"),
+        };
+        let row = self.engine.stats.get(usize::from(stat)).ok_or("no 1.14d stat")?;
+        if param > MOST_PARAM {
+            return Err("a stat's parameter out of range");
+        }
+        let exact = |table, row| self.exact(table, row).map(u32::from);
+        let moved = match (row.encode, stat) {
+            (1, _) | (_, 151) => exact(Table::Skills, param),
+            (2 | 3, _) => exact(Table::Skills, param >> LEVEL_BITS).map(|s| s << LEVEL_BITS | param & ((1 << LEVEL_BITS) - 1)),
+            (_, 98) => exact(Table::States, param),
+            (_, 155) => exact(Table::MonStats, param),
+            (_, 83) => exact(Table::CharStats, param),
+            (_, 188) if param & 7 >= TABS => None,
+            (_, 188) => exact(Table::CharStats, param >> 3).map(|class| class << 3 | param & 7),
+            (_, 342..=348) => exact(Table::ItemTypes, param),
+            _ => Some(param),
+        };
+        moved.filter(|&p| p <= MOST_PARAM).map(|p| (stat, p)).ok_or("a stat about something that 1.14d does not have")
+    }
+
+    /// How the realm sends a stat.
+    pub fn native_width(&self, stat: u16) -> Option<SendWidth> {
+        match native::STATS.iter().find(|row| row.0 == stat) {
+            Some(&(_, bits, param_bits, signed)) => Some(SendWidth { bits, param_bits, signed }),
+            None => self.width(self.exact(Table::ItemStatCost, stat.into())?),
+        }
+    }
+
+    /// How a 1.14d server sends a stat.
+    pub fn width(&self, stat: u16) -> Option<SendWidth> {
+        self.engine.stats.get(usize::from(stat)).map(|row| row.send)
+    }
+
+    /// Number of choices for each part of a monster in the realm's tables.
+    pub fn native_look(&self, monster: u16) -> Option<&[u8; 16]> {
+        match native::LOOKS.iter().find(|row| row.0 == monster) {
+            Some((_, look)) => Some(look),
+            None => self.look(self.classic(Table::MonStats, monster.into())?),
+        }
+    }
+
+    /// Number of choices for each part of a 1.14d monster.
+    pub fn look(&self, monster: u16) -> Option<&[u8; 16]> {
+        self.engine.looks.get(usize::from(*self.engine.monsters.get(usize::from(monster))?))
     }
 }

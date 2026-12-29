@@ -16,6 +16,7 @@
 mod check;
 mod engine;
 mod monsters;
+mod native;
 mod plain;
 pub mod rules;
 mod skills;

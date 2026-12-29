@@ -7,15 +7,26 @@ use std::sync::Arc;
 use d2_gs::unit_states::SendWidth;
 use xplay_core::maps::{MapBundle, Table};
 use xplay_core::translate::{Fault, ItemTranslator, Output, ServerMessage, Translator};
-use xplay_world::tables::SkillRow;
+use xplay_world::tables::{SkillRow, StatRow};
 use xplay_world::{EngineTables, Join, Tables, World};
 
-/// Rows by formula. Stat n: 1 + n % 32 bits, a parameter of 16 bits for every fifth, signed for every third.
+/// Stats whose parameter means something by their number: class, state, skill, tab of a class.
+const WITH_PARAM: [usize; 4] = [83, 98, 151, 188];
+
+/// Rows by formula. Stat n: 1 + n % 32 bits, a parameter of 16 bits for every fifth, signed for every third. The parameter
+/// of stat 20 is a skill, that of 25 and 30 a level and a skill.
 pub fn made_up_rows(maps: &MapBundle) -> EngineTables {
     let rows = |table| maps.classic_rows(table);
     EngineTables {
         stats: (0..rows(Table::ItemStatCost))
-            .map(|n| SendWidth { bits: 1 + (n % 32) as u8, param_bits: if n % 5 == 0 { 16 } else { 0 }, signed: n % 3 == 0 })
+            .map(|n| StatRow {
+                send: SendWidth {
+                    bits: 1 + (n % 32) as u8,
+                    param_bits: if n % 5 == 0 || WITH_PARAM.contains(&n) { 16 } else { 0 },
+                    signed: n % 3 == 0,
+                },
+                encode: [20, 25, 30].iter().position(|&stat| stat == n).map_or(0, |at| at as u8 + 1),
+            })
             .collect(),
         monsters: (0..rows(Table::MonStats)).map(|n| (n % rows(Table::MonStats2)) as u16).collect(),
         looks: (0..rows(Table::MonStats2)).map(|n| std::array::from_fn(|c| ((n + c) % 9) as u8)).collect(),
