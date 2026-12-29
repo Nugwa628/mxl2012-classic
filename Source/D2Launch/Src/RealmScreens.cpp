@@ -1693,6 +1693,20 @@ void LeaveToTitle() {
 #endif
 }
 
+std::string TroubleWords(int32_t nResult) {
+#if D2_BACKEND_POSIX
+    uint32_t nDetail = 0;
+    int32_t nReason = Bnclient::BnRealm::EndReason(&nDetail);
+    if (nReason == XP_REASON_NONE) {
+        nReason = D2MCPClient::McpRealm::EndReason(&nDetail);
+    }
+    if (nReason != XP_REASON_NONE) {
+        return EndWords(nReason, nDetail);
+    }
+#endif
+    return RW::RefusalWords(nResult);
+}
+
 std::string EndWords(int32_t nXpReason, uint32_t nDetail) {
     const RW::Message tMsg = RW::ErrorWordsFromXpReason(nXpReason, nDetail, CurrentPlatform());
     return tMsg.sTitle + ". " + (tMsg.aParagraphs.empty() ? "" : tMsg.aParagraphs[0]);

@@ -380,6 +380,20 @@ static void TestWarlockPolicy() {
     Check(!tWhy.aParagraphs.empty() && tWhy.aParagraphs[0].find("Warlock") != std::string::npos, "Warlock blocked message explains why");
 }
 
+static void TestRefusalWords() {
+    for (int32_t n = 0; n < 256; ++n) {
+        const std::string s = RW::RefusalWords(n);
+        const std::string sWhat = std::to_string(n) + ": " + s;
+        Check(s.size() > 15 && s.size() < 120 && s.back() == '.' && RW::IsRenderableAscii(s), "refusal is a sentence", sWhat);
+        Check(!ContainsJargon(s) && !RW::ContainsTouchOrPhoneWord(s), "refusal in plain words", sWhat);
+        for (const char* sz : {"port", "6112", "Battle.net", "Not Found"}) Check(s.find(sz) == std::string::npos, "refusal without the engine's words", sWhat);
+    }
+    Check(RW::RefusalWords(0x1f).find("already exists") != std::string::npos, "0x1f: the name is taken");
+    Check(RW::RefusalWords(0x29).find("password") != std::string::npos, "0x29: the password");
+    Check(RW::RefusalWords(0x2b).find("full") != std::string::npos, "0x2b: the game is full");
+    Check(RW::RefusalWords(0x46).find("character") != std::string::npos, "0x46: the character");
+}
+
 static void TestSharedLayoutsAndFlows() {
     // Licences & source URL checks
     const auto aParas = RW::LicencesAndSourceParagraphs("https://example.org/source");
@@ -1101,6 +1115,7 @@ int main() {
     TestAccountNames();
     TestErrorsAndPlatformWording();
     TestWarlockPolicy();
+    TestRefusalWords();
     TestSharedLayoutsAndFlows();
     TestBuildConfigAndPrivateDir();
     TestXplayCAbiBackendAndSizes();

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <string>
 
+#include "Source/D2Headers/d2_platform.h"
+
 #if D2_BACKEND_POSIX
 struct D2ControlStrc;
 struct FORMS_PredefinedFormStrc;
@@ -14,6 +16,7 @@ namespace D2Launch::MainMenus {
 D2ControlStrc* AddScreenForm(FORMS_PredefinedFormStrc* ptForm);  // freed with the screen, by FormsFreeLists
 bool IsBoxOpen();                                                // one of the original's boxes lies over the screen
 void ShowTextBox(const char* szText);                            // such a box, with OK
+void ShowTextBox(const char* szText, void(__stdcall* pfnOnOk)());  // what its OK does instead of closing it
 }  // namespace D2Launch::MainMenus
 #endif
 
@@ -33,6 +36,9 @@ void EndSession();
 // Back to the title from the engine's screens. When a connection was lost, the player reads why.
 void LeaveToTitle();
 std::string EndWords(int32_t nXpReason, uint32_t nDetail);
+
+// Why the realm's characters or games can't be used: the reason of a connection that ended, else what an answer's result means.
+std::string TroubleWords(int32_t nResult);
 
 // Opens the scrollable Licenses & Source viewer directly, returning to the title menu on Back.
 void OpenLicencesFromTitle();

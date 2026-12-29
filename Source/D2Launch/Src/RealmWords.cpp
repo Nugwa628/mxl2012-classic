@@ -636,6 +636,36 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
     }
 }
 
+std::string RefusalWords(int32_t nResult) {
+    switch (nResult) {
+        case 0x02:
+        case 0x0a:
+        case 0x0b:
+        case 0x0c:
+        case 0x0d: return "The realm is not available right now. Try again in a few minutes.";
+        case 0x1e: return "That game name cannot be used. Choose another name.";
+        case 0x1f: return "A game with that name already exists. Choose another name.";
+        case 0x20: return "The realm cannot open or join games right now. Wait a minute and try again.";
+        case 0x29: return "That is not the password of this game.";
+        case 0x2a: return "That game does not exist any more.";
+        case 0x2b: return "That game is full.";
+        case 0x2c: return "The level of your character does not fit this game.";
+        case 0x46: return "The realm could not find this character. Choose your character again.";
+        case 0x6e: return "A Hardcore character that has died cannot play any more.";
+        case 0x71: return "Hardcore characters and others cannot play in the same game.";
+        case 0x73: return "Your character must finish Normal difficulty first.";
+        case 0x74: return "Your character must finish Nightmare difficulty first.";
+        case 0x78: return "That game is only for expansion characters.";
+        case 0x79: return "That game is not for expansion characters.";
+        case 0x7a: return "The realm did not allow this. Choose your character again.";
+        case 0x7b: return "This character has expired on the realm.";
+        case 0x7d: return "Ladder characters and others cannot play in the same game.";
+        case 0x7e:
+        case 0x7f: return ErrorWords(RealmError::Banned, Platform::Desktop).aParagraphs[0];
+        default: return "The realm did not accept this. Try again in a few minutes.";
+    }
+}
+
 // ---- Sign-in screen wording ----
 
 std::string ChooseMethodIntro(bool bHasOwnerFile, Platform ePlatform) {
