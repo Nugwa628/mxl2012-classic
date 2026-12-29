@@ -30,6 +30,8 @@
 #include "Source/MacSpecific/Source/MacShell/MacShell.h"
 #endif
 #include "Source/D2Launch/Src/RealmScreens.h"
+#include "Source/D2Launch/Src/RealmWords.h"
+#include "Source/D2MCPClient/Src/McpRealm.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #if D2_BACKEND_POSIX
 #include "Source/StormMac/Win32Posix/Phone.h"
@@ -6629,6 +6631,7 @@ uint32_t __fastcall ConnectToRealm(uint8_t * pszRealmName, int32_t bSilent) {
     int* pnLogonResult;
     char* pszIniValue;
     uint32_t nResult;
+    const bool bRealm = D2Net::SRC::RealmLink::IsActive();
     if (*pszRealmName) {
       uint8_t* pbName;
       pszIniValue = D2IniData_launcher->szCharacterRealm;
@@ -6637,7 +6640,8 @@ uint32_t __fastcall ConnectToRealm(uint8_t * pszRealmName, int32_t bSilent) {
         nCmp = strcmp((char*)pbName, pszIniValue);
         if (!nCmp) {
           nHasPeer = D2MCPClient::McpConnect::HasPeerName();
-          if (nHasPeer) {
+          // On the realm a connection that has refused something isn't used again.
+          if (nHasPeer && !(bRealm && D2MCPClient::McpConnect::GetD2GSJoinResult())) {
             return 0;
           }
         }
@@ -6648,6 +6652,10 @@ uint32_t __fastcall ConnectToRealm(uint8_t * pszRealmName, int32_t bSilent) {
     }
 
     D2MCPClient::McpConnect::FreeMCP();
+    if (bRealm) {
+      D2MCPClient::McpRealm::Forget();
+      D2MCPClient::McpConnect::SetD2GSJoinResult(0);
+    }
     gnMCPConnectThreadHandle = 0;
     if (!*pszRealmName) {
       D2IniData_launcher->szCharacterRealm[0] = '\0';
@@ -6660,6 +6668,9 @@ uint32_t __fastcall ConnectToRealm(uint8_t * pszRealmName, int32_t bSilent) {
     }
 
     pnLogonResult = Launcher::gpBNetCallbacks ? (int*)Launcher::gpBNetCallbacks->pfnSendLogonRealmEx((char*)pszRealmName, "password") : 0;
+    if (bRealm && (!pnLogonResult || *pnLogonResult == 8)) {
+      D2MCPClient::McpConnect::SetD2GSJoinResult(pnLogonResult ? Src::RealmWords::kNotLetIn : 2);
+    }
     if (!pnLogonResult) {
       if (!bSilent) {
         FormsFreeList();
@@ -6864,6 +6875,11 @@ void __stdcall AdjustFormsForKorean() {
     gaPredefinedForms[0x10c].aParams[1] = 0xee;
 }
 
+// On the realm: everything hangs on BNET, also what waits for REALM.
+static bool sBnetGone() {
+    return D2Net::SRC::RealmLink::IsActive() && !(Launcher::gpBNetCallbacks && Launcher::gpBNetCallbacks->pfnIsSocketConnected());
+}
+
 // 1.14d mac: 002c40ae
 int __stdcall PollMCPConnectionPump(int nFrameIndex) {
     D2MCPClient::McpConnect::ReadAndParsePacket();
@@ -6871,7 +6887,7 @@ int __stdcall PollMCPConnectionPump(int nFrameIndex) {
     if (!bConnectionEstablished) {
       int32_t bHasPeerName;
       bHasPeerName = D2MCPClient::McpConnect::HasPeerName();
-      if (bHasPeerName && !gnMainMenuConnectFlag) {
+      if (bHasPeerName && !gnMainMenuConnectFlag && !sBnetGone()) {
         return 1;
       }
     }
@@ -6888,7 +6904,7 @@ int __stdcall PollMCPCharLogonPump(int nFrameIndex) {
     if (!bCharLogonSuccess) {
       int32_t bHasPeerName;
       bHasPeerName = D2MCPClient::McpConnect::HasPeerName();
-      if (bHasPeerName && !gnMainMenuConnectFlag) {
+      if (bHasPeerName && !gnMainMenuConnectFlag && !sBnetGone()) {
         return 1;
       }
     }
@@ -6904,7 +6920,7 @@ int __stdcall PollMCPJoinGamePump(int nFrameIndex) {
     if (!bJoinGameSuccess) {
       int32_t bHasPeerName;
       bHasPeerName = D2MCPClient::McpConnect::HasPeerName();
-      if (bHasPeerName && !gnMainMenuConnectFlag) {
+      if (bHasPeerName && !gnMainMenuConnectFlag && !sBnetGone()) {
         return 1;
       }
     }
@@ -6920,7 +6936,7 @@ int __stdcall PollMCPCreateGamePump(int nFrameIndex) {
     if (!bCreateGameSuccess) {
       int32_t bHasPeerName;
       bHasPeerName = D2MCPClient::McpConnect::HasPeerName();
-      if (bHasPeerName && !gnMainMenuConnectFlag) {
+      if (bHasPeerName && !gnMainMenuConnectFlag && !sBnetGone()) {
         return 1;
       }
     }
@@ -7062,6 +7078,10 @@ void __fastcall ShowPopupWithCancel(uint16_t * wszText, pfnUIMenuInstance pfnMen
 void ShowRealmTrouble(uint16_t wEngineText, pfnUIMenuInstance pfnOnOk) {
 #if D2_BACKEND_POSIX
     if (D2Net::SRC::RealmLink::IsActive()) {
+      if (sBnetGone()) {
+        Src::RealmScreens::LeaveToTitle();
+        return;
+      }
       ShowTextBox(Src::RealmScreens::TroubleWords(D2MCPClient::McpConnect::GetD2GSJoinResult()).c_str(), pfnOnOk);
       return;
     }
@@ -8081,7 +8101,7 @@ uint32_t __fastcall UpgradeCharacterToExpansion(D2CharSelStrc * pCharSel, uint8_
     D2MCPClient::McpConnect::SendCharUpgrade(pCharSel->szCharname);
     D2Win::Src::D2WinMain::MessagePump(PollMCPCreateGamePump);
     bHasPeer = D2MCPClient::McpConnect::GetD2GSJoinResult();
-    return (uint32_t)!bHasPeer;
+    return (uint32_t)(!bHasPeer && !sBnetGone());
 }
 
 // 1.14d mac: 002ca581
@@ -8167,7 +8187,7 @@ int __fastcall SelectedCharBnetSingleTcpIp(D2CharSelStrc * charName, eD2PlayerSt
       D2Win::Src::D2WinMain::MessagePump(PollMCPCharLogonPump);
       const int nJoinResult = D2MCPClient::McpConnect::GetD2GSJoinResult();
       const bool bRefused = nJoinResult == 0x46 || (nJoinResult && nJoinResult != 0x7b && D2Net::SRC::RealmLink::IsActive());
-      if (bRefused || !D2MCPClient::McpConnect::HasPeerName()) {
+      if (bRefused || !D2MCPClient::McpConnect::HasPeerName() || sBnetGone()) {
         FormsFreeList();
         ShowRealmTrouble(0x140d, CloseAndLaunchCharSelect);
         return 0;
@@ -8873,7 +8893,7 @@ void __stdcall MCPHandleCharCreation() {
           }
 
           nJoinResult = D2MCPClient::McpConnect::GetD2GSJoinResult();
-          if (nJoinResult && D2Net::SRC::RealmLink::IsActive() && !D2MCPClient::McpConnect::HasPeerName()) {
+          if (sBnetGone() || (nJoinResult && D2Net::SRC::RealmLink::IsActive() && !D2MCPClient::McpConnect::HasPeerName())) {
             ShowRealmTrouble(0x145b, CloseAndLaunchCharSelect);
             return;
           }

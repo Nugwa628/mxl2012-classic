@@ -9,6 +9,7 @@
 #include "Source/D2Launch/Src/MainMenus.h"
 #include "Source/D2Launch/Src/RealmScreens.h"
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "Source/D2MCPClient/Src/McpRealm.h"
 #include "Source/D2MCPClient/D2MCPClient.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Multi/Src/ChatDlg.h"
@@ -1257,7 +1258,7 @@ BOOL __stdcall SelectCharHandler(D2ControlMsg * pControlMsg) {
 #if D2_BACKEND_POSIX
         MainMenus::ShowTextBox(sFull.c_str());
         // Return's animation leaves the screen's OK half pressed: the next click anywhere would press it again.
-        if (pControlMsg->pControl && pControlMsg->pControl->neD2FormType == FORM_Button) {
+        if (D2Net::SRC::RealmLink::IsActive() && pControlMsg && pControlMsg->pControl && pControlMsg->pControl->neD2FormType == FORM_Button) {
           ((::D2WinButton*)pControlMsg->pControl)->nClickAnimState = 0;
         }
 #else
@@ -1646,6 +1647,14 @@ void __stdcall ShowWaitTimeout() {
     D2Win::Src::D2WinTextBox::SetText(gpCharSelStatusTextBox, D2Lang::StrTable::strtable::GetLocaleString(0x2b39), 4, false, 0);
 }
 
+// nCount: 0 for an empty list, -1 for none.
+static void sLeaveWithoutRealms(int nCount) {
+    Launcher::DisconnectFromBnet();
+    D2MCPClient::McpRealm::Forget();
+    D2MCPClient::McpConnect::SetD2GSJoinResult(nCount ? 2 : Src::RealmWords::kNoRealms);
+    Src::RealmScreens::LeaveToTitle();
+}
+
 // 1.14d mac: 002c0c44
 BOOL __stdcall InitRealmSelection() {
     uint16_t wErrorStrId;
@@ -1653,6 +1662,10 @@ BOOL __stdcall InitRealmSelection() {
     if (MainMenus::OogCurrentCharSelectionMode == CHAR_SELECTION_BNET) {
       MainMenus::QueryAndBuildRealmList();
       int nRealmCount = MainMenus::GetRealmCount();
+      if (nRealmCount <= 0 && D2Net::SRC::RealmLink::IsActive()) {
+        sLeaveWithoutRealms(nRealmCount);
+        return 0;
+      }
       if (nRealmCount != -1) {
         if (nRealmCount != 0) {
           ::D2WinTimer* pTimerForm = (::D2WinTimer*)MainMenus::FormsCreateAnyFormFromListExEx(0x7a);
@@ -1690,10 +1703,6 @@ BOOL __stdcall InitRealmSelection() {
     return 1;
 
 fail:
-    if (D2Net::SRC::RealmLink::IsActive()) {
-      Src::RealmScreens::LeaveToTitle();
-      return 0;
-    }
     MainMenus::ShowPopupWithCancel(D2Lang::StrTable::strtable::GetLocaleString(wErrorStrId), MainMenus::UIMenuMainMenu);
     return 0;
 }
@@ -2179,7 +2188,7 @@ void __stdcall UIMenuCharacterSelectAllGameTypes() {
       MainMenus::QueryAndBuildRealmList();
       nSlotIndex = MainMenus::GetRealmCount();
       if (nSlotIndex <= 0 && D2Net::SRC::RealmLink::IsActive()) {
-        Src::RealmScreens::LeaveToTitle();
+        sLeaveWithoutRealms(nSlotIndex);
         return;
       }
       switch (nSlotIndex) {
