@@ -68,9 +68,24 @@ elseif(D2_XPLAY STREQUAL "rust")
         # A DLL beside the program: Rust's and zig's own runtime parts would meet twice in one file. cargo-zigbuild links it.
         set(_verb zigbuild --lib)
         set(_dll "${_target_dir}/${D2_XPLAY_RUST_TARGET}/release/d2_xplay_client.dll")
-        set(_lib "${_target_dir}/${D2_XPLAY_RUST_TARGET}/release/libd2_xplay_client.dll.a")
+        set(_built "${_dll}")
+        # The DLL exports everything in it, atexit and the like too, and those meet the program's own. So the program links an
+        # import library of its own, with just what the header names.
+        set(_lib "${CMAKE_BINARY_DIR}/libd2_xplay_client.dll.a")
+        set(_header "${CMAKE_SOURCE_DIR}/xplay/include/d2_xplay_client.h")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_header}")
+        file(STRINGS "${_header}" _lines REGEX "^XP_API .*xp_[a-z0-9_]+\\(")
+        list(TRANSFORM _lines REPLACE "^.*[ *](xp_[a-z0-9_]+)\\(.*$" "\\1")
+        if(NOT _lines)
+            message(FATAL_ERROR "xplay: no functions found in ${_header}")
+        endif()
+        list(JOIN _lines "\n" _names)
+        set(_def "${CMAKE_BINARY_DIR}/d2_xplay_client.def")
+        file(CONFIGURE OUTPUT "${_def}" CONTENT "LIBRARY d2_xplay_client.dll\nEXPORTS\n@_names@\n" @ONLY)
+        execute_process(COMMAND "${D2_ZIG}" dlltool -m i386:x86-64 -d "${_def}" -l "${_lib}" COMMAND_ERROR_IS_FATAL ANY)
     else()
         set(_verb rustc --crate-type staticlib)
+        set(_built "${_lib}")
     endif()
     # The owner's login file is on a PC only; a phone signs in with a link code.
     set(_features)
@@ -81,7 +96,7 @@ elseif(D2_XPLAY STREQUAL "rust")
         COMMAND "${CMAKE_COMMAND}" -E env ${_env} ${D2_XPLAY_CARGO} ${_verb} --release --locked -p xplay-ffi ${_features}
             --target "${D2_XPLAY_RUST_TARGET}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/xplay"
-        BYPRODUCTS "${_lib}" ${_dll}
+        BYPRODUCTS "${_built}"
         COMMENT "The realm library for ${D2_XPLAY_RUST_TARGET}"
         USES_TERMINAL VERBATIM)
     add_library(d2_xplay INTERFACE)
