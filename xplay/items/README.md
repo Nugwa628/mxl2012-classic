@@ -11,7 +11,7 @@ owner of an item: the client gets a translated picture of it, and nothing the cl
 | `reverse` | the client's item packets and what each carries; it changes none |
 | `save` | items in the save form |
 | `codec`, `convert` | one record; one record in the other side's numbers |
-| `tables` | the 1.14d tables, handed over as rows; the table says which engine field each value is |
+| `tables`, `rows` | the 1.14d tables, handed over as rows or packed; the table says which engine field each value is |
 | `maps` | what the shared id maps of `core` lack: item codes, and how stats are stored |
 
 Row numbers come from `core::maps::MapBundle` only. Where it shows something else instead (a stand-in), an item drops the
@@ -20,7 +20,8 @@ the bundle lacks and is made by `tools/gen_maps.py`, which also checks that both
 
 ## Use
 
-The realm library uses `Items::new(tables)` as `core::translate::ItemTranslator`:
+The realm library makes the tables from what `xp_set_tables` brought, `LegacyTables::from_row_tables(maps, &rows)`, which
+also does `check_realm`. It uses `Items::new(tables)` as `core::translate::ItemTranslator`:
 
 - `may_pass` is always true. What is held goes into the same `Output` first, whole or not, so the wire order stays.
 - `idle` releases a runeword whose runes did not come after 3 s without a message (`game::LONGEST_WAIT_MS` says why).
