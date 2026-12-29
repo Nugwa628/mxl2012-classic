@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The game's archives are far over the backup's limit, and one too many stops all of it, the characters included. -->
+<!-- The game's archives are far over the backup's limit, and one too many stops all of it, the characters included.
+     The realm sign-in key lives under getNoBackupFilesDir(); also exclude the legacy internal login folder. -->
 <full-backup-content>
     <exclude domain="external" path="." />
+    <exclude domain="file" path="mxl2012-pocket" />
 </full-backup-content>

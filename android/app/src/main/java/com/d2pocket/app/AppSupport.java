@@ -30,8 +30,20 @@ final class AppSupport {
         setEnvIfPresent("D2POCKET_INTERNAL_DIR", context.getFilesDir());
         setEnvIfPresent("D2POCKET_EXTERNAL_DIR", context.getExternalFilesDir(null));
         setEnvIfPresent("D2POCKET_CACHE_DIR", context.getCacheDir());
-        File wifi = new File(context.getNoBackupFilesDir(), "wifi");
+        File noBackup = context.getNoBackupFilesDir();
+        setEnvIfPresent("D2POCKET_NOBACKUP_DIR", noBackup);
+        File wifi = new File(noBackup, "wifi");
         setEnvIfPresent("D2POCKET_PRIVATE_DIR", wifi.mkdir() || wifi.isDirectory() ? wifi : null);
+        // Keep the realm sign-in key under getNoBackupFilesDir() (never cloud-backed or transferred).
+        File realm = new File(noBackup, "realm");
+        if (realm.mkdir() || realm.isDirectory()) {
+            try {
+                Os.chmod(realm.getAbsolutePath(), 0700);
+            } catch (ErrnoException e) {
+                Log.w(BuildConfig.APP_NAME, "Failed to chmod realm dir", e);
+            }
+            setEnvIfPresent("D2_XPLAY_DATA_DIR", realm);
+        }
     }
 
     private static void setEnvIfPresent(String key, File dir) {

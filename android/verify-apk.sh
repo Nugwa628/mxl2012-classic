@@ -88,6 +88,58 @@ else
     bad "shortcuts.xml targetPackage/targetClass wrong"
 fi
 
+# Check backup & transfer rules exclude legacy internal login folder (files/<APP_NAME>).
+BACKUP_XML="$("${AAPT2}" dump xmltree "${APK}" --file res/xml/backup_rules.xml)"
+EXTRACT_XML="$("${AAPT2}" dump xmltree "${APK}" --file res/xml/data_extraction_rules.xml)"
+BACKUP_CHECK_ERR="$(python3 - "${APP_NAME}" "${BACKUP_XML}" "${EXTRACT_XML}" <<'PY'
+import re, sys
+
+app_name, backup_tree, extract_tree = sys.argv[1], sys.argv[2], sys.argv[3]
+
+def parse_excludes(tree):
+    sections = {}
+    cur_section = None
+    in_exclude = False
+    cur_attrs = {}
+    def flush():
+        if in_exclude and cur_section is not None:
+            sections.setdefault(cur_section, []).append((cur_attrs.get("domain"), cur_attrs.get("path")))
+    for line in tree.splitlines():
+        s = line.strip()
+        m_e = re.match(r"E:\s+(\S+)", s)
+        if m_e:
+            flush()
+            tag = m_e.group(1)
+            in_exclude = False
+            cur_attrs = {}
+            if tag in ("full-backup-content", "cloud-backup", "device-transfer"):
+                cur_section = tag
+            elif tag == "exclude":
+                in_exclude = True
+        elif in_exclude:
+            m_a = re.match(r'A:\s+(?:[^=]*:)?(\w+)(?:\([^)]*\))?="([^"]*)"', s)
+            if m_a:
+                cur_attrs[m_a.group(1)] = m_a.group(2)
+    flush()
+    return sections
+
+errs = []
+b_sec = parse_excludes(backup_tree)
+if ("file", app_name) not in b_sec.get("full-backup-content", []):
+    errs.append(f"backup_rules.xml missing exclude domain=file path={app_name}")
+e_sec = parse_excludes(extract_tree)
+for sec in ("cloud-backup", "device-transfer"):
+    if ("file", app_name) not in e_sec.get(sec, []):
+        errs.append(f"data_extraction_rules.xml <{sec}> missing exclude domain=file path={app_name}")
+print("; ".join(errs))
+PY
+)"
+if [[ -z "${BACKUP_CHECK_ERR}" ]]; then
+    ok "backup_rules.xml and data_extraction_rules.xml exclude internal ${APP_NAME} login folder"
+else
+    bad "backup/transfer exclusion check failed: ${BACKUP_CHECK_ERR}"
+fi
+
 if "${ZIPALIGN}" -c -P 16 -v 4 "${APK}" >/dev/null 2>&1; then
     ok "zipalign -c -P 16 -v 4 passed"
 else
