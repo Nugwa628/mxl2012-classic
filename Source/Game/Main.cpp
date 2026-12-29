@@ -995,6 +995,9 @@ int32_t __stdcall ApplicationRunCurrentMode(D2IniConfigStrc * pD2IniData) {
 }
 
 void __stdcall SystemSurveyWriteProductLanugageToLocaleFile() {
+#if D2_BACKEND_POSIX && !defined(__ANDROID__)
+    return;
+#else
     uint32_t langInfo;
     char szExePathBuf[1024];
     char szLocaleFilePath[260];
@@ -1059,6 +1062,7 @@ void __stdcall SystemSurveyWriteProductLanugageToLocaleFile() {
     if (bSignatureValid != '\0') {
       D2Hell::D2FileCreateProcess(szExePathBuf);
     }
+#endif
 #endif
 }
 
