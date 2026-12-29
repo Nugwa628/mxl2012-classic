@@ -6,7 +6,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use d2_gs::unit_states::{SendWidth, StateStat};
+use xplay_core::abi::TableKind;
 use xplay_core::maps::{Classic, MapBundle, Table};
+use xplay_core::rows::RowTables;
 
 use crate::native;
 
@@ -56,8 +58,58 @@ pub struct SkillRow {
     pub starts: bool,
 }
 
+impl EngineTables {
+    /// From the rows that `xp_set_tables` brought; `reports/world-tables.md` has their layouts. A bit or byte that has no
+    /// meaning there is an error: whoever wrote the row had another layout in mind.
+    pub fn from_rows(tables: &RowTables) -> Result<Self, TableError> {
+        Ok(Self {
+            stats: read(tables, TableKind::Stats, "itemstatcost", |row| match *row {
+                [bits, param_bits, flags @ 0..=1, encode, _, _, _, 0, _, _, _, _] => {
+                    Some(StatRow { send: SendWidth { bits, param_bits, signed: flags == 1 }, encode })
+                }
+                _ => None,
+            })?,
+            monsters: read(tables, TableKind::Monsters, "monstats", |row| Some(u16::from_le_bytes(row.try_into().ok()?)))?,
+            looks: read(tables, TableKind::Looks, "monstats2", |row| row.try_into().ok())?,
+            skills: read(tables, TableKind::Skills, "skills", |row| match *row {
+                [anim, flags @ 0..=3] => Some(SkillRow { anim, charges: flags & 1 != 0, starts: flags & 2 != 0 }),
+                _ => None,
+            })?,
+            objects: read(tables, TableKind::Objects, "objects", |row| row.first().copied())?,
+            item_states: read(tables, TableKind::States, "states", |row| match *row {
+                [may @ 0..=1] => Some(may == 1),
+                _ => None,
+            })?,
+            max_levels: read(tables, TableKind::Classes, "charstats", |row| row.first().copied())?,
+        })
+    }
+}
+
+fn read<T>(
+    tables: &RowTables,
+    kind: TableKind,
+    name: &'static str,
+    row: impl Fn(&[u8]) -> Option<T>,
+) -> Result<Vec<T>, TableError> {
+    tables.rows(kind).ok_or(TableError::Missing(name))?.map(|r| row(r).ok_or(TableError::Value(name))).collect()
+}
+
+/// Tables that only have to be as long as the id maps say, in the order of `XP_TABLE_COUNTS`. The three counts before them
+/// are for the items.
+const COUNTED: [(&str, Table); 6] = [
+    ("missiles", Table::Missiles),
+    ("overlay", Table::Overlay),
+    ("sounds", Table::Sounds),
+    ("superuniques", Table::SuperUniques),
+    ("pettype", Table::PetType),
+    ("itemtypes", Table::ItemTypes),
+];
+const ITEM_COUNTS: usize = 3;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableError {
+    /// The engine never handed it over.
+    Missing(&'static str),
     /// Not the mod version that the id maps were made for.
     Rows(&'static str),
     /// A number in a row that no engine table can hold.
@@ -67,6 +119,7 @@ pub enum TableError {
 impl fmt::Display for TableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Missing(table) => write!(f, "{table}: missing"),
             Self::Rows(table) => write!(f, "{table}: not the number of rows that the id maps are for"),
             Self::Value(table) => write!(f, "{table}: a value out of range"),
         }
@@ -82,6 +135,21 @@ pub struct Tables {
 }
 
 impl Tables {
+    /// [`Self::new`] with the rows of `xp_set_tables`. Here the lengths of the tables that have no rows of their own are
+    /// checked too.
+    pub fn from_rows(maps: Arc<MapBundle>, tables: &RowTables) -> Result<Self, TableError> {
+        let counts = read(tables, TableKind::Counts, "counts", |row| {
+            Some(row.as_chunks().0.iter().copied().map(u32::from_le_bytes).collect::<Vec<_>>())
+        })?;
+        let [counts] = counts.as_slice() else { return Err(TableError::Rows("counts")) };
+        for (&(name, table), &rows) in COUNTED.iter().zip(counts.iter().skip(ITEM_COUNTS)) {
+            if usize::try_from(rows) != Ok(maps.classic_rows(table)) {
+                return Err(TableError::Rows(name));
+            }
+        }
+        Self::new(maps, EngineTables::from_rows(tables)?)
+    }
+
     pub fn new(maps: Arc<MapBundle>, engine: EngineTables) -> Result<Self, TableError> {
         let sizes = [
             ("itemstatcost", engine.stats.len(), Table::ItemStatCost),
