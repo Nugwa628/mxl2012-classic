@@ -3,6 +3,7 @@
 
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -102,18 +103,27 @@ fn dial_failed(error: &io::Error) -> Ended {
     Ended::new(reason, what)
 }
 
+/// How long a socket stays after the end of its connections. They only have to hand their last packet to the system.
+const LAST_WORDS: Duration = Duration::from_millis(50);
+
 /// The UDP socket that all connections of one sign-in share, so that a game server sees the address that the gateway saw.
 /// With the last clone every connection and every running dial of it ends, so each connection keeps one.
 #[derive(Clone, Debug)]
 pub struct Dialer(Arc<Socket>);
 
+/// The second: whether there ever was a connection.
 #[derive(Debug)]
-struct Socket(Arc<QuicEndpoint>);
+struct Socket(Arc<QuicEndpoint>, AtomicBool);
 
 impl Drop for Socket {
     fn drop(&mut self) {
         // A dial that nobody waits for holds the endpoint too.
         self.0.close();
+        // The transport's threads end with the endpoint, also when they have not sent the last packet yet. A gateway that does not
+        // get it takes the account for signed in until its idle limit.
+        if self.1.load(Ordering::SeqCst) {
+            thread::sleep(LAST_WORDS);
+        }
     }
 }
 
@@ -121,7 +131,7 @@ impl Dialer {
     pub fn new() -> Result<Self, Ended> {
         let endpoint = QuicEndpoint::client_default();
         endpoint
-            .map(|endpoint| Self(Arc::new(Socket(endpoint))))
+            .map(|endpoint| Self(Arc::new(Socket(endpoint, AtomicBool::new(false)))))
             .map_err(|error| Ended::new(Reason::NoNetwork, format!("opening a UDP socket: {}", error.kind())))
     }
 
@@ -168,7 +178,10 @@ impl Dialer {
             let wait = if next.peek().is_some() { left(until).min(HEAD_START) } else { left(until) };
             match results.recv_timeout(wait) {
                 Ok(None) => return Err(Ended::stopped()),
-                Ok(Some(Ok(conn))) => return Ok(conn),
+                Ok(Some(Ok(conn))) => {
+                    self.0.1.store(true, Ordering::SeqCst);
+                    return Ok(conn);
+                }
                 Ok(Some(Err(error))) => {
                     running -= 1;
                     let ended = dial_failed(&error);
@@ -188,6 +201,8 @@ impl Dialer {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use d2_transport::quic::{ALPN_GATEWAY, ALPN_GS};
 
     use super::*;
@@ -269,6 +284,37 @@ mod tests {
         let socket = Arc::downgrade(dialer.endpoint());
         drop(dialer);
         assert!(soon(|| socket.strong_count() == 0), "a dial still holds the socket");
+    }
+
+    #[test]
+    fn the_server_hears_of_every_end() {
+        const ROUNDS: usize = 20;
+        let server = Server::start();
+        let (send, is_in) = mpsc::channel();
+        let gate = server.serve(move |next| {
+            for _ in 0..ROUNDS {
+                let mut gate = next();
+                send.send(()).unwrap();
+                assert_eq!(gate.read(), None);
+            }
+        });
+        let started = Instant::now();
+        for _ in 0..ROUNDS {
+            let dialer = Dialer::new().unwrap();
+            let conn = dialer.dial(&[server.addr()], ALPN_GATEWAY, &pin(server.fingerprint()), &Stop::new(), limit()).unwrap();
+            let mut stream = conn.open_bi_timeout(Duration::from_secs(5)).unwrap();
+            stream.write_all(&[1]).unwrap();
+            is_in.recv().unwrap();
+            // As a stop does it.
+            conn.close(0, b"");
+            drop((stream, conn));
+            // The loss of the last packet is too rare to wait for, so this looks for the time it has.
+            let dropped = Instant::now();
+            drop(dialer);
+            assert!(dropped.elapsed() >= LAST_WORDS);
+        }
+        gate.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(20), "a server waited for its client");
     }
 
     #[test]
