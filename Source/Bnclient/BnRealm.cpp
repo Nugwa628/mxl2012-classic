@@ -33,7 +33,7 @@ HANDLE g_hReader;
 std::atomic<bool> g_bRunning{false}, g_bStop{false};
 std::atomic<int32_t> g_nReason{XP_REASON_NONE};
 std::atomic<uint32_t> g_nDetail{0};
-uint32_t g_nOpened;
+std::atomic<uint32_t> g_nOpened{0};
 std::recursive_mutex g_tHold;
 
 class Body {
@@ -208,12 +208,6 @@ bool Take(uint8_t* pFrame, uint32_t nSize) {
     return eVerdict != Verdict::Broken;
 }
 
-void EndBroken(uint32_t nDetail) {
-    g_nReason = XP_REASON_PROTOCOL;
-    g_nDetail = nDetail;
-    xp_close_channel(XP_CHANNEL_BNET);
-}
-
 xp_channel_info Channel() {
     xp_channel_info tInfo{};
     tInfo.struct_size = sizeof(tInfo);
@@ -222,6 +216,16 @@ xp_channel_info Channel() {
 }
 
 bool IsOurs() { return Channel().opened == g_nOpened; }
+
+void CloseOurs() {
+    if (IsOurs()) xp_close_channel(XP_CHANNEL_BNET);
+}
+
+void EndBroken(uint32_t nDetail) {
+    g_nReason = XP_REASON_PROTOCOL;
+    g_nDetail = nDetail;
+    CloseOurs();
+}
 
 void NoteEnd() {
     const xp_channel_info tInfo = Channel();
@@ -330,7 +334,7 @@ void Stop() {
     if (!g_hReader && !D2Net::SRC::RealmLink::IsActive()) return;
     if (g_bRunning) NoteEnd();
     g_bStop = true;
-    xp_close_channel(XP_CHANNEL_BNET);
+    CloseOurs();  // one that the engine never took over is the menus' to close
     Join();
 }
 
@@ -345,7 +349,7 @@ int32_t Send(uint8_t nId, const char* pBody, uint32_t nBody) {
         aFrame[2] = (uint8_t)nSize;
         aFrame[3] = (uint8_t)(nSize >> 8);
         if (nBody) memcpy(aFrame + kHead, pBody, nBody);
-        nResult = xp_send(XP_CHANNEL_BNET, aFrame, nSize);
+        nResult = IsOurs() ? xp_send(XP_CHANNEL_BNET, aFrame, nSize) : XP_E_STATE;
         if (nResult == XP_OK) return (int32_t)nSize;
     }
     // The reader still hands out what came before an end, and says so itself.
