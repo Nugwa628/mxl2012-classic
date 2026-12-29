@@ -47,11 +47,20 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         target_link_libraries(${_name} PRIVATE d2_mbedtls SDL3::SDL3 OpenGL::GL OpenGL::GLU Threads::Threads ${CMAKE_DL_LIBS} m
             ${_e2e_safe_wraps} ${ARGN})
         set_target_properties(${_name} PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
-        set(_home "${CMAKE_BINARY_DIR}/e2e-safe-home/${_name}")
-        file(MAKE_DIRECTORY "${_home}/data" "${_home}/config")
-        d2_add_test(${_name} ${_name})
-        set_tests_properties(${_name} PROPERTIES
-            ENVIRONMENT "HOME=${_home};XDG_DATA_HOME=${_home}/data;XDG_CONFIG_HOME=${_home}/config;D2_REGISTRY=${_home}/registry;SDL_VIDEO_DRIVER=dummy;SDL_VIDEODRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_AUDIODRIVER=dummy")
+        d2_add_test(${_name} ${_name}
+            ENV "ASAN_OPTIONS=halt_on_error=1:detect_leaks=0:print_stacktrace=1"
+                "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0")
+    endfunction()
+
+    function(_realm_e2e_safe_finalize_env)
+        foreach(_name IN ITEMS d2_realm_e2e_safe_hostile_engine_test d2_realm_e2e_safe_hostile_quic_test)
+            if(TEST ${_name})
+                get_property(_env TEST ${_name} PROPERTY ENVIRONMENT)
+                set(_home "${CMAKE_BINARY_DIR}/test-home/${_name}")
+                string(REGEX REPLACE "(^|;)D2_REGISTRY=(;|$)" "\\1D2_REGISTRY=${_home}/registry\\2" _env "${_env}")
+                set_tests_properties(${_name} PROPERTIES ENVIRONMENT "${_env}")
+            endif()
+        endforeach()
     endfunction()
 
     _realm_e2e_safe_add(d2_realm_e2e_safe_hostile_engine_test RealmE2eSafeHostileEngine.cpp)
@@ -61,5 +70,9 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         set_tests_properties(d2_realm_e2e_safe_hostile_quic_test PROPERTIES
             SKIP_REGULAR_EXPRESSION "SKIP:"
             TIMEOUT 300)
+    endif()
+
+    if(NOT D2_TEST_LAUNCHER AND NOT WIN32)
+        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _realm_e2e_safe_finalize_env)
     endif()
 endif()

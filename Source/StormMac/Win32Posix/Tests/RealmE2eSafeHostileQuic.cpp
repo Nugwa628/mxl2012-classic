@@ -68,6 +68,12 @@ int g_nChecks = 0;
 int g_nFailures = 0;
 int g_nEscapedHalts = 0;
 int g_nDataSeq = 0;
+int g_nDispItem9C = 0;
+int g_nDispItem9D = 0;
+int g_nDispPlayerJoined5B = 0;
+int g_nDispPagesWelcome = 0;
+int g_nDispPagesLayout = 0;
+int g_nDispPagesMoveDone = 0;
 D2DrlgActStrc* g_pSavedAct = nullptr;
 
 void RemoveHome() {
@@ -568,27 +574,41 @@ bool DoRealmJoinToGame(bool bExpectJoinOk = true) {
     return aFrame.size() >= 19 && aFrame[15] == 0 && aFrame[16] == 0 && aFrame[17] == 0 && aFrame[18] == 0;
 }
 
-void FeedGameFrameToEngine(const Bytes& aFrame) {
-    if (aFrame.empty() || aFrame.size() > 512) return;
+bool FeedGameFrameToEngine(const Bytes& aFrame) {
+    if (aFrame.empty() || aFrame.size() > 512) return false;
     Check(aFrame[0] != 0x2B && aFrame[0] != 0xB3 && aFrame[0] != 0xE5 && aFrame[0] != 0xE6,
           "forbidden opcode never reaches engine: " + std::to_string(aFrame[0]));
     if (aFrame[0] == 0xEC) {
         Check(aFrame.size() >= 5 && aFrame[1] == XP_PAGES_CHANNEL && aFrame[2] == 0, "0xEC channel is XP_PAGES_CHANNEL");
         D2Client::UI::ExtraPages::HandleMessage(aFrame.data(), (int)aFrame.size());
-        return;
+        if (aFrame.size() >= 7) {
+            const uint16_t nKind = (uint16_t)(aFrame[5] | ((uint16_t)aFrame[6] << 8));
+            if (nKind == 101) ++g_nDispPagesWelcome;
+            else if (nKind == 103) ++g_nDispPagesLayout;
+            else if (nKind == 102) ++g_nDispPagesMoveDone;
+        }
+        return true;
     }
     if (aFrame[0] < 0xAF) {
         D2Client::GAME::HostMessages::Reset();
-        if (D2Client::GAME::HostMessages::Accepts(aFrame.data())) {
-            uint8_t aPad[512] = {};
-            memcpy(aPad, aFrame.data(), aFrame.size());
-            D2Client::GAME::SCmd::D2GSPacketHandleTo0xAF((char*)aPad, (uint32_t)aFrame.size());
+        if (!D2Client::GAME::HostMessages::Accepts(aFrame.data())) {
+            return false;
         }
-    } else {
         uint8_t aPad[512] = {};
         memcpy(aPad, aFrame.data(), aFrame.size());
-        D2Client::GAME::SCmd::SCmdConnectionState(aPad, (uint32_t)aFrame.size());
+        D2Client::GAME::SCmd::D2GSPacketHandleTo0xAF((char*)aPad, (uint32_t)aFrame.size());
+        const bool bClean = !D2Client::GAME::HostMessages::Stopped();
+        if (bClean) {
+            if (aFrame[0] == 0x9C) ++g_nDispItem9C;
+            else if (aFrame[0] == 0x9D) ++g_nDispItem9D;
+            else if (aFrame[0] == 0x5B) ++g_nDispPlayerJoined5B;
+        }
+        return bClean;
     }
+    uint8_t aPad[512] = {};
+    memcpy(aPad, aFrame.data(), aFrame.size());
+    D2Client::GAME::SCmd::SCmdConnectionState(aPad, (uint32_t)aFrame.size());
+    return true;
 }
 
 void TestGatewayHandshakes(HostileController& ctrl) {
@@ -771,8 +791,11 @@ void TestHostilePostLoginBnetAndMcp(HostileController& ctrl) {
         Check(xp_open_channel(XP_CHANNEL_REALM) == XP_OK, "open realm");
         Check(WaitStateNot(XP_CHANNEL_REALM, XP_STATE_OPENING).state == XP_STATE_OPEN, "realm open");
 
-        // Unknown 0xE2 and 0xE5 must be dropped silently!
+        // Gateway-internal MCP opcodes (0xE0, 0xE1, 0xE2, 0xE3, 0xE5) must be dropped silently and never reach engine!
+        ctrl.Cmd("SEND_MCP " + m["id"] + " " + ToHex(MakeMcpWire(0xE0, {1, 0, 0, 0})));
+        ctrl.Cmd("SEND_MCP " + m["id"] + " " + ToHex(MakeMcpWire(0xE1, {2, 3, 4, 5})));
         ctrl.Cmd("SEND_MCP " + m["id"] + " " + ToHex(MakeMcpWire(0xE2, {1, 2, 3, 4})));
+        ctrl.Cmd("SEND_MCP " + m["id"] + " " + ToHex(MakeMcpWire(0xE3, {1, 0, 0, 0, 2, 0})));
         ctrl.Cmd("SEND_MCP " + m["id"] + " " + ToHex(MakeMcpWire(0xE5, {5, 6, 7, 8})));
         // 0x01 startup
         ctrl.Cmd("SEND_MCP " + m["id"] + " " + ToHex(MakeMcpWire(0x01, {0, 0, 0, 0})));
@@ -964,7 +987,7 @@ void TestHostileNodeHandshakes(HostileController& ctrl) {
         }
     }
 
-    // Special check: core-bag-rows offered by hostile node (record exact behavior + verify its 0xEC frames never reach engine)
+    // core-bag-rows: xplay-net accepts it in 0xEA (game/tests.rs:147,573) and drops its 0xEC messages before the engine.
     {
         auto m = ctrl.Cmd("PAIR good mod_core_bag_rows");
         std::string sDir = MakeDataDir();
@@ -974,24 +997,19 @@ void TestHostileNodeHandshakes(HostileController& ctrl) {
         PushAllXplayTables();
         Check(xp_open_channel(XP_CHANNEL_GAME) == XP_OK, "core_bag_rows open game");
         xp_channel_info info = WaitStateNot(XP_CHANNEL_GAME, XP_STATE_OPENING);
-        if (info.state == XP_STATE_OPEN) {
-            fprintf(stderr, "NOTE_FINDING: mod_core_bag_rows accepted in 0xE9..0xEB (xplay/net/src/game/open.rs:40 lists core-bag-rows in KNOWN, while PRINCIPAL.md:212 says never offered to classic seats); verifying its 0xEC frames are dropped...\n");
-            Bytes aF;
-            Check(RecvOne(XP_CHANNEL_GAME, aF, nullptr, 3000) && aF == Bytes({0xAF, 0x00}), "core_bag_rows AF 00");
-            Bytes a68(37, 0); a68[0] = 0x68;
-            xp_send(XP_CHANNEL_GAME, a68.data(), (uint32_t)a68.size());
-            Bytes a6B = {0x6B};
-            xp_send(XP_CHANNEL_GAME, a6B.data(), 1);
-            // Next frame MUST be [0x04], NOT the core-bag-rows 0xEC payload!
-            Check(RecvOne(XP_CHANNEL_GAME, aF, nullptr, 3000) && aF == Bytes({0x04}), "core-bag-rows 0xEC payload dropped, only [0x04] received");
-        } else {
-            Check(info.reason == XP_REASON_MODS, "core_bag_rows refused with XP_REASON_MODS");
-        }
+        Check(info.state == XP_STATE_OPEN, "core-bag-rows accepted in 0xEA -> game OPEN");
+        Bytes aF;
+        Check(RecvOne(XP_CHANNEL_GAME, aF, nullptr, 3000) && aF == Bytes({0xAF, 0x00}), "core_bag_rows AF 00");
+        Bytes a68(37, 0); a68[0] = 0x68;
+        xp_send(XP_CHANNEL_GAME, a68.data(), (uint32_t)a68.size());
+        Bytes a6B = {0x6B};
+        xp_send(XP_CHANNEL_GAME, a6B.data(), 1);
+        Check(RecvOne(XP_CHANNEL_GAME, aF, nullptr, 3000) && aF == Bytes({0x04}), "core-bag-rows 0xEC dropped before engine, only [0x04] received");
         xp_close();
         (void)ctrl.Cmd("STOP " + m["id"]);
     }
 
-    // Post-AF compression failures (0xAF bad modes, corrupt custom Huffman table, oversized expansion, corrupt Huffman, zero-len)
+    // Post-AF compression failures must strictly end with XP_REASON_PROTOCOL while stream stays open.
     for (const char* szScen : {"af_bad_mode_02", "af_bad_mode_20", "af_corrupt_custom_table", "af_decompression_bomb", "af_corrupt_huffman", "af_zero_len_compressed"}) {
         auto m = ctrl.Cmd(std::string("PAIR good ") + szScen);
         std::string sDir = MakeDataDir();
@@ -1012,8 +1030,9 @@ void TestHostileNodeHandshakes(HostileController& ctrl) {
             }
             info = WaitStateNot(XP_CHANNEL_GAME, XP_STATE_OPEN, 5000);
         }
-        Check(info.state == XP_STATE_ENDED && (info.reason == XP_REASON_PROTOCOL || info.reason == XP_REASON_LOST || info.reason == XP_REASON_CLOSED),
-              std::string("comp ") + szScen + " ended safely (reason=" + std::to_string(info.reason) + ")");
+        Check(info.state == XP_STATE_ENDED && info.reason == XP_REASON_PROTOCOL,
+              std::string("comp ") + szScen + " -> XP_REASON_PROTOCOL (got state=" + std::to_string(info.state) +
+                  " reason=" + std::to_string(info.reason) + ")");
         xp_close();
         (void)ctrl.Cmd("STOP " + m["id"]);
     }
@@ -1082,14 +1101,12 @@ void TestHostileInGameStreamsAndRecovery(HostileController& ctrl) {
         (void)ctrl.Cmd("STOP " + m["id"]);
     }
 
-    // 4c. Crafted 0x5B variants (0, 1, 2 strings, overlong tag/name) over QUIC -> real xplay -> real engine!
+    // 4c. Crafted 0x5B variants over QUIC with explicit per-variant assertions (no silent break).
     {
-        std::map<std::string, std::string> m;
-        Check(StartGame("interactive_game", m), "start game 0x5B");
-        auto Send5B = [&](const std::string& sTag, const std::string& sName, int nNuls) {
+        auto Make5B = [](const std::string& sTag, const std::string& sName, int nNuls) {
             Bytes a(34, 0);
             a[0] = 0x5B;
-            a[3] = 2; // peer guid 2
+            a[3] = 2;
             memcpy(a.data() + 8, "Peer", 5);
             a.insert(a.end(), sTag.begin(), sTag.end());
             if (nNuls >= 1) a.push_back(0);
@@ -1097,31 +1114,65 @@ void TestHostileInGameStreamsAndRecovery(HostileController& ctrl) {
             if (nNuls >= 2) a.push_back(0);
             uint16_t w = (uint16_t)a.size();
             a[1] = (uint8_t)(w & 0xFF); a[2] = (uint8_t)(w >> 8);
-            ctrl.Cmd("SEND_GAME_COMP " + m["id"] + " " + ToHex(a));
+            return a;
         };
-        // Valid 2-string 0x5B + overlong tag/name + 1-string + 0-string
-        Send5B("TG", "Guild", 2);
-        Send5B("LONGTAG", std::string(35, 'G'), 2);
-        Send5B("TG", "NoSecondNul", 1);
-        Send5B("NoNuls", "", 0);
-        ctrl.Cmd("SEND_GAME_COMP " + m["id"] + " 04");
-        for (int i = 0; i < 6; ++i) {
-            Bytes aGot;
-            int32_t nRc = 0;
-            if (!RecvOne(XP_CHANNEL_GAME, aGot, &nRc, 1500)) break;
-            Check(D2Net::SRC::RealmGame::WrongFrame(aGot.data(), (uint32_t)aGot.size(), true) == nullptr,
-                  "translated 0x5B passes RealmGame::WrongFrame");
-            FeedGameFrameToEngine(aGot);
-            if (aGot == Bytes({0x04})) break;
+        struct Case5B { const char* szName; Bytes aPkt; bool bExpectDeliver; bool bExpectProtocol; };
+        const Case5B a5B[] = {
+            {"valid_2str", Make5B("TG", "Guild", 2), true, false},
+            {"overlong_tag_name", Make5B("LONGTAG", std::string(35, 'G'), 2), false, false},
+            {"missing_second_nul", Make5B("TG", "NoSecondNul", 1), false, false},
+            {"missing_both_nuls", Make5B("NoNuls", "", 0), false, false},
+            {"short_declared_len", [] { Bytes b(34, 0); b[0] = 0x5B; b[1] = 10; b[2] = 0; return b; }(), false, true},
+        };
+        for (const auto& c : a5B) {
+            std::map<std::string, std::string> m;
+            Check(StartGame("interactive_game", m), std::string("start game 0x5B ") + c.szName);
+            ctrl.Cmd("SEND_GAME_COMP " + m["id"] + " " + ToHex(c.aPkt));
+            if (!c.bExpectProtocol) {
+                ctrl.Cmd("SEND_GAME_COMP " + m["id"] + " 04");
+            }
+            if (c.bExpectDeliver) {
+                Bytes aGot;
+                Check(RecvOne(XP_CHANNEL_GAME, aGot, nullptr, 3000) && !aGot.empty() && aGot[0] == 0x5B,
+                      std::string("0x5B ") + c.szName + " delivered to client");
+                if (!aGot.empty() && aGot[0] == 0x5B) {
+                    Check(D2Net::SRC::RealmGame::WrongFrame(aGot.data(), (uint32_t)aGot.size(), true) == nullptr,
+                          std::string("0x5B ") + c.szName + " passes RealmGame::WrongFrame");
+                    Check(FeedGameFrameToEngine(aGot), std::string("0x5B ") + c.szName + " dispatched cleanly to SCmdPlayerJoined");
+                }
+                Bytes aSent;
+                Check(RecvOne(XP_CHANNEL_GAME, aSent, nullptr, 3000) && aSent == Bytes({0x04}),
+                      std::string("0x5B ") + c.szName + " followed by sentinel [0x04]");
+            } else if (c.bExpectProtocol) {
+                xp_channel_info info = WaitStateNot(XP_CHANNEL_GAME, XP_STATE_OPEN, 4000);
+                Check(info.state == XP_STATE_ENDED && info.reason == XP_REASON_PROTOCOL,
+                      std::string("0x5B ") + c.szName + " -> XP_REASON_PROTOCOL (got " + std::to_string(info.reason) + ")");
+            } else {
+                Bytes aGot;
+                Check(RecvOne(XP_CHANNEL_GAME, aGot, nullptr, 3000) && aGot == Bytes({0x04}),
+                      std::string("0x5B ") + c.szName + " skipped by xplay-world, only sentinel [0x04] received");
+            }
+            xp_close();
+            (void)ctrl.Cmd("STOP " + m["id"]);
         }
-        xp_close();
-        (void)ctrl.Cmd("STOP " + m["id"]);
+        Check(g_nDispPlayerJoined5B >= 1, "SCmdPlayerJoined reached via QUIC (" + std::to_string(g_nDispPlayerJoined5B) + ")");
     }
 
-    // 4d. Crafted 0x9C/0x9D D2R item bitstreams over real QUIC -> Rust xplay -> real 1.14d engine!
+    // 4d. Crafted 0x9C/0x9D D2R item bitstreams over real QUIC -> Rust xplay -> real 1.14d SCmdItemEx/SCmdItemAction!
     {
         auto mItems = ctrl.Cmd("ITEMS");
         Check(mItems["_status"] == "OK", "fetched crafted D2R item vectors");
+        const auto IsMustDeliver = [](const std::string& sName, uint8_t& nWantOp) -> bool {
+            if (sName == "valid_compact_ring" || sName == "d2r_only_stats_filtered" || sName == "max_len_valid_item") {
+                nWantOp = 0x9C;
+                return true;
+            }
+            if (sName == "valid_9d_stored_ring") {
+                nWantOp = 0x9D;
+                return true;
+            }
+            return false;
+        };
         std::istringstream iss(mItems["_extra"]);
         std::string sTok;
         while (iss >> sTok) {
@@ -1133,24 +1184,81 @@ void TestHostileInGameStreamsAndRecovery(HostileController& ctrl) {
             Check(StartGame("interactive_game", m), "start game item " + sName);
             ctrl.Cmd("SEND_GAME_COMP " + m["id"] + " " + sHex);
             ctrl.Cmd("SEND_GAME_COMP " + m["id"] + " 04");
-            for (int k = 0; k < 3; ++k) {
+            uint8_t nWantOp = 0;
+            if (IsMustDeliver(sName, nWantOp)) {
+                Bytes aGot;
+                Check(RecvOne(XP_CHANNEL_GAME, aGot, nullptr, 3000) && !aGot.empty() && aGot[0] == nWantOp,
+                      "item " + sName + " translated & delivered opcode " + std::to_string(nWantOp));
+                if (!aGot.empty() && aGot[0] == nWantOp) {
+                    Check(aGot.size() <= 252, "item " + sName + " output <= 252B");
+                    Check(D2Net::SRC::RealmGame::WrongFrame(aGot.data(), (uint32_t)aGot.size(), true) == nullptr,
+                          "item " + sName + " output passes RealmGame::WrongFrame");
+                    InstallUnits();
+                    Check(FeedGameFrameToEngine(aGot), "item " + sName + " dispatched cleanly to engine SCmd handler");
+                }
+                Bytes aSent;
+                Check(RecvOne(XP_CHANNEL_GAME, aSent, nullptr, 3000) && aSent == Bytes({0x04}),
+                      "item " + sName + " followed by sentinel [0x04]");
+            } else {
                 Bytes aGot;
                 int32_t nRc = 0;
-                if (!RecvOne(XP_CHANNEL_GAME, aGot, &nRc, 1000)) break;
-                Check(D2Net::SRC::RealmGame::WrongFrame(aGot.data(), (uint32_t)aGot.size(), true) == nullptr,
-                      "item " + sName + " output passes RealmGame::WrongFrame");
-                if (aGot[0] == 0x9C || aGot[0] == 0x9D) {
-                    Check(aGot.size() <= 252, "item " + sName + " output <= 252B");
+                if (RecvOne(XP_CHANNEL_GAME, aGot, &nRc, 2000)) {
+                    Check(D2Net::SRC::RealmGame::WrongFrame(aGot.data(), (uint32_t)aGot.size(), true) == nullptr,
+                          "hostile item " + sName + " output passes RealmGame::WrongFrame");
+                    if (aGot[0] == 0x9C || aGot[0] == 0x9D) {
+                        Check(aGot.size() <= 252, "hostile item " + sName + " output <= 252B");
+                    }
+                    FeedGameFrameToEngine(aGot);
+                } else {
+                    xp_channel_info info = WaitStateNot(XP_CHANNEL_GAME, XP_STATE_OPEN, 3000);
+                    Check(info.state == XP_STATE_ENDED &&
+                              (info.reason == XP_REASON_PROTOCOL || info.reason == XP_REASON_NOT_TRANSLATABLE),
+                          "hostile item " + sName + " ended channel safely (reason=" + std::to_string(info.reason) + ")");
                 }
-                FeedGameFrameToEngine(aGot);
-                if (aGot == Bytes({0x04})) break;
             }
             xp_close();
             (void)ctrl.Cmd("STOP " + m["id"]);
         }
+        Check(g_nDispItem9C >= 3, "SCmdItemEx (0x9C) reached via QUIC (" + std::to_string(g_nDispItem9C) + ")");
+        Check(g_nDispItem9D >= 1, "SCmdItemAction (0x9D) reached via QUIC (" + std::to_string(g_nDispItem9D) + ")");
     }
 
-    // 4e. Hostile 0xEC player-pages frames over real QUIC (Welcome, Layout, MoveDone, oversized)
+    // 4e. Valid and hostile 0xEC player-pages frames over real QUIC -> ExtraPages::HandleMessage!
+    {
+        // Positive flow: Welcome + Layout + Move -> MoveDone over real QUIC!
+        std::map<std::string, std::string> m;
+        Check(StartGame("interactive_game_pages", m), "start game pages_valid_flow");
+        Check(xp_has_player_pages() == 1, "pages_valid_flow has_player_pages == 1");
+        D2Client::UI::ExtraPages::Reset();
+        D2Net::SRC::RealmLink::SetActive(true);
+        Bytes aWel(22, 0); aWel[0] = 101; aWel[2] = 1; aWel[4] = 0; aWel[5] = 1; memcpy(aWel.data() + 6, "0.1.0", 5);
+        Bytes aLay = {103, 0, 0, 1, 1, 6, 16, 16, 6, 'C', 'h', 'a', 'r', 'm', 's', 1, 0, 0, 10, 6};
+        ctrl.Cmd("SEND_GAME_MOD " + m["id"] + " " + m["pages_ch"] + " " + ToHex(aWel));
+        ctrl.Cmd("SEND_GAME_MOD " + m["id"] + " " + m["pages_ch"] + " " + ToHex(aLay));
+        Bytes aGotW, aGotL;
+        Check(RecvOne(XP_CHANNEL_GAME, aGotW, nullptr, 3000) && aGotW.size() >= 7 && aGotW[0] == 0xEC && aGotW[5] == 101,
+              "0xEC Welcome arrived over QUIC");
+        if (!aGotW.empty()) FeedGameFrameToEngine(aGotW);
+        Check(RecvOne(XP_CHANNEL_GAME, aGotL, nullptr, 3000) && aGotL.size() >= 7 && aGotL[0] == 0xEC && aGotL[5] == 103,
+              "0xEC Layout arrived over QUIC");
+        if (!aGotL.empty()) FeedGameFrameToEngine(aGotL);
+        Check(D2Client::UI::ExtraPages::IsReady(), "ExtraPages::IsReady() true after QUIC Welcome + Layout");
+
+        // Send Move (seq=1, guid=30, page=6, x=0, y=0) on XP_PAGES_CHANNEL, receive matching MoveDone!
+        Bytes aMove = {0xEC, (uint8_t)XP_PAGES_CHANNEL, 0, 13, 0, 2, 0, 1, 0, 0, 0, 30, 0, 0, 0, 6, 0, 0};
+        Check(xp_send(XP_CHANNEL_GAME, aMove.data(), (uint32_t)aMove.size()) == XP_OK, "xp_send valid 0xEC Move");
+        Bytes aDone = {102, 0, 1, 0, 0, 0, 30, 0, 0, 0, 0, 6, 0, 0};
+        ctrl.Cmd("SEND_GAME_MOD " + m["id"] + " " + m["pages_ch"] + " " + ToHex(aDone));
+        Bytes aGotD;
+        Check(RecvOne(XP_CHANNEL_GAME, aGotD, nullptr, 3000) && aGotD.size() >= 7 && aGotD[0] == 0xEC && aGotD[5] == 102,
+              "0xEC MoveDone arrived over QUIC");
+        if (!aGotD.empty()) FeedGameFrameToEngine(aGotD);
+        D2Client::UI::ExtraPages::Reset();
+        xp_close();
+        (void)ctrl.Cmd("STOP " + m["id"]);
+        Check(g_nDispPagesWelcome >= 1 && g_nDispPagesLayout >= 1 && g_nDispPagesMoveDone >= 1,
+              "ExtraPages::HandleMessage reached for Welcome+Layout+MoveDone over QUIC");
+    }
     {
         // Bad Welcome verdict=1 -> xp_has_player_pages() becomes 0 cleanly without crashing
         std::map<std::string, std::string> m;
@@ -1307,7 +1415,13 @@ int main() {
           "real Rust xplay supports invite + owner-file");
 
     const char* szBin = getenv("D2_HOSTILE_SERVER_BIN");
+    const char* szReq = getenv("D2_HOSTILE_SERVER_REQUIRED");
+    const bool bRequired = szReq && strcmp(szReq, "1") == 0;
     if (!szBin || !*szBin || access(szBin, X_OK) != 0) {
+        if (bRequired) {
+            fprintf(stderr, "FAIL: D2_HOSTILE_SERVER_REQUIRED=1 but D2_HOSTILE_SERVER_BIN not set or not executable\n");
+            return 1;
+        }
         fprintf(stderr, "SKIP: D2_HOSTILE_SERVER_BIN not set or not executable\n");
         return 0;
     }
@@ -1327,6 +1441,8 @@ int main() {
 
     ctrl.Quit();
     Bnclient::Shutdown();
+    fprintf(stderr, "[quic] reach: SCmdItemEx(0x9C)=%d SCmdItemAction(0x9D)=%d SCmdPlayerJoined(0x5B)=%d ExtraPages(Welcome=%d,Layout=%d,MoveDone=%d)\n",
+            g_nDispItem9C, g_nDispItem9D, g_nDispPlayerJoined5B, g_nDispPagesWelcome, g_nDispPagesLayout, g_nDispPagesMoveDone);
     fprintf(stderr, "d2_realm_e2e_safe_hostile_quic_test: %d checks, %d failed\n", g_nChecks, g_nFailures);
     fflush(nullptr);
     RemoveHome();

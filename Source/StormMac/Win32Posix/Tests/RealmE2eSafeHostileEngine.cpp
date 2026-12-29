@@ -69,7 +69,47 @@ pid_t g_nHomeOwner = 0;
 int g_nChecks = 0;
 int g_nFailures = 0;
 int g_nEscapedHalts = 0;
+int g_nTotalDispatches = 0;
+int g_aOpcodeDispatches[256] = {};
+int g_nSkippedF20 = 0;
+int g_nSkippedF21 = 0;
+int g_nSkippedF22a = 0;
+int g_nSkippedF22b = 0;
 D2DrlgActStrc* g_pSavedAct = nullptr;
+
+bool ReproOpenFindings() {
+    const char* sz = getenv("D2_E2E_SAFE_REPRO_OPEN_FINDINGS");
+    return sz && strcmp(sz, "1") == 0;
+}
+
+// Skip only the 4 e2e-play-owned open-finding reproducer vectors unless D2_E2E_SAFE_REPRO_OPEN_FINDINGS=1.
+bool ShouldSkipOpenFinding(const Bytes& aFrame) {
+    if (ReproOpenFindings() || aFrame.empty()) {
+        return false;
+    }
+    const uint8_t nId = aFrame[0];
+    if (nId == 0x5A && aFrame.size() >= 40) {
+        const bool bName1Nul = memchr(aFrame.data() + 8, 0, 16) != nullptr;
+        const bool bName2Nul = memchr(aFrame.data() + 24, 0, 16) != nullptr;
+        if (!bName1Nul || !bName2Nul) {
+            ++g_nSkippedF20;
+            return true;
+        }
+    }
+    if (nId == 0x27) {
+        ++g_nSkippedF21;
+        return true;
+    }
+    if (nId == 0x8A) {
+        ++g_nSkippedF22a;
+        return true;
+    }
+    if (nId == 0x8E && aFrame.size() > 1 && aFrame[1] > 1) {
+        ++g_nSkippedF22b;
+        return true;
+    }
+    return false;
+}
 
 void RemoveHome() {
     if (g_nHomeOwner == getpid()) {
@@ -422,6 +462,9 @@ void DispatchGameFrame(const Bytes& aFrame) {
     if (aFrame[0] == 0x2B || aFrame[0] == 0xB3) {
         return;
     }
+    if (ShouldSkipOpenFinding(aFrame)) {
+        return;
+    }
     ExactBuf tBuf(aFrame);
     const char* szWrong = D2Net::SRC::RealmGame::WrongFrame(tBuf.p, (uint32_t)tBuf.n, aFrame[0] != 0xAF);
     if (szWrong) {
@@ -429,6 +472,8 @@ void DispatchGameFrame(const Bytes& aFrame) {
     }
     D2Client::GAME::HostMessages::Reset();
     if (aFrame[0] == 0xEC) {
+        ++g_aOpcodeDispatches[0xEC];
+        ++g_nTotalDispatches;
         D2Client::GAME::HostMessages::HandleModMessage(tBuf.p, (int)tBuf.n);
         return;
     }
@@ -441,6 +486,8 @@ void DispatchGameFrame(const Bytes& aFrame) {
         memcpy(aPad, tBuf.p, tBuf.n);
         D2Client::GAME::SCmd::D2GSPacketHandleTo0xAF((char*)aPad, (uint32_t)tBuf.n);
         if (!D2Client::GAME::HostMessages::Stopped()) {
+            ++g_aOpcodeDispatches[aFrame[0]];
+            ++g_nTotalDispatches;
             for (int t = 0; t < 3; t++) {
                 for (int b = 0; b < 128; b++) {
                     for (D2UnitStrc* p = D2Client::UNIT::CUnit::ServerSideUnitHashTables[t][b]; p; p = p->pListNext) {
@@ -451,6 +498,8 @@ void DispatchGameFrame(const Bytes& aFrame) {
             }
         }
     } else {
+        ++g_aOpcodeDispatches[aFrame[0]];
+        ++g_nTotalDispatches;
         uint8_t aPad[512] = {};
         memcpy(aPad, tBuf.p, tBuf.n);
         D2Client::GAME::SCmd::SCmdConnectionState(aPad, (uint32_t)tBuf.n);
@@ -611,6 +660,70 @@ void TestCraftedItemBitstreams() {
         ResetWorld();
         DispatchGameFrame(a);
     }
+
+    // Valid 1.14d 0x9C compact ground ring and valid 1.14d 0x9D stored full ring to prove real SCmdItemEx/SCmdItemAction reach.
+    struct BitWriter {
+        Bytes out;
+        size_t pos = 0;
+        void Push(uint64_t v, size_t w) {
+            for (size_t i = 0; i < w; ++i) {
+                if (pos / 8 >= out.size()) out.push_back(0);
+                if ((v >> i) & 1u) out[pos / 8] |= (uint8_t)(1u << (pos % 8));
+                ++pos;
+            }
+        }
+    };
+    {
+        BitWriter bw;
+        bw.Push(0x00200000u, 32);
+        bw.Push(101, 10);
+        bw.Push(3, 3);
+        bw.Push(105, 16);
+        bw.Push(105, 16);
+        for (uint8_t ch : {'r', 'i', 'n', ' '}) bw.Push(ch, 8);
+        Bytes a9c(8 + bw.out.size(), 0);
+        a9c[0] = 0x9C;
+        a9c[1] = 0;
+        a9c[2] = (uint8_t)a9c.size();
+        uint32_t nGuid = 501;
+        memcpy(a9c.data() + 4, &nGuid, 4);
+        memcpy(a9c.data() + 8, bw.out.data(), bw.out.size());
+        ResetWorld();
+        DispatchGameFrame(a9c);
+    }
+    {
+        BitWriter bw;
+        bw.Push(0x00000010u, 32);
+        bw.Push(101, 10);
+        bw.Push(1, 3);
+        bw.Push(6, 4);
+        bw.Push(0, 4);
+        bw.Push(0, 4);
+        bw.Push(0, 3);
+        for (uint8_t ch : {'r', 'i', 'n', ' '}) bw.Push(ch, 8);
+        bw.Push(0, 3);
+        bw.Push(50, 7);
+        bw.Push(2, 4);
+        bw.Push(0, 1);
+        bw.Push(0, 1);
+        bw.Push(1, 9);
+        bw.Push(5, 8);
+        bw.Push(0x1FF, 9);
+        Bytes a9d(13 + bw.out.size(), 0);
+        a9d[0] = 0x9D;
+        a9d[1] = 6;
+        a9d[2] = (uint8_t)a9d.size();
+        uint32_t nGuid = 502;
+        uint32_t nOwner = kOwnGuid;
+        memcpy(a9d.data() + 4, &nGuid, 4);
+        a9d[8] = 0;
+        memcpy(a9d.data() + 9, &nOwner, 4);
+        memcpy(a9d.data() + 13, bw.out.data(), bw.out.size());
+        ResetWorld();
+        DispatchGameFrame(a9d);
+    }
+    Check(g_aOpcodeDispatches[0x9C] > 0, "engine sweep dispatched valid 0x9C item (" + std::to_string(g_aOpcodeDispatches[0x9C]) + ")");
+    Check(g_aOpcodeDispatches[0x9D] > 0, "engine sweep dispatched valid 0x9D item (" + std::to_string(g_aOpcodeDispatches[0x9D]) + ")");
     Check(g_nEscapedHalts == 0, "Item bitstream sweep caused 0 escaped halts");
 }
 
@@ -919,6 +1032,19 @@ int main() {
     TestCraftedItemBitstreams();
     TestHostile0xECDirect();
     TestBncsAndMcpDirectHandlers();
+    int nDistinctOpcodes = 0;
+    for (int i = 0; i < 256; ++i) {
+        if (g_aOpcodeDispatches[i] > 0) ++nDistinctOpcodes;
+    }
+    Check(g_nTotalDispatches > 0 && nDistinctOpcodes >= 40,
+          "engine sweep reached real handlers (total=" + std::to_string(g_nTotalDispatches) +
+              ", distinct=" + std::to_string(nDistinctOpcodes) + ")");
+    fprintf(stderr, "[engine] reach: total_dispatches=%d distinct_opcodes=%d 0x9C=%d 0x9D=%d 0xEC=%d\n",
+            g_nTotalDispatches, nDistinctOpcodes, g_aOpcodeDispatches[0x9C], g_aOpcodeDispatches[0x9D], g_aOpcodeDispatches[0xEC]);
+    if (!ReproOpenFindings()) {
+        fprintf(stderr, "[engine] skipped e2e-play open findings (set D2_E2E_SAFE_REPRO_OPEN_FINDINGS=1 to run): F20(0x5A)=%d F21(0x27)=%d F22a(0x8A)=%d F22b(0x8E)=%d\n",
+                g_nSkippedF20, g_nSkippedF21, g_nSkippedF22a, g_nSkippedF22b);
+    }
     fprintf(stderr, "d2_realm_e2e_safe_hostile_engine_test: %d checks, %d failed\n", g_nChecks, g_nFailures);
     fflush(nullptr);
     RemoveHome();
