@@ -109,7 +109,7 @@ impl Translator {
         }
     }
 
-    /// The realm's last packet about the item, byte for byte.
+    /// The realm's last readable packet about the item, byte for byte.
     pub fn native_packet(&self, guid: u32) -> Option<&[u8]> {
         self.shadows.get(&guid).map(|s| &*s.packet)
     }
@@ -149,21 +149,23 @@ impl Translator {
                 return;
             }
         };
+        // Before anything is remembered: this packet may be about an item that is held.
+        if !self.held.as_ref().is_some_and(|held| held.expects(&frame)) {
+            self.flush(out);
+        }
         let item = codec::read_wire(frame.bits, self.tables.view(Side::Native));
         let mut part = Part { packet: packet.into(), item, events: Vec::new() };
-        self.remember(frame.guid, packet, &mut part);
-
+        if part.item.is_ok() {
+            self.remember(frame.guid, packet, &mut part);
+        }
         if let Some(mut held) = self.held.take() {
-            if held.expects(&frame) {
-                held.add(part, &self.tables);
-                if held.owed.is_empty() || held.parts.len() >= MOST_HELD {
-                    self.release(held, out);
-                } else {
-                    self.held = Some(held);
-                }
-                return;
+            held.add(part, &self.tables);
+            if held.owed.is_empty() || held.parts.len() >= MOST_HELD {
+                self.release(held, out);
+            } else {
+                self.held = Some(held);
             }
-            self.release(held, out);
+            return;
         }
         if self.wants_runes(&frame, &part) {
             let mut held = Held { parts: Vec::new(), owed: Vec::new() };

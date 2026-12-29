@@ -205,6 +205,55 @@ fn a_known_name_serves_updates_without_runes() {
     assert!(blank(&run.push(&removed(SWORD, 2)).take()[0]));
 }
 
+/// What is held leaves with what was known about it, not with what the next packet about the same item says.
+#[test]
+fn a_new_packet_about_a_held_item_does_not_touch_the_held_one() {
+    let mut run = Run::new();
+    run.push(&word(1, SWORD, 2)).push(&rune_in(2, 1, 1)).push(&rune_in(3, 1, 2)).take();
+    let out = run.push(&word(1, SWORD, 2)).push(&world(1, &plain(SWORD), &tables())).take();
+    assert_eq!((guids(&out), text(&out[0])), (vec![1, 1], 102));
+}
+
+#[test]
+fn a_held_item_that_is_removed_keeps_its_name() {
+    // The second rune has a socketed item of its own, so all of them are still held when the removal comes.
+    let mut run = Run::new();
+    let mut open = plain(rune(OPEN_RUNE));
+    open.flags |= flag::SOCKETED;
+    let f = full_mut(&mut open);
+    (f.sockets, f.n_socketed) = (Some(1), 1);
+    let mut gone = runeword(SWORD, 2);
+    gone.flags |= flag::REMOVED;
+    run.push(&word(1, SWORD, 2)).push(&rune_in(2, 1, 1)).push(&child(3, 1, &open, &tables()));
+    assert_eq!(run.t.held(), 3);
+    let out = run.push(&world(1, &gone, &tables())).take();
+    assert_eq!((guids(&out), text(&out[0]), text(&out[3])), (vec![1, 2, 3, 1], 109, 109));
+}
+
+#[test]
+fn an_unreadable_item_replaces_no_record() {
+    let t = tables();
+    let mut run = Run::new();
+    let good = world(1, &with_stats(SWORD, &[]), &t);
+    run.push(&good);
+    let mut broken = good.clone();
+    broken[12..].fill(0xFF);
+    run.push(&broken);
+    assert!(matches!(&run.out[1], Output::Refused { guid: Some(1), .. }), "{:?}", run.out[1]);
+    assert_eq!(run.t.native_packet(1), Some(&good[..]));
+
+    // Nor does it push out another item's.
+    for guid in 2..=MOST_SHADOWS as u32 {
+        run.push(&world(guid, &plain(RING), &t));
+    }
+    broken[4] = 0xFF;
+    broken[5] = 0xFF;
+    run.take();
+    let out = run.push(&broken).take();
+    assert!(matches!(&out[0], Output::Refused { events, .. } if events.is_empty()), "{:?}", out[0]);
+    assert_eq!((run.t.shadows(), run.t.native_packet(1)), (MOST_SHADOWS, Some(&good[..])));
+}
+
 #[test]
 fn what_never_has_runes_behind_it_does_not_wait() {
     let mut run = Run::new();

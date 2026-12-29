@@ -27,6 +27,9 @@ pub const TYPE_SWORD: u16 = 30;
 pub const TYPE_WEAPON: u16 = 45;
 pub const TYPE_ARMOR: u16 = 50;
 
+/// A rune that can hold a socketed item of its own.
+pub const OPEN_RUNE: u8 = 9;
+
 pub fn rune(n: u8) -> [u8; 4] {
     [b'r', b'0' + n / 10, b'0' + n % 10, b' ']
 }
@@ -85,7 +88,7 @@ pub fn item_rows() -> Vec<ItemRow> {
         (RING, f::PICTURES, vec![10]),
     ];
     rows.extend(maps::codes().map(|(legacy, _)| (legacy, f::COMPACT, vec![9])));
-    rows.extend((1..=12).map(|n| (rune(n), f::COMPACT, vec![74])));
+    rows.extend((1..=12).map(|n| (rune(n), if n == OPEN_RUNE { f::HAS_INVENTORY } else { f::COMPACT }, vec![74])));
     let row = |(at, (code, flags, types)): (usize, (_, _, _))| ItemRow { class_id: at as u16, code, component: 5, flags, types };
     rows.into_iter().enumerate().map(row).collect()
 }
@@ -93,7 +96,7 @@ pub fn item_rows() -> Vec<ItemRow> {
 /// (string, included, excluded, runes, complete)
 type Recipe = (u16, &'static [u16], &'static [u16], &'static [u8], bool);
 
-const RECIPES: [Recipe; 9] = [
+const RECIPES: [Recipe; 10] = [
     (100, &[TYPE_WEAPON], &[], &[1, 2], false),
     (101, &[TYPE_WEAPON], &[TYPE_SWORD], &[1, 2], true),
     (102, &[TYPE_SWORD], &[], &[1, 2], true),
@@ -103,6 +106,7 @@ const RECIPES: [Recipe; 9] = [
     (106, &[TYPE_ARMOR, TYPE_WEAPON], &[], &[1, 2, 3, 4, 5, 6], true),
     (0, &[TYPE_WEAPON], &[], &[7], true),
     (108, &[TYPE_WEAPON], &[], &[8], true),
+    (109, &[TYPE_WEAPON], &[], &[1, OPEN_RUNE], true),
 ];
 
 fn fill<const N: usize>(ids: &[u16]) -> [u16; N] {
