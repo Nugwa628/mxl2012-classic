@@ -9,7 +9,9 @@ mod tsv;
 
 use std::collections::HashSet;
 
-use common::{child, world};
+use common::{child, pack_item, pack_rune, pack_stat, world};
+use xplay_core::abi::TableKind;
+use xplay_core::rows::RowTables;
 use xplay_items::codec::{Body, Compact, Details, Full, Item, Lists, Place, Stat, flag, read_wire, write_save, write_wire};
 use xplay_items::packet::Frame;
 use xplay_items::tables::item_flag as f;
@@ -73,6 +75,38 @@ fn every_base_goes_over_and_back() {
         assert_eq!(convert::to_native(&shown, &t).unwrap(), item);
     }
     println!("{} bases", rows.items.len());
+}
+
+#[test]
+#[ignore = "needs XPLAY_TABLES"]
+fn the_packed_rows_give_the_same_tables() {
+    let rows = rows();
+    let t = rows.load().unwrap();
+    let sizes = t.sizes();
+    let mut tables = RowTables::default();
+    for (kind, packed) in [
+        (TableKind::Stats, rows.stats.iter().flat_map(pack_stat).collect()),
+        (TableKind::Items, rows.items.iter().flat_map(pack_item).collect()),
+        (TableKind::Runes, rows.runes.iter().flat_map(pack_rune).collect()),
+        (TableKind::Counts, [sizes.set_items, sizes.unique_items, sizes.books, 0, 0, 0, 0, 0, 0].map(u32::to_le_bytes).concat()),
+    ] {
+        assert!(tables.set(kind, packed));
+    }
+    let packed = LegacyTables::from_row_tables(common::bundle(), &tables).unwrap();
+    assert_eq!(packed.sizes(), sizes);
+    for side in [Side::Legacy, Side::Native] {
+        for id in 0..1024 {
+            assert_eq!(packed.view(side).stat(id), t.view(side).stat(id), "{side:?} {id}");
+        }
+    }
+    for item in &rows.items {
+        let item = packed.view(Side::Legacy).item(item.code).unwrap();
+        assert_eq!(Some(item), t.view(Side::Legacy).item(item.code));
+        for row in &rows.runes {
+            let runes: Vec<_> = row.runes.iter().flatten().copied().collect();
+            assert_eq!(packed.runeword(item, &runes), t.runeword(item, &runes));
+        }
+    }
 }
 
 /// Every complete row, on every base type it can be made in, against a plain walk over the rows.

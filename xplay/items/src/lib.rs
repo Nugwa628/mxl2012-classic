@@ -6,8 +6,8 @@
 //! - [`reverse`]: the client's item packets, client to realm.
 //! - [`save`]: items in the save form.
 //! - [`codec`], [`convert`]: one record, and one record in the other side's numbers.
-//! - [`tables::LegacyTables`]: the 1.14d tables, handed over as rows. [`maps`]: what the shared id maps
-//!   lack.
+//! - [`tables::LegacyTables`]: the 1.14d tables, handed over as rows or packed as `xp_set_tables` brings them.
+//! - [`maps`]: what the shared id maps lack.
 #![forbid(unsafe_code)]
 
 pub mod codec;
@@ -18,6 +18,7 @@ pub mod maps;
 mod maps_data;
 pub mod packet;
 pub mod reverse;
+mod rows;
 pub mod save;
 pub mod stream;
 pub mod tables;

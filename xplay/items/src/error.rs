@@ -194,6 +194,10 @@ pub enum TableError {
     DuplicateCode([u8; 4]),
     /// A width the record format cannot have.
     StatWidth(u16),
+    /// The engine never handed this table over.
+    Missing(&'static str),
+    /// A number in a packed row that no engine table can hold.
+    Value(&'static str),
     /// The rows are valid but not those of the mod the maps were made for.
     NotTheRealmsTables(&'static str),
 }
@@ -204,6 +208,8 @@ impl fmt::Display for TableError {
             Self::DuplicateStat(id) => write!(f, "stat {id} twice"),
             Self::DuplicateCode(c) => write!(f, "item code {:02x}{:02x}{:02x}{:02x} twice", c[0], c[1], c[2], c[3]),
             Self::StatWidth(id) => write!(f, "stat {id} has impossible widths"),
+            Self::Missing(table) => write!(f, "{table}: missing"),
+            Self::Value(table) => write!(f, "{table}: a value out of range"),
             Self::NotTheRealmsTables(what) => write!(f, "not the realm's 1.14d tables: {what}"),
         }
     }

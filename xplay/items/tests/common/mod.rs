@@ -94,6 +94,24 @@ pub fn item_rows() -> Vec<ItemRow> {
     rows.into_iter().enumerate().map(row).collect()
 }
 
+/// The rows as `xp_set_tables` brings them.
+pub fn pack_stat(row: &StatRow) -> Vec<u8> {
+    let head = [21, 22, 1, row.encode, row.save_bits, row.save_param_bits, row.val_shift, 0];
+    head.into_iter().chain(row.save_add.to_le_bytes()).collect()
+}
+
+pub fn pack_item(row: &ItemRow) -> Vec<u8> {
+    let mut types = [0; 32];
+    row.types.iter().for_each(|&t| types[usize::from(t / 8)] |= 1 << (t % 8));
+    let [low, high] = row.flags.to_le_bytes();
+    row.code.into_iter().chain([low, high, row.component, 0]).chain(types).collect()
+}
+
+pub fn pack_rune(row: &RuneRow) -> Vec<u8> {
+    let ids = [row.string_id, row.complete.into()].into_iter().chain(row.itypes).chain(row.etypes).chain([0]);
+    ids.flat_map(u16::to_le_bytes).chain(row.runes.iter().flat_map(|r| r.unwrap_or_default())).collect()
+}
+
 /// (string, included, excluded, runes, complete)
 pub type Recipe = (u16, &'static [u16], &'static [u16], &'static [u8], bool);
 
