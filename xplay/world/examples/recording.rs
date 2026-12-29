@@ -1,32 +1,101 @@
-//! Writes a recording of translated 1.14d server messages (u16 length + bytes) for the C++ engine harness.
-//! Usage: recording <out-file> [--real <native-tables-dir> <classic-tables-dir>]
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Sends made-up realm messages through the translation and writes what comes out, each with what the engine must make of it.
 
 use std::collections::HashMap;
 use std::env;
 use std::error::Error;
-use std::fs::{self, File};
-use std::io::{BufWriter, Write};
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
 use d2_gs::d2gs_messages::{ServerMessage as GsServerMessage, s2c};
 use d2_gs::item_commands::{ItemGuid, encode_item_stat_for_profile};
 use d2_gs::monsters::{
-    AssignBits, AssignStop, AssignTables, MonsterClassId, SentStat, SuperUniqueId, UniqueInfo, encode_assign_bits,
+    AssignBits, AssignStop, AssignTables, MonsterClassId, SentStat, ServerUnitId, SuperUniqueId, UniqueInfo, encode_assign_bits,
 };
 use d2_gs::unit_states::{SendWidth, StateMessage, StateStat};
 use d2_tables::DataProfile;
-use xplay_core::maps::{Classic, MapBundle, Table};
+use xplay_core::maps::{MapBundle, Table};
 use xplay_core::translate::{Fault, ItemTranslator, ModChannel, Output, ServerMessage, Translator};
 use xplay_world::tables::{SkillRow, StatRow};
 use xplay_world::{EngineTables, Join, Tables, World};
 
-const WITH_PARAM: [usize; 4] = [83, 98, 151, 188];
+type Res<T> = Result<T, Box<dyn Error>>;
+
 const PARTS: [&str; 16] =
     ["hdv", "trv", "lgv", "rav", "lav", "rhv", "lhv", "shv", "s1v", "s2v", "s3v", "s4v", "s5v", "s6v", "s7v", "s8v"];
 const NO_LOOK: u16 = 0xFFFF;
 const JOIN: Join = Join { token: 0x1122_3344, game_id: 0x5566, class_id: 1, name: *b"Tester\0\0\0\0\0\0\0\0\0\0" };
+
+/// The realm's row and the 1.14d row of the same thing.
+type Pair = (u16, u16);
+const STAT: Pair = (368, 183);
+const STATE: Pair = (260, 206);
+const MONSTER: Pair = (1042, 944);
+const PARTED: Pair = (648, 648);
+const BOSS: Pair = (80, 81);
+const SKILL: Pair = (429, 357);
+const MISSILE: Pair = (1017, 959);
+const OVERLAY: Pair = (500, 459);
+const SOUND: Pair = (11913, 1248);
+const LAST_OBJECT: Pair = (572, 572);
+/// The realm's row and the other thing that 1.14d shows for it.
+const MONSTER_A: Pair = (742, 53);
+const MONSTER_B: Pair = (743, 11);
+const SKILL_A: Pair = (421, 239);
+const MISSILE_A: Pair = (686, 620);
+const MISSILE_B: Pair = (693, 464);
+const PET_A: Pair = (20, 20);
+const PET_B: Pair = (21, 6);
+const CLASS: Pair = (7, 2);
+/// Rows that only the realm has, without anything to show for them.
+const NO_STAT: u16 = 183;
+const NO_STATE: u16 = 200;
+const NO_MONSTER: u16 = 734;
+const NO_SKILL: u16 = 374;
+const NO_MISSILE: u16 = 685;
+const NO_OVERLAY: u16 = 293;
+const NO_SOUND: u16 = 4900;
+const NO_OBJECT: u16 = 573;
+/// Its parameter is a skill.
+const SKILL_STAT: u16 = 97;
+/// Its value is a skill.
+const FROM_SKILL: u16 = 350;
+/// Its value is a monster in the state 142.
+const TURNS_INTO: u16 = 355;
+
+/// The realm's stat, bits of its value and of its parameter, signed.
+const WIDTHS: [(u16, u8, u8, bool); 7] = [
+    (1, 11, 0, false),
+    (2, 11, 0, false),
+    (3, 11, 0, false),
+    (SKILL_STAT, 15, 11, true),
+    (FROM_SKILL, 11, 0, false),
+    (TURNS_INTO, 16, 0, false),
+    (STAT.0, 12, 0, true),
+];
+/// The realm's monster and the number of choices of its parts.
+const LOOKS: [(u16, [u8; 16]); 2] = [
+    (PARTED.0, [5, 3, 0, 3, 3, 0, 1, 1, 3, 3, 3, 3, 1, 0, 0, 0]),
+    (MONSTER_A.0, [0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+];
+
+fn width(stat: u16) -> Option<SendWidth> {
+    let &(_, bits, param_bits, signed) = WIDTHS.iter().find(|w| w.0 == stat)?;
+    Some(SendWidth { bits, param_bits, signed })
+}
+
+struct Native;
+
+impl AssignTables for Native {
+    fn comp_info(&self, class: MonsterClassId, component: usize) -> Option<u32> {
+        LOOKS.iter().find(|l| l.0 == class.0)?.1.get(component).map(|&n| n.into())
+    }
+    fn stat_send_bits(&self, stat: u16) -> Option<(u8, u8)> {
+        width(stat).map(|w| (w.param_bits, w.bits))
+    }
+}
 
 #[derive(Default)]
 struct NoItems;
@@ -51,25 +120,38 @@ impl ItemTranslator for NoItems {
     fn reset(&mut self) {}
 }
 
+/// The same tables as MakeWorldTables() of the harness.
 fn made_up_rows(maps: &MapBundle) -> EngineTables {
     let rows = |table| maps.classic_rows(table);
+    let send = |n: usize| match n {
+        0..=3 => (11, 0, false),
+        4 | 12 | 350 => (9, 0, false),
+        97 => (15, 11, true),
+        183 => (12, 0, true),
+        355 => (16, 0, false),
+        _ => {
+            (1 + (n % 32) as u8, if n.is_multiple_of(5) || [83, 98, 151, 188].contains(&n) { 16 } else { 0 }, n.is_multiple_of(3))
+        }
+    };
+    let parts = |n: usize| match n {
+        53 => [0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        _ => std::array::from_fn(|c| ((n + c) % 9) as u8),
+    };
     EngineTables {
         stats: (0..rows(Table::ItemStatCost))
-            .map(|n| StatRow {
-                send: match n {
-                    350 => SendWidth { bits: 10, param_bits: 0, signed: false },
-                    355 => SendWidth { bits: 16, param_bits: 0, signed: false },
-                    _ => SendWidth {
-                        bits: 1 + (n % 32) as u8,
-                        param_bits: if n % 5 == 0 || WITH_PARAM.contains(&n) { 16 } else { 0 },
-                        signed: n % 3 == 0,
-                    },
-                },
-                encode: [20, 25, 30].iter().position(|&stat| stat == n).map_or(0, |at| at as u8 + 1),
+            .map(|n| {
+                let (bits, param_bits, signed) = send(n);
+                let encode = match n {
+                    20 | 97 => 1,
+                    25 => 2,
+                    30 => 3,
+                    _ => 0,
+                };
+                StatRow { send: SendWidth { bits, param_bits, signed }, encode }
             })
             .collect(),
         monsters: (0..rows(Table::MonStats)).map(|n| (n % rows(Table::MonStats2)) as u16).collect(),
-        looks: (0..rows(Table::MonStats2)).map(|n| std::array::from_fn(|c| ((n + c) % 9) as u8)).collect(),
+        looks: (0..rows(Table::MonStats2)).map(parts).collect(),
         skills: (0..rows(Table::Skills))
             .map(|n| SkillRow { anim: (n % 20) as u8, charges: n % 7 == 0, starts: n % 2 == 0 })
             .collect(),
@@ -85,7 +167,7 @@ struct Tsv {
 }
 
 impl Tsv {
-    fn load(dir: &Path, stem: &str) -> Result<Self, Box<dyn Error>> {
+    fn load(dir: &Path, stem: &str) -> Res<Self> {
         let target = format!("{stem}.txt");
         let path = fs::read_dir(dir)?
             .filter_map(Result::ok)
@@ -114,7 +196,7 @@ impl Tsv {
         Ok(Self { headers, rows })
     }
 
-    fn col(&self, name: &str) -> Result<usize, Box<dyn Error>> {
+    fn col(&self, name: &str) -> Res<usize> {
         self.headers.get(&name.to_ascii_lowercase()).copied().ok_or_else(|| format!("missing column {name}").into())
     }
 
@@ -128,7 +210,7 @@ impl Tsv {
     }
 }
 
-fn load_real_engine(classic_dir: &Path) -> Result<EngineTables, Box<dyn Error>> {
+fn load_real_engine(classic_dir: &Path) -> Res<EngineTables> {
     let c_stats = Tsv::load(classic_dir, "itemstatcost")?;
     let c_mon = Tsv::load(classic_dir, "monstats")?;
     let c_mon2 = Tsv::load(classic_dir, "monstats2")?;
@@ -154,22 +236,7 @@ fn load_real_engine(classic_dir: &Path) -> Result<EngineTables, Box<dyn Error>> 
         })
         .collect();
 
-    let mut part_cols = [0usize; 16];
-    for (dst, name) in part_cols.iter_mut().zip(PARTS.iter()) {
-        *dst = c_mon2.col(name)?;
-    }
-    let looks: Vec<[u8; 16]> = c_mon2
-        .rows
-        .iter()
-        .map(|row| {
-            let mut arr = [0u8; 16];
-            for (dst, &col) in arr.iter_mut().zip(part_cols.iter()) {
-                let s = c_mon2.cell(row, col).trim_matches('"');
-                *dst = s.split(',').map(str::trim).filter(|t| !t.is_empty() && t.len() <= 4).take(12).count() as u8;
-            }
-            arr
-        })
-        .collect();
+    let looks = (0..c_mon2.rows.len()).map(|at| parts(&c_mon2, at)).collect::<Res<Vec<_>>>()?;
 
     let id_col = c_mon2.col("id")?;
     let mut m2_idx = HashMap::new();
@@ -233,933 +300,892 @@ fn load_real_engine(classic_dir: &Path) -> Result<EngineTables, Box<dyn Error>> 
     Ok(EngineTables { stats, monsters, looks, skills, objects, item_states, max_levels })
 }
 
-struct NativeAssign<'a> {
-    tables: &'a Tables,
-}
-
-impl AssignTables for NativeAssign<'_> {
-    fn comp_info(&self, class: MonsterClassId, component: usize) -> Option<u32> {
-        let look = self.tables.native_look(class.0)?;
-        Some(u32::from(*look.get(component)?))
+/// Choices of each part in a row of monstats2.
+fn parts(looks: &Tsv, at: usize) -> Res<[u8; 16]> {
+    let row = looks.rows.get(at).ok_or("no such look")?;
+    let mut counts = [0; 16];
+    for (count, name) in counts.iter_mut().zip(PARTS) {
+        let choices = looks.cell(row, looks.col(name)?).trim_matches('"').split(',').map(str::trim);
+        *count = choices.filter(|c| !c.is_empty() && c.len() <= 4).take(12).count() as u8;
     }
+    Ok(counts)
+}
 
-    fn stat_send_bits(&self, stat: u16) -> Option<(u8, u8)> {
-        let w = self.tables.native_width(stat)?;
-        Some((w.param_bits, w.bits))
+/// Compares the numbers above with the tables of both games. A complaint has numbers only.
+fn check_numbers(native: &Path, classic: &Path) -> Res<()> {
+    type Named<'a> = (&'a str, &'a str, &'a [Pair], &'a [u16]);
+    let tables: [Named<'_>; 10] = [
+        ("itemstatcost", "stat", &[STAT, (1, 1), (SKILL_STAT, SKILL_STAT), (FROM_SKILL, FROM_SKILL)], &[NO_STAT]),
+        ("states", "state", &[STATE, (142, 142)], &[NO_STATE]),
+        ("monstats", "id", &[MONSTER, PARTED, (0, 0)], &[NO_MONSTER, MONSTER_A.0, MONSTER_B.0]),
+        ("superuniques", "superunique", &[BOSS], &[]),
+        ("skills", "skill", &[SKILL, (0, 0), (27, 27)], &[NO_SKILL, SKILL_A.0]),
+        ("missiles", "missile", &[MISSILE, (1, 1)], &[NO_MISSILE, MISSILE_A.0, MISSILE_B.0]),
+        ("overlay", "overlay", &[OVERLAY, (1, 1)], &[NO_OVERLAY]),
+        ("sounds", "sound", &[SOUND, (1, 1)], &[NO_SOUND]),
+        ("charstats", "class", &[(0, 0)], &[CLASS.0]),
+        ("pettype", "pet type", &[(0, 0), (7, 7)], &[PET_A.0, PET_B.0]),
+    ];
+    for (stem, column, same, only) in tables {
+        let (n, c) = (Tsv::load(native, stem)?, Tsv::load(classic, stem)?);
+        let (n_col, c_col) = (n.col(column)?, c.col(column)?);
+        let name = |t: &Tsv, col, at: u16| t.rows.get(usize::from(at)).map(|r| t.cell(r, col).to_ascii_lowercase());
+        for &(from, to) in same {
+            if name(&n, n_col, from).is_none() || name(&n, n_col, from) != name(&c, c_col, to) {
+                return Err(format!("{stem}: {from} and {to} are not the same thing").into());
+            }
+        }
+        for &row in only {
+            let wanted = name(&n, n_col, row).filter(|n| !n.is_empty()).ok_or_else(|| format!("{stem}: no row {row}"))?;
+            if c.rows.iter().any(|r| c.cell(r, c_col).eq_ignore_ascii_case(&wanted)) {
+                return Err(format!("{stem}: 1.14d has {row} too").into());
+            }
+        }
     }
+    let objects = [Tsv::load(native, "objects")?.rows.len(), Tsv::load(classic, "objects")?.rows.len()];
+    if objects.map(|n| n > usize::from(NO_OBJECT)) != [true, false] || objects.iter().any(|&n| n <= usize::from(LAST_OBJECT.1)) {
+        return Err(format!("objects: {objects:?} rows").into());
+    }
+    let stats = Tsv::load(native, "itemstatcost")?;
+    let columns = [stats.col("send bits")?, stats.col("send param bits")?, stats.col("signed")?];
+    for (stat, bits, param_bits, signed) in WIDTHS {
+        let row = stats.rows.get(usize::from(stat)).ok_or("no such stat")?;
+        let found = columns.map(|col| stats.int(row, col));
+        if found != [bits.into(), param_bits.into(), signed.into()] {
+            return Err(format!("itemstatcost: {stat} is sent as {found:?}").into());
+        }
+    }
+    let (monsters, looks) = (Tsv::load(native, "monstats")?, Tsv::load(native, "monstats2")?);
+    let (look_of, id) = (monsters.col("monstatsex")?, looks.col("id")?);
+    for (monster, counts) in LOOKS {
+        let row = monsters.rows.get(usize::from(monster)).ok_or("no such monster")?;
+        let look = monsters.cell(row, look_of);
+        let at = looks.rows.iter().position(|r| looks.cell(r, id).eq_ignore_ascii_case(look)).ok_or("no such look")?;
+        let found = parts(&looks, at)?;
+        if found != counts {
+            return Err(format!("monstats2: {monster} has parts {found:?}").into());
+        }
+    }
+    println!("the numbers of the recorder agree with both sets of tables");
+    Ok(())
 }
 
-fn find_highest_mapped(maps: &MapBundle, table: Table) -> u16 {
-    (0..maps.native_rows(table) as u32).rev().find(|&n| matches!(maps.to_classic(table, n), Classic::Same(_))).unwrap_or(0) as u16
+/// What the harness reads from the engine; the numbers are those of `Is` there.
+#[derive(Clone, Copy)]
+enum Is {
+    Exists = 1,
+    Class,
+    Stat,
+    State,
+    StateStats,
+    StateStat,
+    Level,
+    Charges,
+    LeftHand,
+    RightHand,
+    CurrentSkill,
+    Target,
+    CastX,
+    CastY,
+    Overlay,
+    SpawnClass,
+    PortalArea,
+    OwnerType,
+    Owner,
+    PartyArea,
+    PartyLife,
+    PortalFrom,
+    PortalTo,
+    PetKind,
+    Difficulty,
+    Expansion,
+    Loaded,
+    Left,
+    MissileOwnerType,
+    MissileOwner,
+    Argument = 64,
 }
 
-fn find_dropped(maps: &MapBundle, table: Table) -> u16 {
-    (0..maps.native_rows(table) as u32).find(|&n| maps.to_classic(table, n) == Classic::Dropped).unwrap_or(0) as u16
+/// The engine's functions whose arguments the harness keeps; the numbers are those of `Call` there.
+#[derive(Clone, Copy)]
+enum Call {
+    CreateMonster = 1,
+    ItemStat,
+    Hotkey,
+    CastOnUnit,
+    CastAtPoint,
+    Progress,
+    StopSound,
+    Precache,
+    Cursor,
+    LoadAct,
+    AddRoom,
+    RemoveRoom,
+    LoadCofs,
+    CreateMissile,
+    Event,
+    PlaySound,
+    Talk,
+    Send,
+}
+
+type Fact = (u8, [u16; 3], i32);
+/// Kind and number of a unit. The harness has two kinds of its own.
+type Unit = (u8, u32);
+const ROSTER: u8 = 6;
+const PETS: u8 = 7;
+const NOBODY: Unit = (0xFF, 0);
+const OWN: Unit = (0, 1);
+const PEER: Unit = (0, 2);
+const MON: Unit = (1, 10);
+const PET: Unit = (1, 15);
+const OBJ: Unit = (2, 20);
+const ITEM: Unit = (4, 30);
+const PORTAL: u32 = 21;
+const FAR_PORTAL: u32 = 24;
+const LEFT_OUT: u32 = 23;
+const MERC: u32 = 43;
+
+/// `at` says which one: a stat and its parameter, a state, a state with a stat and its parameter, a skill.
+fn is(what: Is, at: &[u16], value: i32) -> Fact {
+    let mut all = [0; 3];
+    all.iter_mut().zip(at).for_each(|(to, &from)| *to = from);
+    (what as u8, all, value)
+}
+
+/// The one call of a function that a message leads to, with its arguments from the first on.
+fn call(function: Call, arguments: &[i32]) -> Vec<Fact> {
+    let numbered = (0..).zip(arguments);
+    numbered.map(|(n, &value)| is(Is::Argument, &[function as u16, n], value)).collect()
+}
+
+#[derive(Clone)]
+enum V {
+    B(u8),
+    W(u16),
+    D(u32),
+    S(&'static [u8]),
+}
+use V::{B, D, S, W};
+
+/// A message of `length` bytes that are 0 but for the given ones.
+fn msg(id: u8, length: usize, fields: &[(usize, V)]) -> Vec<u8> {
+    let mut all = vec![0; length];
+    for (at, value) in std::iter::once(&(0, B(id))).chain(fields) {
+        let bytes = match value {
+            B(v) => vec![*v],
+            W(v) => v.to_le_bytes().to_vec(),
+            D(v) => v.to_le_bytes().to_vec(),
+            S(v) => v.to_vec(),
+        };
+        all.iter_mut().skip(*at).zip(bytes).for_each(|(to, from)| *to = from);
+    }
+    all
+}
+
+/// What has to come of a message; the numbers are those of `Kind` in the harness.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Nothing,
+    NoFault,
+    Facts,
+    /// The engine sends this one, and the translation has read it.
+    FromEngine,
+}
+
+struct Step {
+    id: u8,
+    kind: Kind,
+    unit: Unit,
+    stopped: &'static str,
+    frames: Vec<Vec<u8>>,
+    facts: Vec<Fact>,
 }
 
 struct Recorder {
     world: World<NoItems>,
-    frames: Vec<Vec<u8>>,
-    native_sent: usize,
+    steps: Vec<Step>,
 }
 
 impl Recorder {
-    fn feed(&mut self, raw: &[u8]) {
-        self.native_sent += 1;
+    fn step(&mut self, id: u8, message: ServerMessage<'_>, kind: Kind, unit: Unit, facts: Vec<Fact>) {
         let mut out = Output::default();
-        if self.world.server_message(ServerMessage::Packet(raw), &mut out).is_ok() {
-            for frame in out.to_engine.iter() {
-                self.frames.push(frame.to_vec());
-            }
-        }
+        let stopped = self.world.server_message(message, &mut out).err().map_or("", |fault| fault.what);
+        let frames = out.to_engine.iter().map(<[u8]>::to_vec).collect();
+        self.steps.push(Step { id, kind, unit, stopped, frames, facts });
     }
 
-    fn feed_engine(&mut self, raw: &[u8]) {
-        let mut out = Output::default();
-        let _ = self.world.engine_message(raw, &mut out);
+    fn feed(&mut self, raw: &[u8], unit: Unit, facts: impl Into<Vec<Fact>>) {
+        let facts = facts.into();
+        let kind = if facts.is_empty() { Kind::NoFault } else { Kind::Facts };
+        self.step(raw.first().copied().unwrap_or(0), ServerMessage::Packet(raw), kind, unit, facts);
     }
 
-    fn feed_wide(&mut self, payload: &[u8]) {
-        self.native_sent += 1;
+    fn nothing(&mut self, raw: &[u8]) {
+        self.step(raw.first().copied().unwrap_or(0), ServerMessage::Packet(raw), Kind::Nothing, NOBODY, Vec::new());
+    }
+
+    /// A state above the ones a message has room for comes on a channel of its own.
+    fn wide(&mut self, frame: &[u8], unit: Unit, facts: impl Into<Vec<Fact>>) {
+        let payload = frame.get(5..).unwrap_or_default();
+        let message = ServerMessage::Mod { channel: ModChannel::WideStates, payload };
+        self.step(payload.first().copied().unwrap_or(0), message, Kind::Facts, unit, facts.into());
+    }
+
+    fn engine_sends(&mut self, raw: &[u8], unit: Unit, facts: Vec<Fact>) {
         let mut out = Output::default();
-        if self.world.server_message(ServerMessage::Mod { channel: ModChannel::WideStates, payload }, &mut out).is_ok() {
-            for frame in out.to_engine.iter() {
-                self.frames.push(frame.to_vec());
-            }
-        }
+        let stopped = self.world.engine_message(raw, &mut out).err().map_or("", |fault| fault.what);
+        let id = raw.first().copied().unwrap_or(0);
+        self.steps.push(Step { id, kind: Kind::FromEngine, unit, stopped, frames: vec![raw.to_vec()], facts });
     }
 }
 
-fn put_u16(buf: &mut [u8], at: usize, v: u16) {
-    if let Some(dst) = buf.get_mut(at..at + 2) {
-        dst.copy_from_slice(&v.to_le_bytes());
+struct Monster {
+    guid: u32,
+    class: Pair,
+    parts: Option<([u8; 16], [u8; 16])>,
+    /// The kinds of 1.14d as flags.
+    flags: i32,
+    unique: Option<UniqueInfo>,
+    boss: u16,
+    stored_owner: Option<u32>,
+    stats: Vec<SentStat>,
+    facts: Vec<Fact>,
+}
+
+const LIFE: u8 = 100;
+
+fn plain_monster(guid: u32, class: Pair) -> Monster {
+    let (parts, unique, stored_owner) = (None, None, None);
+    Monster { guid, class, parts, flags: 0, unique, boss: 0, stored_owner, stats: Vec::new(), facts: Vec::new() }
+}
+
+impl Monster {
+    fn message(&self) -> Res<Vec<u8>> {
+        let bits = AssignBits {
+            mode: 1,
+            components: self.parts.map(|(sent, _)| sent),
+            unique: self.unique.clone(),
+            stored_owner: self.stored_owner,
+            stats: self.stats.clone(),
+            padding_bits: self.stats.is_empty().into(),
+            stop: AssignStop::Complete,
+        };
+        let class_id = self.class.0;
+        let bits = encode_assign_bits(MonsterClassId(class_id), &bits, Some(&Native)).map_err(|e| format!("0xAC: {e:?}"))?;
+        let new = s2c::AssignNpc { unit_id: self.guid, class_id, x: self.x(), y: 118, life: LIFE, bits };
+        Ok(GsServerMessage::AssignNpc(new).encode())
+    }
+
+    fn x(&self) -> u16 {
+        100 + self.guid as u16
+    }
+
+    /// The call that makes the monster, its life, and the number of its own stats.
+    fn expected(&self) -> Vec<Fact> {
+        let unique = self.unique.as_ref();
+        let owner = unique.and_then(|u| u.hireling_owner).map_or(-1, |owner| owner.0 as i32);
+        let seed = unique.map_or(0, |u| u.name_seed.into());
+        let (guid, class) = (self.guid as i32, self.class.1.into());
+        let mut arguments = vec![guid, class, self.x().into(), 118, 1, self.flags, owner, seed, self.boss.into(), 0];
+        arguments.extend([self.parts.is_some(), unique.is_some()].map(i32::from));
+        arguments.extend(self.parts.map_or([0; 16], |(_, shown)| shown).map(i32::from));
+        let modifiers = unique.map_or(&[][..], |u| &u.umods);
+        arguments.extend((0..9).map(|n| modifiers.get(n).map_or(0, |&m| i32::from(m))));
+        let mut all = call(Call::CreateMonster, &arguments);
+        all.extend([is(Is::Stat, &[6], i32::from(LIFE) << 8), is(Is::Stat, &[7], 0x8000)]);
+        all.push(is(Is::StateStats, &[0], self.facts.len() as i32));
+        if let Some(owner) = self.stored_owner {
+            all.extend([is(Is::OwnerType, &[], 0), is(Is::Owner, &[], owner as i32)]);
+        }
+        all.extend(&self.facts);
+        all
     }
 }
 
-fn put_u32(buf: &mut [u8], at: usize, v: u32) {
-    if let Some(dst) = buf.get_mut(at..at + 4) {
-        dst.copy_from_slice(&v.to_le_bytes());
-    }
+fn state(message: StateMessage) -> Res<Vec<u8>> {
+    message.encode_for_profile(DataProfile::D2r34Extended, width).map_err(|e| format!("a state: {e:?}").into())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let args: Vec<String> = env::args().collect();
-    let out_path = args.get(1).ok_or("usage: recording <out-file> [--real <native-dir> <classic-dir>]")?;
-    let maps = Arc::new(MapBundle::median()?);
-    let engine = match args.get(2).map(String::as_str) {
-        Some("--real") => {
-            let classic = args.get(4).ok_or("--real needs <native-dir> <classic-dir>")?;
-            load_real_engine(Path::new(classic))?
-        }
-        None => made_up_rows(&maps),
-        Some(other) => return Err(format!("unknown option {other}").into()),
-    };
-    let tables = Arc::new(Tables::new(maps.clone(), engine)?);
-    let mut rec = Recorder { world: World::new(tables.clone(), NoItems, JOIN), frames: Vec::new(), native_sent: 0 };
+/// The state on a unit with exactly these stats, each with its parameter.
+fn has_state(state: u16, stats: &[(u16, u16, i32)]) -> Vec<Fact> {
+    let mut all = vec![is(Is::State, &[state], 1), is(Is::StateStats, &[state], stats.len() as i32)];
+    all.extend(stats.iter().map(|&(stat, param, value)| is(Is::StateStat, &[state, stat, param], value)));
+    all
+}
 
-    // Units: own player (guid 1), peer Warlock (guid 2 -> class 2), monster (guid 10), portal object (guid 20), pet/merc (40/41).
-    let (own, peer, mon, obj, item, pet, merc) = (1u32, 2u32, 10u32, 20u32, 30u32, 40u32, 41u32);
+fn sent(stats: &[(u16, u16, i32)]) -> Vec<StateStat> {
+    stats.iter().map(|&(stat, param, value)| StateStat { stat, param: param.into(), value }).collect()
+}
 
-    // 0xAF connection start, 0x00/0x02/0x04 handshake & lifecycle (0x01/0x03 skipped because test harness pre-allocs act/room).
-    rec.feed(&[0xAF, 1]);
-    rec.feed(&[0x00]);
-    rec.feed(&[0x02]);
-
-    // 0x0B handshake sets pre-registered player unit 1 as own player.
-    let mut p0b = [0u8; 6];
-    p0b[0] = 0x0B;
-    put_u32(&mut p0b, 2, own);
-    rec.feed(&p0b);
-
-    // 0x5B roster entries for own (class 0) and peer Warlock (class 7 -> stand-in 2).
-    for (guid, cls, name) in [(own, 0u8, b"Hero"), (peer, 7u8, b"Lock")] {
-        let mut p5b = [0u8; 36];
-        p5b[0] = 0x5B;
-        put_u16(&mut p5b, 1, 36);
-        put_u32(&mut p5b, 3, guid);
-        p5b[7] = cls;
-        p5b[8..12].copy_from_slice(name);
-        put_u16(&mut p5b, 24, 50);
-        rec.feed(&p5b);
+fn game_starts(rec: &mut Recorder) {
+    rec.feed(&[0xAF, 1], NOBODY, []);
+    rec.feed(&[0x00], NOBODY, []);
+    let mode = [is(Is::Difficulty, &[], 1), is(Is::Expansion, &[], 1)];
+    rec.feed(&msg(0x01, 8, &[(1, B(1)), (6, B(1)), (7, B(1))]), NOBODY, mode);
+    let act = msg(0x03, 12, &[(2, D(0x1234_5678)), (6, W(2)), (8, D(0x55))]);
+    rec.feed(&act, NOBODY, call(Call::LoadAct, &[0, 0x1234_5678, 0x55, 2]));
+    rec.feed(&[0x02], NOBODY, []);
+    rec.feed(&msg(0x0B, 6, &[(2, D(OWN.1))]), OWN, []);
+    rec.feed(&msg(0x07, 6, &[(1, W(10)), (3, W(11)), (5, B(2))]), NOBODY, call(Call::AddRoom, &[2, 10, 11]));
+    rec.feed(&[0x04], NOBODY, []);
+    for (guid, class, shown, name) in [(OWN.1, 0, 0, b"Hero"), (PEER.1, CLASS.0, CLASS.1, b"Lock")] {
+        let joined = msg(0x5B, 36, &[(1, W(36)), (3, D(guid)), (7, B(class as u8)), (8, S(name)), (24, W(50))]);
+        rec.feed(&joined, (ROSTER, guid), [is(Is::Class, &[], shown.into())]);
     }
+    let player = msg(0x59, 26, &[(1, D(3)), (5, B(CLASS.0 as u8)), (6, S(b"Peer")), (22, W(105)), (24, W(105))]);
+    rec.feed(&player, (0, 3), [is(Is::Class, &[], CLASS.1.into())]);
+}
 
-    // 0x59 create peer player (guid 3, Warlock class 7 -> stand-in 2).
-    let mut p59 = [0u8; 26];
-    p59[0] = 0x59;
-    put_u32(&mut p59, 1, 3);
-    p59[5] = 7;
-    p59[6..10].copy_from_slice(b"Peer");
-    put_u16(&mut p59, 22, 100);
-    put_u16(&mut p59, 24, 100);
-    rec.feed(&p59);
-
-    // 0xAC monster assign: valid (0), highest mapped, Warlock stand-in (742), D2R-only dropped, and highest superunique.
-    let assign_tables = NativeAssign { tables: &tables };
-    let hi_mon = find_highest_mapped(&maps, Table::MonStats);
-    let drop_mon = find_dropped(&maps, Table::MonStats);
-    let hi_su = find_highest_mapped(&maps, Table::SuperUniques);
-    for (idx, (guid, class, su)) in
-        [(11u32, 0u16, None), (12, hi_mon, Some(hi_su)), (13, 742, None), (14, drop_mon, None)].into_iter().enumerate()
-    {
-        let comp = tables.native_look(class).map(|l| l.map(|v| v.saturating_sub(1)));
-        let unique = su.map(|s| UniqueInfo {
-            superunique: true,
-            superunique_id: Some(SuperUniqueId(s)),
-            name_seed: 17,
-            ..UniqueInfo::default()
-        });
-        let stats = if idx == 0 { vec![SentStat { stat: 0, param: 0, value: 1 }] } else { Vec::new() };
-        let padding_bits = u32::from(stats.is_empty());
-        let bits =
-            AssignBits { mode: 1, components: comp, unique, stored_owner: None, stats, padding_bits, stop: AssignStop::Complete };
-        if let Ok(encoded) = encode_assign_bits(MonsterClassId(class), &bits, Some(&assign_tables)) {
-            let pkt = GsServerMessage::AssignNpc(s2c::AssignNpc {
-                unit_id: guid,
-                class_id: class,
-                x: 100,
-                y: 100,
-                life: 128,
-                bits: encoded,
-            })
-            .encode();
-            rec.feed(&pkt);
-        }
+fn monsters(rec: &mut Recorder) -> Res<()> {
+    let stat = |stat, param, value| SentStat { stat, param, value };
+    let own = |stat, param, value| is(Is::StateStat, &[0, stat, param], value);
+    let mut parts = [[0; 16]; 2];
+    let [sent_parts, shown_parts] = &mut parts;
+    for (part, choice, shown) in [(3, 2, 2), (4, 1, 1), (8, 2, 2), (10, 1, 0)] {
+        sent_parts.iter_mut().skip(part).take(1).for_each(|p| *p = choice);
+        shown_parts.iter_mut().skip(part).take(1).for_each(|p| *p = shown);
     }
-    // 0xAC with an empty stat list and 8 bits of padding (class 1042).
-    rec.feed(&[0xAC, 0x01, 0x00, 0x00, 0x00, 0x12, 0x04, 0x64, 0x00, 0xC8, 0x00, 0x80, 0x0F, 0x01, 0x00]);
-
-    // 0x51 objects: valid portal (0x3B), highest mapped, and D2R-only dropped.
-    let hi_obj = find_highest_mapped(&maps, Table::Objects);
-    let drop_obj = find_dropped(&maps, Table::Objects);
-    for (guid, class) in [(21u32, 0x3Bu16), (22, hi_obj), (23, drop_obj)] {
-        let mut p = [0u8; 14];
-        p[0] = 0x51;
-        p[1] = 2;
-        put_u32(&mut p, 2, guid);
-        put_u16(&mut p, 6, class);
-        put_u16(&mut p, 8, 100);
-        put_u16(&mut p, 10, 100);
-        rec.feed(&p);
-    }
-
-    // 0x7A pet updates (valid, highest mapped, stand-in 20/21) and 0x81 merc assign.
-    let hi_pet = find_highest_mapped(&maps, Table::PetType);
-    for (id, pt, mc) in [(pet, 0u8, 0u16), (pet + 1, hi_pet as u8, hi_mon), (pet + 2, 20, 742)] {
-        let mut p = [0u8; 13];
-        p[0] = 0x7A;
-        p[1] = 1;
-        p[2] = pt;
-        put_u16(&mut p, 3, mc);
-        put_u32(&mut p, 5, own);
-        put_u32(&mut p, 9, id);
-        rec.feed(&p);
-    }
-    let mut p81 = [0u8; 20];
-    p81[0] = 0x81;
-    p81[1] = 7;
-    put_u16(&mut p81, 2, hi_mon);
-    put_u32(&mut p81, 4, own);
-    put_u32(&mut p81, 8, merc);
-    rec.feed(&p81);
-
-    // 0x04 load complete (after own player has a room), 0x09 warp, 0x0C..0x11 unit updates & overlays.
-    rec.feed(&[0x04]);
-    let mut p09 = [0u8; 11];
-    p09[0] = 0x09;
-    p09[1] = 5;
-    put_u32(&mut p09, 2, 50);
-    put_u16(&mut p09, 7, 100);
-    put_u16(&mut p09, 9, 100);
-    rec.feed(&p09);
-
-    let mut p0c = [0u8; 9];
-    p0c[0] = 0x0C;
-    p0c[1] = 1;
-    put_u32(&mut p0c, 2, mon);
-    p0c[6] = 7;
-    p0c[8] = 120;
-    rec.feed(&p0c);
-
-    let mut p0d = [0u8; 13];
-    p0d[0] = 0x0D;
-    p0d[1] = 0;
-    put_u32(&mut p0d, 2, peer);
-    p0d[6] = 1;
-    put_u16(&mut p0d, 7, 100);
-    put_u16(&mut p0d, 9, 100);
-    p0d[12] = 120;
-    rec.feed(&p0d);
-
-    let mut p0e = [0u8; 12];
-    p0e[0] = 0x0E;
-    p0e[1] = 2;
-    put_u32(&mut p0e, 2, obj);
-    p0e[6] = 3;
-    p0e[7] = 1;
-    put_u32(&mut p0e, 8, 1);
-    rec.feed(&p0e);
-
-    let mut p0f = [0u8; 16];
-    p0f[0] = 0x0F;
-    p0f[1] = 0;
-    put_u32(&mut p0f, 2, peer);
-    p0f[6] = 1;
-    put_u16(&mut p0f, 7, 102);
-    put_u16(&mut p0f, 9, 102);
-    put_u16(&mut p0f, 12, 100);
-    put_u16(&mut p0f, 14, 100);
-    rec.feed(&p0f);
-
-    let mut p10 = [0u8; 16];
-    p10[0] = 0x10;
-    p10[1] = 0;
-    put_u32(&mut p10, 2, peer);
-    p10[6] = 1;
-    p10[7] = 1;
-    put_u32(&mut p10, 8, mon);
-    put_u16(&mut p10, 12, 100);
-    put_u16(&mut p10, 14, 100);
-    rec.feed(&p10);
-
-    let hi_ov = find_highest_mapped(&maps, Table::Overlay);
-    let drop_ov = find_dropped(&maps, Table::Overlay);
-    for ov in [1u16, hi_ov, drop_ov] {
-        let mut p11 = [0u8; 8];
-        p11[0] = 0x11;
-        p11[1] = 1;
-        put_u32(&mut p11, 2, mon);
-        put_u16(&mut p11, 6, ov);
-        rec.feed(&p11);
-    }
-
-    // 0x15 reassign, 0x16 unit positions, 0x18..0x1C vitals/gold/exp.
-    let mut p15 = [0u8; 11];
-    p15[0] = 0x15;
-    p15[1] = 1;
-    put_u32(&mut p15, 2, mon);
-    put_u16(&mut p15, 6, 101);
-    put_u16(&mut p15, 8, 101);
-    rec.feed(&p15);
-
-    let mut p16 = [0u8; 13];
-    p16[0] = 0x16;
-    put_u16(&mut p16, 1, 13);
-    p16[3] = 1;
-    p16[4] = 1;
-    put_u32(&mut p16, 5, mon);
-    put_u16(&mut p16, 9, 101);
-    put_u16(&mut p16, 11, 101);
-    rec.feed(&p16);
-
-    let mut p18 = [0u8; 15];
-    p18[0] = 0x18;
-    rec.feed(&p18);
-    rec.feed(&[0x19, 10]);
-    rec.feed(&[0x1A, 10]);
-    rec.feed(&[0x1B, 10, 0]);
-    rec.feed(&[0x1C, 100, 0, 0, 0]);
-
-    // 0x1D..0x20 wide native stats (valid, moved <255, moved >=255 dropped, D2R-only dropped).
-    let drop_stat = find_dropped(&maps, Table::ItemStatCost);
-    let hi_stat = find_highest_mapped(&maps, Table::ItemStatCost);
-    for st in [0u16, 378, hi_stat, drop_stat] {
-        let mut p1d = [0u8; 4];
-        p1d[0] = 0x1D;
-        put_u16(&mut p1d, 1, st);
-        p1d[3] = 5;
-        rec.feed(&p1d);
-
-        let mut p1e = [0u8; 5];
-        p1e[0] = 0x1E;
-        put_u16(&mut p1e, 1, st);
-        put_u16(&mut p1e, 3, 50);
-        rec.feed(&p1e);
-
-        let mut p1f = [0u8; 7];
-        p1f[0] = 0x1F;
-        put_u16(&mut p1f, 1, st);
-        put_u32(&mut p1f, 3, 500);
-        rec.feed(&p1f);
-
-        let mut p20 = [0u8; 11];
-        p20[0] = 0x20;
-        put_u32(&mut p20, 1, peer);
-        put_u16(&mut p20, 5, st);
-        put_u32(&mut p20, 7, 50);
-        rec.feed(&p20);
-    }
-
-    // 0x21..0x23 skills (valid, highest mapped, D2R-only).
-    let hi_skill = find_highest_mapped(&maps, Table::Skills);
-    let drop_skill = find_dropped(&maps, Table::Skills);
-    for sk in [0u16, hi_skill, drop_skill] {
-        let mut p21 = [0u8; 12];
-        p21[0] = 0x21;
-        p21[1] = 0;
-        put_u32(&mut p21, 3, own);
-        put_u16(&mut p21, 7, sk);
-        p21[9] = 1;
-        rec.feed(&p21);
-
-        let mut p22 = [0u8; 12];
-        p22[0] = 0x22;
-        p22[1] = 0;
-        put_u32(&mut p22, 3, own);
-        put_u16(&mut p22, 7, sk);
-        p22[9] = 1;
-        p22[11] = 1;
-        rec.feed(&p22);
-
-        let mut p23 = [0u8; 13];
-        p23[0] = 0x23;
-        p23[1] = 0;
-        put_u32(&mut p23, 2, own);
-        put_u16(&mut p23, 7, sk);
-        rec.feed(&p23);
-    }
-
-    // 0x26..0x2C chat, npc info, quest info, transaction, sound event.
-    let mut p26 = vec![0x26, 1, 0, 0, 0, 0, 0, 0, 0, 0];
-    p26.extend_from_slice(b"Hero\0hi\0");
-    rec.feed(&p26);
-
-    // 0x28 type 1 before 0x27 (rewritten to type 6), then 0x27, then 0x28 type 1 after 0x27, then engine 0x30 and 0x28 type 1 again.
-    let mut p28_npc = [0u8; 103];
-    p28_npc[0] = 0x28;
-    p28_npc[1] = 1;
-    put_u32(&mut p28_npc, 2, mon);
-    rec.feed(&p28_npc);
-
-    let mut p27 = [0u8; 40];
-    p27[0] = 0x27;
-    p27[1] = 1;
-    put_u32(&mut p27, 2, mon);
-    p27[6] = 1;
-    rec.feed(&p27);
-
-    rec.feed(&p28_npc);
-
-    let mut c30 = [0u8; 9];
-    c30[0] = 0x30;
-    put_u32(&mut c30, 1, 1);
-    put_u32(&mut c30, 5, mon);
-    rec.feed_engine(&c30);
-
-    rec.feed(&p28_npc);
-
-    let mut p28 = [0u8; 103];
-    p28[0] = 0x28;
-    p28[1] = 6;
-    rec.feed(&p28);
-
-    let mut p29 = [0u8; 97];
-    p29[0] = 0x29;
-    rec.feed(&p29);
-
-    let mut p2a = [0u8; 15];
-    p2a[0] = 0x2A;
-    rec.feed(&p2a);
-
-    let mut p2c = [0u8; 8];
-    p2c[0] = 0x2C;
-    p2c[1] = 1;
-    put_u32(&mut p2c, 2, mon);
-    put_u16(&mut p2c, 6, 1);
-    rec.feed(&p2c);
-
-    // 0x3E item stat update (valid, highest mapped, D2R-only) and 0x3F cursor clear.
-    for st in [0u16, hi_stat, drop_stat] {
-        if let Some(p3e) = encode_item_stat_for_profile(ItemGuid(item), false, st, 5, 0, DataProfile::D2r34Extended) {
-            rec.feed(&p3e);
-        }
-    }
-    let mut p3f = [0u8; 8];
-    p3f[0] = 0x3F;
-    p3f[1] = 0xFF;
-    put_u32(&mut p3f, 2, item);
-    put_u16(&mut p3f, 6, 0xFFFF);
-    rec.feed(&p3f);
-
-    // 0x42, 0x47, 0x48, 0x4C, 0x4D, 0x4E, 0x4F, 0x50.
-    let mut p42 = [0u8; 6];
-    p42[0] = 0x42;
-    p42[1] = 0;
-    put_u32(&mut p42, 2, own);
-    rec.feed(&p42);
-
-    for op in [0x47u8, 0x48] {
-        let mut p = [0u8; 11];
-        p[0] = op;
-        p[1] = 0;
-        put_u32(&mut p, 3, own);
-        rec.feed(&p);
-    }
-    for sk in [0u16, hi_skill, drop_skill] {
-        let mut p4c = [0u8; 16];
-        p4c[0] = 0x4C;
-        p4c[1] = 1;
-        put_u32(&mut p4c, 2, mon);
-        put_u16(&mut p4c, 6, sk);
-        p4c[8] = 1;
-        p4c[9] = 0;
-        put_u32(&mut p4c, 10, own);
-        rec.feed(&p4c);
-
-        let mut p4d = [0u8; 17];
-        p4d[0] = 0x4D;
-        p4d[1] = 1;
-        put_u32(&mut p4d, 2, mon);
-        put_u32(&mut p4d, 6, u32::from(sk));
-        p4d[10] = 1;
-        put_u16(&mut p4d, 11, 100);
-        put_u16(&mut p4d, 13, 100);
-        rec.feed(&p4d);
-    }
-    // Pet monster 11 (guid 15) casting native skill 421 -> stand-in 239.
-    {
-        let mut p4c = [0u8; 16];
-        p4c[0] = 0x4C;
-        p4c[1] = 1;
-        put_u32(&mut p4c, 2, 15);
-        put_u16(&mut p4c, 6, 421);
-        p4c[8] = 1;
-        p4c[9] = 0;
-        put_u32(&mut p4c, 10, own);
-        rec.feed(&p4c);
-    }
-
-    let mut p4e = [0u8; 7];
-    p4e[0] = 0x4E;
-    rec.feed(&p4e);
-    rec.feed(&[0x4F]);
-    let mut p50 = [0u8; 15];
-    p50[0] = 0x50;
-    rec.feed(&p50);
-
-    // 0x52, 0x53, 0x57, 0x58, 0x5A, 0x5D, 0x5E, 0x5F, 0x60, 0x61, 0x62, 0x63, 0x65.
-    let mut p52 = [0u8; 42];
-    p52[0] = 0x52;
-    rec.feed(&p52);
-
-    let mut p53 = [0u8; 10];
-    p53[0] = 0x53;
-    rec.feed(&p53);
-
-    let mut p57 = [0u8; 14];
-    p57[0] = 0x57;
-    put_u32(&mut p57, 1, mon);
-    p57[5] = 1;
-    p57[8] = 1;
-    rec.feed(&p57);
-
-    let mut p58 = [0u8; 7];
-    p58[0] = 0x58;
-    p58[5] = 0;
-    rec.feed(&p58);
-
-    for (killer_type, killer_id) in [(1u8, u32::from(hi_mon)), (1, u32::from(drop_mon)), (2, u32::from(drop_obj))] {
-        let mut p5a = [0u8; 40];
-        p5a[0] = 0x5A;
-        p5a[1] = 6;
-        put_u32(&mut p5a, 3, killer_id);
-        p5a[7] = killer_type;
-        rec.feed(&p5a);
-    }
-
-    let hi_snd = find_highest_mapped(&maps, Table::Sounds);
-    let drop_snd = find_dropped(&maps, Table::Sounds);
-    for snd in [1u16, hi_snd, drop_snd] {
-        let mut p5d = [0u8; 6];
-        p5d[0] = 0x5D;
-        p5d[1] = 0x21;
-        p5d[2] = 0x10;
-        put_u16(&mut p5d, 4, snd);
-        rec.feed(&p5d);
-    }
-
-    let mut p5e = [0u8; 38];
-    p5e[0] = 0x5E;
-    rec.feed(&p5e);
-
-    let mut p5f = [0u8; 5];
-    p5f[0] = 0x5F;
-    rec.feed(&p5f);
-
-    for area in [1u8, 137] {
-        let mut p60 = [0u8; 7];
-        p60[0] = 0x60;
-        p60[2] = area;
-        put_u32(&mut p60, 3, obj);
-        rec.feed(&p60);
-    }
-
-    rec.feed(&[0x61, 0]);
-    let mut p62 = [0u8; 7];
-    p62[0] = 0x62;
-    p62[1] = 1;
-    put_u32(&mut p62, 2, mon);
-    rec.feed(&p62);
-
-    let mut p63 = [0u8; 21];
-    p63[0] = 0x63;
-    put_u32(&mut p63, 1, obj);
-    put_u16(&mut p63, 5, 0x0102);
-    rec.feed(&p63);
-
-    let mut p65 = [0u8; 7];
-    p65[0] = 0x65;
-    put_u32(&mut p65, 1, own);
-    rec.feed(&p65);
-
-    // 0x67..0x6D monster movement/action updates targeting existing monster guid 10.
-    let mut p67 = [0u8; 16];
-    p67[0] = 0x67;
-    put_u32(&mut p67, 1, mon);
-    p67[5] = 2;
-    put_u16(&mut p67, 6, 102);
-    put_u16(&mut p67, 8, 102);
-    p67[10] = 120;
-    rec.feed(&p67);
-
-    let mut p68 = [0u8; 21];
-    p68[0] = 0x68;
-    put_u32(&mut p68, 1, mon);
-    p68[5] = 2;
-    put_u16(&mut p68, 6, 102);
-    put_u16(&mut p68, 8, 102);
-    p68[10] = 0;
-    put_u32(&mut p68, 11, own);
-    p68[15] = 120;
-    rec.feed(&p68);
-
-    let mut p69 = [0u8; 12];
-    p69[0] = 0x69;
-    put_u32(&mut p69, 1, mon);
-    p69[5] = 7;
-    put_u16(&mut p69, 6, 100);
-    put_u16(&mut p69, 8, 100);
-    p69[10] = 120;
-    rec.feed(&p69);
-
-    let mut p6a = [0u8; 12];
-    p6a[0] = 0x6A;
-    put_u32(&mut p6a, 1, mon);
-    p6a[5] = 7;
-    p6a[6] = 0;
-    put_u32(&mut p6a, 7, own);
-    rec.feed(&p6a);
-
-    let mut p6b = [0u8; 16];
-    p6b[0] = 0x6B;
-    put_u32(&mut p6b, 1, mon);
-    p6b[5] = 4;
-    put_u16(&mut p6b, 6, 100);
-    put_u16(&mut p6b, 8, 100);
-    p6b[10] = 120;
-    put_u16(&mut p6b, 12, 100);
-    put_u16(&mut p6b, 14, 100);
-    rec.feed(&p6b);
-
-    let mut p6c = [0u8; 16];
-    p6c[0] = 0x6C;
-    put_u32(&mut p6c, 1, mon);
-    p6c[5] = 4;
-    p6c[6] = 0;
-    put_u32(&mut p6c, 7, own);
-    p6c[11] = 120;
-    put_u16(&mut p6c, 12, 100);
-    put_u16(&mut p6c, 14, 100);
-    rec.feed(&p6c);
-
-    let mut p6d = [0u8; 10];
-    p6d[0] = 0x6D;
-    put_u32(&mut p6d, 1, mon);
-    put_u16(&mut p6d, 5, 100);
-    put_u16(&mut p6d, 7, 100);
-    p6d[9] = 120;
-    rec.feed(&p6d);
-
-    // 0x73 missiles (valid, highest mapped, stand-ins 686/693, D2R-only).
-    let hi_msl = find_highest_mapped(&maps, Table::Missiles);
-    let drop_msl = find_dropped(&maps, Table::Missiles);
-    for msl in [1u16, hi_msl, 686, 693, drop_msl] {
-        let mut p73 = [0u8; 32];
-        p73[0] = 0x73;
-        put_u16(&mut p73, 5, msl);
-        put_u32(&mut p73, 7, 100);
-        put_u32(&mut p73, 11, 100);
-        put_u32(&mut p73, 15, 100);
-        put_u32(&mut p73, 19, 100);
-        p73[25] = 0;
-        put_u32(&mut p73, 26, own);
-        p73[30] = 1;
-        rec.feed(&p73);
-    }
-
-    // 0x74..0x7F, 0x82, 0x89..0x92, 0x94..0x9B.
-    let mut p74 = [0u8; 10];
-    p74[0] = 0x74;
-    put_u32(&mut p74, 2, peer);
-    rec.feed(&p74);
-
-    let mut p75 = [0u8; 13];
-    p75[0] = 0x75;
-    put_u32(&mut p75, 1, peer);
-    rec.feed(&p75);
-
-    let mut p76 = [0u8; 6];
-    p76[0] = 0x76;
-    p76[1] = 0;
-    put_u32(&mut p76, 2, peer);
-    rec.feed(&p76);
-
-    rec.feed(&[0x77, 0]);
-    let mut p78 = [0u8; 21];
-    p78[0] = 0x78;
-    p78[1..5].copy_from_slice(b"Peer");
-    put_u32(&mut p78, 17, peer);
-    rec.feed(&p78);
-
-    let mut p79 = [0u8; 6];
-    p79[0] = 0x79;
-    rec.feed(&p79);
-
-    for sk in [0u16, hi_skill, drop_skill] {
-        let mut p7b = [0u8; 8];
-        p7b[0] = 0x7B;
-        p7b[1] = 1;
-        put_u16(&mut p7b, 2, sk);
-        put_u32(&mut p7b, 4, u32::MAX);
-        rec.feed(&p7b);
-    }
-
-    let mut p7c = [0u8; 6];
-    p7c[0] = 0x7C;
-    p7c[1] = 4;
-    put_u32(&mut p7c, 2, item);
-    rec.feed(&p7c);
-
-    let mut p7d = [0u8; 18];
-    p7d[0] = 0x7D;
-    p7d[1] = 0;
-    put_u32(&mut p7d, 2, own);
-    put_u32(&mut p7d, 6, item);
-    rec.feed(&p7d);
-
-    for area in [1u16, 137] {
-        let mut p7f = [0u8; 10];
-        p7f[0] = 0x7F;
-        p7f[1] = 1;
-        put_u16(&mut p7f, 2, 100);
-        put_u32(&mut p7f, 4, peer);
-        put_u16(&mut p7f, 8, area);
-        rec.feed(&p7f);
-    }
-
-    let mut p82 = [0u8; 29];
-    p82[0] = 0x82;
-    put_u32(&mut p82, 1, own);
-    p82[5..9].copy_from_slice(b"Hero");
-    put_u32(&mut p82, 21, obj);
-    put_u32(&mut p82, 25, obj);
-    rec.feed(&p82);
-
-    rec.feed(&[0x89, 1]);
-    let mut p8a = [0u8; 6];
-    p8a[0] = 0x8A;
-    p8a[1] = 1;
-    put_u32(&mut p8a, 2, mon);
-    rec.feed(&p8a);
-
-    let mut p8b = [0u8; 6];
-    p8b[0] = 0x8B;
-    put_u32(&mut p8b, 1, peer);
-    rec.feed(&p8b);
-
-    let mut p8c = [0u8; 11];
-    p8c[0] = 0x8C;
-    put_u32(&mut p8c, 1, own);
-    put_u32(&mut p8c, 5, peer);
-    rec.feed(&p8c);
-
-    let mut p8d = [0u8; 7];
-    p8d[0] = 0x8D;
-    put_u32(&mut p8d, 1, peer);
-    rec.feed(&p8d);
-
-    let mut p8e = [0u8; 10];
-    p8e[0] = 0x8E;
-    put_u32(&mut p8e, 2, peer);
-    rec.feed(&p8e);
-
-    let mut p8f = [0u8; 33];
-    p8f[0] = 0x8F;
-    rec.feed(&p8f);
-
-    let mut p90 = [0u8; 13];
-    p90[0] = 0x90;
-    put_u32(&mut p90, 1, peer);
-    rec.feed(&p90);
-
-    let mut p91 = [0u8; 26];
-    p91[0] = 0x91;
-    rec.feed(&p91);
-
-    let mut p92 = [0u8; 6];
-    p92[0] = 0x92;
-    p92[1] = 0;
-    put_u32(&mut p92, 2, peer);
-    rec.feed(&p92);
-
-    // 0x94 base skills (valid + highest + dropped mixed).
-    let mut p94 = [0u8; 15];
-    p94[0] = 0x94;
-    p94[1] = 3;
-    put_u32(&mut p94, 2, own);
-    put_u16(&mut p94, 6, 0);
-    p94[8] = 1;
-    put_u16(&mut p94, 9, hi_skill);
-    p94[11] = 1;
-    put_u16(&mut p94, 12, drop_skill);
-    p94[14] = 1;
-    rec.feed(&p94);
-
-    let mut p95 = [0u8; 13];
-    p95[0] = 0x95;
-    rec.feed(&p95);
-
-    let mut p96 = [0u8; 9];
-    p96[0] = 0x96;
-    rec.feed(&p96);
-
-    rec.feed(&[0x97]);
-
-    for mc in [0xFFFFu16, hi_mon, drop_mon] {
-        let mut p98 = [0u8; 7];
-        p98[0] = 0x98;
-        put_u32(&mut p98, 1, mon);
-        put_u16(&mut p98, 5, mc);
-        rec.feed(&p98);
-    }
-
-    for sk in [0u16, hi_skill, drop_skill] {
-        let mut p99 = [0u8; 16];
-        p99[0] = 0x99;
-        p99[1] = 1;
-        put_u32(&mut p99, 2, mon);
-        put_u16(&mut p99, 6, sk);
-        p99[8] = 1;
-        p99[9] = 0;
-        put_u32(&mut p99, 10, own);
-        rec.feed(&p99);
-
-        let mut p9a = [0u8; 17];
-        p9a[0] = 0x9A;
-        p9a[1] = 1;
-        put_u32(&mut p9a, 2, mon);
-        put_u32(&mut p9a, 6, u32::from(sk));
-        p9a[10] = 1;
-        put_u16(&mut p9a, 11, 100);
-        put_u16(&mut p9a, 13, 100);
-        rec.feed(&p9a);
-    }
-
-    let mut p9b = [0u8; 7];
-    p9b[0] = 0x9B;
-    put_u16(&mut p9b, 1, 0xFFFF);
-    rec.feed(&p9b);
-
-    // 0x9E..0xA2 monster stats (valid and D2R-only dropped).
-    for st in [0u8, 183] {
-        let mut p9e = [0u8; 7];
-        p9e[0] = 0x9E;
-        p9e[1] = st;
-        put_u32(&mut p9e, 2, mon);
-        p9e[6] = 5;
-        rec.feed(&p9e);
-
-        let mut p9f = [0u8; 8];
-        p9f[0] = 0x9F;
-        p9f[1] = st;
-        put_u32(&mut p9f, 2, mon);
-        put_u16(&mut p9f, 6, 5);
-        rec.feed(&p9f);
-
-        let mut pa0 = [0u8; 10];
-        pa0[0] = 0xA0;
-        pa0[1] = st;
-        put_u32(&mut pa0, 2, mon);
-        put_u32(&mut pa0, 6, 5);
-        rec.feed(&pa0);
-
-        let mut pa1 = [0u8; 7];
-        pa1[0] = 0xA1;
-        pa1[1] = st;
-        put_u32(&mut pa1, 2, mon);
-        pa1[6] = 1;
-        rec.feed(&pa1);
-
-        let mut pa2 = [0u8; 8];
-        pa2[0] = 0xA2;
-        pa2[1] = st;
-        put_u32(&mut pa2, 2, mon);
-        put_u16(&mut pa2, 6, 1);
-        rec.feed(&pa2);
-    }
-
-    // 0xA3..0xA5 progressive skill, monster precache, force stop skill.
-    for sk in [0u16, hi_skill, drop_skill] {
-        let mut pa3 = [0u8; 24];
-        pa3[0] = 0xA3;
-        pa3[1] = 1;
-        put_u16(&mut pa3, 2, sk);
-        put_u16(&mut pa3, 4, 1);
-        pa3[6] = 1;
-        put_u32(&mut pa3, 7, mon);
-        pa3[11] = 0;
-        put_u32(&mut pa3, 12, own);
-        rec.feed(&pa3);
-
-        let mut pa5 = [0u8; 8];
-        pa5[0] = 0xA5;
-        pa5[1] = 1;
-        put_u32(&mut pa5, 2, mon);
-        put_u16(&mut pa5, 6, sk);
-        rec.feed(&pa5);
-    }
-    for mc in [0u16, hi_mon, 742, drop_mon] {
-        let mut pa4 = [0u8; 3];
-        pa4[0] = 0xA4;
-        put_u16(&mut pa4, 1, mc);
-        rec.feed(&pa4);
-    }
-
-    // 0xA7..0xAA and wide states (0xEC ch 65535) targeting existing monster guid 10.
-    let native_width = |s: u16| tables.native_width(s);
-    let hi_state = find_highest_mapped(&maps, Table::States);
-    let drop_state = find_dropped(&maps, Table::States);
-    let stat_list = vec![
-        StateStat { stat: 0, param: 0, value: 0 },
-        StateStat { stat: hi_stat, param: 0, value: 0 },
-        StateStat { stat: 200, param: 0, value: 1 },
+    let [sent_parts, shown_parts] = parts;
+    let one_part = std::array::from_fn(|part| if part == 5 { 5 } else { 0 });
+    let all = [
+        Monster {
+            stored_owner: Some(OWN.1),
+            stats: vec![stat(1, 0, 7), stat(STAT.0, 0, 0x1000 - 5), stat(SKILL_STAT, SKILL.0.into(), 3)],
+            facts: vec![own(1, 0, 7), own(STAT.1, 0, -5), own(SKILL_STAT, SKILL.1, 3)],
+            ..plain_monster(11, (0, 0))
+        },
+        Monster {
+            flags: 2 | 8,
+            unique: Some(UniqueInfo {
+                unique: true,
+                superunique: true,
+                superunique_id: Some(SuperUniqueId(BOSS.0)),
+                umods: vec![5, 8, 17],
+                name_seed: 42,
+                ..UniqueInfo::default()
+            }),
+            boss: BOSS.1,
+            ..plain_monster(12, MONSTER)
+        },
+        Monster {
+            parts: Some((one_part, one_part)),
+            flags: 16,
+            unique: Some(UniqueInfo { minion: true, umods: vec![6], name_seed: 7, ..UniqueInfo::default() }),
+            ..plain_monster(13, MONSTER_A)
+        },
+        Monster {
+            parts: Some((sent_parts, shown_parts)),
+            flags: 8,
+            unique: Some(UniqueInfo {
+                unique: true,
+                umods: vec![9, 25],
+                name_seed: 99,
+                hireling_owner: Some(ServerUnitId(PEER.1)),
+                ..UniqueInfo::default()
+            }),
+            stats: vec![stat(2, 0, 9), stat(FROM_SKILL, 0, SKILL.0.into())],
+            facts: vec![own(2, 0, 9), own(FROM_SKILL, 0, SKILL.1.into())],
+            ..plain_monster(17, PARTED)
+        },
     ];
-    for st in [1u16, 200, hi_state, drop_state] {
-        for msg in [
-            StateMessage::On { unit_type: 1, unit_id: mon, state: st },
-            StateMessage::Set { unit_type: 1, unit_id: mon, state: st, stats: stat_list.clone() },
-            StateMessage::Off { unit_type: 1, unit_id: mon, state: st },
-        ] {
-            if let Ok(raw) = msg.encode_for_profile(DataProfile::D2r34Extended, native_width) {
-                if st >= 255 {
-                    if let Some(payload) = raw.get(5..) {
-                        rec.feed_wide(payload);
-                    }
-                } else {
-                    rec.feed(&raw);
-                }
-            }
-        }
+    for monster in &all {
+        rec.feed(&monster.message()?, (1, monster.guid), monster.expected());
     }
-    let all_msg = StateMessage::All { unit_type: 1, unit_id: mon, states: vec![(1, None), (2, Some(stat_list))] };
-    if let Ok(raw) = all_msg.encode_for_profile(DataProfile::D2r34Extended, native_width) {
-        rec.feed(&raw);
+    rec.nothing(&plain_monster(14, (NO_MONSTER, 0)).message()?);
+    // A list without any stat and eight bits of 0 behind it.
+    let mut empty = msg(0xAC, 15, &[(1, D(16)), (5, W(MONSTER.0)), (7, W(116)), (9, W(118)), (11, B(LIFE))]);
+    empty.truncate(12);
+    empty.extend([15, 1, 0]);
+    rec.feed(&empty, (1, 16), plain_monster(16, MONSTER).expected());
+    Ok(())
+}
+
+fn objects_and_pets(rec: &mut Recorder) {
+    let object = |guid, class, mode, kind| {
+        msg(0x51, 14, &[(1, B(2)), (2, D(guid)), (6, W(class)), (8, W(110)), (10, W(105)), (12, B(mode)), (13, B(kind))])
+    };
+    for (guid, class, mode, kind, shown) in [(PORTAL, 0x3B, 1, 5, 5), (FAR_PORTAL, 0x3B, 1, 137, 0), (22, LAST_OBJECT.0, 0, 0, 0)]
+    {
+        let facts = [is(Is::Class, &[], class.into()), is(Is::PortalArea, &[], shown)];
+        rec.feed(&object(guid, class, mode, kind), (2, guid), facts);
     }
-    // Stat 350 (skill id value) in 0xA8 and stat 355 (monster class value) in state 142.
-    for msg in [
-        StateMessage::Set { unit_type: 0, unit_id: own, state: 3, stats: vec![StateStat { stat: 350, param: 0, value: 429 }] },
-        StateMessage::Set { unit_type: 1, unit_id: mon, state: 142, stats: vec![StateStat { stat: 355, param: 0, value: 743 }] },
+    rec.nothing(&object(LEFT_OUT, NO_OBJECT, 0, 0));
+    rec.nothing(&msg(0x0E, 12, &[(1, B(2)), (2, D(LEFT_OUT)), (6, B(3)), (7, B(1)), (8, D(1))]));
+    rec.nothing(&msg(0x60, 7, &[(2, B(2)), (3, D(LEFT_OUT))]));
+    let linked = |from, to| msg(0x82, 29, &[(1, D(OWN.1)), (5, S(b"Hero")), (21, D(from)), (25, D(to))]);
+    rec.nothing(&linked(LEFT_OUT, PORTAL));
+    rec.nothing(&linked(PORTAL, LEFT_OUT));
+    let portals = [is(Is::PortalFrom, &[], PORTAL as i32), is(Is::PortalTo, &[], FAR_PORTAL as i32)];
+    rec.feed(&linked(PORTAL, FAR_PORTAL), (ROSTER, OWN.1), portals);
+
+    let pet = |id, monster: Pair, kind| {
+        let facts = [(Is::Class, monster.1.into()), (Is::PetKind, kind), (Is::Owner, OWN.1 as i32)];
+        ((PETS, id), facts.map(|(what, value)| is(what, &[], value)))
+    };
+    for (id, kind, monster) in [(40, (0, 0), (0, 0)), (41, PET_A, MONSTER_A), (42, PET_B, MONSTER)] {
+        let raw = [(1, B(1)), (2, B(kind.0 as u8)), (3, W(monster.0)), (5, D(OWN.1)), (9, D(id))];
+        let (unit, facts) = pet(id, monster, kind.1.into());
+        rec.feed(&msg(0x7A, 13, &raw), unit, facts);
+    }
+    let (unit, facts) = pet(MERC, MONSTER, 7);
+    rec.feed(&msg(0x81, 20, &[(1, B(7)), (2, W(MONSTER.0)), (4, D(OWN.1)), (8, D(MERC))]), unit, facts);
+}
+
+fn units_move(rec: &mut Recorder) {
+    let mon = MON.1;
+    rec.feed(&msg(0x09, 11, &[(1, B(5)), (2, D(50)), (7, W(102)), (9, W(102))]), (5, 50), [is(Is::Exists, &[], 1)]);
+    rec.feed(&msg(0x0C, 9, &[(1, B(1)), (2, D(mon)), (6, B(7)), (8, B(120))]), MON, []);
+    let to = [(2, D(PEER.1)), (6, B(1)), (7, W(108)), (9, W(100)), (12, B(120))];
+    rec.feed(&msg(0x0D, 13, &to), PEER, []);
+    rec.feed(&msg(0x0E, 12, &[(1, B(2)), (2, D(OBJ.1)), (6, B(3)), (7, B(1)), (8, D(1))]), OBJ, []);
+    let to = [(2, D(PEER.1)), (6, B(1)), (7, W(109)), (9, W(101)), (12, W(108)), (14, W(100))];
+    rec.feed(&msg(0x0F, 16, &to), PEER, []);
+    let to = [(2, D(PEER.1)), (6, B(1)), (7, B(1)), (8, D(mon)), (12, W(108)), (14, W(100))];
+    rec.feed(&msg(0x10, 16, &to), PEER, []);
+    let overlay = |row| msg(0x11, 8, &[(1, B(1)), (2, D(mon)), (6, W(row))]);
+    for (row, shown) in [(1, 1), OVERLAY] {
+        rec.feed(&overlay(row), MON, [is(Is::Overlay, &[shown], 1)]);
+    }
+    rec.nothing(&overlay(NO_OVERLAY));
+    rec.feed(&msg(0x15, 11, &[(1, B(1)), (2, D(mon)), (6, W(120)), (8, W(120))]), MON, []);
+    let to = [(1, W(13)), (3, B(1)), (4, B(1)), (5, D(mon)), (9, W(120)), (11, W(120))];
+    rec.feed(&msg(0x16, 13, &to), MON, []);
+}
+
+fn stats_and_skills(rec: &mut Recorder) {
+    rec.feed(&msg(0x18, 15, &[]), OWN, []);
+    let gains: [(&[u8], u16, i32); 4] =
+        [(&[0x19, 10], 14, 10), (&[0x1A, 10], 13, 10), (&[0x1B, 10, 0], 13, 20), (&[0x1C, 100, 0, 0, 0], 13, 100)];
+    for (raw, stat, value) in gains {
+        rec.feed(raw, OWN, [is(Is::Stat, &[stat], value)]);
+    }
+    for ((stat, shown), sign) in [((1, 1), 1), (STAT, -1)] {
+        let has = |value| [is(Is::Stat, &[shown], value)];
+        rec.feed(&msg(0x1D, 4, &[(1, W(stat)), (3, B(19))]), OWN, has(19));
+        rec.feed(&msg(0x1E, 5, &[(1, W(stat)), (3, W(263))]), OWN, has(263));
+        rec.feed(&msg(0x1F, 7, &[(1, W(stat)), (3, D((517 * sign) as u32))]), OWN, has(517 * sign));
+        rec.feed(&msg(0x20, 11, &[(1, D(PEER.1)), (5, W(stat)), (7, D((73 * sign) as u32))]), PEER, has(73 * sign));
+    }
+    for stat in [NO_STAT, FROM_SKILL] {
+        rec.nothing(&msg(0x1D, 4, &[(1, W(stat)), (3, B(5))]));
+    }
+
+    let level = |skill, level| msg(0x21, 12, &[(3, D(OWN.1)), (7, W(skill)), (9, B(level))]);
+    let charges = |skill, count| msg(0x22, 12, &[(3, D(OWN.1)), (7, W(skill)), (9, B(count))]);
+    let hand = |skill, left| msg(0x23, 13, &[(2, D(OWN.1)), (6, B(left)), (7, W(skill)), (9, D(u32::MAX))]);
+    for ((skill, shown), n) in [((0, 0), 3), (SKILL, 7)] {
+        rec.feed(&level(skill, n), OWN, [is(Is::Level, &[shown], n.into())]);
+        rec.feed(&charges(skill, n + 2), OWN, [is(Is::Charges, &[shown], i32::from(n) + 2)]);
+        rec.feed(&hand(skill, 1), OWN, [is(Is::LeftHand, &[], shown.into())]);
+    }
+    for skill in [NO_SKILL, SKILL_A.0] {
+        rec.nothing(&level(skill, 1));
+        rec.nothing(&charges(skill, 1));
+        rec.feed(&hand(skill, 0), OWN, [is(Is::RightHand, &[], 0)]);
+    }
+}
+
+fn talk_and_items(rec: &mut Recorder) -> Res<()> {
+    let mon = MON.1;
+    rec.feed(&msg(0x26, 18, &[(1, B(1)), (10, S(b"Hero\0hi"))]), NOBODY, []);
+    // Without a list of what the other one says the quests come alone; the engine's own 0x30 takes the list away.
+    let quests = |first| msg(0x28, 103, &[(1, B(1)), (2, D(mon)), (6, B(0)), (7, B(first))]);
+    let alone = |first| call(Call::Talk, &[6, 0, 0, first]);
+    rec.feed(&quests(3), NOBODY, alone(3));
+    rec.feed(&msg(0x27, 40, &[(1, B(1)), (2, D(mon)), (6, B(1))]), MON, []);
+    rec.feed(&quests(5), MON, call(Call::Talk, &[1, mon as i32, 0, 5]));
+    rec.engine_sends(&msg(0x30, 9, &[(1, D(1)), (5, D(mon))]), MON, call(Call::Send, &[0x30, 1, mon as i32]));
+    rec.feed(&quests(7), NOBODY, alone(7));
+    rec.feed(&msg(0x28, 103, &[(1, B(6)), (7, B(9))]), NOBODY, alone(9));
+    rec.feed(&msg(0x29, 97, &[]), NOBODY, []);
+    rec.feed(&msg(0x2A, 15, &[]), NOBODY, []);
+    rec.feed(&msg(0x2C, 8, &[(1, B(1)), (2, D(mon)), (6, W(1))]), MON, []);
+
+    let item_stat = |stat, param, value: i32, worn| {
+        encode_item_stat_for_profile(ItemGuid(ITEM.1), worn, stat, value as u32, param, DataProfile::D2r34Extended)
+            .ok_or("0x3E does not hold the stat")
+    };
+    for ((stat, shown), (param, shown_param), value, worn) in
+        [((1, 1), (0, 0), 15, false), (STAT, (0, 0), -23, true), ((SKILL_STAT, SKILL_STAT), SKILL, 5, false)]
+    {
+        let arguments = [ITEM.1 as i32, worn.into(), shown.into(), value, shown_param.into()];
+        rec.feed(&item_stat(stat, param, value, worn)?, ITEM, call(Call::ItemStat, &arguments));
+    }
+    rec.nothing(&item_stat(NO_STAT, 0, 5, false)?);
+    for (slot, skill, shown) in [(0xFF, 0xFFFF, 0xFFFF), (1, SKILL.0, SKILL.1)] {
+        let raw = msg(0x3F, 8, &[(1, B(slot)), (2, D(ITEM.1)), (6, W(skill))]);
+        rec.feed(&raw, ITEM, call(Call::Cursor, &[ITEM.1 as i32, slot.into(), shown.into()]));
+    }
+    rec.feed(&msg(0x42, 6, &[(2, D(OWN.1))]), OWN, []);
+    for id in [0x47, 0x48] {
+        rec.feed(&msg(id, 11, &[(3, D(OWN.1))]), OWN, []);
+    }
+    Ok(())
+}
+
+fn on_unit(id: u8, who: Unit, skill: u16, target: Unit) -> Vec<u8> {
+    let target = [(9, B(target.0)), (10, D(target.1))];
+    msg(id, 16, &[&[(1, B(who.0)), (2, D(who.1)), (6, W(skill)), (8, B(3))][..], &target].concat())
+}
+
+fn at_point(id: u8, who: Unit, skill: u16, x: u16, y: u16) -> Vec<u8> {
+    msg(id, 17, &[(1, B(who.0)), (2, D(who.1)), (6, D(skill.into())), (10, B(3)), (11, W(x)), (13, W(y))])
+}
+
+fn casts(rec: &mut Recorder) {
+    for (who, target, (skill, shown), x) in [(MON, OWN, (0, 0), 101), (MON, PEER, SKILL, 103), (PET, MON, SKILL_A, 105)] {
+        let cast = |target, x, y| {
+            let current = is(Is::CurrentSkill, &[], shown.into());
+            [current, is(Is::Target, &[], target), is(Is::CastX, &[], x), is(Is::CastY, &[], y)]
+        };
+        let [current, at, ..] = cast(target.1 as i32, 0, 0);
+        rec.feed(&on_unit(0x4C, who, skill, target), who, [current, at]);
+        rec.feed(&at_point(0x4D, who, skill, x, x + 1), who, cast(-1, x.into(), i32::from(x) + 1));
+    }
+    rec.nothing(&on_unit(0x4C, MON, NO_SKILL, OWN));
+    rec.nothing(&at_point(0x4D, MON, NO_SKILL, 100, 100));
+    for (skill, shown) in [SKILL, SKILL_A] {
+        let who = MON.1 as i32;
+        let on = call(Call::CastOnUnit, &[who, shown.into(), 3, OWN.1 as i32]);
+        rec.feed(&on_unit(0x99, MON, skill, OWN), MON, on);
+        let at = call(Call::CastAtPoint, &[who, shown.into(), 3, 107, 108]);
+        rec.feed(&at_point(0x9A, MON, skill, 107, 108), MON, at);
+    }
+    rec.nothing(&on_unit(0x99, MON, NO_SKILL, OWN));
+    rec.nothing(&at_point(0x9A, MON, NO_SKILL, 100, 100));
+
+    let progress = |skill| {
+        let who = [(6, B(1)), (7, D(MON.1)), (11, B(0)), (12, D(OWN.1))];
+        msg(0xA3, 24, &[&[(1, B(1)), (2, W(skill)), (4, W(3))][..], &who].concat())
+    };
+    rec.feed(&progress(SKILL.0), MON, call(Call::Progress, &[MON.1 as i32, OWN.1 as i32, SKILL.1.into(), 3]));
+    let stop = |skill| msg(0xA5, 8, &[(1, B(1)), (2, D(MON.1)), (6, W(skill))]);
+    rec.feed(&stop(27), MON, call(Call::StopSound, &[MON.1 as i32, 27]));
+    let hotkey = |slot, skill| msg(0x7B, 8, &[(1, B(slot)), (2, W(skill)), (4, D(u32::MAX))]);
+    rec.feed(&hotkey(1, SKILL.0), NOBODY, call(Call::Hotkey, &[1, SKILL.1.into(), 0]));
+    for skill in [NO_SKILL, SKILL_A.0] {
+        rec.nothing(&progress(skill));
+        rec.nothing(&stop(skill));
+        rec.feed(&hotkey(2, skill | 0x8000), NOBODY, call(Call::Hotkey, &[2, -1, 1]));
+    }
+    let row = |at, skill, level| [(at, W(skill)), (at + 2, B(level))];
+    let list = |rows: [[(usize, V); 2]; 4]| {
+        let head = [(1, B(4)), (2, D(OWN.1))];
+        msg(0x94, 18, &head.into_iter().chain(rows.into_iter().flatten()).collect::<Vec<_>>())
+    };
+    let mixed = list([row(6, 0, 4), row(9, SKILL.0, 9), row(12, NO_SKILL, 2), row(15, SKILL_A.0, 6)]);
+    let levels = [(0, 4), (SKILL.1, 9), (SKILL_A.1, -1)].map(|(skill, level)| is(Is::Level, &[skill], level));
+    rec.feed(&mixed, OWN, levels);
+    let useless = list([row(6, SKILL_A.0, 4), row(9, NO_SKILL, 9), row(12, SKILL_A.0 + 1, 2), row(15, NO_SKILL, 6)]);
+    rec.nothing(&useless);
+}
+
+fn events(rec: &mut Recorder) {
+    rec.feed(&msg(0x4E, 7, &[]), NOBODY, []);
+    rec.feed(&[0x4F], NOBODY, []);
+    for (id, length) in [(0x50, 15), (0x52, 42), (0x53, 10)] {
+        rec.feed(&msg(id, length, &[]), NOBODY, []);
+    }
+    rec.feed(&msg(0x57, 14, &[(1, D(MON.1)), (5, B(1)), (8, B(1))]), MON, []);
+    rec.feed(&msg(0x58, 7, &[]), NOBODY, []);
+
+    // The killer behind a death: the kind of unit, its row, and what the engine gets of both and of the name.
+    let named = i32::from_le_bytes(*b"Kill");
+    let event = |event, kind, row| {
+        let names = [(8, S(b"Hero")), (24, S(b"Kill"))];
+        msg(0x5A, 40, &[&[(1, B(event)), (2, B(4)), (3, D(row)), (7, B(kind))][..], &names].concat())
+    };
+    for (id, kind, row, shown) in [
+        (6, 1, MONSTER.0.into(), (i32::from(MONSTER.1), 1, named)),
+        (6, 1, MONSTER_A.0.into(), (MONSTER_A.1.into(), 1, named)),
+        (6, 1, NO_MONSTER.into(), (0, 0, 0)),
+        (6, 1, u32::MAX, (-1, 1, named)),
+        (6, 2, LAST_OBJECT.0.into(), (LAST_OBJECT.1.into(), 2, named)),
+        (6, 2, NO_OBJECT.into(), (0, 0, 0)),
+        (6, 0, CLASS.0.into(), (CLASS.0.into(), 0, named)),
+        (15, 1, NO_MONSTER.into(), (NO_MONSTER.into(), 1, named)),
     ] {
-        if let Ok(raw) = msg.encode_for_profile(DataProfile::D2r34Extended, native_width) {
-            rec.feed(&raw);
+        let hero = i32::from_le_bytes(*b"Hero");
+        rec.feed(&event(id, kind, row), NOBODY, call(Call::Event, &[id.into(), 4, shown.0, shown.1, hero, shown.2]));
+    }
+    rec.nothing(&event(0x13, 0, 0));
+
+    let sound = |row| msg(0x5D, 6, &[(1, B(0x21)), (2, B(0x10)), (4, W(row))]);
+    for (row, shown) in [(1, 1), SOUND] {
+        rec.feed(&sound(row), NOBODY, call(Call::PlaySound, &[shown.into()]));
+    }
+    rec.nothing(&sound(NO_SOUND));
+    rec.feed(&msg(0x5E, 38, &[]), NOBODY, []);
+    rec.feed(&msg(0x5F, 5, &[]), NOBODY, []);
+    let leads_to = |area| msg(0x60, 7, &[(2, B(area)), (3, D(OBJ.1))]);
+    rec.feed(&leads_to(2), OBJ, [is(Is::PortalArea, &[], 2)]);
+    rec.nothing(&leads_to(137));
+    rec.feed(&[0x61, 0], NOBODY, []);
+    rec.feed(&msg(0x62, 7, &[(1, B(1)), (2, D(MON.1))]), MON, []);
+    rec.feed(&msg(0x63, 21, &[(1, D(OBJ.1)), (5, W(0x0102))]), NOBODY, []);
+    rec.feed(&msg(0x65, 7, &[(1, D(OWN.1))]), (ROSTER, OWN.1), []);
+}
+
+fn monsters_act(rec: &mut Recorder) {
+    let (mon, own) = (MON.1, OWN.1);
+    let place = |x: u16| [(6, W(x)), (8, W(x))];
+    let act = |id, length, mode, rest: &[(usize, V)]| {
+        let head = [msg(id, length, &[(1, D(mon)), (5, B(mode))]), msg(0, length, rest)];
+        let [head, rest] = head;
+        head.iter().zip(rest).map(|(a, b)| a | b).collect::<Vec<_>>()
+    };
+    let [x, y] = place(122);
+    rec.feed(&act(0x67, 16, 2, &[x, y, (10, B(120))]), MON, []);
+    let [x, y] = place(122);
+    rec.feed(&act(0x68, 21, 2, &[x, y, (11, D(own)), (15, B(120))]), MON, []);
+    let [x, y] = place(120);
+    rec.feed(&act(0x69, 12, 7, &[x, y, (10, B(120))]), MON, []);
+    rec.feed(&act(0x6A, 12, 7, &[(7, D(own))]), MON, []);
+    let [x, y] = place(120);
+    rec.feed(&act(0x6B, 16, 4, &[x, y, (10, B(120)), (12, W(120)), (14, W(120))]), MON, []);
+    rec.feed(&act(0x6C, 16, 4, &[(7, D(own)), (11, B(120)), (12, W(120)), (14, W(120))]), MON, []);
+    rec.feed(&msg(0x6D, 10, &[(1, D(mon)), (5, W(120)), (7, W(120)), (9, B(120))]), MON, []);
+
+    let missile = |row| {
+        let from = [(5, W(row)), (7, D(101)), (11, D(102)), (15, D(121)), (19, D(122))];
+        msg(0x73, 32, &from.into_iter().chain([(26, D(own)), (30, B(3))]).collect::<Vec<_>>())
+    };
+    for (row, shown) in [(1, 1), MISSILE, MISSILE_A, MISSILE_B] {
+        let mut facts = call(Call::CreateMissile, &[shown.into(), 101, 102, 121, 122, 3]);
+        facts.extend([is(Is::MissileOwnerType, &[], 0), is(Is::MissileOwner, &[], own as i32)]);
+        rec.feed(&missile(row), OWN, facts);
+    }
+    rec.nothing(&missile(NO_MISSILE));
+
+    let spawns = |monster| msg(0x98, 7, &[(1, D(mon)), (5, W(monster))]);
+    rec.feed(&spawns(MONSTER.0), MON, [is(Is::SpawnClass, &[], MONSTER.1.into())]);
+    rec.feed(&spawns(0xFFFF), MON, [is(Is::SpawnClass, &[], -1)]);
+    rec.nothing(&spawns(NO_MONSTER));
+    let precache = |monster| msg(0xA4, 3, &[(1, W(monster))]);
+    for (monster, shown) in [MONSTER, MONSTER_A] {
+        rec.feed(&precache(monster), NOBODY, call(Call::Precache, &[shown.into()]));
+    }
+    rec.nothing(&precache(NO_MONSTER));
+
+    let stat = |id, length, stat, value| msg(id, length, &[(1, B(stat)), (2, D(mon)), (6, value)]);
+    let has = |value| [is(Is::Stat, &[1], value)];
+    rec.feed(&stat(0x9E, 7, 1, B(11)), MON, has(11));
+    rec.feed(&stat(0x9F, 8, 1, W(300)), MON, has(300));
+    rec.feed(&stat(0xA0, 10, 1, D(1000)), MON, has(1000));
+    rec.feed(&stat(0xA1, 7, 1, B(25)), MON, has(1025));
+    rec.feed(&stat(0xA2, 8, 1, W(75)), MON, has(1100));
+    rec.nothing(&stat(0x9E, 7, NO_STAT as u8, B(11)));
+}
+
+fn players_and_trade(rec: &mut Recorder) {
+    let peer = PEER.1;
+    let known = (ROSTER, peer);
+    rec.feed(&msg(0x74, 10, &[(2, D(peer))]), NOBODY, []);
+    rec.feed(&msg(0x75, 13, &[(1, D(peer))]), known, []);
+    rec.feed(&msg(0x76, 6, &[(2, D(peer))]), PEER, []);
+    rec.feed(&[0x77, 0], NOBODY, []);
+    rec.feed(&msg(0x78, 21, &[(1, S(b"Peer")), (17, D(peer))]), NOBODY, []);
+    rec.feed(&msg(0x79, 6, &[]), NOBODY, []);
+    rec.feed(&msg(0x7C, 6, &[(1, B(4)), (2, D(ITEM.1))]), ITEM, []);
+    rec.feed(&msg(0x7D, 18, &[(2, D(OWN.1)), (6, D(ITEM.1))]), OWN, []);
+    rec.feed(&msg(0x7E, 5, &[]), NOBODY, call(Call::LoadCofs, &[0]));
+    for (life, area, shown) in [(70, 1, 1), (60, 137, 120)] {
+        let raw = msg(0x7F, 10, &[(1, B(1)), (2, W(life)), (4, D(peer)), (8, W(area))]);
+        rec.feed(&raw, known, [is(Is::PartyLife, &[], life.into()), is(Is::PartyArea, &[], shown)]);
+    }
+    rec.feed(&[0x89, 1], NOBODY, []);
+    rec.feed(&msg(0x8A, 6, &[(1, B(1)), (2, D(MON.1))]), MON, []);
+    rec.feed(&msg(0x8B, 6, &[(1, D(peer))]), known, []);
+    rec.feed(&msg(0x8C, 11, &[(1, D(OWN.1)), (5, D(peer))]), known, []);
+    rec.feed(&msg(0x8D, 7, &[(1, D(peer))]), known, []);
+    rec.feed(&msg(0x8E, 10, &[(2, D(peer))]), NOBODY, []);
+    rec.feed(&msg(0x8F, 33, &[]), NOBODY, []);
+    rec.feed(&msg(0x90, 13, &[(1, D(peer))]), known, []);
+    rec.feed(&msg(0x91, 26, &[]), NOBODY, []);
+    rec.feed(&msg(0x92, 6, &[(2, D(peer))]), PEER, []);
+    rec.feed(&msg(0x95, 13, &[]), OWN, []);
+    rec.feed(&msg(0x96, 9, &[]), OWN, []);
+    rec.feed(&[0x97], NOBODY, []);
+    rec.feed(&msg(0x9B, 7, &[(1, W(0xFFFF))]), NOBODY, []);
+}
+
+fn states(rec: &mut Recorder) -> Res<()> {
+    let ((unit_type, unit_id), moved) = (MON, STATE.1);
+    let on = |state| StateMessage::On { unit_type, unit_id, state };
+    let off = |state| StateMessage::Off { unit_type, unit_id, state };
+    let set = |(unit_type, unit_id): Unit, state, stats: &[_]| {
+        self::state(StateMessage::Set { unit_type, unit_id, state, stats: sent(stats) })
+    };
+    let gone = |state| [is(Is::State, &[state], 0)];
+    rec.feed(&state(on(1))?, MON, [is(Is::State, &[1], 1)]);
+    rec.feed(&state(off(1))?, MON, gone(1));
+    rec.feed(&set(MON, 2, &[(1, 0, 13)])?, MON, has_state(2, &[(1, 0, 13)]));
+    rec.feed(&set(MON, 3, &[(1, 0, 21), (STAT.0, 0, -34)])?, MON, has_state(3, &[(1, 0, 21), (STAT.1, 0, -34)]));
+    let (three, shown) = ([(1, 0, 5), (2, 0, 8), (SKILL_STAT, SKILL.0, -12)], [(1, 0, 5), (2, 0, 8), (SKILL_STAT, SKILL.1, -12)]);
+    rec.feed(&set(MON, 1, &three)?, MON, has_state(1, &shown));
+    rec.wide(&state(on(STATE.0))?, MON, [is(Is::State, &[moved], 1)]);
+    let wide = set(MON, STATE.0, &[(2, 0, 17), (STAT.0, 0, 29)])?;
+    rec.wide(&wide, MON, has_state(moved, &[(2, 0, 17), (STAT.1, 0, 29)]));
+    rec.wide(&state(off(STATE.0))?, MON, gone(moved));
+    rec.nothing(&state(on(NO_STATE))?);
+    let skill = set(OWN, 3, &[(FROM_SKILL, 0, SKILL.0.into())])?;
+    rec.feed(&skill, OWN, has_state(3, &[(FROM_SKILL, 0, SKILL.1.into())]));
+    let other = set(MON, 142, &[(TURNS_INTO, 0, MONSTER_B.0.into())])?;
+    rec.feed(&other, MON, [is(Is::Class, &[], MONSTER_B.1.into())]);
+
+    // A state behind a list of stats, then two lists. The engine adds them to what the unit has.
+    let (unit_type, unit_id) = PEER;
+    let all = |states| state(StateMessage::All { unit_type, unit_id, states });
+    let mut facts = has_state(4, &[(1, 0, 44), (STAT.1, 0, 55)]);
+    facts.push(is(Is::State, &[5], 1));
+    facts.extend([gone(6), gone(8)].concat());
+    rec.feed(&all(vec![(4, Some(sent(&[(1, 0, 44), (STAT.0, 0, 55)]))), (5, None)])?, PEER, facts);
+    let mut facts = has_state(6, &[(1, 0, 61), (SKILL_STAT, SKILL.1, 62)]);
+    facts.extend(has_state(8, &[(3, 0, 63), (STAT.1, 0, -64)]));
+    let first = sent(&[(1, 0, 61), (SKILL_STAT, SKILL.0, 62)]);
+    let second = sent(&[(3, 0, 63), (STAT.0, 0, -64)]);
+    rec.feed(&all(vec![(6, Some(first)), (8, Some(second))])?, PEER, facts);
+    Ok(())
+}
+
+fn game_ends(rec: &mut Recorder) {
+    rec.feed(&msg(0xAB, 7, &[(1, B(1)), (2, D(MON.1)), (6, B(100))]), MON, []);
+    let goes = |(kind, guid): Unit| msg(0x0A, 6, &[(1, B(kind)), (2, D(guid))]);
+    let gone = [is(Is::Exists, &[], 0)];
+    rec.feed(&goes((1, 12)), (1, 12), gone);
+    rec.nothing(&goes((2, LEFT_OUT)));
+    rec.feed(&msg(0x5C, 5, &[(1, D(PEER.1))]), (ROSTER, PEER.1), gone);
+    rec.feed(&msg(0x08, 6, &[(1, W(10)), (3, W(11)), (5, B(2))]), NOBODY, call(Call::RemoveRoom, &[2, 10, 11]));
+    rec.feed(&[0x05], NOBODY, [is(Is::Loaded, &[], 0)]);
+    rec.feed(&[0x06], NOBODY, [is(Is::Left, &[], 1)]);
+}
+
+/// Puts a bit into a message whose length stands at `length_at` and whose bits start behind it.
+fn insert_bit(frame: &mut Vec<u8>, length_at: usize, place: impl Fn(&[bool]) -> Option<usize>) -> Res<()> {
+    let mut bits: Vec<bool> = frame.iter().skip(length_at + 1).flat_map(|b| (0..8).map(move |n| b >> n & 1 == 1)).collect();
+    let at = place(&bits).ok_or("no place for the bit")?;
+    bits.insert(at, true);
+    frame.truncate(length_at);
+    let bytes = bits.chunks(8).map(|byte| byte.iter().rev().fold(0, |all, &bit| all << 1 | u8::from(bit)));
+    let bytes: Vec<u8> = bytes.collect();
+    frame.push(u8::try_from(length_at + 1 + bytes.len())?);
+    frame.extend(bytes);
+    Ok(())
+}
+
+/// Spoils the finished recording in one way.
+fn spoil(steps: &mut Vec<Step>, how: &str) -> Res<()> {
+    let has = |step: &Step, what: Is| step.facts.iter().any(|fact| fact.0 == what as u8);
+    let first = |steps: &[Step], id| steps.iter().position(|step| step.id == id && step.kind == Kind::Facts);
+    let find = |id| first(steps, id).ok_or("no such message");
+    let (stat, unit_class, monster) = (find(0x1D)?, find(0x98)?, find(0xA4)?);
+    let (cursor, list, state) = (find(0x3F)?, find(0xAA)?, find(0xA8)? + 1);
+    let cast = steps.iter().position(|step| step.id == 0x9A).ok_or("no 0x9A")?;
+    let parts =
+        steps.iter().rposition(|step| step.id == 0xAC && has(step, Is::Owner) || step.unit == (1, 17)).ok_or("no parts")?;
+    let put = |frame: &mut Vec<u8>, at, value: u16| frame.iter_mut().skip(at).zip(value.to_le_bytes()).for_each(|(b, v)| *b = v);
+    match how {
+        "stat-id-plus-one" => first_frame(steps, stat)?.iter_mut().skip(1).take(1).for_each(|b| *b += 1),
+        "stat-val-minus-one" => first_frame(steps, stat)?.iter_mut().skip(2).take(1).for_each(|b| *b -= 1),
+        "aa-10bit-end" => {
+            insert_bit(first_frame(steps, list)?, 6, |bits| {
+                bits.windows(9).position(|nine| !nine.contains(&false)).map(|at| at + 9)
+            })?;
+        }
+        "bad-comp-width" => insert_bit(first_frame(steps, parts)?, 12, |_| Some(5))?,
+        "drop-3f" => drop(steps.remove(cursor)),
+        "unmapped-9a" => put(first_frame(steps, cast)?, 6, SKILL.0),
+        "unmapped-98-a4" => {
+            put(first_frame(steps, unit_class)?, 5, MONSTER.0);
+            put(first_frame(steps, monster)?, 1, MONSTER.0);
+        }
+        "drop-state-stats" => {
+            let frame = first_frame(steps, state)?;
+            frame.remove(6);
+            frame.truncate(7);
+            put_id(frame, 0xA7);
+        }
+        "truncate-4" => steps.truncate(4),
+        "no-expectations" => steps.iter_mut().filter(|step| step.kind == Kind::Facts).for_each(|step| {
+            step.kind = Kind::NoFault;
+            step.facts.clear();
+        }),
+        "weaker" => drop(steps.get_mut(list).ok_or("no 0xAA")?.facts.pop()),
+        "other-unit" => steps.get_mut(stat).ok_or("no 0x1D")?.unit = PEER,
+        "swap" => steps.swap(stat, stat + 4),
+        other => return Err(format!("unknown way to spoil: {other}").into()),
+    }
+    Ok(())
+}
+
+fn first_frame(steps: &mut [Step], at: usize) -> Res<&mut Vec<u8>> {
+    Ok(steps.get_mut(at).and_then(|step| step.frames.first_mut()).ok_or("no message to spoil")?)
+}
+
+fn put_id(frame: &mut [u8], id: u8) {
+    frame.iter_mut().take(1).for_each(|b| *b = id);
+}
+
+fn write(steps: &[Step], path: &str) -> Res<()> {
+    let mut all = b"XWR3".to_vec();
+    all.extend(u32::try_from(steps.len())?.to_le_bytes());
+    for step in steps {
+        all.extend([step.id, step.kind as u8, step.unit.0]);
+        all.extend(step.unit.1.to_le_bytes());
+        all.push(u8::try_from(step.stopped.len())?);
+        all.extend(step.stopped.bytes());
+        all.push(u8::try_from(step.frames.len())?);
+        for frame in &step.frames {
+            all.extend(u16::try_from(frame.len())?.to_le_bytes());
+            all.extend(frame);
+        }
+        all.push(u8::try_from(step.facts.len())?);
+        for (what, at, value) in &step.facts {
+            all.push(*what);
+            all.extend(at.iter().flat_map(|n| n.to_le_bytes()));
+            all.extend(value.to_le_bytes());
         }
     }
+    Ok(fs::write(path, all)?)
+}
 
-    // 0xAB unit heal, 0x0A remove temp unit, 0x5C peer left.
-    let mut pab = [0u8; 7];
-    pab[0] = 0xAB;
-    pab[1] = 1;
-    put_u32(&mut pab, 2, mon);
-    pab[6] = 100;
-    rec.feed(&pab);
-
-    let mut p0a = [0u8; 6];
-    p0a[0] = 0x0A;
-    p0a[1] = 1;
-    put_u32(&mut p0a, 2, 99);
-    rec.feed(&p0a);
-
-    let mut p5c = [0u8; 5];
-    p5c[0] = 0x5C;
-    put_u32(&mut p5c, 1, 3);
-    rec.feed(&p5c);
-
-    let mut writer = BufWriter::new(File::create(out_path)?);
-    for frame in &rec.frames {
-        let len = u16::try_from(frame.len())?;
-        writer.write_all(&len.to_le_bytes())?;
-        writer.write_all(frame)?;
+fn main() -> Res<()> {
+    const USAGE: &str = "recording OUT [--real NATIVE-TABLES 1.14D-TABLES] [--break HOW]";
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut args = args.iter().map(String::as_str);
+    let out = args.next().ok_or(USAGE)?;
+    let maps = Arc::new(MapBundle::median()?);
+    let (mut engine, mut how) = (made_up_rows(&maps), None);
+    while let Some(option) = args.next() {
+        let value = args.next().ok_or(USAGE)?;
+        match option {
+            "--real" => {
+                let classic = Path::new(args.next().ok_or(USAGE)?);
+                check_numbers(Path::new(value), classic)?;
+                engine = load_real_engine(classic)?;
+            }
+            "--break" => how = Some(value),
+            _ => return Err(USAGE.into()),
+        }
     }
-    writer.flush()?;
-    println!("wrote {} translated frames from {} native messages to {out_path}", rec.frames.len(), rec.native_sent);
+    let mut rec = Recorder { world: World::new(Arc::new(Tables::new(maps, engine)?), NoItems, JOIN), steps: Vec::new() };
+    game_starts(&mut rec);
+    monsters(&mut rec)?;
+    objects_and_pets(&mut rec);
+    units_move(&mut rec);
+    stats_and_skills(&mut rec);
+    talk_and_items(&mut rec)?;
+    casts(&mut rec);
+    events(&mut rec);
+    monsters_act(&mut rec);
+    players_and_trade(&mut rec);
+    states(&mut rec)?;
+    game_ends(&mut rec);
+    if let Some(how) = how {
+        spoil(&mut rec.steps, how)?;
+    }
+    write(&rec.steps, out)?;
+    println!("wrote {} messages", rec.steps.len());
     Ok(())
 }

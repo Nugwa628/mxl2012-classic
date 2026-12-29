@@ -1,4 +1,4 @@
-# d2_realm_world_test: plays translated xplay/world recordings through D2Net sizing, HostMessages::Accepts and SCmd handlers.
+# d2_realm_world_test: run `cargo run -p xplay-world --example recording -- /tmp/rec.bin && d2_realm_world_test /tmp/rec.bin` (see RealmWorld.cpp for --real, --break, XPLAY_STANDIN_CHECK).
 if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND NOT CMAKE_HOST_WIN32)
     add_executable(d2_realm_world_test EXCLUDE_FROM_ALL
         "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/RealmWorld.cpp"
@@ -29,6 +29,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client2UI2ui18FreeAllPanelAssetsEv
         -Wl,--wrap=_ZN8D2Client6Engine3Gfx17ClearAllModeFlagsEP10D2UnitStrci
         -Wl,--wrap=_ZN8D2Client6Engine3Gfx15LoadUnitModeCofEP10D2UnitStrci
+        -Wl,--wrap=_ZN8D2Client6Engine3Gfx19EnsureUnitCofLoadedEP10D2UnitStrcii
         -Wl,--wrap=_ZN8D2Common8DATATBLS8AnimTbls26AnimDataGetAnimDataForUnitEP10D2UnitStrcjjjP15D2InventoryStrc
         -Wl,--wrap=_ZN8D2Common8DATATBLS8AnimTbls27AnimDataSetAnimSpeedForUnitEP10D2UnitStrci
         -Wl,--wrap=_ZN8D2Client4UNIT7UnitSnd15PlayPlayerSoundEP10D2UnitStrct
@@ -40,7 +41,31 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client20ExitGamePlayCutSceneEi
         -Wl,--wrap=_ZN5D2Win3Src9D2WinFont19GetStringPixelWidthEPti
         -Wl,--wrap=_ZN5D2Win3Src9D2WinFont20GetStringPixelWidthNEPti
-        -Wl,--wrap=_ZN8D2Client2UI9MiniPanel13InitMiniPanelEv)
+        -Wl,--wrap=_ZN8D2Client2UI9MiniPanel13InitMiniPanelEv
+        -Wl,--wrap=_ZN8D2Client2UI4Draw6InitUIEv
+        -Wl,--wrap=_ZN8D2Client4GAME4Game8AllocActEhiij
+        -Wl,--wrap=_ZN8D2Common7DUNGEON7Dungeon11AddRoomDataEP13D2DrlgActStrcjiiP10D2RoomStrc
+        -Wl,--wrap=_ZN8D2Common7DUNGEON7Dungeon14RemoveRoomDataEP13D2DrlgActStrcjiiP10D2RoomStrc
+        -Wl,--wrap=_ZN8D2Client6Engine3Gfx21LoadMonsterCofArchiveEh
+        -Wl,--wrap=_ZN8D2Client4UNIT5CUnit13UnitGetFromIdEij
+        -Wl,--wrap=_ZN8D2Client4UNIT6Player15GetPlayerUnitUIEv
+        -Wl,--wrap=_ZN8D2Client4UNIT6Player18UnitGetControlUnitEv
+        -Wl,--wrap=_ZN8D2Client4UNIT22HandleStatUpdatePacketEjcjit
+        -Wl,--wrap=_ZN8D2Client2UI8SpellSel12SetSkillSlotEiiii
+        -Wl,--wrap=_ZN8D2Client6SKILLS9SkillsPal21ExecuteItemCastOnUnitEP10D2UnitStrcjiS3_t
+        -Wl,--wrap=_ZN8D2Client6SKILLS9SkillsPal23ExecuteItemCastAtCoordsEP10D2UnitStrcjiiit
+        -Wl,--wrap=_ZN8D2Client6SKILLS6Skills25ExecuteClientProgressFuncEP10D2UnitStrcS3_jiiih
+        -Wl,--wrap=_ZN8D2Client6SKILLS6Skills29ExecuteClientProgressWithAuraEP10D2UnitStrcS3_jiiii
+        -Wl,--wrap=_ZN8D2Client6SKILLS9SkillsBar17StopAndClearSoundEP10D2UnitStrcj
+        -Wl,--wrap=_ZN8D2Client6Engine3Gfx23PrecacheMonsterAllModesEii
+        -Wl,--wrap=_ZN8D2Client4UNIT22HandleItemCursorAssignEP22D2SCmdSetSpellIconStrc)
     set_target_properties(d2_realm_world_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/realm-world-home/data" "${CMAKE_BINARY_DIR}/realm-world-home/config" "${CMAKE_BINARY_DIR}/realm-world-home/reg")
     d2_add_test(d2_realm_world_test d2_realm_world_test)
+    set_tests_properties(d2_realm_world_test PROPERTIES SKIP_RETURN_CODE 77)
+    set_property(TEST d2_realm_world_test APPEND PROPERTY ENVIRONMENT
+        "HOME=${CMAKE_BINARY_DIR}/realm-world-home"
+        "XDG_DATA_HOME=${CMAKE_BINARY_DIR}/realm-world-home/data"
+        "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/realm-world-home/config"
+        "D2_REGISTRY=${CMAKE_BINARY_DIR}/realm-world-home/reg")
 endif()
