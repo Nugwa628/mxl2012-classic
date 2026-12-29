@@ -7174,12 +7174,6 @@ static void sCreatePhoneButton(int nY, const char * szLabel, OnPress pfnOnPress)
     D2Win::Src::D2WinButton::SetTextWithFont(pButton, 10, awLabel, 0);
 }
 
-#if D2_WIFI_PLAY
-static BOOL __stdcall sOnPressMultiplayer(D2ControlMsg * /*pControlMsg*/) {
-    Src::WifiScreens::OpenGames();
-    return 1;
-}
-
 D2ControlStrc* AddScreenForm(FORMS_PredefinedFormStrc* ptForm) {
     if (FORMS_nListExExCount >= 0x40) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x627);
@@ -7192,6 +7186,12 @@ D2ControlStrc* AddScreenForm(FORMS_PredefinedFormStrc* ptForm) {
 }
 
 bool IsBoxOpen() { return FORMS_nListCount > 0; }
+
+#if D2_WIFI_PLAY
+static BOOL __stdcall sOnPressMultiplayer(D2ControlMsg * /*pControlMsg*/) {
+    Src::WifiScreens::OpenGames();
+    return 1;
+}
 
 // The controls of the screen and of a box on it that are deaf, and what they had.
 struct DeafControl {
@@ -7257,15 +7257,15 @@ static BOOL __stdcall sOnPressOnlineRealm(D2ControlMsg * /*pControlMsg*/) {
     return 1;
 }
 
-static void sCreatePhoneMenu(BOOL bIsExpansion) {
+static void sCreateUnifiedTitleMenu(BOOL bIsExpansion) {
     FormsCreateAnyFormFromListExEx(bIsExpansion ? 0x10 : 9);
+    // Keep MULTIPLAYER at its exact coordinate (400, 355) on both phone and desktop so existing Wi-Fi tests stay unchanged.
 #if D2_WIFI_PLAY
-    // Keep MULTIPLAYER at its exact coordinate (400, 355) so existing Wi-Fi tests stay unchanged.
     sCreatePhoneButton(bIsExpansion ? 0x175 : 0x111, "MULTIPLAYER", sOnPressMultiplayer);
-    const int nRealmY = bIsExpansion ? 0x19d : 0x139;
 #else
-    const int nRealmY = bIsExpansion ? 0x175 : 0x111;
+    sCreatePhoneButton(bIsExpansion ? 0x175 : 0x111, "MULTIPLAYER", OnPressTcpIpOptions);
 #endif
+    const int nRealmY = bIsExpansion ? 0x19d : 0x139;
     sCreatePhoneButton(nRealmY, "ONLINE REALM", sOnPressOnlineRealm);
     sCreatePhoneButton(nRealmY + 0x28, "MODS", sOnPressMods);
     sCreatePhoneButton(nRealmY + 0x50, "FILES AND CHARACTERS", sOnPressFiles);
@@ -7305,11 +7305,10 @@ void __stdcall UIMenuMainMenu() {
     Launcher::UIMenuMainMenuWithoutMenuButWithDiabloLogo();
     BOOL bIsExpansion = Fog::D2CheckExpansionGame();
 #if D2_BACKEND_POSIX
-    const bool bPhoneMenu = Phone::HasLibrary();
-    if (bPhoneMenu) {
-      sCreatePhoneMenu(bIsExpansion);
-    } else
-#endif
+    sCreateUnifiedTitleMenu(bIsExpansion);
+    (void)pCtlBnet;
+    (void)pCtlOther;
+#else
     {
       if (bIsExpansion) {
         /* realm select */ gpCtlRealmNameButton = (::D2WinButton*)FormsCreateAnyFormFromListExEx(0x12);
@@ -7325,7 +7324,7 @@ void __stdcall UIMenuMainMenu() {
         pCtlOther = FormsCreateAnyFormFromListExEx(0xc);
       }
 
-      // Desktop title menu: replace Battle.net entry with Online Realm and hide legacy gateway bar.
+      // Replace legacy Battle.net entry with Online Realm and hide legacy gateway bar.
       uint16_t awRealmLabel[32];
       D2Lang::toUnicode(awRealmLabel, (char*)"ONLINE REALM", _countof(awRealmLabel));
       D2Win::Src::D2WinButton::SetTextWithFont((::D2WinButton*)pCtlBnet, 9, awRealmLabel, 0);
@@ -7333,12 +7332,11 @@ void __stdcall UIMenuMainMenu() {
       D2Win::Src::D2WinMain::SetControlActive(&gpCtlRealmNameButton->sControl, 0);
       D2Win::Src::D2WinMain::SetControlVisible(&gpCtlRealmNameButton->sControl, 0);
     }
+#endif
 
     uint32_t hArchive = D2Win::Src::D2WinArchive::GetArchiveHandle();
 #if D2_BACKEND_POSIX
-    if (bPhoneMenu) {
-      hArchive = 0;
-    }
+    hArchive = 0;
 #endif
     if (hArchive) {
       D2Win::Src::D2WinMain::SetControlVisible(pCtlBnet, 0);

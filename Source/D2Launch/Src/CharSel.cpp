@@ -7,6 +7,7 @@
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2Launch/Launcher.h"
 #include "Source/D2Launch/Src/MainMenus.h"
+#include "Source/D2Launch/Src/RealmScreens.h"
 #include "Source/D2Launch/Src/RealmWords.h"
 #include "Source/D2MCPClient/D2MCPClient.h"
 #include "Source/D2Multi/Src/ChatDlg.h"
