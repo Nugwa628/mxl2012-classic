@@ -78,11 +78,11 @@ fn valid_s2c_pass(id: u8) -> Vec<u8> {
         })
         .unwrap(),
         0x27 => {
-            let mut p = vec![0u8; 40];
-            p[0] = 0x27;
-            p[1] = 1;
-            p[2..6].copy_from_slice(&5u32.to_le_bytes());
-            p[6] = 1;
+            let mut p = Vec::with_capacity(40);
+            p.extend_from_slice(&[0x27, 1]);
+            p.extend_from_slice(&5u32.to_le_bytes());
+            p.push(1);
+            p.resize(40, 0);
             p
         }
         0x28 => ServerMessage::QuestInfo(s2c::QuestInfo { unit_type: 6, unit_id: 0, terminate_type: 0, data: vec![0xAA; 96] })
@@ -167,11 +167,11 @@ fn valid_s2c_pass(id: u8) -> Vec<u8> {
         0x92 => ServerMessage::TradeUnit(s2c::TradeUnit { unit_type: 0, unit_id: 1 }).encode(),
         0xAB => ServerMessage::UnitHeal(s2c::UnitHeal { unit_type: 1, unit_id: 5, life: 64 }).encode(),
         _ => {
-            let width = usize::try_from(SERVER_WIDTHS[usize::from(id)]).unwrap();
-            let mut buf = vec![0u8; width];
-            buf[0] = id;
-            for (i, b) in buf.iter_mut().enumerate().skip(1) {
-                *b = (i as u8).wrapping_mul(3);
+            let width = SERVER_WIDTHS.get(usize::from(id)).copied().and_then(|w| usize::try_from(w).ok()).unwrap_or(1);
+            let mut buf = Vec::with_capacity(width);
+            buf.push(id);
+            for i in 1..width {
+                buf.push((i as u8).wrapping_mul(3));
             }
             buf
         }
