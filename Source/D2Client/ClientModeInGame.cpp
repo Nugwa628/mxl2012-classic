@@ -3,6 +3,7 @@
 #include "Source/D2Client/ClientModeInGame.h"
 #include "Source/D2Client/D2IniConfigStrc.h"
 #include "Source/D2Net/Src/RealmGame.h"
+#include "Source/D2Client/Game/RealmTables.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Game/Record.h"
 #include "Source/D2Client/Game/SCmd.h"
@@ -221,6 +222,9 @@ BOOL __stdcall GameLoopFuncInitGame(uint32_t dwUnused) {
 
 
 int __fastcall ConnectAndRunGameLoop(int nConnectionType, char * szAddress) {
+    if (nConnectionType != CONNECTIONTYPE_SINGLEPLAYER && nConnectionType != CONNECTIONTYPE_SINGLEPLAYERUNCAPPED) {
+      GAME::RealmTables::Send();
+    }
     D2Net::SRC::Client::ConnectToServer(nConnectionType, szAddress);
     _Message::MessageGameLoop((::fpGameLoopFunction)GameLoopFuncInitGame);
     return 1;
@@ -249,18 +253,21 @@ eD2ClientAppMode __stdcall QServerStartServer() {
       gbQServerRunning = 1;
       D2Game::GAME::Server::QServerInitServerState();
     } else if (geGameType == GAMETYPE_BNET_INTERNAL) {
+      GAME::RealmTables::Send();
       D2Net::SRC::Client::ConnectToServer(CONNECTIONTYPE_SERVER, string_IpaddressGameserverBattlenet);
       _Message::MessageGameLoop((::fpGameLoopFunction)GameLoopFuncInitGame);
     } else if (geGameType == GAMETYPE_OBNET_HOST || geGameType == GAMETYPE_LAN_HOST) {
       D2Net::Game::Server::QServerCreateAndInit(CONNECTIONTYPE_SERVER, GAMETYPE_SINGLEPLAYER_UNCAPPED);
       D2Net::Game::Server::SetPlayersCount(D2_MAX_PLAYERS);
       D2Net::Game::Server::SetUseQServerHack(0);
+      GAME::RealmTables::Send();
       D2Net::SRC::Client::ConnectToServer(CONNECTIONTYPE_SERVER, string_IpAddressTcpIp);
       _Message::MessageGameLoop((::fpGameLoopFunction)GameLoopFuncInitGame);
       D2Game::GAME::Server::QServerSetGlobalInstance(&gQServerGameState, &gInterfaceConfig1);
       gbQServerRunning = 1;
       D2Game::GAME::Server::QServerInitServerState();
     } else {
+      GAME::RealmTables::Send();
       D2Net::SRC::Client::ConnectToServer(CONNECTIONTYPE_SERVER, string_IpAddressTcpIp);
       _Message::MessageGameLoop((::fpGameLoopFunction)GameLoopFuncInitGame);
     }
