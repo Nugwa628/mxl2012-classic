@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "xplay-net"
+description = "Connections to the realm: gateway, characters, game server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+d2-transport.workspace = true
+xplay-core.workspace = true
+
+[lints]
+workspace = true

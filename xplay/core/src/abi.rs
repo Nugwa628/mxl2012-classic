@@ -1,0 +1,198 @@
+//! The numbers and structures of `xplay/include/d2_xplay_client.h`. `tests/header.rs` compares both sides.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use std::ffi::c_char;
+
+pub const ABI_VERSION: u32 = 1;
+
+pub const MAX_BNET_FRAME: usize = 8192;
+pub const MAX_REALM_FRAME: usize = 1024;
+/// `Game.cpp` reads each message into 512 bytes.
+pub const MAX_GAME_FRAME: usize = 512;
+
+pub const TRUST_FINGERPRINT: u32 = 1;
+pub const TRUST_CA: u32 = 2;
+
+pub const SIGN_IN_SAVED: u32 = 1;
+pub const SIGN_IN_INVITE: u32 = 2;
+pub const SIGN_IN_LINK_CODE: u32 = 3;
+pub const SIGN_IN_OWNER_FILE: u32 = 4;
+
+pub const PRINCIPAL_NONE: u32 = 0;
+pub const PRINCIPAL_OWNER: u32 = 1;
+pub const PRINCIPAL_INVITED: u32 = 2;
+
+pub const EVENT_BACKGROUND: i32 = 1;
+pub const EVENT_FOREGROUND: i32 = 2;
+pub const EVENT_NETWORK_CHANGED: i32 = 3;
+
+pub const PAGES_CHANNEL: u16 = 1;
+pub const PAGES_HEADER: usize = 5;
+pub const PAGES_MAX_PAYLOAD: usize = 224;
+
+macro_rules! numbers {
+    ($(#[$doc:meta])* $name:ident { $($item:ident = $value:literal,)* }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(i32)]
+        pub enum $name { $($item = $value,)* }
+
+        impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$item,)*];
+
+            pub const fn code(self) -> i32 {
+                self as i32
+            }
+
+            pub const fn from_code(code: i32) -> Option<Self> {
+                match code {
+                    $($value => Some(Self::$item),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+numbers! {
+    /// `XP_E_*`: what a call returns below 0.
+    CallError {
+        Argument = -1,
+        State = -2,
+        Empty = -3,
+        Ended = -4,
+        Space = -5,
+        Full = -6,
+        Refused = -7,
+        Busy = -8,
+        Internal = -9,
+        Abi = -10,
+    }
+}
+
+numbers! {
+    /// `XP_CHANNEL_*`.
+    Channel {
+        Bnet = 0,
+        Realm = 1,
+        Game = 2,
+    }
+}
+
+numbers! {
+    /// `XP_STATE_*`.
+    State {
+        Closed = 0,
+        Opening = 1,
+        Open = 2,
+        Ended = 3,
+    }
+}
+
+numbers! {
+    /// `XP_REASON_*`: why a channel ended. The menus have words for each one.
+    Reason {
+        None = 0,
+        Internal = 1,
+        Protocol = 2,
+        Closed = 3,
+        Lost = 4,
+        NoNetwork = 10,
+        NoAddress = 11,
+        NoAnswer = 12,
+        Certificate = 13,
+        ClassicOff = 20,
+        ClientTooOld = 21,
+        Unavailable = 22,
+        BadCode = 30,
+        BadProof = 31,
+        UnknownDevice = 32,
+        NameTaken = 33,
+        InvalidName = 34,
+        RateLimited = 35,
+        Banned = 36,
+        OwnerProofStale = 37,
+        AccountInUse = 38,
+        NotAllowed = 39,
+        TooManyDevices = 40,
+        BadPassword = 41,
+        OwnerFileBroken = 42,
+        OwnerRefused = 43,
+        NoSavedLogin = 44,
+        Storage = 45,
+        NoEndpoint = 60,
+        Ticket = 61,
+        Warlock = 62,
+        Area = 63,
+        Mods = 64,
+        SeatProof = 65,
+        GameFull = 66,
+        GameOver = 67,
+        Revoked = 68,
+        NeedsExpansion = 69,
+        NotTranslatable = 70,
+        TooSlow = 71,
+    }
+}
+
+impl Channel {
+    pub const fn max_frame(self) -> usize {
+        match self {
+            Self::Bnet => MAX_BNET_FRAME,
+            Self::Realm => MAX_REALM_FRAME,
+            Self::Game => MAX_GAME_FRAME,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Config {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub host: *const c_char,
+    pub server_name: *const c_char,
+    pub trust: *const u8,
+    pub trust_size: u32,
+    pub trust_kind: u32,
+    pub data_dir: *const c_char,
+    pub client_version: *const c_char,
+}
+
+/// Holds pointers to secrets, so it has no `Debug`.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct SignInRequest {
+    pub struct_size: u32,
+    pub method: u32,
+    pub code: *const c_char,
+    pub account: *const c_char,
+    pub password: *const c_char,
+    pub device_label: *const c_char,
+    pub owner_file: *const u8,
+    pub owner_file_size: u32,
+    pub reserved: u32,
+    pub owner_machine: *const c_char,
+    pub owner_volume: *const c_char,
+}
+
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct LoginInfo {
+    pub struct_size: u32,
+    pub principal: u32,
+    pub method: u32,
+    pub reserved: u32,
+    pub account: [u8; 32],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct ChannelInfo {
+    pub struct_size: u32,
+    pub state: i32,
+    pub reason: i32,
+    pub detail: u32,
+    pub opened: u32,
+    pub waiting: u32,
+}

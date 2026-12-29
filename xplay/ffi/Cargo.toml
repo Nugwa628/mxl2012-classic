@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "xplay-ffi"
+description = "The realm library behind xplay/include/d2_xplay_client.h"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "d2_xplay_client"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+xplay-core.workspace = true
+xplay-net.workspace = true
+xplay-pages.workspace = true
+xplay-world.workspace = true
+
+[lints]
+clippy = { unwrap_used = "deny", expect_used = "deny", panic = "deny", indexing_slicing = "deny" }

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[workspace]
+resolver = "3"
+members = ["core", "ffi", "net", "pages", "world"]
+# items joins by adding itself; its fuzz targets need a nightly compiler.
+exclude = ["items/fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+xplay-core = { path = "core" }
+xplay-net = { path = "net" }
+xplay-pages = { path = "pages" }
+xplay-world = { path = "world" }
+d2-transport = { path = "../../d2-proto/crates/d2-transport", features = ["quic"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+# A panic is caught at the C border, so it has to unwind.
+panic = "unwind"
