@@ -97,6 +97,8 @@ bool HasGameData(const std::string& sDir);
 // Makes sDir the MPQ directory, now and on the next launch (MpqDir in Win32Posix.ini); false
 // when the .ini could not be written (the directory is used for this run all the same).
 bool MpqDir_Store(const std::string& sDir);
+bool ModDir_Store(const std::string& sDir);
+bool ModId_Store(const std::string& sId, bool bPersist = true);
 // Points the game's InstallPath (HKEY_CURRENT_USER\Software\Blizzard Entertainment\Diablo II,
 // the folder Fog's GetInstallPath hands every archive lookup, and where default.key lies) at the
 // MPQ directory, where the game data was found; with a mod at InstallDir(), so that the mod has

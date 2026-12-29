@@ -174,7 +174,8 @@ std::string Path_ToPosix(const char* szWinPath) {
 
 std::string Path_ToPosixForRead(const char* szWinPath) {
     std::string sPath = Path_ToPosix(szWinPath);
-    const bool bMod = !ModId().empty();
+    const std::string sModMpq = ModMpqDir();
+    const bool bMod = !sModMpq.empty();
     if (Exists(sPath) || (!bMod && MpqDir() == InstallDir())) {
         return sPath;
     }
@@ -185,9 +186,9 @@ std::string Path_ToPosixForRead(const char* szWinPath) {
         return sPath;
     }
     if (bMod) {
-        const std::string sInMod = FindNoCase(ModMpqDir(), sLeaf);
+        const std::string sInMod = FindNoCase(sModMpq, sLeaf);
         if (!sInMod.empty()) {
-            return ModMpqDir() + "/" + sInMod;
+            return sModMpq + "/" + sInMod;
         }
     }
     std::string sMatch = FindNoCase(MpqDir(), sLeaf);
@@ -207,8 +208,11 @@ std::string Path_ToWindows(const std::string& sPosixPath) {
 const std::string& SharedDir() {
     static const std::string sDir = [] {
         const char* szEnv = getenv("D2_INSTALL_DIR");
-        std::string s = szEnv && *szEnv ? StripTrailingSlash(szEnv)
-                                        : AppSupportDir() + "/Diablo II";
+#ifdef __ANDROID__
+        std::string s = szEnv && *szEnv ? StripTrailingSlash(szEnv) : AppSupportDir() + "/Diablo II";
+#else
+        std::string s = szEnv && *szEnv ? StripTrailingSlash(szEnv) : AppSupportDir() + "/" D2_APP_NAME;
+#endif
         MakeDirs(s);
         char szReal[PATH_MAX];
         return std::string(realpath(s.c_str(), szReal) ? szReal : s.c_str());
@@ -216,33 +220,56 @@ const std::string& SharedDir() {
     return sDir;
 }
 
-const std::string& ModId() {
-    static const std::string sId = [] {
+namespace {
+
+std::string& ModIdSlot() {
+    static std::string sId = [] {
 #if D2_WIN32POSIX_HEADLESS
-        // The server has no start that looks whether the mod is there (POSIX_LocateGameData).
         const char* szEnv = nullptr;
 #else
         const char* szEnv = getenv("D2_MOD");
 #endif
-        const std::string s = szEnv ? szEnv : "";
-        if (!s.empty() && !PhoneSetup::IsModId(s)) {
-            fprintf(stderr, "Win32Posix: D2_MOD is no mod's id; Diablo II is played\n");
-            return std::string();
+        if (szEnv != nullptr) {
+            const std::string s = szEnv;
+            if (!s.empty() && !PhoneSetup::IsModId(s)) {
+                fprintf(stderr, "Win32Posix: D2_MOD is no mod's id; Diablo II is played\n");
+                return std::string();
+            }
+            return s;
         }
-        return s;
+#if !defined(__ANDROID__) && !D2_WIN32POSIX_HEADLESS
+        char szValue[MAX_PATH];
+        if (GetPrivateProfileStringA("Paths", "ModId", "", szValue, sizeof(szValue), POSIX_SettingsFile()) &&
+            PhoneSetup::IsModId(szValue)) {
+            return std::string(szValue);
+        }
+#endif
+        return std::string();
     }();
     return sId;
 }
 
+}  // namespace
+
+const std::string& ModId() {
+    return ModIdSlot();
+}
+
 const std::string& InstallDir() {
-    static const std::string sDir = [] {
-        if (ModId().empty()) {
-            return SharedDir();
+    static std::string sDir;
+    static std::string sForMod;
+    static bool bInit = false;
+    const std::string& sId = ModId();
+    if (!bInit || sForMod != sId) {
+        sForMod = sId;
+        bInit = true;
+        if (sId.empty()) {
+            sDir = SharedDir();
+        } else {
+            sDir = SharedDir() + "/" + PhoneSetup::kModsFolder + "/" + sId;
+            MakeDirs(sDir);
         }
-        const std::string s = SharedDir() + "/" + PhoneSetup::kModsFolder + "/" + ModId();
-        MakeDirs(s);
-        return s;
-    }();
+    }
     return sDir;
 }
 
@@ -321,6 +348,23 @@ std::string& MpqDirSlot() {
     return sDir;
 }
 
+#if !defined(__ANDROID__)
+std::string& ModDirSlot() {
+    static std::string sDir = [] {
+        const char* szEnv = getenv("D2_MOD_DIR");
+        if (szEnv && *szEnv) {
+            return RealDir(szEnv);
+        }
+        char szValue[MAX_PATH];
+        if (GetPrivateProfileStringA("Paths", "ModDir", "", szValue, sizeof(szValue), POSIX_SettingsFile()) && *szValue) {
+            return RealDir(szValue[0] == '/' ? std::string(szValue) : Path_ToPosix(szValue));
+        }
+        return std::string();
+    }();
+    return sDir;
+}
+#endif
+
 }  // namespace
 
 bool HasGameData(const std::string& sDir) {
@@ -332,12 +376,49 @@ const std::string& MpqDir() {
 }
 
 std::string ModMpqDir() {
+#ifdef __ANDROID__
     return ModId().empty() ? std::string() : MpqDir() + "/" + PhoneSetup::kModsFolder + "/" + ModId();
+#else
+    const char* szModDirEnv = getenv("D2_MOD_DIR");
+    if (szModDirEnv && *szModDirEnv) {
+        return ModDirSlot();
+    }
+    const char* szModEnv = getenv("D2_MOD");
+    if (szModEnv != nullptr && *szModEnv == '\0') {
+        return std::string();
+    }
+    if (!ModDirSlot().empty()) {
+        return ModDirSlot();
+    }
+    return ModId().empty() ? std::string() : MpqDir() + "/" + PhoneSetup::kModsFolder + "/" + ModId();
+#endif
 }
 
 bool MpqDir_Store(const std::string& sDir) {
     MpqDirSlot() = RealDir(sDir);
     return WritePrivateProfileStringA("Paths", "MpqDir", MpqDirSlot().c_str(), POSIX_SettingsFile()) != 0;
+}
+
+bool ModDir_Store(const std::string& sDir) {
+#ifdef __ANDROID__
+    (void)sDir;
+    return false;
+#else
+    ModDirSlot() = sDir.empty() ? std::string() : RealDir(sDir);
+    return WritePrivateProfileStringA("Paths", "ModDir", ModDirSlot().empty() ? nullptr : ModDirSlot().c_str(),
+                                      POSIX_SettingsFile()) != 0;
+#endif
+}
+
+bool ModId_Store(const std::string& sId, bool bPersist) {
+    if (!sId.empty() && !PhoneSetup::IsModId(sId)) {
+        return false;
+    }
+    ModIdSlot() = sId;
+    if (!bPersist) {
+        return true;
+    }
+    return WritePrivateProfileStringA("Paths", "ModId", sId.empty() ? nullptr : sId.c_str(), POSIX_SettingsFile()) != 0;
 }
 
 bool InstallPath_Record() {

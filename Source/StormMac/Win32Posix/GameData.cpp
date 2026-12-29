@@ -9,11 +9,18 @@
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 
+#include <algorithm>
+#include <filesystem>
 #include <string>
+#include <vector>
 
 #include "Source/StormMac/Win32Posix/ModLibrary.h"
 #include "Source/StormMac/Win32Posix/Phone.h"
+#include "Source/StormMac/Win32Posix/PhoneSetupInternal.h"
 #include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
 
 using namespace Win32Posix;
@@ -26,7 +33,7 @@ constexpr const char* kTitle = "Diablo II";
 struct FolderChoice {
     bool bDone = false;
     bool bFailed = false;
-    std::string sFolder;  // empty when the player cancelled
+    std::string sFolder;
 };
 
 void SDLCALL OnFolderChosen(void* pUser, const char* const* pszFiles, int nFilter) {
@@ -40,12 +47,57 @@ void SDLCALL OnFolderChosen(void* pUser, const char* const* pszFiles, int nFilte
     pChoice->bDone = true;
 }
 
-// The native folder picker, run to its answer on this (the main) thread.
-FolderChoice AskForFolder() {
+bool HasScriptedPicks() {
+    return getenv("D2_PICK_FOLDERS") != nullptr;
+}
+
+void ShowMessage(SDL_MessageBoxFlags nFlags, const char* szMsg) {
+    fprintf(stderr, "Win32Posix: %s\n", szMsg);
+    if (!HasScriptedPicks()) {
+        if (!SDL_ShowSimpleMessageBox(nFlags, kTitle, szMsg, nullptr)) {
+            fprintf(stderr, "Win32Posix: SDL_ShowSimpleMessageBox failed (%s)\n", SDL_GetError());
+        }
+    }
+}
+
+// D2_PICK_FOLDERS="path1|path2" answers folder pickers in order; tests only.
+bool PopScriptedPick(FolderChoice* ptChoice) {
+    const char* szEnv = getenv("D2_PICK_FOLDERS");
+    if (szEnv == nullptr) {
+        return false;
+    }
+    static bool s_bParsed = false;
+    static std::vector<std::string> s_aPicks;
+    static size_t s_nNext = 0;
+    if (!s_bParsed) {
+        s_bParsed = true;
+        const std::string sRaw = szEnv;
+        if (!sRaw.empty()) {
+            size_t nAt = 0;
+            while (nAt <= sRaw.size()) {
+                size_t nBar = sRaw.find('|', nAt);
+                if (nBar == std::string::npos) {
+                    s_aPicks.push_back(sRaw.substr(nAt));
+                    break;
+                }
+                s_aPicks.push_back(sRaw.substr(nAt, nBar - nAt));
+                nAt = nBar + 1;
+            }
+        }
+    }
+    ptChoice->bDone = true;
+    ptChoice->bFailed = false;
+    ptChoice->sFolder = s_nNext < s_aPicks.size() ? s_aPicks[s_nNext++] : "";
+    return true;
+}
+
+FolderChoice AskForFolder(const char* szPrompt) {
     FolderChoice tChoice;
+    if (PopScriptedPick(&tChoice)) {
+        return tChoice;
+    }
     SDL_PropertiesID hProps = SDL_CreateProperties();
-    SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_TITLE_STRING,
-                          "Choose your Diablo II folder (the one with d2data.mpq)");
+    SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_TITLE_STRING, szPrompt);
     SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, "Use This Folder");
     std::string sStart = HomeDir();
     SDL_SetStringProperty(hProps, SDL_PROP_FILE_DIALOG_LOCATION_STRING, sStart.c_str());
@@ -59,10 +111,332 @@ FolderChoice AskForFolder() {
     SDL_DestroyProperties(hProps);
     return tChoice;
 }
+
+bool EndsWithNoCase(const std::string& s, const char* szSuffix) {
+    const size_t nLen = strlen(szSuffix);
+    return s.size() >= nLen && strcasecmp(s.c_str() + s.size() - nLen, szSuffix) == 0;
+}
+
+bool CountsForModFile(const std::string& sName) {
+    return strcasecmp(sName.c_str(), "D2SE_SETUP.ini") == 0 || EndsWithNoCase(sName, ".mpq") ||
+           EndsWithNoCase(sName, ".dll") || EndsWithNoCase(sName, ".exe") || EndsWithNoCase(sName, ".zip");
+}
+
+std::string ReadSmallText(const std::string& sPath) {
+    FILE* pFile = fopen(sPath.c_str(), "rb");
+    if (!pFile) {
+        return "";
+    }
+    std::string sOut;
+    char aBuf[4096];
+    constexpr size_t kLimit = 65536;
+    while (sOut.size() < kLimit) {
+        const size_t nRead = fread(aBuf, 1, std::min(sizeof(aBuf), kLimit - sOut.size()), pFile);
+        if (nRead == 0) {
+            break;
+        }
+        sOut.append(aBuf, nRead);
+    }
+    fclose(pFile);
+    return sOut;
+}
+
+bool FileTailCrc(const std::string& sPath, int nTail, uint32_t* pnCrc) {
+    FILE* pFile = fopen(sPath.c_str(), "rb");
+    if (!pFile) {
+        return false;
+    }
+    if (fseeko(pFile, 0, SEEK_END) != 0) {
+        fclose(pFile);
+        return false;
+    }
+    const off_t nSize = ftello(pFile);
+    if (nSize < 0 || nTail < 0 || static_cast<int64_t>(nTail) > static_cast<int64_t>(nSize)) {
+        fclose(pFile);
+        return false;
+    }
+    if (fseeko(pFile, nSize - nTail, SEEK_SET) != 0) {
+        fclose(pFile);
+        return false;
+    }
+    std::vector<char> aBuf(static_cast<size_t>(nTail));
+    const bool bOk = nTail == 0 || fread(aBuf.data(), 1, aBuf.size(), pFile) == aBuf.size();
+    fclose(pFile);
+    if (!bOk) {
+        return false;
+    }
+    *pnCrc = PhoneSetup::Crc32(0, aBuf.data(), aBuf.size());
+    return true;
+}
+
+bool HashFileSha256(const std::string& sPath, PhoneSetup::Sha256* paHash, std::string* psHex) {
+    FILE* pFile = fopen(sPath.c_str(), "rb");
+    if (!pFile) {
+        return false;
+    }
+    PhoneSetup::Sha256Sum tSum;
+    std::vector<char> aBuf(static_cast<size_t>(PhoneSetup::kMaxTail));
+    for (;;) {
+        const size_t nRead = fread(aBuf.data(), 1, aBuf.size(), pFile);
+        if (nRead > 0) {
+            tSum.Add(aBuf.data(), nRead);
+        }
+        if (nRead < aBuf.size()) {
+            const bool bErr = ferror(pFile) != 0;
+            fclose(pFile);
+            if (bErr) {
+                return false;
+            }
+            break;
+        }
+    }
+    *paHash = tSum.End();
+    static const char kHex[] = "0123456789abcdef";
+    psHex->clear();
+    psHex->reserve(64);
+    for (uint8_t nByte : *paHash) {
+        psHex->push_back(kHex[nByte >> 4]);
+        psHex->push_back(kHex[nByte & 0x0F]);
+    }
+    return true;
+}
+
+std::string MakeSlugId(const std::string& sName) {
+    std::string sBase;
+    for (const char c : sName) {
+        const char cLow = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+        if ((cLow >= 'a' && cLow <= 'z') || (cLow >= '0' && cLow <= '9')) {
+            sBase += cLow;
+        } else if (!sBase.empty() && sBase.back() != '-') {
+            sBase += '-';
+        }
+    }
+    if (sBase.size() > PhoneSetup::kMaxModId) {
+        sBase.resize(PhoneSetup::kMaxModId);
+    }
+    while (!sBase.empty() && sBase.back() == '-') {
+        sBase.pop_back();
+    }
+    return PhoneSetup::IsModId(sBase) ? sBase : std::string("mod");
+}
+
+struct ModPick {
+    std::string sArchiveDir;
+    std::string sModId;
+    std::string sError;
+};
+
+std::string DescribeRefusal(const PhoneSetup::ModVerdict& tVerdict, bool bUnread) {
+    using Do = PhoneSetup::ModVerdict::Do;
+    using Why = PhoneSetup::ModVerdict::Why;
+    if (tVerdict.eDo == Do::Windows) {
+        return "That folder needs a Windows-only mod program (" + tVerdict.sWhat +
+               ") that cannot run here. Choose your Median XL folder (the one with its Patch_D2.mpq).";
+    }
+    switch (tVerdict.eWhy) {
+        case Why::OwnArchives:
+            return "That mod uses extra custom .mpq archives that are not supported yet. Choose your Median XL folder.";
+        case Why::OldCore:
+            return "That mod is made for a version of Diablo II before 1.10. Choose your Median XL folder.";
+        case Why::OnlyData:
+            return "That folder has only a loose data folder and no Patch_D2.mpq. Choose your Median XL folder.";
+        case Why::Zip:
+            return "That folder has a .zip file. Unpack it first, then choose the unpacked mod folder.";
+        case Why::None:
+        case Why::NoMod:
+            if (bUnread) {
+                return "Some folders inside that location could not be read. Choose your Median XL folder directly.";
+            }
+            return "No mod files were found in that folder. Choose the folder with your mod's Patch_D2.mpq.";
+    }
+    return "No mod files were found in that folder. Choose the folder with your mod's Patch_D2.mpq.";
+}
+
+bool InspectModFolder(const std::string& sPickedDir, const std::string& sOriginalsDir, bool bNeedHash, ModPick* ptOut) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path tRoot(sPickedDir);
+    if (!fs::is_directory(tRoot, ec)) {
+        ptOut->sError = "That folder does not exist or could not be opened. Choose your Median XL folder.";
+        return false;
+    }
+    std::string sRootName = tRoot.filename().string();
+    if (sRootName.empty() && tRoot.has_parent_path()) {
+        sRootName = tRoot.parent_path().filename().string();
+    }
+    if (sRootName.empty()) {
+        sRootName = "mod";
+    }
+
+    PhoneSetup::ModSource tSource;
+    std::vector<std::string> aFullPaths;
+    std::vector<std::string> aParentDirs;
+    bool bUnread = false;
+    constexpr int kMaxDepth = 4;
+    constexpr size_t kMaxEntries = 4096;
+    size_t nSeen = 0;
+
+    struct WalkItem {
+        fs::path tPath;
+        std::string sRel;
+        int nDepth;
+    };
+    std::vector<WalkItem> aStack = {{tRoot, sRootName, 0}};
+    while (!aStack.empty() && nSeen < kMaxEntries) {
+        WalkItem tCur = std::move(aStack.back());
+        aStack.pop_back();
+        fs::directory_iterator it(tCur.tPath, fs::directory_options::skip_permission_denied, ec);
+        if (ec) {
+            bUnread = true;
+            ec.clear();
+            continue;
+        }
+        std::vector<fs::directory_entry> aEntries;
+        for (; it != fs::directory_iterator(); it.increment(ec)) {
+            if (ec) {
+                bUnread = true;
+                ec.clear();
+                break;
+            }
+            aEntries.push_back(*it);
+            if (++nSeen >= kMaxEntries) {
+                break;
+            }
+        }
+        std::sort(aEntries.begin(), aEntries.end(),
+                  [](const fs::directory_entry& a, const fs::directory_entry& b) {
+                      return a.path().filename().string() < b.path().filename().string();
+                  });
+        for (const fs::directory_entry& tEntry : aEntries) {
+            const std::string sName = tEntry.path().filename().string();
+            const std::string sRel = tCur.sRel + "/" + sName;
+            if (tEntry.is_symlink(ec)) {
+                ec.clear();
+                continue;
+            }
+            if (tEntry.is_directory(ec)) {
+                ec.clear();
+                if (strcasecmp(sName.c_str(), "data") == 0) {
+                    fs::directory_iterator tDataIt(tEntry.path(), fs::directory_options::skip_permission_denied, ec);
+                    if (!ec && tDataIt != fs::directory_iterator()) {
+                        tSource.aFiles.push_back({sRel + "/", 0, 0});
+                        aFullPaths.push_back(tEntry.path().string());
+                        aParentDirs.push_back(tCur.tPath.string());
+                    }
+                    ec.clear();
+                } else if (tCur.nDepth < kMaxDepth) {
+                    aStack.push_back({tEntry.path(), sRel, tCur.nDepth + 1});
+                }
+                continue;
+            }
+            ec.clear();
+            if (!tEntry.is_regular_file(ec) || ec) {
+                ec.clear();
+                continue;
+            }
+            if (!CountsForModFile(sName)) {
+                continue;
+            }
+            const auto nBytes = tEntry.file_size(ec);
+            if (ec) {
+                ec.clear();
+                bUnread = true;
+                continue;
+            }
+            tSource.aFiles.push_back({sRel, static_cast<int64_t>(nBytes), 0});
+            aFullPaths.push_back(tEntry.path().string());
+            aParentDirs.push_back(tCur.tPath.string());
+        }
+    }
+
+    const PhoneSetup::OriginalsHere aHere = PhoneSetup::LookAtOriginals(sOriginalsDir);
+    std::vector<int> aSame;
+    PhoneSetup::ModVerdict tVerdict;
+    for (int nRound = 0; nRound < 64; ++nRound) {
+        tVerdict = PhoneSetup::JudgeMod(tSource, aSame, aHere);
+        if (tVerdict.eDo == PhoneSetup::ModVerdict::Do::ReadIni) {
+            tSource.nIni = tVerdict.nIni;
+            tSource.sIni = (tVerdict.nIni >= 0 && static_cast<size_t>(tVerdict.nIni) < aFullPaths.size())
+                               ? ReadSmallText(aFullPaths[static_cast<size_t>(tVerdict.nIni)])
+                               : "";
+            continue;
+        }
+        if (tVerdict.eDo == PhoneSetup::ModVerdict::Do::Compare) {
+            for (const auto& tTail : tVerdict.aCompare) {
+                uint32_t nCrc = 0;
+                if (tTail.nEntry >= 0 && static_cast<size_t>(tTail.nEntry) < aFullPaths.size() &&
+                    FileTailCrc(aFullPaths[static_cast<size_t>(tTail.nEntry)], tTail.nTail, &nCrc) &&
+                    nCrc == tTail.nCrc) {
+                    aSame.push_back(tTail.nEntry);
+                } else {
+                    tSource.aDifferent.push_back(tTail.nEntry);
+                }
+            }
+            continue;
+        }
+        break;
+    }
+
+    if (tVerdict.eDo != PhoneSetup::ModVerdict::Do::Take) {
+        ptOut->sError = DescribeRefusal(tVerdict, bUnread);
+        return false;
+    }
+
+    int nModArchives = 0;
+    int nFirstEntry = -1;
+    std::string sPatchSha;
+    for (const auto& tFile : tVerdict.aTake) {
+        if (tFile.nEntry < 0 || static_cast<size_t>(tFile.nEntry) >= aFullPaths.size()) {
+            continue;
+        }
+        const std::string& sFull = aFullPaths[static_cast<size_t>(tFile.nEntry)];
+        int64_t nSize = 0;
+        if (PhoneSetup::CheckArchive(sFull, &nSize) != PhoneSetup::FileState::Whole) {
+            ptOut->sError = "The archive " + fs::path(sFull).filename().string() +
+                            " in that folder is damaged or incomplete. Choose another folder or download the mod again.";
+            return false;
+        }
+        if (tFile.nFile == PhoneSetup::kPatchFile) {
+            if (bNeedHash || nSize == PhoneSetup::g_tOriginalPatch.nSize) {
+                PhoneSetup::Sha256 aHash;
+                std::string sHex;
+                if (!HashFileSha256(sFull, &aHash, &sHex)) {
+                    ptOut->sError = "Could not read " + fs::path(sFull).filename().string() +
+                                    ". Choose your Median XL folder again.";
+                    return false;
+                }
+                if (nSize == PhoneSetup::g_tOriginalPatch.nSize && aHash == PhoneSetup::g_tOriginalPatch.aHash) {
+                    continue;
+                }
+                sPatchSha = sHex;
+            }
+            ++nModArchives;
+            if (nFirstEntry < 0) {
+                nFirstEntry = tFile.nEntry;
+            }
+        } else if (!PhoneSetup::kFiles[tFile.nFile].bOptional) {
+            ++nModArchives;
+            if (nFirstEntry < 0) {
+                nFirstEntry = tFile.nEntry;
+            }
+        }
+    }
+    if (nModArchives == 0 || nFirstEntry < 0) {
+        ptOut->sError = "That folder only has the original Diablo II 1.14d files, not a mod. Choose your Median XL folder.";
+        return false;
+    }
+
+    PhoneSetup::IncomingMod tInc;
+    tInc.tNotes = tVerdict.tNotes;
+    tInc.sPatchSha = sPatchSha;
+    ptOut->sArchiveDir = aParentDirs[static_cast<size_t>(nFirstEntry)];
+    ptOut->sModId = MakeSlugId(PhoneSetup::SuggestModName(tInc));
+    return true;
+}
 #endif
 
-// The originals, if need be after asking for them; false when there are none.
-bool LocateOriginals() {
+bool LocateOriginals(bool* pbAsked) {
+    *pbAsked = false;
     if (HasGameData(MpqDir())) {
         return true;
     }
@@ -79,34 +453,35 @@ bool LocateOriginals() {
     }
     return false;
 #else
+    *pbAsked = true;
     fprintf(stderr, "Win32Posix: no d2data.mpq in %s; asking for the game folder\n", MpqDir().c_str());
-    if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+    if (!HasScriptedPicks() && !SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         fprintf(stderr, "Win32Posix: no folder picker (%s)\n", SDL_GetError());
         return false;
     }
     const char* szNotFound = nullptr;
     for (;;) {
         if (szNotFound) {
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kTitle, szNotFound, nullptr);
+            ShowMessage(SDL_MESSAGEBOX_WARNING, szNotFound);
         }
-        FolderChoice tChoice = AskForFolder();
+        FolderChoice tChoice = AskForFolder("Choose your Diablo II folder (the one with d2data.mpq)");
         if (tChoice.bFailed) {
             fprintf(stderr, "Win32Posix: the folder picker failed (%s)\n", SDL_GetError());
         }
         if (tChoice.sFolder.empty()) {
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, kTitle,
-                                     "Diablo II needs the game files from your own Diablo II install "
-                                     "(the folder with d2data.mpq, d2exp.mpq and the other .mpq files).\n\n"
+            ShowMessage(SDL_MESSAGEBOX_INFORMATION,
+                        "Diablo II needs the game files from your own Diablo II install "
+                        "(the folder with d2data.mpq, d2exp.mpq and the other .mpq files).\n\n"
 #if defined(__APPLE__)
-                                     "Place that folder next to Diablo II.app, put the .mpq files in "
-                                     "~/Library/Application Support/Diablo II, or choose the folder the "
-                                     "next time the game starts.",
+                        "Place that folder next to Diablo II.app, put the .mpq files in "
+                        "~/Library/Application Support/" D2_APP_NAME ", or choose the folder the "
+                        "next time the game starts."
 #else
-                                     "Place that folder next to the diablo2 program, put the .mpq files in "
-                                     "~/.local/share/Diablo II, or choose the folder the "
-                                     "next time the game starts.",
+                        "Place that folder next to the diablo2 program, put the .mpq files in "
+                        "~/.local/share/" D2_APP_NAME ", or choose the folder the "
+                        "next time the game starts."
 #endif
-                                     nullptr);
+            );
             return false;
         }
         if (!HasGameData(tChoice.sFolder)) {
@@ -122,12 +497,92 @@ bool LocateOriginals() {
 #endif
 }
 
+#if !defined(__ANDROID__)
+bool LocateMod(bool bAskedGame) {
+    const char* szModEnv = getenv("D2_MOD");
+    const char* szModDirEnv = getenv("D2_MOD_DIR");
+    const bool bHasModDirEnv = szModDirEnv && *szModDirEnv;
+    char szIniModDir[MAX_PATH] = "";
+    char szIniMpqDir[MAX_PATH] = "";
+    const bool bHasStoredModDir =
+        GetPrivateProfileStringA("Paths", "ModDir", "", szIniModDir, sizeof(szIniModDir), POSIX_SettingsFile()) &&
+        *szIniModDir;
+    const bool bHasStoredMpqDir =
+        GetPrivateProfileStringA("Paths", "MpqDir", "", szIniMpqDir, sizeof(szIniMpqDir), POSIX_SettingsFile()) &&
+        *szIniMpqDir;
+
+    if (!bHasModDirEnv && szModEnv != nullptr && *szModEnv == '\0') {
+        return true;
+    }
+    if (!bHasModDirEnv && !bHasStoredModDir && szModEnv != nullptr && !ModId().empty()) {
+        if (!PhoneSetup::IsInstalled({MpqDir(), SharedDir()}, ModId())) {
+            fprintf(stderr, "Win32Posix: the mod %s is not whole in %s\n", ModId().c_str(), ModMpqDir().c_str());
+            ShowMessage(SDL_MESSAGEBOX_WARNING, "This mod's files are missing or damaged. Add the mod again.");
+            return false;
+        }
+        return true;
+    }
+
+    std::string sWarning;
+    if (bHasModDirEnv || bHasStoredModDir) {
+        ModPick tPick;
+        if (InspectModFolder(ModMpqDir(), MpqDir(), ModId().empty(), &tPick)) {
+            if (ModId().empty()) {
+                ModId_Store(tPick.sModId, !bHasModDirEnv);
+            }
+            return true;
+        }
+        sWarning = "Your remembered Median XL folder is missing or invalid. " + tPick.sError;
+    } else if (!bAskedGame && !bHasStoredMpqDir && !HasScriptedPicks()) {
+        return true;
+    }
+
+    fprintf(stderr, "Win32Posix: asking for the mod folder\n");
+    if (!HasScriptedPicks() && !SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+        fprintf(stderr, "Win32Posix: no folder picker (%s)\n", SDL_GetError());
+        return false;
+    }
+    for (;;) {
+        if (!sWarning.empty()) {
+            ShowMessage(SDL_MESSAGEBOX_WARNING, sWarning.c_str());
+        }
+        FolderChoice tChoice = AskForFolder("Choose your Median XL folder");
+        if (tChoice.bFailed) {
+            fprintf(stderr, "Win32Posix: the folder picker failed (%s)\n", SDL_GetError());
+        }
+        if (tChoice.sFolder.empty()) {
+            ShowMessage(SDL_MESSAGEBOX_INFORMATION,
+                        "A Median XL folder is needed to play. Choose the folder with your mod's Patch_D2.mpq the "
+                        "next time the game starts.");
+            return false;
+        }
+        ModPick tPick;
+        if (!InspectModFolder(tChoice.sFolder, MpqDir(), true, &tPick)) {
+            sWarning = tPick.sError;
+            continue;
+        }
+        if (!ModDir_Store(tPick.sArchiveDir)) {
+            fprintf(stderr, "Win32Posix: could not keep the mod folder in Win32Posix.ini\n");
+        }
+        if (szModEnv == nullptr || *szModEnv == '\0') {
+            if (!ModId_Store(tPick.sModId)) {
+                fprintf(stderr, "Win32Posix: could not keep the mod id in Win32Posix.ini\n");
+            }
+        }
+        fprintf(stderr, "Win32Posix: mod data in %s (id %s)\n", ModMpqDir().c_str(), ModId().c_str());
+        return true;
+    }
+}
+#endif
+
 }  // namespace
 
 int POSIX_LocateGameData(void) {
-    if (!LocateOriginals()) {
+    bool bAskedGame = false;
+    if (!LocateOriginals(&bAskedGame)) {
         return 0;
     }
+#ifdef __ANDROID__
     if (!ModId().empty() && !PhoneSetup::IsInstalled({MpqDir(), SharedDir()}, ModId())) {
         fprintf(stderr, "Win32Posix: the mod %s is not whole in %s\n", ModId().c_str(), ModMpqDir().c_str());
         if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kTitle,
@@ -136,6 +591,11 @@ int POSIX_LocateGameData(void) {
         }
         return 0;
     }
+#else
+    if (!LocateMod(bAskedGame)) {
+        return 0;
+    }
+#endif
     if (!InstallPath_Record()) {
         fprintf(stderr, "Win32Posix: could not keep InstallPath in the registry\n");
     }
