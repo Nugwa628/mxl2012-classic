@@ -1,4 +1,5 @@
-# d2_realm_world_test: run `cargo run -p xplay-world --example recording -- /tmp/rec.bin && d2_realm_world_test /tmp/rec.bin` (see RealmWorld.cpp for --real, --break, XPLAY_STANDIN_CHECK).
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# By hand, in xplay/: cargo run -p xplay-world --example recording -- /tmp/rec.bin, then d2_realm_world_test /tmp/rec.bin.
 if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND NOT CMAKE_HOST_WIN32)
     add_executable(d2_realm_world_test EXCLUDE_FROM_ALL
         "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/RealmWorld.cpp"
@@ -28,6 +29,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client2UI2ui18LoadAllPanelAssetsEv
         -Wl,--wrap=_ZN8D2Client2UI2ui18FreeAllPanelAssetsEv
         -Wl,--wrap=_ZN8D2Client6Engine3Gfx17ClearAllModeFlagsEP10D2UnitStrci
+        -Wl,--wrap=_ZN8D2Client6Engine3Gfx26AnimResetMonsterFrameCacheEP10D2UnitStrc
         -Wl,--wrap=_ZN8D2Client6Engine3Gfx15LoadUnitModeCofEP10D2UnitStrci
         -Wl,--wrap=_ZN8D2Client6Engine3Gfx19EnsureUnitCofLoadedEP10D2UnitStrcii
         -Wl,--wrap=_ZN8D2Common8DATATBLS8AnimTbls26AnimDataGetAnimDataForUnitEP10D2UnitStrcjjjP15D2InventoryStrc
@@ -58,14 +60,33 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client6SKILLS6Skills29ExecuteClientProgressWithAuraEP10D2UnitStrcS3_jiiii
         -Wl,--wrap=_ZN8D2Client6SKILLS9SkillsBar17StopAndClearSoundEP10D2UnitStrcj
         -Wl,--wrap=_ZN8D2Client6Engine3Gfx23PrecacheMonsterAllModesEii
+        -Wl,--wrap=_ZN8D2Client2UI4Text24HandleEventMessagePacketEP19D2SCmdSystemMsgStrc
+        -Wl,--wrap=_ZN8D2Client2UI7npcmenu26HandleNpcInteractionPacketEhiPch
+        -Wl,--wrap=_ZN8D2Client4GAME3Msg14D2GSSendIntIntEhii
+        -Wl,--wrap=_ZN8D2Client5Sound14SoundPlaySoundEjP10D2UnitStrciii
         -Wl,--wrap=_ZN8D2Client4UNIT22HandleItemCursorAssignEP22D2SCmdSetSpellIconStrc)
     set_target_properties(d2_realm_world_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
-    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/realm-world-home/data" "${CMAKE_BINARY_DIR}/realm-world-home/config" "${CMAKE_BINARY_DIR}/realm-world-home/reg")
-    d2_add_test(d2_realm_world_test d2_realm_world_test)
-    set_tests_properties(d2_realm_world_test PROPERTIES SKIP_RETURN_CODE 77)
-    set_property(TEST d2_realm_world_test APPEND PROPERTY ENVIRONMENT
-        "HOME=${CMAKE_BINARY_DIR}/realm-world-home"
-        "XDG_DATA_HOME=${CMAKE_BINARY_DIR}/realm-world-home/data"
-        "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/realm-world-home/config"
-        "D2_REGISTRY=${CMAKE_BINARY_DIR}/realm-world-home/reg")
+    # The recording is made where cargo and the realm's crates are; elsewhere the test skips, or fails with D2_REALM_WORLD_REQUIRED=1.
+    set(_recording)
+    execute_process(COMMAND cargo +1.99.1 --version RESULT_VARIABLE _no_cargo OUTPUT_QUIET ERROR_QUIET)
+    if(NOT _no_cargo AND EXISTS "${CMAKE_SOURCE_DIR}/../d2-proto/crates/d2-gs/Cargo.toml")
+        set(_recording "${CMAKE_BINARY_DIR}/realm-world.bin")
+        set(_env "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/realm-world-cargo")
+        foreach(_home CARGO_HOME:.cargo RUSTUP_HOME:.rustup)
+            string(REPLACE ":" ";" _home "${_home}")
+            list(GET _home 0 _name)
+            list(GET _home 1 _folder)
+            if(DEFINED ENV{${_name}})
+                list(APPEND _env "${_name}=$ENV{${_name}}")
+            else()
+                list(APPEND _env "${_name}=$ENV{HOME}/${_folder}")
+            endif()
+        endforeach()
+        add_test(NAME d2_realm_world_recording
+            COMMAND "${CMAKE_COMMAND}" -E env ${_env} cargo +1.99.1 run --locked -p xplay-world --example recording -- "${_recording}"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/xplay")
+        set_tests_properties(d2_realm_world_recording PROPERTIES LABELS unit FIXTURES_SETUP realm_world TIMEOUT 1200)
+    endif()
+    d2_add_test(d2_realm_world_test d2_realm_world_test ARGS ${_recording})
+    set_tests_properties(d2_realm_world_test PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_REQUIRED realm_world)
 endif()

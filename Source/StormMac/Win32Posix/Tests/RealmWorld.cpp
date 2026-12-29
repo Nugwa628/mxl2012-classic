@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Plays translated xplay/world XWR2 recordings through D2Net sizing, HostMessages::Accepts (realm), real SCmd handlers, and state/argument checks.
+// Plays the messages of xplay/world/examples/recording.rs to the engine's real length table and handlers, and compares what they do.
+#include <fcntl.h>
+#include <ftw.h>
+#include <unistd.h>
+
 #define main ServerMessagesMain
 #define __wrap__ZN8D2Client4GAME12HostMessages6HandleEPFvPvS2_ES2_S2_ ServerMessagesWrapHostHandle
 #define __wrap__ZN8D2Client4UNIT5CUnit13CreateMonsterEP23D2CreateMonsterUnitStrcPhS4_tsi ServerMessagesWrapCreateMonster
@@ -11,6 +15,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
+#include <optional>
 #include <set>
 #include <sstream>
 
@@ -18,9 +24,11 @@
 #include "Source/D2Client/D2IniConfigStrc.h"
 #include "Source/D2Client/Game/Game.data.h"
 #include "Source/D2Client/Game/Game.h"
+#include "Source/D2Client/Game/Roster.h"
 #include "Source/D2Client/Game/RosterPets.h"
 #include "Source/D2Client/Skills/Skills.h"
 #include "Source/D2Client/UI/npcmenu.data.h"
+#include "Source/D2Client/UI/npcmenu.h"
 #include "Source/D2Client/Unit/Missile.h"
 #include "Source/D2Client/Unit/Path.h"
 #include "Source/D2Common/DataTbls/AnimTbls.h"
@@ -40,129 +48,83 @@ void ClientFault(const char*) {}
 
 namespace {
 
-constexpr uint8_t kExpNone = 0;
-constexpr uint8_t kExpStat = 1;
-constexpr uint8_t kExpState = 2;
-constexpr uint8_t kExpStatesAll = 3;
-constexpr uint8_t kExpSkills = 4;
-constexpr uint8_t kExpHandSkill = 5;
-constexpr uint8_t kExpHotkey = 6;
-constexpr uint8_t kExpCast = 7;
-constexpr uint8_t kExpMissile = 8;
-constexpr uint8_t kExpOverlay = 9;
-constexpr uint8_t kExpPetOrMon = 10;
-constexpr uint8_t kExpUseCursor = 11;
-constexpr uint8_t kExpPortalArea = 12;
-constexpr uint8_t kExpMonsterCreate = 13;
-constexpr uint8_t kExpUnitClass = 14;
-constexpr uint8_t kExpLifecycle = 15;
+char g_szHome[256];
+pid_t g_nHomeOwner = 0;
 
-// Fixed ordered opcode manifest of the recording; any missing, extra, or reordered frame fails.
-constexpr uint8_t kManifest[] = {
-    0xAF, 0x00, 0x01, 0x03, 0x02, 0x0B, 0x07, 0x04, 0x5B, 0x5B, 0x59, 0xAC, 0xAC, 0xAC, 0xAC, 0x51,
-    0x51, 0x7A, 0x7A, 0x7A, 0x81, 0x09, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x11, 0x15, 0x16, 0x18,
-    0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x21,
-    0x22, 0x23, 0x23, 0x26, 0x28, 0x27, 0x28, 0x28, 0x28, 0x29, 0x2A, 0x2C, 0x3E, 0x3E, 0x3F, 0x3F,
-    0x42, 0x47, 0x48, 0x4C, 0x4D, 0x4C, 0x4D, 0x4C, 0x4E, 0x4F, 0x50, 0x52, 0x53, 0x57, 0x58, 0x5A,
-    0x5A, 0x5A, 0x5D, 0x5E, 0x5F, 0x60, 0x61, 0x62, 0x63, 0x65, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C,
-    0x6D, 0x73, 0x73, 0x73, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7B, 0x7B, 0x7C, 0x7D, 0x7E,
-    0x7F, 0x7F, 0x82, 0x89, 0x8A, 0x8B, 0x8C, 0x8D, 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x94, 0x95, 0x96,
-    0x97, 0x98, 0x98, 0x99, 0x9A, 0x99, 0x9A, 0x9B, 0x9E, 0x9F, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA4,
-    0xA5, 0xA7, 0xA9, 0xA8, 0xA8, 0xA8, 0xA7, 0xA8, 0xA9, 0xA8, 0xA8, 0xAA, 0xAA, 0xAB, 0x0A, 0x5C,
-    0x08, 0x05, 0x06,
-};
+void RemoveHome() {
+    if (g_nHomeOwner == getpid()) {
+        nftw(g_szHome, [](const char* sz, const struct stat*, int nType, FTW*) { return unlinkat(AT_FDCWD, sz, nType == FTW_DP ? AT_REMOVEDIR : 0); }, 8, FTW_DEPTH | FTW_PHYS);
+    }
+}
 
-struct CreateMonCapture {
-    int nTimes = 0;
-    uint32_t nGuid = 0;
-    int32_t nClassId = -1;
-    uint16_t nX = 0;
-    uint16_t nY = 0;
-    uint8_t nMode = 0;
-    bool bHasComps = false;
-    uint8_t aComps[16] = {};
-    bool bHasMods = false;
-    uint8_t aMods[9] = {};
-    uint8_t nNameSeed = 0;
-    int16_t nBossId = 0;
-};
+// Earlier than the game's first initializer (200), which already asks for the settings and the data folder.
+__attribute__((constructor(101))) void MakeHome() {
+    const char* szTmp = getenv("TMPDIR");
+    snprintf(g_szHome, sizeof(g_szHome), "%s/realm-world-XXXXXX", szTmp && *szTmp ? szTmp : "/tmp");
+    if (!mkdtemp(g_szHome)) {
+        perror(g_szHome);
+        _exit(1);
+    }
+    g_nHomeOwner = getpid();
+    atexit(RemoveHome);
+    for (const char* sz : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"}) {
+        setenv(sz, g_szHome, 1);
+    }
+    setenv("D2_REGISTRY", (std::string(g_szHome) + "/registry").c_str(), 1);
+    for (const char* sz : {"D2_INSTALL_DIR", "D2_MPQ_DIR", "D2_MOD", "D2_MOD_DIR", "D2_XPLAY_DATA_DIR", "D2_PLANT", "D2_RECORD"}) {
+        unsetenv(sz);
+    }
+}
 
-struct ItemStatCapture {
-    int nTimes = 0;
-    uint32_t nGuid = 0;
-    uint16_t nStat = 0;
-    int32_t nVal = 0;
-    uint16_t nParam = 0;
-};
+[[noreturn]] void Finish(int nCode) {
+    fflush(nullptr);
+    RemoveHome();
+    _exit(nCode);
+}
 
-struct HotkeyCapture {
-    int nTimes = 0;
-    int32_t nSlot = -1;
-    int32_t nSkill = -1;
-    int32_t nRight = 0;
-    int32_t nOwner = -1;
-};
+// The functions whose arguments are kept, with the numbers of `Call` in recording.rs.
+enum class Call { CreateMonster = 1, ItemStat, Hotkey, CastOnUnit, CastAtPoint, Progress, StopSound, Precache, Cursor, LoadAct, AddRoom, RemoveRoom, LoadCofs, CreateMissile, Event, PlaySound, Talk, Send };
+const char* const kCallNames[] = {"", "CreateMonster", "HandleStatUpdatePacket", "SetSkillSlot", "ExecuteItemCastOnUnit", "ExecuteItemCastAtCoords", "ExecuteClientProgress", "StopAndClearSound", "PrecacheMonsterAllModes", "HandleItemCursorAssign", "AllocAct", "AddRoomData", "RemoveRoomData", "LoadMonsterCofArchive", "CreateMissile", "HandleEventMessagePacket", "SoundPlaySound", "HandleNpcInteractionPacket", "D2GSSendIntInt"};
 
-struct CastCapture {
-    int nTimes = 0;
-    uint8_t nKind = 0;
-    uint32_t nGuid = 0;
-    uint16_t nSkill = 0;
-};
-
-struct PrecacheCapture {
-    int nTimes = 0;
-    int32_t nMonClass = -1;
-};
-
-struct CursorCapture {
-    int nTimes = 0;
-    uint8_t nSlot = 0;
-    uint32_t nGuid = 0;
-    uint16_t nSkill = 0;
-};
-
-struct LifecycleCapture {
-    int nAllocActTimes = 0;
-    uint8_t nAct = 0;
-    uint32_t nArea = 0;
-    int nAddRoomTimes = 0;
-    uint32_t nAddLevel = 0;
-    int nRemoveRoomTimes = 0;
-    uint32_t nRemoveLevel = 0;
-    int nLoadCofTimes = 0;
-    uint8_t nCofAct = 0;
+struct Called {
+    Call eCall;
+    std::vector<int32_t> aArgs;
 };
 
 bool g_bInHandler = false;
-bool g_bInUnitDispatch = false;
-bool g_bHandlerRan = false;
-bool g_bHitExistingUnit = false;
-int g_nMissilesCreated = 0;
-int g_nLastMissileId = -1;
 bool g_bTrapMissiles = false;
-CreateMonCapture g_tCreateMon;
-ItemStatCapture g_tItemStat;
-HotkeyCapture g_tHotkey;
-CastCapture g_tCast;
-PrecacheCapture g_tPrecache;
-CursorCapture g_tCursor;
-LifecycleCapture g_tLife;
+bool g_bTrapMonsters = false;
+D2UnitStrc* g_pDispatched = nullptr;
+D2UnitStrc* g_pMissile = nullptr;
+std::vector<Called> g_aCalls;
+std::set<std::pair<int, uint32_t>> g_sTouched;
 D2DrlgActStrc* g_pSavedAct = nullptr;
 
+void Note(Call eCall, std::vector<int32_t> aArgs) { g_aCalls.push_back({eCall, std::move(aArgs)}); }
+
+int Calls(Call eCall) {
+    return (int)std::count_if(g_aCalls.begin(), g_aCalls.end(), [&](const Called& c) { return c.eCall == eCall; });
+}
+
+int32_t GuidOf(const D2UnitStrc* p) { return p ? (int32_t)p->nUnitGUID : -1; }
+
+D2UnitStrc* Touch(D2UnitStrc* p) {
+    if (g_bInHandler && p) {
+        g_sTouched.insert({(int)p->eUnitType, (uint32_t)p->nUnitGUID});
+    }
+    return p;
+}
+
+int32_t FirstFour(const char* p) {
+    int32_t n = 0;
+    memcpy(&n, p, sizeof(n));
+    return n;
+}
+
 void ResetCaptures() {
-    g_bHandlerRan = false;
-    g_bHitExistingUnit = false;
-    g_nMissilesCreated = 0;
-    g_nLastMissileId = -1;
-    g_tCreateMon = {};
-    g_tItemStat = {};
-    g_tHotkey = {};
-    g_tCast = {};
-    g_tPrecache = {};
-    g_tCursor = {};
-    g_tLife = {};
-    g_tMade.nTimes = 0;
+    g_aCalls.clear();
+    g_sTouched.clear();
+    g_pMissile = nullptr;
 }
 
 void InstallWorldUnitsIntoAct();
@@ -171,88 +133,45 @@ void InstallWorldUnitsIntoAct();
 
 extern "C" void __wrap__ZN8D2Client4GAME12HostMessages6HandleEPFvPvS2_ES2_S2_(void (*pfn)(void*, void*), void* pFirst, void* pSecond) {
     g_bInHandler = true;
-    g_bHandlerRan = true;
-    if (g_bInUnitDispatch && pFirst != nullptr) {
-        g_bHitExistingUnit = true;
-    }
+    Touch(g_pDispatched);
     __real__ZN8D2Client4GAME12HostMessages6HandleEPFvPvS2_ES2_S2_(pfn, pFirst, pSecond);
     g_bInHandler = false;
 }
 
 extern "C" D2UnitStrc* __wrap__ZN8D2Client4UNIT5CUnit13CreateMonsterEP23D2CreateMonsterUnitStrcPhS4_tsi(
-    D2CreateMonsterUnitStrc* pData, uint8_t* pComponents, uint8_t* pMods, uint16_t nName, int16_t nBoss, int32_t bClient) {
-    if (!g_pMonster) {
-        return __real__ZN8D2Client4UNIT5CUnit13CreateMonsterEP23D2CreateMonsterUnitStrcPhS4_tsi(pData, pComponents, pMods, nName, nBoss, bClient);
+    D2CreateMonsterUnitStrc* pData, uint8_t* pParts, uint8_t* pMods, uint16_t nName, int16_t nBoss, int32_t bClient) {
+    std::vector<int32_t> aArgs = {pData->nUnitGUID, pData->nMonstatId, pData->nX, pData->nY, (int32_t)pData->eUnitType, pData->eMonsterType,
+                                  pData->nOwnerGUID, nName, nBoss, bClient, pParts != nullptr, pMods != nullptr};
+    for (int i = 0; i < 16; i++) {
+        aArgs.push_back(pParts ? pParts[i] : 0);
     }
-    g_tMade.nTimes++;
-    g_tMade.nClassId = pData ? pData->nMonstatId : -1;
-    g_tMade.nBossId = nBoss;
-    g_tCreateMon.nTimes++;
-    if (pData) {
-        g_tCreateMon.nGuid = (uint32_t)pData->nUnitGUID;
-        g_tCreateMon.nClassId = pData->nMonstatId;
-        g_tCreateMon.nX = (uint16_t)pData->nX;
-        g_tCreateMon.nY = (uint16_t)pData->nY;
-        g_tCreateMon.nMode = (uint8_t)pData->eUnitType;
+    for (int i = 0; i < 9; i++) {
+        aArgs.push_back(pMods ? pMods[i] : 0);
     }
-    g_tCreateMon.bHasComps = (pComponents != nullptr);
-    if (pComponents) {
-        memcpy(g_tCreateMon.aComps, pComponents, 16);
-    }
-    g_tCreateMon.bHasMods = (pMods != nullptr);
-    if (pMods) {
-        memcpy(g_tCreateMon.aMods, pMods, 9);
-        g_tMade.aMods.assign(pMods, pMods + 9);
-    }
-    g_tCreateMon.nNameSeed = (uint8_t)nName;
-    g_tCreateMon.nBossId = nBoss;
-    return nullptr;
+    Note(Call::CreateMonster, std::move(aArgs));
+    return g_bTrapMonsters ? nullptr : __real__ZN8D2Client4UNIT5CUnit13CreateMonsterEP23D2CreateMonsterUnitStrcPhS4_tsi(pData, pParts, pMods, nName, nBoss, bClient);
 }
 
 extern "C" D2UnitStrc* __real__ZN8D2Client4UNIT5CUnit13UnitGetFromIdEij(int32_t nGuid, eD2UnitType eType);
 extern "C" D2UnitStrc* __wrap__ZN8D2Client4UNIT5CUnit13UnitGetFromIdEij(int32_t nGuid, eD2UnitType eType) {
-    D2UnitStrc* p = __real__ZN8D2Client4UNIT5CUnit13UnitGetFromIdEij(nGuid, eType);
-    if (g_bInHandler && p != nullptr) {
-        g_bHitExistingUnit = true;
-    }
-    return p;
+    return Touch(__real__ZN8D2Client4UNIT5CUnit13UnitGetFromIdEij(nGuid, eType));
 }
 
 extern "C" D2UnitStrc* __real__ZN8D2Client4UNIT6Player15GetPlayerUnitUIEv();
-extern "C" D2UnitStrc* __wrap__ZN8D2Client4UNIT6Player15GetPlayerUnitUIEv() {
-    D2UnitStrc* p = __real__ZN8D2Client4UNIT6Player15GetPlayerUnitUIEv();
-    if (g_bInHandler && p != nullptr) {
-        g_bHitExistingUnit = true;
-    }
-    return p;
-}
+extern "C" D2UnitStrc* __wrap__ZN8D2Client4UNIT6Player15GetPlayerUnitUIEv() { return Touch(__real__ZN8D2Client4UNIT6Player15GetPlayerUnitUIEv()); }
 
 extern "C" D2UnitStrc* __real__ZN8D2Client4UNIT6Player18UnitGetControlUnitEv();
-extern "C" D2UnitStrc* __wrap__ZN8D2Client4UNIT6Player18UnitGetControlUnitEv() {
-    D2UnitStrc* p = __real__ZN8D2Client4UNIT6Player18UnitGetControlUnitEv();
-    if (g_bInHandler && p != nullptr) {
-        g_bHitExistingUnit = true;
-    }
-    return p;
-}
+extern "C" D2UnitStrc* __wrap__ZN8D2Client4UNIT6Player18UnitGetControlUnitEv() { return Touch(__real__ZN8D2Client4UNIT6Player18UnitGetControlUnitEv()); }
 
-extern "C" void __real__ZN8D2Client4UNIT22HandleStatUpdatePacketEjcjit(uint32_t nGuid, uint8_t bSigned, eD2UnitStat eStat, uint32_t nVal, uint16_t nParam);
-extern "C" void __wrap__ZN8D2Client4UNIT22HandleStatUpdatePacketEjcjit(uint32_t nGuid, uint8_t bSigned, eD2UnitStat eStat, uint32_t nVal, uint16_t nParam) {
-    g_tItemStat.nTimes++;
-    g_tItemStat.nGuid = nGuid;
-    g_tItemStat.nStat = (uint16_t)eStat;
-    g_tItemStat.nVal = (int32_t)nVal;
-    g_tItemStat.nParam = nParam;
-    __real__ZN8D2Client4UNIT22HandleStatUpdatePacketEjcjit(nGuid, bSigned, eStat, nVal, nParam);
+extern "C" void __real__ZN8D2Client4UNIT22HandleStatUpdatePacketEjcjit(uint32_t nGuid, uint8_t bWorn, eD2UnitStat eStat, uint32_t nVal, uint16_t nParam);
+extern "C" void __wrap__ZN8D2Client4UNIT22HandleStatUpdatePacketEjcjit(uint32_t nGuid, uint8_t bWorn, eD2UnitStat eStat, uint32_t nVal, uint16_t nParam) {
+    Note(Call::ItemStat, {(int32_t)nGuid, bWorn, (int32_t)eStat, (int32_t)nVal, nParam});
+    __real__ZN8D2Client4UNIT22HandleStatUpdatePacketEjcjit(nGuid, bWorn, eStat, nVal, nParam);
 }
 
 extern "C" void __real__ZN8D2Client2UI8SpellSel12SetSkillSlotEiiii(int32_t nSlot, int32_t nSkill, int32_t nRight, int32_t nOwner);
 extern "C" void __wrap__ZN8D2Client2UI8SpellSel12SetSkillSlotEiiii(int32_t nSlot, int32_t nSkill, int32_t nRight, int32_t nOwner) {
-    g_tHotkey.nTimes++;
-    g_tHotkey.nSlot = nSlot;
-    g_tHotkey.nSkill = nSkill;
-    g_tHotkey.nRight = nRight;
-    g_tHotkey.nOwner = nOwner;
+    Note(Call::Hotkey, {nSlot, nSkill, nRight != 0});
     __real__ZN8D2Client2UI8SpellSel12SetSkillSlotEiiii(nSlot, nSkill, nRight, nOwner);
 }
 
@@ -260,10 +179,7 @@ extern "C" void __real__ZN8D2Client6SKILLS9SkillsPal21ExecuteItemCastOnUnitEP10D
     D2UnitStrc* pUnit, eD2Skills eSkill, uint32_t nLevel, D2UnitStrc* pTarget, uint16_t nFlags);
 extern "C" void __wrap__ZN8D2Client6SKILLS9SkillsPal21ExecuteItemCastOnUnitEP10D2UnitStrcjiS3_t(
     D2UnitStrc* pUnit, eD2Skills eSkill, uint32_t nLevel, D2UnitStrc* pTarget, uint16_t nFlags) {
-    g_tCast.nTimes++;
-    g_tCast.nKind = 1;
-    g_tCast.nGuid = pUnit ? pUnit->nUnitGUID : 0;
-    g_tCast.nSkill = (uint16_t)eSkill;
+    Note(Call::CastOnUnit, {GuidOf(pUnit), (int32_t)eSkill, (int32_t)nLevel, GuidOf(pTarget)});
     __real__ZN8D2Client6SKILLS9SkillsPal21ExecuteItemCastOnUnitEP10D2UnitStrcjiS3_t(pUnit, eSkill, nLevel, pTarget, nFlags);
 }
 
@@ -271,10 +187,7 @@ extern "C" void __real__ZN8D2Client6SKILLS9SkillsPal23ExecuteItemCastAtCoordsEP1
     D2UnitStrc* pUnit, eD2Skills eSkill, uint32_t nLevel, uint32_t nX, uint32_t nY, uint16_t nFlags);
 extern "C" void __wrap__ZN8D2Client6SKILLS9SkillsPal23ExecuteItemCastAtCoordsEP10D2UnitStrcjiiit(
     D2UnitStrc* pUnit, eD2Skills eSkill, uint32_t nLevel, uint32_t nX, uint32_t nY, uint16_t nFlags) {
-    g_tCast.nTimes++;
-    g_tCast.nKind = 2;
-    g_tCast.nGuid = pUnit ? pUnit->nUnitGUID : 0;
-    g_tCast.nSkill = (uint16_t)eSkill;
+    Note(Call::CastAtPoint, {GuidOf(pUnit), (int32_t)eSkill, (int32_t)nLevel, (int32_t)nX, (int32_t)nY});
     __real__ZN8D2Client6SKILLS9SkillsPal23ExecuteItemCastAtCoordsEP10D2UnitStrcjiiit(pUnit, eSkill, nLevel, nX, nY, nFlags);
 }
 
@@ -282,10 +195,7 @@ extern "C" void __real__ZN8D2Client6SKILLS6Skills25ExecuteClientProgressFuncEP10
     D2UnitStrc* pUnit, D2UnitStrc* pTarget, eD2Skills eSkill, int32_t nLevel, int32_t nX, int32_t nY, uint8_t nParam);
 extern "C" void __wrap__ZN8D2Client6SKILLS6Skills25ExecuteClientProgressFuncEP10D2UnitStrcS3_jiiih(
     D2UnitStrc* pUnit, D2UnitStrc* pTarget, eD2Skills eSkill, int32_t nLevel, int32_t nX, int32_t nY, uint8_t nParam) {
-    g_tCast.nTimes++;
-    g_tCast.nKind = 3;
-    g_tCast.nGuid = pUnit ? pUnit->nUnitGUID : 0;
-    g_tCast.nSkill = (uint16_t)eSkill;
+    Note(Call::Progress, {GuidOf(pUnit), GuidOf(pTarget), (int32_t)eSkill, nLevel});
     __real__ZN8D2Client6SKILLS6Skills25ExecuteClientProgressFuncEP10D2UnitStrcS3_jiiih(pUnit, pTarget, eSkill, nLevel, nX, nY, nParam);
 }
 
@@ -293,64 +203,64 @@ extern "C" void __real__ZN8D2Client6SKILLS6Skills29ExecuteClientProgressWithAura
     D2UnitStrc* pUnit, D2UnitStrc* pTarget, eD2Skills eSkill, int32_t nLevel, int32_t nX, int32_t nY, int32_t nParam);
 extern "C" void __wrap__ZN8D2Client6SKILLS6Skills29ExecuteClientProgressWithAuraEP10D2UnitStrcS3_jiiii(
     D2UnitStrc* pUnit, D2UnitStrc* pTarget, eD2Skills eSkill, int32_t nLevel, int32_t nX, int32_t nY, int32_t nParam) {
-    g_tCast.nTimes++;
-    g_tCast.nKind = 3;
-    g_tCast.nGuid = pUnit ? pUnit->nUnitGUID : 0;
-    g_tCast.nSkill = (uint16_t)eSkill;
+    Note(Call::Progress, {GuidOf(pUnit), GuidOf(pTarget), (int32_t)eSkill, nLevel});
     __real__ZN8D2Client6SKILLS6Skills29ExecuteClientProgressWithAuraEP10D2UnitStrcS3_jiiii(pUnit, pTarget, eSkill, nLevel, nX, nY, nParam);
 }
 
 extern "C" void __real__ZN8D2Client6SKILLS9SkillsBar17StopAndClearSoundEP10D2UnitStrcj(D2UnitStrc* pUnit, eD2Skills eSkill);
 extern "C" void __wrap__ZN8D2Client6SKILLS9SkillsBar17StopAndClearSoundEP10D2UnitStrcj(D2UnitStrc* pUnit, eD2Skills eSkill) {
-    g_tCast.nTimes++;
-    g_tCast.nKind = 4;
-    g_tCast.nGuid = pUnit ? pUnit->nUnitGUID : 0;
-    g_tCast.nSkill = (uint16_t)eSkill;
+    Note(Call::StopSound, {GuidOf(pUnit), (int32_t)eSkill});
     __real__ZN8D2Client6SKILLS9SkillsBar17StopAndClearSoundEP10D2UnitStrcj(pUnit, eSkill);
 }
 
-extern "C" void __wrap__ZN8D2Client6Engine3Gfx23PrecacheMonsterAllModesEii(int32_t nMonClass, int32_t) {
-    g_tPrecache.nTimes++;
-    g_tPrecache.nMonClass = nMonClass;
-}
+extern "C" void __wrap__ZN8D2Client6Engine3Gfx23PrecacheMonsterAllModesEii(int32_t nMonClass, int32_t) { Note(Call::Precache, {nMonClass}); }
 
 extern "C" void __real__ZN8D2Client4UNIT22HandleItemCursorAssignEP22D2SCmdSetSpellIconStrc(D2SCmdSetSpellIconStrc* pPacket);
 extern "C" void __wrap__ZN8D2Client4UNIT22HandleItemCursorAssignEP22D2SCmdSetSpellIconStrc(D2SCmdSetSpellIconStrc* pPacket) {
-    g_tCursor.nTimes++;
-    if (pPacket) {
-        g_tCursor.nSlot = pPacket->nItemSlot;
-        g_tCursor.nGuid = pPacket->nUnitGUID;
-        g_tCursor.nSkill = pPacket->nSkillId;
-    }
+    Note(Call::Cursor, {(int32_t)pPacket->nUnitGUID, pPacket->nItemSlot, pPacket->nSkillId});
     __real__ZN8D2Client4UNIT22HandleItemCursorAssignEP22D2SCmdSetSpellIconStrc(pPacket);
 }
 
+extern "C" void __real__ZN8D2Client2UI4Text24HandleEventMessagePacketEP19D2SCmdSystemMsgStrc(D2SCmdSystemMsgStrc* pPacket);
+extern "C" void __wrap__ZN8D2Client2UI4Text24HandleEventMessagePacketEP19D2SCmdSystemMsgStrc(D2SCmdSystemMsgStrc* pPacket) {
+    Note(Call::Event, {pPacket->nMessageType, pPacket->nColor, (int32_t)pPacket->nArg, pPacket->nArgTypes, FirstFour(pPacket->szName1), FirstFour(pPacket->szName2)});
+    __real__ZN8D2Client2UI4Text24HandleEventMessagePacketEP19D2SCmdSystemMsgStrc(pPacket);
+}
+
+extern "C" int __real__ZN8D2Client5Sound14SoundPlaySoundEjP10D2UnitStrciii(eD2Sounds eSound, D2UnitStrc* pUnit, int32_t nDelay, int32_t nVolume, int32_t nParam);
+extern "C" int __wrap__ZN8D2Client5Sound14SoundPlaySoundEjP10D2UnitStrciii(eD2Sounds eSound, D2UnitStrc* pUnit, int32_t nDelay, int32_t nVolume, int32_t nParam) {
+    Note(Call::PlaySound, {(int32_t)eSound});
+    return __real__ZN8D2Client5Sound14SoundPlaySoundEjP10D2UnitStrciii(eSound, pUnit, nDelay, nVolume, nParam);
+}
+
+extern "C" void __real__ZN8D2Client2UI7npcmenu26HandleNpcInteractionPacketEhiPch(uint8_t nType, int32_t nGuid, char* pQuests, uint8_t nAction);
+extern "C" void __wrap__ZN8D2Client2UI7npcmenu26HandleNpcInteractionPacketEhiPch(uint8_t nType, int32_t nGuid, char* pQuests, uint8_t nAction) {
+    Note(Call::Talk, {nType, nGuid, nAction, (uint8_t)pQuests[0]});
+    __real__ZN8D2Client2UI7npcmenu26HandleNpcInteractionPacketEhiPch(nType, nGuid, pQuests, nAction);
+}
+
+extern "C" void __wrap__ZN8D2Client4GAME3Msg14D2GSSendIntIntEhii(uint8_t nId, int32_t nFirst, int32_t nSecond) { Note(Call::Send, {nId, nFirst, nSecond}); }
+
 extern "C" void __wrap__ZN8D2Client2UI4Draw6InitUIEv() {}
-extern "C" void __wrap__ZN8D2Client4GAME4Game8AllocActEhiij(uint8_t nAct, int32_t, int32_t, eD2LevelId eLevel) {
-    g_tLife.nAllocActTimes++;
-    g_tLife.nAct = nAct;
-    g_tLife.nArea = (uint32_t)eLevel;
+extern "C" void __wrap__ZN8D2Client4GAME4Game8AllocActEhiij(uint8_t nAct, int32_t nFirst, int32_t nSecond, eD2LevelId eLevel) {
+    Note(Call::LoadAct, {nAct, nFirst, nSecond, (int32_t)eLevel});
     D2Client::GAME::Game::sgpDrlgAct = g_pSavedAct;
     InstallWorldUnitsIntoAct();
 }
 extern "C" void __wrap__ZN8D2Common7DUNGEON7Dungeon11AddRoomDataEP13D2DrlgActStrcjiiP10D2RoomStrc(
-    D2DrlgActStrc*, eD2LevelId eLevel, int32_t, int32_t, D2RoomStrc*) {
-    g_tLife.nAddRoomTimes++;
-    g_tLife.nAddLevel = (uint32_t)eLevel;
+    D2DrlgActStrc*, eD2LevelId eLevel, int32_t nX, int32_t nY, D2RoomStrc*) {
+    Note(Call::AddRoom, {(int32_t)eLevel, nX, nY});
 }
 extern "C" void __wrap__ZN8D2Common7DUNGEON7Dungeon14RemoveRoomDataEP13D2DrlgActStrcjiiP10D2RoomStrc(
-    D2DrlgActStrc*, eD2LevelId eLevel, int32_t, int32_t, D2RoomStrc*) {
-    g_tLife.nRemoveRoomTimes++;
-    g_tLife.nRemoveLevel = (uint32_t)eLevel;
+    D2DrlgActStrc*, eD2LevelId eLevel, int32_t nX, int32_t nY, D2RoomStrc*) {
+    Note(Call::RemoveRoom, {(int32_t)eLevel, nX, nY});
 }
-extern "C" void __wrap__ZN8D2Client6Engine3Gfx21LoadMonsterCofArchiveEh(uint8_t nAct) {
-    g_tLife.nLoadCofTimes++;
-    g_tLife.nCofAct = nAct;
-}
+extern "C" void __wrap__ZN8D2Client6Engine3Gfx21LoadMonsterCofArchiveEh(uint8_t nAct) { Note(Call::LoadCofs, {nAct}); }
 
 extern "C" void __wrap__ZN8D2Client2UI2ui18LoadAllPanelAssetsEv() {}
 extern "C" void __wrap__ZN8D2Client2UI2ui18FreeAllPanelAssetsEv() {}
 extern "C" void __wrap__ZN8D2Client6Engine3Gfx17ClearAllModeFlagsEP10D2UnitStrci(D2UnitStrc*, int32_t) {}
+extern "C" void __wrap__ZN8D2Client6Engine3Gfx26AnimResetMonsterFrameCacheEP10D2UnitStrc(D2UnitStrc*) {}
 extern "C" void __wrap__ZN8D2Client6Engine3Gfx15LoadUnitModeCofEP10D2UnitStrci(D2UnitStrc*, int32_t) {}
 extern "C" void __wrap__ZN8D2Client6Engine3Gfx19EnsureUnitCofLoadedEP10D2UnitStrcii(D2UnitStrc*, int32_t, int32_t) {}
 extern "C" D2AnimDataRecordStrc* __wrap__ZN8D2Common8DATATBLS8AnimTbls26AnimDataGetAnimDataForUnitEP10D2UnitStrcjjjP15D2InventoryStrc(
@@ -380,12 +290,9 @@ extern "C" void __wrap__ZN8D2Client2UI9MiniPanel13InitMiniPanelEv() {}
 
 extern "C" D2UnitStrc* __real__ZN8D2Client4UNIT7Missile13CreateMissileEP14D2SkillArgStrc(D2SkillArgStrc* pArg);
 extern "C" D2UnitStrc* __wrap__ZN8D2Client4UNIT7Missile13CreateMissileEP14D2SkillArgStrc(D2SkillArgStrc* pArg) {
-    g_nMissilesCreated++;
-    g_nLastMissileId = pArg ? (int)pArg->nMissileTxtNo : -1;
-    if (g_bTrapMissiles) {
-        return nullptr;
-    }
-    return __real__ZN8D2Client4UNIT7Missile13CreateMissileEP14D2SkillArgStrc(pArg);
+    Note(Call::CreateMissile, {(int32_t)pArg->nMissileTxtNo, pArg->nX, pArg->nY, pArg->nUnitX, pArg->nUnitY, pArg->nSkillLevel});
+    g_pMissile = g_bTrapMissiles ? nullptr : __real__ZN8D2Client4UNIT7Missile13CreateMissileEP14D2SkillArgStrc(pArg);
+    return g_pMissile;
 }
 
 namespace {
@@ -413,7 +320,7 @@ constexpr uint32_t kItemGuid = 30;
 
 bool HasParam(int i) { return i % 5 == 0 || i == 83 || i == 98 || i == 151 || i == 188; }
 
-// Matches xplay/world/examples/recording.rs made_up_rows() so every table size and bit width agrees on both sides.
+// The same tables as made_up_rows() of recording.rs.
 void MakeWorldTables() {
     MakeTables();
     D2DrlgActStrc* pAct = D2Client::GAME::Game::sgpDrlgAct;
@@ -435,7 +342,7 @@ void MakeWorldTables() {
     pDrlg->pAct = pAct;
     pDrlg->pLevel = pLevel;
     pLevel->pDrlg = pDrlg;
-    pLevel->eD2LevelId = LEVEL_BloodMoor;
+    pLevel->eD2LevelId = (eD2LevelId)2;
     pLevel->pRoomExFirst = pRoomEx;
     pRoomEx->pLevel = pLevel;
     pRoomEx->sCoords.WorldPosition.x = 0;
@@ -460,6 +367,10 @@ void MakeWorldTables() {
             r.sendBits = 9;
             r.sendParamBits = 0;
             r.aItemStatFlags[0] = 0;
+        } else if (i == 97) {
+            r.sendBits = 15;
+            r.sendParamBits = 11;
+            r.aItemStatFlags[0] = 2;
         } else if (i == 183) {
             r.sendBits = 12;
             r.sendParamBits = 0;
@@ -475,7 +386,7 @@ void MakeWorldTables() {
         }
         r.saveBits[0] = 8;
         r.saveParamBits = HasParam(i) ? 16 : 0;
-        r.encode = (i == 20) ? 1 : (i == 25) ? 2 : (i == 30) ? 3 : 0;
+        r.encode = (i == 20 || i == 97) ? 1 : (i == 25) ? 2 : (i == 30) ? 3 : 0;
     }
 
     t.nTxtStatesSize = kWorldStates;
@@ -501,7 +412,7 @@ void MakeWorldTables() {
     for (int i = 0; i < kWorldLooks; i++) {
         t.pTxtMonStatsEx[i].Id = (short)i;
         for (int c = 0; c < 16; c++) {
-            t.pTxtMonStatsEx[i].aComponents[c] = (uint8_t)((i + c) % 9);
+            t.pTxtMonStatsEx[i].aComponents[c] = i != 53 ? (uint8_t)((i + c) % 9) : c == 1 ? 1 : c == 5 ? 6 : 0;
         }
     }
 
@@ -548,6 +459,8 @@ void MakeWorldTables() {
     t.nTxtSuperUniquesSize = kWorldSuperUniques;
     t.pTxtSuperUniques = Zeroed<D2SuperUniquesTxt>(kWorldSuperUniques);
 
+    t.nTxtDifficultyLevelsSize = 3;
+    t.pTxtDifficultyLevels = Zeroed<D2DifficultyLevelsTxt>(3);
     t.nTxtSoundsSize = kWorldSounds;
     t.nTxtCharStatsSize = kWorldClasses;
     t.pTxtCharStats = (D2CharStatsTxt*)calloc(kWorldClasses, 0xc4);
@@ -685,9 +598,9 @@ bool PlayOne(const std::vector<uint8_t>& msg, std::string& sError) {
             for (int t = 0; t < 3; t++) {
                 for (int b = 0; b < 128; b++) {
                     for (D2UnitStrc* p = CUnit::ServerSideUnitHashTables[t][b]; p; p = p->pListNext) {
-                        g_bInUnitDispatch = true;
+                        g_pDispatched = p;
                         SCmd::ProcessIncomingPacketBuffer(p);
-                        g_bInUnitDispatch = false;
+                        g_pDispatched = nullptr;
                         if (HostMessages::Stopped()) {
                             break;
                         }
@@ -696,7 +609,6 @@ bool PlayOne(const std::vector<uint8_t>& msg, std::string& sError) {
             }
         }
     } else {
-        g_bHandlerRan = true;
         SCmd::SCmdConnectionState(aBuf.data(), (uint32_t)msg.size());
     }
     if (HostMessages::Stopped()) {
@@ -707,638 +619,420 @@ bool PlayOne(const std::vector<uint8_t>& msg, std::string& sError) {
     return true;
 }
 
-uint16_t RdU16(const std::vector<uint8_t>& d, size_t at) {
-    uint16_t v = 0;
-    memcpy(&v, d.data() + at, 2);
-    return v;
-}
+// What can be read from the engine, with the numbers of `Is` in recording.rs.
+enum class Is { Exists = 1, Class, Stat, State, StateStats, StateStat, Level, Charges, LeftHand, RightHand, CurrentSkill, Target, CastX, CastY, Overlay, SpawnClass, PortalArea, OwnerType, Owner, PartyArea, PartyLife, PortalFrom, PortalTo, PetKind, Difficulty, Expansion, Loaded, Left, MissileOwnerType, MissileOwner, Argument = 64 };
+const char* const kIsNames[] = {"", "exists", "class", "stat", "state", "number of stats in state", "state and stat", "level of skill", "charges of skill", "skill in the left hand", "skill in the right hand", "current skill", "target", "x of the cast", "y of the cast", "overlay", "class it spawns", "portal area", "type of the owner", "owner", "party area", "party life", "portal", "portal at the other end", "kind of pet", "difficulty", "expansion", "loaded", "left the game", "type of the missile's owner", "owner of the missile"};
 
-int16_t RdI16(const std::vector<uint8_t>& d, size_t at) {
-    int16_t v = 0;
-    memcpy(&v, d.data() + at, 2);
-    return v;
-}
+constexpr uint8_t kRoster = 6;
+constexpr uint8_t kPets = 7;
+constexpr uint8_t kNobody = 0xff;
 
-uint32_t RdU32(const std::vector<uint8_t>& d, size_t at) {
-    uint32_t v = 0;
-    memcpy(&v, d.data() + at, 4);
-    return v;
-}
+enum class Kind : uint8_t { Nothing, NoFault, Facts, FromEngine };
 
-int32_t RdI32(const std::vector<uint8_t>& d, size_t at) {
-    int32_t v = 0;
-    memcpy(&v, d.data() + at, 4);
-    return v;
-}
-
-enum class VerifyKind { None, State, Arg };
-
-VerifyKind CheckExpect(uint8_t nKind, const std::vector<uint8_t>& d, std::string& sErr) {
-    switch (nKind) {
-        case kExpNone:
-            return VerifyKind::None;
-        case kExpStat: {
-            if (d.size() != 12) {
-                sErr = "malformed EXP_STAT";
-                return VerifyKind::State;
-            }
-            const uint8_t uType = d[0];
-            const uint32_t guid = RdU32(d, 1);
-            const uint16_t stat = RdU16(d, 5);
-            const int32_t val = RdI32(d, 7);
-            const uint8_t mode = d[11];
-            if (mode == 1) {
-                if (g_tItemStat.nTimes == 0) {
-                    sErr = "HandleStatUpdatePacket not called for 0x3E";
-                } else if (g_tItemStat.nGuid != guid || g_tItemStat.nStat != stat || g_tItemStat.nVal != val) {
-                    sErr = "0x3E HandleStatUpdatePacket got (guid=" + std::to_string(g_tItemStat.nGuid) +
-                           ", stat=" + std::to_string(g_tItemStat.nStat) + ", val=" + std::to_string(g_tItemStat.nVal) +
-                           "), expected (" + std::to_string(guid) + ", " + std::to_string(stat) + ", " + std::to_string(val) + ")";
-                }
-                return VerifyKind::Arg;
-            }
-            D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, (eD2UnitType)uType);
-            if (!p) {
-                sErr = "unit " + std::to_string(guid) + " missing for stat check";
-                return VerifyKind::State;
-            }
-            const int32_t nGot = StatsEx::StatsGetCurrentStat(p, (eD2UnitStat)stat, 0);
-            if (nGot != val) {
-                sErr = "unit " + std::to_string(guid) + " stat " + std::to_string(stat) + " = " + std::to_string(nGot) +
-                       ", expected " + std::to_string(val);
-            }
-            return VerifyKind::State;
-        }
-        case kExpState: {
-            if (d.size() < 9) {
-                sErr = "malformed EXP_STATE";
-                return VerifyKind::State;
-            }
-            const uint8_t uType = d[0];
-            const uint32_t guid = RdU32(d, 1);
-            const uint16_t state = RdU16(d, 5);
-            const bool bWantSet = d[7] != 0;
-            const uint8_t nStats = d[8];
-            D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, (eD2UnitType)uType);
-            if (!p) {
-                sErr = "unit " + std::to_string(guid) + " missing for state check";
-                return VerifyKind::State;
-            }
-            const bool bGotSet = StatsEx::GetStateBitFlag(p, (eD2States)state) != 0;
-            if (bGotSet != bWantSet) {
-                sErr = "unit " + std::to_string(guid) + " state " + std::to_string(state) + " = " + (bGotSet ? "on" : "off") +
-                       ", expected " + (bWantSet ? "on" : "off");
-                return VerifyKind::State;
-            }
-            if (bWantSet && nStats > 0) {
-                D2StatListExStrc* pList = StatsEx::GetStatsByState(p, (eD2States)state);
-                if (!pList) {
-                    sErr = "state " + std::to_string(state) + " on unit " + std::to_string(guid) +
-                           " has no stat list (expected " + std::to_string(nStats) + " stats)";
-                    return VerifyKind::State;
-                }
-                const int nGotCount = pList->sStatList.sBaseStats.wStatCount;
-                if (nGotCount != nStats) {
-                    sErr = "state " + std::to_string(state) + " stat count = " + std::to_string(nGotCount) +
-                           ", expected " + std::to_string(nStats);
-                    return VerifyKind::State;
-                }
-                for (uint8_t k = 0; k < nStats; k++) {
-                    const size_t at = 9 + k * 8;
-                    const uint16_t st = RdU16(d, at);
-                    const uint16_t param = RdU16(d, at + 2);
-                    const int32_t val = RdI32(d, at + 4);
-                    const int32_t got = StatsEx::GetBaseStatValue(pList, (eD2UnitStat)st, param);
-                    if (got != val) {
-                        sErr = "state " + std::to_string(state) + " stat " + std::to_string(st) + " = " + std::to_string(got) +
-                               ", expected " + std::to_string(val);
-                        return VerifyKind::State;
-                    }
-                }
-            }
-            return VerifyKind::State;
-        }
-        case kExpStatesAll: {
-            if (d.size() < 7) {
-                sErr = "malformed EXP_STATES_ALL";
-                return VerifyKind::State;
-            }
-            const uint8_t uType = d[0];
-            const uint32_t guid = RdU32(d, 1);
-            D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, (eD2UnitType)uType);
-            if (!p) {
-                sErr = "unit " + std::to_string(guid) + " missing for 0xAA check";
-                return VerifyKind::State;
-            }
-            size_t pos = 5;
-            const uint8_t nCleared = d[pos++];
-            for (uint8_t k = 0; k < nCleared; k++) {
-                const uint16_t st = RdU16(d, pos);
-                pos += 2;
-                if (StatsEx::GetStateBitFlag(p, (eD2States)st) != 0) {
-                    sErr = "0xAA state " + std::to_string(st) + " still set, expected cleared";
-                    return VerifyKind::State;
-                }
-            }
-            const uint8_t nActive = d[pos++];
-            for (uint8_t a = 0; a < nActive; a++) {
-                const uint16_t state = RdU16(d, pos);
-                pos += 2;
-                const uint8_t nStats = d[pos++];
-                if (StatsEx::GetStateBitFlag(p, (eD2States)state) == 0) {
-                    sErr = "0xAA state " + std::to_string(state) + " not set";
-                    return VerifyKind::State;
-                }
-                if (nStats > 0) {
-                    D2StatListExStrc* pList = StatsEx::GetStatsByState(p, (eD2States)state);
-                    if (!pList) {
-                        sErr = "0xAA state " + std::to_string(state) + " missing stat list";
-                        return VerifyKind::State;
-                    }
-                    if (pList->sStatList.sBaseStats.wStatCount != nStats) {
-                        sErr = "0xAA state " + std::to_string(state) + " stat count = " +
-                               std::to_string(pList->sStatList.sBaseStats.wStatCount) + ", expected " + std::to_string(nStats);
-                        return VerifyKind::State;
-                    }
-                    for (uint8_t k = 0; k < nStats; k++) {
-                        const uint16_t st = RdU16(d, pos);
-                        const uint16_t param = RdU16(d, pos + 2);
-                        const int32_t val = RdI32(d, pos + 4);
-                        pos += 8;
-                        const int32_t got = StatsEx::GetBaseStatValue(pList, (eD2UnitStat)st, param);
-                        if (got != val) {
-                            sErr = "0xAA state " + std::to_string(state) + " stat " + std::to_string(st) + " = " +
-                                   std::to_string(got) + ", expected " + std::to_string(val);
-                            return VerifyKind::State;
-                        }
-                    }
-                }
-            }
-            return VerifyKind::State;
-        }
-        case kExpSkills: {
-            if (d.size() < 7) {
-                sErr = "malformed EXP_SKILLS";
-                return VerifyKind::State;
-            }
-            const uint8_t uType = d[0];
-            const uint32_t guid = RdU32(d, 1);
-            const bool bQty = d[5] != 0;
-            const uint8_t nPairs = d[6];
-            D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, (eD2UnitType)uType);
-            if (!p) {
-                sErr = "unit " + std::to_string(guid) + " missing for skill check";
-                return VerifyKind::State;
-            }
-            for (uint8_t k = 0; k < nPairs; k++) {
-                const uint16_t sk = RdU16(d, 7 + k * 3);
-                const uint8_t lvl = d[7 + k * 3 + 2];
-                D2SkillStrc* pSk = D2Common::Skills::GetSkillByIdAndOwner(p, (eD2Skills)sk, -1);
-                if (!pSk) {
-                    sErr = "skill " + std::to_string(sk) + " not found on unit " + std::to_string(guid);
-                    return VerifyKind::State;
-                }
-                const int got = bQty ? pSk->nQuantity : pSk->nLevel;
-                if (got != lvl) {
-                    sErr = "skill " + std::to_string(sk) + (bQty ? " qty=" : " lvl=") + std::to_string(got) +
-                           ", expected " + std::to_string(lvl);
-                    return VerifyKind::State;
-                }
-            }
-            return VerifyKind::State;
-        }
-        case kExpHandSkill: {
-            if (d.size() != 7) {
-                sErr = "malformed EXP_HAND_SKILL";
-                return VerifyKind::State;
-            }
-            const uint32_t guid = RdU32(d, 0);
-            const bool bLeft = d[4] != 0;
-            const uint16_t sk = RdU16(d, 5);
-            D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, UNIT_PLAYER);
-            if (!p) {
-                sErr = "player " + std::to_string(guid) + " missing for hand skill";
-                return VerifyKind::State;
-            }
-            D2SkillStrc* pHand = bLeft ? D2Common::Units::GetLeftSkill(p) : D2Common::Units::GetRightSkill(p);
-            const int got = (pHand && pHand->pRecord) ? pHand->pRecord->skill : -1;
-            if (got != sk) {
-                sErr = std::string(bLeft ? "left" : "right") + " hand skill = " + std::to_string(got) + ", expected " + std::to_string(sk);
-            }
-            return VerifyKind::State;
-        }
-        case kExpHotkey: {
-            if (d.size() != 6) {
-                sErr = "malformed EXP_HOTKEY";
-                return VerifyKind::Arg;
-            }
-            const uint8_t slot = d[0];
-            const int32_t sk = RdI32(d, 1);
-            const int32_t right = d[5] != 0 ? 1 : 0;
-            if (g_tHotkey.nTimes == 0) {
-                sErr = "SetSkillSlot not called for 0x7B";
-            } else if (g_tHotkey.nSlot != slot || g_tHotkey.nSkill != sk || (g_tHotkey.nRight != 0) != (right != 0)) {
-                sErr = "0x7B SetSkillSlot got (slot=" + std::to_string(g_tHotkey.nSlot) + ", skill=" +
-                       std::to_string(g_tHotkey.nSkill) + ", right=" + std::to_string(g_tHotkey.nRight) + "), expected (" +
-                       std::to_string(slot) + ", " + std::to_string(sk) + ", " + std::to_string(right) + ")";
-            }
-            return VerifyKind::Arg;
-        }
-        case kExpCast: {
-            if (d.size() != 8) {
-                sErr = "malformed EXP_CAST";
-                return VerifyKind::State;
-            }
-            const uint8_t kind = d[0];
-            const uint8_t uType = d[1];
-            const uint32_t guid = RdU32(d, 2);
-            const uint16_t sk = RdU16(d, 6);
-            if (kind == 0) {
-                D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, (eD2UnitType)uType);
-                D2SkillStrc* pCur = (p && p->pSkillsList) ? p->pSkillsList->pCurrentSkill : nullptr;
-                const int got = (pCur && pCur->pRecord) ? pCur->pRecord->skill : -1;
-                if (got != sk) {
-                    sErr = "cast current skill on unit " + std::to_string(guid) + " = " + std::to_string(got) +
-                           ", expected " + std::to_string(sk);
-                }
-                return VerifyKind::State;
-            }
-            if (g_tCast.nTimes == 0) {
-                sErr = "cast wrap (kind " + std::to_string(kind) + ") not called";
-            } else if (g_tCast.nKind != kind || g_tCast.nGuid != guid || g_tCast.nSkill != sk) {
-                sErr = "cast wrap got (kind=" + std::to_string(g_tCast.nKind) + ", guid=" + std::to_string(g_tCast.nGuid) +
-                       ", skill=" + std::to_string(g_tCast.nSkill) + "), expected (" + std::to_string(kind) + ", " +
-                       std::to_string(guid) + ", " + std::to_string(sk) + ")";
-            }
-            return VerifyKind::Arg;
-        }
-        case kExpMissile: {
-            if (d.size() != 2) {
-                sErr = "malformed EXP_MISSILE";
-                return VerifyKind::Arg;
-            }
-            const uint16_t row = RdU16(d, 0);
-            if (g_nMissilesCreated != 1 || g_nLastMissileId != row) {
-                sErr = "0x73 CreateMissile got (count=" + std::to_string(g_nMissilesCreated) + ", row=" +
-                       std::to_string(g_nLastMissileId) + "), expected (1, " + std::to_string(row) + ")";
-            }
-            return VerifyKind::Arg;
-        }
-        case kExpOverlay: {
-            if (d.size() != 7) {
-                sErr = "malformed EXP_OVERLAY";
-                return VerifyKind::State;
-            }
-            const uint8_t uType = d[0];
-            const uint32_t guid = RdU32(d, 1);
-            const uint16_t ov = RdU16(d, 5);
-            D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, (eD2UnitType)uType);
-            bool bFound = false;
-            int nFirst = -1;
-            if (p && p->pGfxInfo) {
-                for (D2GfxUnknown_0xa8* cur = p->pGfxInfo->pOverlayList; cur; cur = cur->pNext) {
-                    if (nFirst < 0) {
-                        nFirst = (int)cur->neOverlayId;
-                    }
-                    if ((int)cur->neOverlayId == ov) {
-                        bFound = true;
-                        break;
-                    }
-                }
-            }
-            if (!bFound) {
-                sErr = "0x11 overlay " + std::to_string(ov) + " not on unit " + std::to_string(guid) +
-                       " (head=" + std::to_string(nFirst) + ")";
-            }
-            return VerifyKind::State;
-        }
-        case kExpPetOrMon: {
-            if (d.size() != 8) {
-                sErr = "malformed EXP_PET_OR_MON";
-                return VerifyKind::State;
-            }
-            const uint8_t sub = d[0];
-            const uint32_t guid = RdU32(d, 1);
-            const uint16_t monCls = RdU16(d, 5);
-            const uint8_t petType = d[7];
-            if (sub == 0 || sub == 1) {
-                D2RosterPetStrc* pPet = D2Client::GAME::RosterPets::FindRosterPet((int)guid);
-                if (!pPet) {
-                    sErr = "roster pet/merc " + std::to_string(guid) + " not registered";
-                } else if (pPet->nRosterClass != monCls || pPet->nSkillID != petType) {
-                    sErr = "roster pet " + std::to_string(guid) + " got (class=" + std::to_string(pPet->nRosterClass) +
-                           ", type=" + std::to_string(pPet->nSkillID) + "), expected (" + std::to_string(monCls) + ", " +
-                           std::to_string(petType) + ")";
-                }
-                return VerifyKind::State;
-            }
-            if (sub == 2) {
-                D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, UNIT_MONSTER);
-                const uint32_t want = (monCls == 0xffff) ? 0xffffffffu : (uint32_t)monCls;
-                const uint32_t got = (p && p->pUnitData.pUnitDataMonster) ? (uint32_t)p->pUnitData.pUnitDataMonster->nNecroPetGUID : 0xdeadbeefu;
-                if (got != want) {
-                    sErr = "0x98 spawner class on unit " + std::to_string(guid) + " = " + std::to_string((int32_t)got) +
-                           ", expected " + std::to_string((int32_t)want);
-                }
-                return VerifyKind::State;
-            }
-            if (g_tPrecache.nTimes == 0 || g_tPrecache.nMonClass != monCls) {
-                sErr = "0xA4 PrecacheMonsterAllModes got (times=" + std::to_string(g_tPrecache.nTimes) + ", class=" +
-                       std::to_string(g_tPrecache.nMonClass) + "), expected (1, " + std::to_string(monCls) + ")";
-            }
-            return VerifyKind::Arg;
-        }
-        case kExpUseCursor: {
-            if (d.size() != 7) {
-                sErr = "malformed EXP_USE_CURSOR";
-                return VerifyKind::Arg;
-            }
-            const uint32_t guid = RdU32(d, 0);
-            const uint8_t slot = d[4];
-            const uint16_t sk = RdU16(d, 5);
-            if (g_tCursor.nTimes == 0) {
-                sErr = "0x3F HandleItemCursorAssign not called";
-            } else if (g_tCursor.nGuid != guid || g_tCursor.nSlot != slot || g_tCursor.nSkill != sk) {
-                sErr = "0x3F HandleItemCursorAssign got (guid=" + std::to_string(g_tCursor.nGuid) + ", slot=" +
-                       std::to_string(g_tCursor.nSlot) + ", skill=" + std::to_string(g_tCursor.nSkill) + "), expected (" +
-                       std::to_string(guid) + ", " + std::to_string(slot) + ", " + std::to_string(sk) + ")";
-            }
-            return VerifyKind::Arg;
-        }
-        case kExpPortalArea: {
-            if (d.size() != 5) {
-                sErr = "malformed EXP_PORTAL_AREA";
-                return VerifyKind::State;
-            }
-            const uint32_t guid = RdU32(d, 0);
-            const uint8_t area = d[4];
-            D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, UNIT_OBJECT);
-            const int got = (p && p->pUnitData.pUnitDataObject) ? (int)p->pUnitData.pUnitDataObject->nShrineId : -1;
-            if (got != area) {
-                sErr = "0x60 portal area on object " + std::to_string(guid) + " = " + std::to_string(got) +
-                       ", expected " + std::to_string(area);
-            }
-            return VerifyKind::State;
-        }
-        case kExpMonsterCreate: {
-            if (d.size() != 41) {
-                sErr = "malformed EXP_MONSTER_CREATE";
-                return VerifyKind::Arg;
-            }
-            const uint32_t guid = RdU32(d, 0);
-            const uint16_t cls = RdU16(d, 4);
-            const uint16_t x = RdU16(d, 6);
-            const uint16_t y = RdU16(d, 8);
-            const uint8_t mode = d[10];
-            const bool bHasComps = d[11] != 0;
-            const bool bHasMods = d[28] != 0;
-            const uint8_t nameSeed = d[38];
-            const int16_t bossId = RdI16(d, 39);
-            if (g_tCreateMon.nTimes != 1) {
-                sErr = "0xAC CreateMonster called " + std::to_string(g_tCreateMon.nTimes) + " times, expected 1";
-            } else if (g_tCreateMon.nGuid != guid || g_tCreateMon.nClassId != cls || g_tCreateMon.nX != x || g_tCreateMon.nY != y ||
-                       g_tCreateMon.nMode != mode || g_tCreateMon.nNameSeed != nameSeed || g_tCreateMon.nBossId != bossId ||
-                       g_tCreateMon.bHasComps != bHasComps || g_tCreateMon.bHasMods != bHasMods) {
-                sErr = "0xAC CreateMonster mismatch: got(guid=" + std::to_string(g_tCreateMon.nGuid) +
-                       ", cls=" + std::to_string(g_tCreateMon.nClassId) + ", pos=" + std::to_string(g_tCreateMon.nX) + "," +
-                       std::to_string(g_tCreateMon.nY) + ", mode=" + std::to_string(g_tCreateMon.nMode) +
-                       ", hasComps=" + std::to_string(g_tCreateMon.bHasComps) + ", hasMods=" + std::to_string(g_tCreateMon.bHasMods) +
-                       ", seed=" + std::to_string(g_tCreateMon.nNameSeed) + ", boss=" + std::to_string(g_tCreateMon.nBossId) +
-                       ") expected(guid=" + std::to_string(guid) + ", cls=" + std::to_string(cls) + ", pos=" + std::to_string(x) + "," +
-                       std::to_string(y) + ", mode=" + std::to_string(mode) + ", hasComps=" + std::to_string(bHasComps) +
-                       ", hasMods=" + std::to_string(bHasMods) + ", seed=" + std::to_string(nameSeed) + ", boss=" + std::to_string(bossId) + ")";
-            } else if (bHasComps && memcmp(g_tCreateMon.aComps, d.data() + 12, 16) != 0) {
-                for (int c = 0; c < 16; c++) {
-                    if (g_tCreateMon.aComps[c] != d[12 + c]) {
-                        sErr = "0xAC CreateMonster component[" + std::to_string(c) + "] = " +
-                               std::to_string(g_tCreateMon.aComps[c]) + ", expected " + std::to_string(d[12 + c]);
-                        break;
-                    }
-                }
-            } else if (bHasMods && memcmp(g_tCreateMon.aMods, d.data() + 29, 9) != 0) {
-                for (int m = 0; m < 9; m++) {
-                    if (g_tCreateMon.aMods[m] != d[29 + m]) {
-                        sErr = "0xAC CreateMonster mod[" + std::to_string(m) + "] = " + std::to_string(g_tCreateMon.aMods[m]) +
-                               ", expected " + std::to_string(d[29 + m]);
-                        break;
-                    }
-                }
-            }
-            return VerifyKind::Arg;
-        }
-        case kExpUnitClass: {
-            if (d.size() != 7) {
-                sErr = "malformed EXP_UNIT_CLASS";
-                return VerifyKind::State;
-            }
-            const uint8_t uType = d[0];
-            const uint32_t guid = RdU32(d, 1);
-            const uint16_t cls = RdU16(d, 5);
-            D2UnitStrc* p = CUnit::UnitGetFromId((int32_t)guid, (eD2UnitType)uType);
-            if (!p) {
-                sErr = "unit type " + std::to_string(uType) + " guid " + std::to_string(guid) + " not created";
-            } else if (p->nClassId != cls) {
-                sErr = "unit guid " + std::to_string(guid) + " class = " + std::to_string(p->nClassId) +
-                       ", expected " + std::to_string(cls);
-            }
-            return VerifyKind::State;
-        }
-        case kExpLifecycle: {
-            if (d.size() != 9) {
-                sErr = "malformed EXP_LIFECYCLE";
-                return VerifyKind::State;
-            }
-            const uint8_t sub = d[0];
-            const uint32_t a = RdU32(d, 1);
-            const uint32_t b = RdU32(d, 5);
-            switch (sub) {
-                case 0:
-                    if (D2Client::GAME::Game::GetDificulity() != a || (D2Client::GAME::Game::CheckExpansion() != 0) != (b != 0)) {
-                        sErr = "0x01 game state got (diff=" + std::to_string(D2Client::GAME::Game::GetDificulity()) +
-                               ", exp=" + std::to_string(D2Client::GAME::Game::CheckExpansion()) + "), expected (" +
-                               std::to_string(a) + ", " + std::to_string(b) + ")";
-                    }
-                    return VerifyKind::State;
-                case 1:
-                    if (g_tLife.nAllocActTimes != 1 || g_tLife.nAct != a || g_tLife.nArea != b) {
-                        sErr = "0x03 AllocAct got (times=" + std::to_string(g_tLife.nAllocActTimes) + ", act=" +
-                               std::to_string(g_tLife.nAct) + ", area=" + std::to_string(g_tLife.nArea) + "), expected (1, " +
-                               std::to_string(a) + ", " + std::to_string(b) + ")";
-                    }
-                    return VerifyKind::Arg;
-                case 2:
-                    if (g_tLife.nAddRoomTimes != 1 || g_tLife.nAddLevel != a) {
-                        sErr = "0x07 AddRoomData got (times=" + std::to_string(g_tLife.nAddRoomTimes) + ", level=" +
-                               std::to_string(g_tLife.nAddLevel) + "), expected (1, " + std::to_string(a) + ")";
-                    }
-                    return VerifyKind::Arg;
-                case 3:
-                    if (g_tLife.nRemoveRoomTimes != 1 || g_tLife.nRemoveLevel != a) {
-                        sErr = "0x08 RemoveRoomData got (times=" + std::to_string(g_tLife.nRemoveRoomTimes) + ", level=" +
-                               std::to_string(g_tLife.nRemoveLevel) + "), expected (1, " + std::to_string(a) + ")";
-                    }
-                    return VerifyKind::Arg;
-                case 4:
-                    if (g_tLife.nLoadCofTimes != 1 || g_tLife.nCofAct != a) {
-                        sErr = "0x7E LoadMonsterCofArchive got (times=" + std::to_string(g_tLife.nLoadCofTimes) + ", act=" +
-                               std::to_string(g_tLife.nCofAct) + "), expected (1, " + std::to_string(a) + ")";
-                    }
-                    return VerifyKind::Arg;
-                case 5:
-                    if (D2Client::GAME::Game::ServerLoadingComplete != (int)a) {
-                        sErr = "0x05 ServerLoadingComplete = " + std::to_string(D2Client::GAME::Game::ServerLoadingComplete) +
-                               ", expected " + std::to_string(a);
-                    }
-                    return VerifyKind::State;
-                case 6:
-                    if ((D2CLIENT_ExitVar3 != 0) != (a != 0)) {
-                        sErr = "0x06 D2CLIENT_ExitVar3 = " + std::to_string(D2CLIENT_ExitVar3) + ", expected " + std::to_string(a);
-                    }
-                    return VerifyKind::State;
-                default:
-                    sErr = "unknown EXP_LIFECYCLE subkind";
-                    return VerifyKind::State;
-            }
-        }
-        default:
-            sErr = "unknown expect kind " + std::to_string(nKind);
-            return VerifyKind::State;
-    }
-}
-
-struct FrameEntry {
-    std::vector<uint8_t> msg;
-    uint8_t expectKind = 0;
-    std::vector<uint8_t> expectData;
+struct Fact {
+    uint8_t nWhat = 0;
+    uint16_t aAt[3] = {};
+    int32_t nValue = 0;
 };
 
-int PlayRecordingFile(const char* szPath) {
-    std::ifstream f(szPath, std::ios::binary);
-    if (!f) {
-        fprintf(stderr, "cannot open recording: %s\n", szPath);
-        return 1;
+struct Step {
+    uint8_t nId = 0;
+    Kind eKind = Kind::Nothing;
+    uint8_t nUnitType = 0;
+    uint32_t nGuid = 0;
+    std::string sStopped;
+    std::vector<std::vector<uint8_t>> aFrames;
+    std::vector<Fact> aFacts;
+};
+
+struct Pinned {
+    uint8_t nId;
+    char cKind;
+    uint8_t nUnitType;
+    uint32_t nGuid;
+    uint32_t nFacts;
+};
+
+// Every message in its order: id, kind (n nothing, - no fault, a arguments, s state, c from the engine), unit, and a sum of what is compared.
+constexpr Pinned kManifest[] = {
+    {0xAF, '-', 255, 0, 0x00000000}, {0x00, '-', 255, 0, 0x00000000}, {0x01, 's', 255, 0, 0x6a4c0e4e}, {0x03, 'a', 255, 0, 0xa30f6786}, {0x02, '-', 255, 0, 0x00000000},
+    {0x0B, '-', 0, 1, 0x00000000}, {0x07, 'a', 255, 0, 0xa343fd66}, {0x04, '-', 255, 0, 0x00000000}, {0x5B, 's', 6, 1, 0xf15b217f}, {0x5B, 's', 6, 2, 0xa5562cad},
+    {0x59, 's', 0, 3, 0xa5562cad}, {0xAC, 's', 1, 11, 0xcdc78b14}, {0xAC, 's', 1, 12, 0x48b0b381}, {0xAC, 's', 1, 13, 0x88d72300}, {0xAC, 's', 1, 17, 0xd40c9b45},
+    {0xAC, 'n', 255, 0, 0x00000000}, {0xAC, 's', 1, 16, 0x18c1d571}, {0x51, 's', 2, 21, 0x1990cec8}, {0x51, 's', 2, 24, 0xd79d32d5}, {0x51, 's', 2, 22, 0x3a20e392},
+    {0x51, 'n', 255, 0, 0x00000000}, {0x0E, 'n', 255, 0, 0x00000000}, {0x60, 'n', 255, 0, 0x00000000}, {0x82, 'n', 255, 0, 0x00000000}, {0x82, 'n', 255, 0, 0x00000000},
+    {0x82, 's', 6, 1, 0x093514e1}, {0x7A, 's', 7, 40, 0x58474ad5}, {0x7A, 's', 7, 41, 0xccc4034c}, {0x7A, 's', 7, 42, 0x6ead02e3}, {0x81, 's', 7, 43, 0x002b1af2},
+    {0x09, 's', 5, 50, 0x0dc6604d}, {0x0C, '-', 1, 10, 0x00000000}, {0x0D, '-', 0, 2, 0x00000000}, {0x0E, '-', 2, 20, 0x00000000}, {0x0F, '-', 0, 2, 0x00000000},
+    {0x10, '-', 0, 2, 0x00000000}, {0x11, 's', 1, 10, 0x325141d2}, {0x11, 's', 1, 10, 0x221d10c8}, {0x11, 'n', 255, 0, 0x00000000}, {0x15, '-', 1, 10, 0x00000000},
+    {0x16, '-', 1, 10, 0x00000000}, {0x18, '-', 0, 1, 0x00000000}, {0x19, 's', 0, 1, 0x6f8742c2}, {0x1A, 's', 0, 1, 0x4fc91d11}, {0x1B, 's', 0, 1, 0x63ebcecf},
+    {0x1C, 's', 0, 1, 0xc2d640df}, {0x1D, 's', 0, 1, 0x2405ac4c}, {0x1E, 's', 0, 1, 0xee9dd238}, {0x1F, 's', 0, 1, 0x3d1d300a}, {0x20, 's', 0, 2, 0x1f7fda26},
+    {0x1D, 's', 0, 1, 0xba35157a}, {0x1E, 's', 0, 1, 0xb4e10eae}, {0x1F, 's', 0, 1, 0x311dd21b}, {0x20, 's', 0, 2, 0x2be44cef}, {0x1D, 'n', 255, 0, 0x00000000},
+    {0x1D, 'n', 255, 0, 0x00000000}, {0x21, 's', 0, 1, 0x10b1ee69}, {0x22, 's', 0, 1, 0x467d34a8}, {0x23, 's', 0, 1, 0xac01da2c}, {0x21, 's', 0, 1, 0x656cb8f8},
+    {0x22, 's', 0, 1, 0x2add9621}, {0x23, 's', 0, 1, 0x7730b4d1}, {0x21, 'n', 255, 0, 0x00000000}, {0x22, 'n', 255, 0, 0x00000000}, {0x23, 's', 0, 1, 0xb59915c7},
+    {0x21, 'n', 255, 0, 0x00000000}, {0x22, 'n', 255, 0, 0x00000000}, {0x23, 's', 0, 1, 0xb59915c7}, {0x26, '-', 255, 0, 0x00000000}, {0x28, 'a', 255, 0, 0x52392a68},
+    {0x27, '-', 1, 10, 0x00000000}, {0x28, 'a', 1, 10, 0x8cd31d23}, {0x30, 'c', 1, 10, 0xb06deec7}, {0x28, 'a', 255, 0, 0xea43140c}, {0x28, 'a', 255, 0, 0x6e2a4bf2},
+    {0x29, '-', 255, 0, 0x00000000}, {0x2A, '-', 255, 0, 0x00000000}, {0x2C, '-', 1, 10, 0x00000000}, {0x3E, 'a', 4, 30, 0xc8bf7cf3}, {0x3E, 'a', 4, 30, 0xc076bc57},
+    {0x3E, 'a', 4, 30, 0x2feba894}, {0x3E, 'n', 255, 0, 0x00000000}, {0x3F, 'a', 4, 30, 0xecef86b9}, {0x3F, 'a', 4, 30, 0x4ea5078d}, {0x42, '-', 0, 1, 0x00000000},
+    {0x47, '-', 0, 1, 0x00000000}, {0x48, '-', 0, 1, 0x00000000}, {0x4C, 's', 1, 10, 0xfe5f402b}, {0x4D, 's', 1, 10, 0xaf9b1fb8}, {0x4C, 's', 1, 10, 0x26a63e95},
+    {0x4D, 's', 1, 10, 0x8e179d51}, {0x4C, 's', 1, 15, 0xe903c987}, {0x4D, 's', 1, 15, 0xbec00933}, {0x4C, 'n', 255, 0, 0x00000000}, {0x4D, 'n', 255, 0, 0x00000000},
+    {0x99, 'a', 1, 10, 0x0dc4dee8}, {0x9A, 'a', 1, 10, 0x2e1c4bdf}, {0x99, 'a', 1, 10, 0xd7a194e2}, {0x9A, 'a', 1, 10, 0xcdea02f5}, {0x99, 'n', 255, 0, 0x00000000},
+    {0x9A, 'n', 255, 0, 0x00000000}, {0xA3, 'a', 1, 10, 0x15d1dcf8}, {0xA5, 'a', 1, 10, 0x6015973d}, {0x7B, 'a', 255, 0, 0xc5599349}, {0xA3, 'n', 255, 0, 0x00000000},
+    {0xA5, 'n', 255, 0, 0x00000000}, {0x7B, 'a', 255, 0, 0x58772c04}, {0xA3, 'n', 255, 0, 0x00000000}, {0xA5, 'n', 255, 0, 0x00000000}, {0x7B, 'a', 255, 0, 0x58772c04},
+    {0x94, 's', 0, 1, 0xa7c926fb}, {0x94, 'n', 255, 0, 0x00000000}, {0x4E, '-', 255, 0, 0x00000000}, {0x4F, '-', 255, 0, 0x00000000}, {0x50, '-', 255, 0, 0x00000000},
+    {0x52, '-', 255, 0, 0x00000000}, {0x53, '-', 255, 0, 0x00000000}, {0x57, '-', 1, 10, 0x00000000}, {0x58, '-', 255, 0, 0x00000000}, {0x5A, 'a', 255, 0, 0x55ebc312},
+    {0x5A, 'a', 255, 0, 0x9e3eb253}, {0x5A, 'a', 255, 0, 0x81f62080}, {0x5A, 'a', 255, 0, 0xb2595070}, {0x5A, 'a', 255, 0, 0xf9160209}, {0x5A, 'a', 255, 0, 0x81f62080},
+    {0x5A, 'a', 255, 0, 0x3f07a0c4}, {0x5A, 'a', 255, 0, 0x8fedba49}, {0x5A, 'n', 255, 0, 0x00000000}, {0x5D, 'a', 255, 0, 0xce6f79d4}, {0x5D, 'a', 255, 0, 0xbd6db0dd},
+    {0x5D, 'n', 255, 0, 0x00000000}, {0x5E, '-', 255, 0, 0x00000000}, {0x5F, '-', 255, 0, 0x00000000}, {0x60, 's', 2, 20, 0xbc44c346}, {0x60, 'n', 255, 0, 0x00000000},
+    {0x61, '-', 255, 0, 0x00000000}, {0x62, '-', 1, 10, 0x00000000}, {0x63, '-', 255, 0, 0x00000000}, {0x65, '-', 6, 1, 0x00000000}, {0x67, '-', 1, 10, 0x00000000},
+    {0x68, '-', 1, 10, 0x00000000}, {0x69, '-', 1, 10, 0x00000000}, {0x6A, '-', 1, 10, 0x00000000}, {0x6B, '-', 1, 10, 0x00000000}, {0x6C, '-', 1, 10, 0x00000000},
+    {0x6D, '-', 1, 10, 0x00000000}, {0x73, 's', 0, 1, 0x33c611bc}, {0x73, 's', 0, 1, 0x574a3c92}, {0x73, 's', 0, 1, 0x540781f1}, {0x73, 's', 0, 1, 0x5379961d},
+    {0x73, 'n', 255, 0, 0x00000000}, {0x98, 's', 1, 10, 0xa21e92cd}, {0x98, 's', 1, 10, 0xf77805d3}, {0x98, 'n', 255, 0, 0x00000000}, {0xA4, 'a', 255, 0, 0x97304d35},
+    {0xA4, 'a', 255, 0, 0xd56c4ba8}, {0xA4, 'n', 255, 0, 0x00000000}, {0x9E, 's', 1, 10, 0x54197f94}, {0x9F, 's', 1, 10, 0x7042210b}, {0xA0, 's', 1, 10, 0x8ddf76ef},
+    {0xA1, 's', 1, 10, 0xda1bebae}, {0xA2, 's', 1, 10, 0xb7620eeb}, {0x9E, 'n', 255, 0, 0x00000000}, {0x74, '-', 255, 0, 0x00000000}, {0x75, '-', 6, 2, 0x00000000},
+    {0x76, '-', 0, 2, 0x00000000}, {0x77, '-', 255, 0, 0x00000000}, {0x78, '-', 255, 0, 0x00000000}, {0x79, '-', 255, 0, 0x00000000}, {0x7C, '-', 4, 30, 0x00000000},
+    {0x7D, '-', 0, 1, 0x00000000}, {0x7E, 'a', 255, 0, 0x606a2d80}, {0x7F, 's', 6, 2, 0xc1e2fc8b}, {0x7F, 's', 6, 2, 0x5c836ba0}, {0x89, '-', 255, 0, 0x00000000},
+    {0x8A, '-', 1, 10, 0x00000000}, {0x8B, '-', 6, 2, 0x00000000}, {0x8C, '-', 6, 2, 0x00000000}, {0x8D, '-', 6, 2, 0x00000000}, {0x8E, '-', 255, 0, 0x00000000},
+    {0x8F, '-', 255, 0, 0x00000000}, {0x90, '-', 6, 2, 0x00000000}, {0x91, '-', 255, 0, 0x00000000}, {0x92, '-', 0, 2, 0x00000000}, {0x95, '-', 0, 1, 0x00000000},
+    {0x96, '-', 0, 1, 0x00000000}, {0x97, '-', 255, 0, 0x00000000}, {0x9B, '-', 255, 0, 0x00000000}, {0xA7, 's', 1, 10, 0xa6cdc591}, {0xA9, 's', 1, 10, 0x80cb4b28},
+    {0xA8, 's', 1, 10, 0xb1093efc}, {0xA8, 's', 1, 10, 0x1d226543}, {0xA8, 's', 1, 10, 0x56d39736}, {0xA7, 's', 1, 10, 0x066eca5e}, {0xA8, 's', 1, 10, 0xc72c1166},
+    {0xA9, 's', 1, 10, 0x2c7144c7}, {0xA7, 'n', 255, 0, 0x00000000}, {0xA8, 's', 0, 1, 0x1feebeca}, {0xA8, 's', 1, 10, 0xaf67858c}, {0xAA, 's', 0, 2, 0x9eb41634},
+    {0xAA, 's', 0, 2, 0x00f722f5}, {0xAB, '-', 1, 10, 0x00000000}, {0x0A, 's', 1, 12, 0xe7c3e5e4}, {0x0A, 'n', 255, 0, 0x00000000}, {0x5C, 's', 6, 2, 0xe7c3e5e4},
+    {0x08, 'a', 255, 0, 0x92530259}, {0x05, 's', 255, 0, 0xe58d3fce}, {0x06, 's', 255, 0, 0x04e40cb8},
+};
+// Ids compared by the engine's state, by the arguments of its functions, and only played without a fault.
+constexpr size_t kIdCounts[3] = {41, 16, 64};
+
+template <class... T>
+std::string Text(const char* szFormat, T... aValues) {
+    char sz[160];
+    snprintf(sz, sizeof(sz), szFormat, aValues...);
+    return sz;
+}
+
+int32_t SkillOf(const D2SkillStrc* p) { return p && p->pRecord ? p->pRecord->skill : -1; }
+
+std::optional<int32_t> UnitFact(Is eWhat, const uint16_t (&aAt)[3], D2UnitStrc* p) {
+    D2DynamicPathStrc* pPath = p->eUnitType <= UNIT_MONSTER ? p->pPath.pDynamicPath : nullptr;
+    switch (eWhat) {
+        case Is::Class: return p->nClassId;
+        case Is::Stat: return StatsEx::StatsGetCurrentStat(p, (eD2UnitStat)aAt[0], aAt[1]);
+        case Is::State: return StatsEx::GetStateBitFlag(p, (eD2States)aAt[0]) != 0;
+        case Is::StateStats:
+        case Is::StateStat: {
+            D2StatListExStrc* pList = aAt[0] ? StatsEx::GetStatsByState(p, (eD2States)aAt[0]) : StatsEx::GetStatList(p, STATE_none, 0x40);
+            if (eWhat == Is::StateStats) {
+                return pList ? pList->sStatList.sBaseStats.wStatCount : 0;
+            }
+            return pList ? std::optional<int32_t>(StatsEx::GetBaseStatValue(pList, (eD2UnitStat)aAt[1], aAt[2])) : std::nullopt;
+        }
+        case Is::Level:
+        case Is::Charges: {
+            D2SkillStrc* pSkill = D2Common::Skills::GetSkillByIdAndOwner(p, (eD2Skills)aAt[0], -1);
+            return !pSkill ? -1 : eWhat == Is::Level ? pSkill->nLevel : pSkill->nQuantity;
+        }
+        case Is::LeftHand: return SkillOf(D2Common::Units::GetLeftSkill(p));
+        case Is::RightHand: return SkillOf(D2Common::Units::GetRightSkill(p));
+        case Is::CurrentSkill: return SkillOf(p->pSkillsList->pCurrentSkill);
+        case Is::Target: return pPath ? GuidOf(pPath->pTargetUnit) : -1;
+        case Is::CastX: return pPath ? pPath->tTargetCoord.nX : -1;
+        case Is::CastY: return pPath ? pPath->tTargetCoord.nY : -1;
+        case Is::Overlay: {
+            int32_t nTimes = 0;
+            for (D2GfxUnknown_0xa8* pOne = p->pGfxInfo ? p->pGfxInfo->pOverlayList : nullptr; pOne; pOne = pOne->pNext) {
+                nTimes += (int)pOne->neOverlayId == aAt[0];
+            }
+            return nTimes;
+        }
+        case Is::SpawnClass: return p->pUnitData.pUnitDataMonster->nNecroPetGUID;
+        case Is::PortalArea: return p->pUnitData.pUnitDataObject->nShrineId;
+        case Is::OwnerType: return (int32_t)p->eOwnerType;
+        case Is::Owner: return (int32_t)p->nOwnerGUID;
+        default: return std::nullopt;
     }
+}
+
+bool UnitExists(uint8_t nType, uint32_t nGuid) {
+    switch (nType) {
+        case kNobody: return true;
+        case kRoster: return D2Client::GAME::Roster::GetRosterByGUID((int32_t)nGuid) != nullptr;
+        case kPets: return D2Client::GAME::RosterPets::FindRosterPet((int32_t)nGuid) != nullptr;
+        default: return CUnit::UnitGetFromId((int32_t)nGuid, (eD2UnitType)nType) != nullptr;
+    }
+}
+
+std::optional<int32_t> Read(const Fact& f, const Step& s) {
+    const Is eWhat = (Is)f.nWhat;
+    switch (eWhat) {
+        case Is::Argument: {
+            const auto pCalled = std::find_if(g_aCalls.begin(), g_aCalls.end(), [&](const Called& c) { return (uint16_t)c.eCall == f.aAt[0]; });
+            const bool bOnce = pCalled != g_aCalls.end() && Calls(pCalled->eCall) == 1 && f.aAt[1] < pCalled->aArgs.size();
+            return bOnce ? std::optional<int32_t>(pCalled->aArgs[f.aAt[1]]) : std::nullopt;
+        }
+        case Is::Exists: return UnitExists(s.nUnitType, s.nGuid);
+        case Is::Difficulty: return D2Client::GAME::Game::GetDificulity();
+        case Is::Expansion: return D2Client::GAME::Game::CheckExpansion() != 0;
+        case Is::Loaded: return D2Client::GAME::Game::ServerLoadingComplete;
+        case Is::Left: return D2CLIENT_ExitVar3 != 0;
+        case Is::MissileOwnerType: return g_pMissile ? std::optional<int32_t>((int32_t)g_pMissile->eOwnerType) : std::nullopt;
+        case Is::MissileOwner: return g_pMissile ? std::optional<int32_t>((int32_t)g_pMissile->nOwnerGUID) : std::nullopt;
+        default: break;
+    }
+    if (!UnitExists(s.nUnitType, s.nGuid) || s.nUnitType == kNobody) {
+        return std::nullopt;
+    }
+    if (s.nUnitType == kRoster) {
+        const D2RosterStrc* p = D2Client::GAME::Roster::GetRosterByGUID((int32_t)s.nGuid);
+        switch (eWhat) {
+            case Is::Class: return p->nCharType;
+            case Is::PartyArea: return (int32_t)p->eLevelId;
+            case Is::PartyLife: return p->nHpPercent;
+            case Is::PortalFrom: return p->nPortalGUID1;
+            case Is::PortalTo: return (int32_t)p->nPortalGUID2;
+            default: return std::nullopt;
+        }
+    }
+    if (s.nUnitType == kPets) {
+        const D2RosterPetStrc* p = D2Client::GAME::RosterPets::FindRosterPet((int32_t)s.nGuid);
+        switch (eWhat) {
+            case Is::Class: return p->nRosterClass;
+            case Is::PetKind: return p->nSkillID;
+            case Is::Owner: return p->nOwnerGUID;
+            default: return std::nullopt;
+        }
+    }
+    return UnitFact(eWhat, f.aAt, CUnit::UnitGetFromId((int32_t)s.nGuid, (eD2UnitType)s.nUnitType));
+}
+
+std::string NameOf(const Fact& f) {
+    if (f.nWhat == (uint8_t)Is::Argument) {
+        const char* szCall = f.aAt[0] < std::size(kCallNames) ? kCallNames[f.aAt[0]] : "?";
+        return std::string(szCall) + " argument " + std::to_string(f.aAt[1]);
+    }
+    std::string s = f.nWhat < std::size(kIsNames) ? kIsNames[f.nWhat] : "?";
+    const Is eWhat = (Is)f.nWhat;
+    const int nPlaces = eWhat == Is::StateStat ? 3 : eWhat == Is::Stat ? 2 : eWhat == Is::State || eWhat == Is::StateStats || eWhat == Is::Level || eWhat == Is::Charges || eWhat == Is::Overlay ? 1 : 0;
+    for (int i = 0; i < nPlaces; i++) {
+        s += (i ? "/" : " ") + std::to_string(f.aAt[i]);
+    }
+    return s;
+}
+
+// The first fact that is not so, or nothing.
+std::string FirstDifference(const Step& s) {
+    for (const Fact& f : s.aFacts) {
+        const std::optional<int32_t> nGot = Read(f, s);
+        if (nGot != f.nValue) {
+            std::string sGot = nGot ? std::to_string(*nGot) : "not there";
+            if (f.nWhat == (uint8_t)Is::Argument && !nGot) {
+                sGot = "called " + std::to_string(Calls((Call)f.aAt[0])) + " times";
+            }
+            return NameOf(f) + " = " + sGot + ", expected " + std::to_string(f.nValue);
+        }
+    }
+    return {};
+}
+
+char KindOf(const Step& s) {
+    if (s.eKind != Kind::Facts) {
+        return s.eKind == Kind::Nothing ? 'n' : s.eKind == Kind::NoFault ? '-' : 'c';
+    }
+    return std::any_of(s.aFacts.begin(), s.aFacts.end(), [](const Fact& f) { return f.nWhat != (uint8_t)Is::Argument; }) ? 's' : 'a';
+}
+
+uint32_t SumOf(const std::vector<Fact>& aFacts) {
+    uint32_t nSum = 2166136261u;
+    const auto Add = [&](uint32_t n) { nSum = (nSum ^ n) * 16777619u; };
+    for (const Fact& f : aFacts) {
+        for (uint32_t n : {(uint32_t)f.nWhat, (uint32_t)f.aAt[0], (uint32_t)f.aAt[1], (uint32_t)f.aAt[2], (uint32_t)f.nValue}) {
+            Add(n & 0xffff);
+            Add(n >> 16);
+        }
+    }
+    return aFacts.empty() ? 0 : nSum;
+}
+
+// Casts and hands are cleared first, or a message that does nothing could pass on what the one before left.
+void ForgetSkills(const Step& s) {
+    D2UnitStrc* p = s.nUnitType <= UNIT_MONSTER ? CUnit::UnitGetFromId((int32_t)s.nGuid, (eD2UnitType)s.nUnitType) : nullptr;
+    const auto Compares = [&](Is eWhat) { return std::any_of(s.aFacts.begin(), s.aFacts.end(), [&](const Fact& f) { return f.nWhat == (uint8_t)eWhat; }); };
+    if (p && Compares(Is::CurrentSkill)) {
+        p->pSkillsList->pCurrentSkill = nullptr;
+        p->pPath.pDynamicPath->pTargetUnit = nullptr;
+        p->pPath.pDynamicPath->tTargetCoord = {};
+    }
+    if (p && (Compares(Is::LeftHand) || Compares(Is::RightHand))) {
+        p->pSkillsList->pLeftSkill = p->pSkillsList->pRightSkill = nullptr;
+    }
+}
+
+std::string PlayStep(const Step& s) {
+    if (!s.sStopped.empty()) {
+        return "the translation stopped: " + s.sStopped;
+    }
+    const size_t nWanted = s.eKind == Kind::Nothing ? 0 : 1;
+    if (s.aFrames.size() != nWanted) {
+        return std::to_string(s.aFrames.size()) + " messages came out, expected " + std::to_string(nWanted);
+    }
+    if (nWanted == 0) {
+        return {};
+    }
+    const std::vector<uint8_t>& aFrame = s.aFrames[0];
+    if (aFrame.empty() || aFrame[0] != s.nId) {
+        return Text("came out as 0x%02X", aFrame.empty() ? 0 : aFrame[0]);
+    }
+    ForgetSkills(s);
+    ResetCaptures();
+    const bool bThere = UnitExists(s.nUnitType, s.nGuid);
+    const bool bOldNews = KindOf(s) == 's' && FirstDifference(s).empty();
+    std::string sError;
+    if (s.eKind == Kind::FromEngine) {
+        g_bInHandler = true;
+        D2Client::UI::npcmenu::CloseNpcInteraction((int32_t)s.nGuid);
+        g_bInHandler = false;
+        std::vector<uint8_t> aSent(9);
+        for (const Called& c : g_aCalls) {
+            if (c.eCall == Call::Send) {
+                aSent[0] = (uint8_t)c.aArgs[0];
+                memcpy(&aSent[1], &c.aArgs[1], 8);
+            }
+        }
+        if (aSent != aFrame) {
+            return "the engine sends other bytes than the translation got";
+        }
+    } else if (!PlayOne(aFrame, sError)) {
+        return sError;
+    }
+    g_bInHandler = false;
+    const std::set<std::pair<int, uint32_t>> sTouched = g_sTouched;
+    if (sError = FirstDifference(s); !sError.empty()) {
+        return sError;
+    }
+    if (bOldNews) {
+        return "all of it was so before the message";
+    }
+    const bool bIsThere = UnitExists(s.nUnitType, s.nGuid);
+    if (s.nUnitType >= kRoster ? !bThere && !bIsThere : bThere == bIsThere && !sTouched.count({s.nUnitType, s.nGuid})) {
+        return "did not reach unit " + std::to_string(s.nUnitType) + "/" + std::to_string(s.nGuid);
+    }
+    return {};
+}
+
+bool LoadRecording(const char* szPath, std::vector<Step>& aSteps) {
+    std::ifstream f(szPath, std::ios::binary);
+    const auto Get = [&](auto& v) { return (bool)f.read((char*)&v, sizeof(v)); };
+    const auto GetAll = [&](auto& v, size_t n) { v.resize(n); return (bool)f.read((char*)v.data(), (std::streamsize)n); };
     char aMagic[4] = {};
     uint32_t nCount = 0;
-    if (!f.read(aMagic, 4) || memcmp(aMagic, "XWR2", 4) != 0 || !f.read((char*)&nCount, 4)) {
-        fprintf(stderr, "bad recording header (expected XWR2)\n");
-        return 1;
+    if (!Get(aMagic) || memcmp(aMagic, "XWR3", 4) != 0 || !Get(nCount)) {
+        return false;
     }
-    std::vector<FrameEntry> aEntries;
-    aEntries.reserve(nCount);
     for (uint32_t i = 0; i < nCount; i++) {
-        uint16_t nMsgLen = 0, nExpLen = 0;
-        uint8_t nExpKind = 0;
-        if (!f.read((char*)&nMsgLen, 2)) {
-            fprintf(stderr, "truncated recording at frame %u\n", i);
-            return 1;
+        Step s;
+        uint8_t n = 0;
+        if (!Get(s.nId) || !Get(s.eKind) || !Get(s.nUnitType) || !Get(s.nGuid) || !Get(n) || !GetAll(s.sStopped, n) || !Get(n)) {
+            return false;
         }
-        FrameEntry e;
-        e.msg.resize(nMsgLen);
-        if (!f.read((char*)e.msg.data(), nMsgLen) || !f.read((char*)&nExpKind, 1) || !f.read((char*)&nExpLen, 2)) {
-            fprintf(stderr, "truncated recording payload at frame %u\n", i);
-            return 1;
+        s.aFrames.resize(n);
+        for (std::vector<uint8_t>& aFrame : s.aFrames) {
+            uint16_t nLength = 0;
+            if (!Get(nLength) || !GetAll(aFrame, nLength)) {
+                return false;
+            }
         }
-        e.expectKind = nExpKind;
-        e.expectData.resize(nExpLen);
-        if (nExpLen > 0 && !f.read((char*)e.expectData.data(), nExpLen)) {
-            fprintf(stderr, "truncated recording expect at frame %u\n", i);
-            return 1;
+        if (!Get(n)) {
+            return false;
         }
-        aEntries.push_back(std::move(e));
+        s.aFacts.resize(n);
+        for (Fact& t : s.aFacts) {
+            if (!Get(t.nWhat) || !Get(t.aAt) || !Get(t.nValue)) {
+                return false;
+            }
+        }
+        aSteps.push_back(std::move(s));
     }
-    if (f.peek() != std::ifstream::traits_type::eof()) {
-        fprintf(stderr, "trailing bytes after %u frames\n", nCount);
+    return f.peek() == std::ifstream::traits_type::eof();
+}
+
+int CheckManifest(const std::vector<Step>& aSteps) {
+    int nDiffer = aSteps.size() != std::size(kManifest);
+    if (nDiffer) {
+        fprintf(stderr, "FAIL manifest: %zu messages, expected %zu\n", aSteps.size(), std::size(kManifest));
+    }
+    for (size_t i = 0; i < std::min(aSteps.size(), std::size(kManifest)); i++) {
+        const Step& s = aSteps[i];
+        const Pinned& m = kManifest[i];
+        std::string sWhy;
+        if (s.nId != m.nId) {
+            sWhy = Text("is 0x%02X, expected 0x%02X", s.nId, m.nId);
+        } else if (KindOf(s) != m.cKind) {
+            sWhy = Text("0x%02X has expectation '%c', expected '%c'", s.nId, KindOf(s), m.cKind);
+        } else if (s.nUnitType != m.nUnitType || s.nGuid != m.nGuid) {
+            sWhy = Text("0x%02X is for unit %u/%u, expected %u/%u", s.nId, s.nUnitType, s.nGuid, m.nUnitType, m.nGuid);
+        } else if (SumOf(s.aFacts) != m.nFacts) {
+            sWhy = Text("0x%02X compares something else (%zu facts)", s.nId, s.aFacts.size());
+        } else {
+            continue;
+        }
+        if (++nDiffer <= 5) {
+            fprintf(stderr, "FAIL manifest[%zu]: %s\n", i, sWhy.c_str());
+        }
+    }
+    if (nDiffer > 5) {
+        fprintf(stderr, "FAIL manifest: %d differences in all\n", nDiffer);
+    }
+    return nDiffer;
+}
+
+int PlayRecordingFile(const char* szPath) {
+    std::vector<Step> aSteps;
+    if (!LoadRecording(szPath, aSteps)) {
+        fprintf(stderr, "FAIL unreadable recording %s\n", szPath);
         return 1;
     }
-
-    int nFailed = 0;
-    constexpr size_t kManifestLen = sizeof(kManifest) / sizeof(kManifest[0]);
-    if (aEntries.size() != kManifestLen) {
-        fprintf(stderr, "FAIL manifest mismatch: recording has %zu frames, expected %zu\n", aEntries.size(), kManifestLen);
-        for (size_t i = 0; i < std::min(aEntries.size(), kManifestLen); i++) {
-            const uint8_t got = aEntries[i].msg.empty() ? 0 : aEntries[i].msg[0];
-            if (got != kManifest[i]) {
-                fprintf(stderr, "FAIL manifest first diff at slot %zu: got 0x%02X, expected 0x%02X\n", i, got, kManifest[i]);
-                break;
-            }
-        }
-        nFailed++;
-    } else {
-        for (size_t i = 0; i < kManifestLen; i++) {
-            const uint8_t got = aEntries[i].msg.empty() ? 0 : aEntries[i].msg[0];
-            if (got != kManifest[i]) {
-                fprintf(stderr, "FAIL manifest mismatch at slot %zu: got 0x%02X, expected 0x%02X\n", i, got, kManifest[i]);
-                nFailed++;
-                break;
-            }
-        }
-    }
-
-    SetupPreGame();
-    std::set<uint8_t> sStateCmp, sArgCmp, sNoFaultOnly, sWithUnit, sNoUnit, sFailed;
-    int nPassed = 0;
-    for (size_t i = 0; i < aEntries.size(); i++) {
-        const auto& e = aEntries[i];
-        const uint8_t op = e.msg.empty() ? 0 : e.msg[0];
-        std::string sErr;
-        if (!PlayOne(e.msg, sErr)) {
-            nFailed++;
-            sFailed.insert(op);
-            fprintf(stderr, "FAIL msg[%zu] 0x%02X (%zu B): %s\n", i, op, e.msg.size(), sErr.c_str());
-            HostMessages::Reset();
-            g_sFault.clear();
-            continue;
-        }
-        const bool bRan = g_bHandlerRan;
-        const bool bHitUnit = g_bHitExistingUnit;
-        const VerifyKind eVk = CheckExpect(e.expectKind, e.expectData, sErr);
-        if (!sErr.empty()) {
-            nFailed++;
-            sFailed.insert(op);
-            fprintf(stderr, "FAIL msg[%zu] 0x%02X expect: %s\n", i, op, sErr.c_str());
-            continue;
-        }
-        nPassed++;
-        if (bRan && bHitUnit) {
-            sWithUnit.insert(op);
-        } else if (bRan) {
-            sNoUnit.insert(op);
-        }
-        if (eVk == VerifyKind::State) {
-            sStateCmp.insert(op);
-        } else if (eVk == VerifyKind::Arg) {
-            sArgCmp.insert(op);
-        } else {
-            sNoFaultOnly.insert(op);
-        }
-    }
-    for (uint8_t op : sWithUnit) {
-        sNoUnit.erase(op);
-    }
-    for (uint8_t op : sStateCmp) {
-        sArgCmp.erase(op);
-        sNoFaultOnly.erase(op);
-    }
-    for (uint8_t op : sArgCmp) {
-        sNoFaultOnly.erase(op);
-    }
-
-    const auto PrintSet = [](const char* szLabel, const std::set<uint8_t>& s) {
-        printf("%s (%zu):", szLabel, s.size());
-        for (uint8_t op : s) {
-            printf(" 0x%02X", op);
+    if (getenv("XPLAY_PRINT_MANIFEST")) {
+        for (size_t i = 0; i < aSteps.size(); i++) {
+            const Step& s = aSteps[i];
+            printf("%s{0x%02X, '%c', %u, %u, 0x%08x},%s", i % 5 ? " " : "    ", s.nId, KindOf(s), s.nUnitType, s.nGuid, SumOf(s.aFacts), i % 5 == 4 ? "\n" : "");
         }
         printf("\n");
-    };
-    printf("recording %s: %d passed, %d failed (%zu messages)\n", szPath, nPassed, nFailed, aEntries.size());
-    PrintSet("state-compared", sStateCmp);
-    PrintSet("arg-compared", sArgCmp);
-    PrintSet("only-no-fault", sNoFaultOnly);
-    PrintSet("measured-reached-with-unit", sWithUnit);
-    PrintSet("measured-reached-no-unit", sNoUnit);
-    PrintSet("failed-opcodes", sFailed);
-    return nFailed ? 1 : 0;
+    }
+    int nFailed = CheckManifest(aSteps);
+    int nPassed = 0;
+    std::set<uint8_t> aIds[3], sSeen;
+    SetupPreGame();
+    for (const char* szKinds : {"s", "ac", "-"}) {
+        std::set<uint8_t>& sIds = aIds[*szKinds == 's' ? 0 : *szKinds == 'a' ? 1 : 2];
+        for (const Step& s : aSteps) {
+            if (strchr(szKinds, KindOf(s)) && !sSeen.count(s.nId)) {
+                sIds.insert(s.nId);
+            }
+        }
+        sSeen.insert(sIds.begin(), sIds.end());
+    }
+    for (size_t i = 0; i < aSteps.size(); i++) {
+        const std::string sError = PlayStep(aSteps[i]);
+        if (sError.empty()) {
+            nPassed++;
+            continue;
+        }
+        nFailed++;
+        fprintf(stderr, "FAIL [%zu] 0x%02X: %s\n", i, aSteps[i].nId, sError.c_str());
+        HostMessages::Reset();
+        g_sFault.clear();
+    }
+    printf("%d of %zu messages passed\n", nPassed, aSteps.size());
+    const char* const aLabels[3] = {"compared by state", "compared by argument", "only without a fault"};
+    for (int i = 0; i < 3; i++) {
+        printf("%s (%zu):", aLabels[i], aIds[i].size());
+        for (uint8_t nId : aIds[i]) {
+            printf(" %02X", nId);
+        }
+        printf("\n");
+        if (aIds[i].size() != kIdCounts[i]) {
+            fprintf(stderr, "FAIL ids %s: %zu, expected %zu\n", aLabels[i], aIds[i].size(), kIdCounts[i]);
+            nFailed++;
+        }
+    }
+    return nFailed;
 }
 
 int NegativeProofs() {
@@ -1370,6 +1064,11 @@ std::string Lower(std::string s) {
         c = (char)std::tolower((unsigned char)c);
     }
     return s;
+}
+
+int32_t LastMissile() {
+    const auto p = std::find_if(g_aCalls.rbegin(), g_aCalls.rend(), [](const Called& c) { return c.eCall == Call::CreateMissile; });
+    return p == g_aCalls.rend() ? -1 : p->aArgs[0];
 }
 
 struct StandInTargets {
@@ -1695,11 +1394,12 @@ int StandInProofs(const char* szClassicDir, bool bAlreadyLoaded) {
         sTest.nMonstatId = 1;
         sTest.nX = 115;
         sTest.nY = 115;
-        g_tCreateMon = {};
+        g_bTrapMonsters = true;
+        ResetCaptures();
         D2Client::UNIT::CUnit::CreateMonster(&sTest, nullptr, nullptr, 0, 0, 0);
-        const bool bSummonTripped = (g_tCreateMon.nTimes == 1);
+        const bool bSummonTripped = (Calls(Call::CreateMonster) == 1);
         printf("counter self-proof: movement_tripped=%d (path_points=%u) summon_tripped=%d (count=%d)\n",
-               bMoveTripped ? 1 : 0, pDyn ? pDyn->dwPathPoints : 0u, bSummonTripped ? 1 : 0, g_tCreateMon.nTimes);
+               bMoveTripped ? 1 : 0, pDyn ? pDyn->dwPathPoints : 0u, bSummonTripped ? 1 : 0, Calls(Call::CreateMonster));
         if (!bMoveTripped || !bSummonTripped) {
             fprintf(stderr, "FAIL counter self-proof failed\n");
             return 1;
@@ -1733,7 +1433,7 @@ int StandInProofs(const char* szClassicDir, bool bAlreadyLoaded) {
                     alarm(5);
                     SetupWorldUnits();
                     CUnit::pPlayerUnit = CUnit::UnitGetFromId(kOwnGuid, UNIT_PLAYER);
-                    D2Client::GAME::Game::sgpDrlgAct->pRoom->pRoomEx->pLevel->eD2LevelId = LEVEL_BloodMoor;
+                    D2Client::GAME::Game::sgpDrlgAct->pRoom->pRoomEx->pLevel->eD2LevelId = (eD2LevelId)2;
                     D2UnitStrc* pCaster = MakeUnitAt(c.eType, c.nGuid, c.nClass, 100, 100);
                     g_bTrapMissiles = true;
                     ResetCaptures();
@@ -1772,7 +1472,7 @@ int StandInProofs(const char* szClassicDir, bool bAlreadyLoaded) {
                     const bool bMoved = pDyn && (pDyn->dwPathPoints > 0 || pDyn->Coords.tSubtile.nPosX != 100 || pDyn->Coords.tSubtile.nPosY != 100);
                     char szBuf[256];
                     int nLen = snprintf(szBuf, sizeof(szBuf), "%d %d %d %d %d %d %s",
-                                        bOk ? 1 : 0, g_nMissilesCreated, g_nLastMissileId, g_tCreateMon.nTimes, bMoved ? 1 : 0, nAnimMode, sLocalErr.c_str());
+                                        bOk ? 1 : 0, Calls(Call::CreateMissile), LastMissile(), Calls(Call::CreateMonster), bMoved ? 1 : 0, nAnimMode, sLocalErr.c_str());
                     (void)write(aPipe[1], szBuf, (size_t)std::max(0, nLen));
                     close(aPipe[1]);
                     _exit(0);
@@ -1823,7 +1523,7 @@ int StandInProofs(const char* szClassicDir, bool bAlreadyLoaded) {
             alarm(5);
             SetupWorldUnits();
             CUnit::pPlayerUnit = CUnit::UnitGetFromId(kOwnGuid, UNIT_PLAYER);
-            D2Client::GAME::Game::sgpDrlgAct->pRoom->pRoomEx->pLevel->eD2LevelId = LEVEL_BloodMoor;
+            D2Client::GAME::Game::sgpDrlgAct->pRoom->pRoomEx->pLevel->eD2LevelId = (eD2LevelId)2;
             g_bTrapMissiles = false;
             ResetCaptures();
 
@@ -1860,7 +1560,7 @@ int StandInProofs(const char* szClassicDir, bool bAlreadyLoaded) {
             const int nFinalLive = CountMissilesInTables(nullptr);
             char szBuf[256];
             int nLen = snprintf(szBuf, sizeof(szBuf), "%d %d %d %d %d %d %d %s",
-                                bOk ? 1 : 0, g_nMissilesCreated, g_nLastMissileId, nInitialLive, nTicks, nFinalLive, g_tCreateMon.nTimes, sLocalErr.c_str());
+                                bOk ? 1 : 0, Calls(Call::CreateMissile), LastMissile(), nInitialLive, nTicks, nFinalLive, Calls(Call::CreateMonster), sLocalErr.c_str());
             (void)write(aPipe[1], szBuf, (size_t)std::max(0, nLen));
             close(aPipe[1]);
             _exit(0);
@@ -1887,7 +1587,6 @@ int StandInProofs(const char* szClassicDir, bool bAlreadyLoaded) {
     printf("stand-in missiles summary: %d issues across %zu missiles\n", nMissileIssues, targets.missiles.size());
     return nIssues + nMissileIssues;
 }
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1895,37 +1594,30 @@ int main(int argc, char** argv) {
     Fog::Memory::SetPoolIdForMemoryManager(nullptr, 1);
     MakeWorldTables();
 
+    const auto Set = [](const char* sz) { return sz && *sz; };
     int nFailures = NegativeProofs();
-    const char* szRec = argc > 1 ? argv[1] : getenv("XPLAY_WORLD_RECORDING");
-    const char* szStandIn = getenv("XPLAY_STANDIN_CHECK");
-    const bool bHasRec = szRec && *szRec;
-    const bool bHasStandIn = szStandIn && *szStandIn;
-    if (!bHasRec && !bHasStandIn) {
-        printf("no recording supplied (set XPLAY_WORLD_RECORDING or pass path); %d negative-proof failures -> SKIP\n", nFailures);
-        fflush(nullptr);
-        _exit(nFailures ? 1 : 77);
+    const char* szRecording = argc > 1 ? argv[1] : getenv("XPLAY_WORLD_RECORDING");
+    const bool bStandIns = Set(getenv("XPLAY_STANDIN_CHECK"));
+    if (!Set(szRecording) && !bStandIns) {
+        const char* szRequired = getenv("D2_REALM_WORLD_REQUIRED");
+        const bool bRequired = szRequired && !strcmp(szRequired, "1");
+        printf("no recording (XPLAY_WORLD_RECORDING or the first argument): %s\n", bRequired ? "FAIL, D2_REALM_WORLD_REQUIRED is set" : "skipped");
+        Finish(nFailures || bRequired ? 1 : 77);
     }
-
-    bool bLoadedReal = false;
-    const char* szRealFlag = getenv("XPLAY_REAL_TABLES");
     const char* szClassicDir = getenv("XPLAY_CLASSIC_TABLES");
-    if (szRealFlag && *szRealFlag && szClassicDir && *szClassicDir) {
-        if (!LoadAllRealTables(szClassicDir)) {
-            fprintf(stderr, "failed to load real tables from %s\n", szClassicDir);
-            _exit(1);
-        }
-        bLoadedReal = true;
-        printf("loaded full real classic tables from %s\n", szClassicDir);
+    const bool bReal = Set(getenv("XPLAY_REAL_TABLES"));
+    if (bReal && !(Set(szClassicDir) && LoadAllRealTables(szClassicDir))) {
+        fprintf(stderr, "FAIL no real tables in XPLAY_CLASSIC_TABLES\n");
+        Finish(1);
     }
-
-    if (bHasRec) {
-        nFailures += PlayRecordingFile(szRec);
+    printf("tables: %s\n", bReal ? "real" : "made up");
+    if (Set(szRecording)) {
+        nFailures += PlayRecordingFile(szRecording);
         Fog::Memory::SetPoolIdForMemoryManager(nullptr, 1);
     }
-    if (bHasStandIn) {
-        nFailures += StandInProofs(szClassicDir, bLoadedReal);
+    if (bStandIns) {
+        nFailures += StandInProofs(szClassicDir, bReal);
     }
     printf("%d failed\n", nFailures);
-    fflush(nullptr);
-    _exit(nFailures ? 1 : 0);
+    Finish(nFailures ? 1 : 0);
 }
