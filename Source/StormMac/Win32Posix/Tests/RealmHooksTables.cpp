@@ -571,6 +571,54 @@ void TestA_HandWorkedBytes() {
     xp_close();
 }
 
+// One flag at a time, so that no two of them can be mixed up.
+void TestA_EachItemFlagAlone() {
+    s_sCase = "a.each_item_flag";
+    OpenStub(TempDir("a2"), "strict=1 delay=1");
+    FakeTables f = MakeTestTables();
+    const struct {
+        int nBaseType;
+        uint16_t nFlag;
+    } aTypes[] = {{50, 0x0001}, {45, 0x0002}, {4, 0x0004}, {40, 0x0040}, {7, 0x0080}, {22, 0x0100}, {18, 0x0200}, {13, 0x0400}};
+    std::vector<uint16_t> aExpect;
+    const size_t nFirst = f.aItems.size();
+    const auto Add = [&](int nType, uint16_t nFlag) -> D2ItemsTxt& {
+        D2ItemsTxt& r = f.aItems.emplace_back();
+        memset(&r, 0, sizeof(r));
+        r.wType = (short)nType;
+        aExpect.push_back(nFlag);
+        return r;
+    };
+    constexpr int kPlain = 120;  // a type that is nothing else
+    int nType = 100;
+    for (const auto& t : aTypes) {
+        f.SetEquiv(nType, t.nBaseType);
+        Add(nType++, t.nFlag);
+    }
+    Add(kPlain, 0x0008).bStackable = true;
+    Add(kPlain, 0x0010).bCompactSave = 1;
+    Add(kPlain, 0x0000).bQuest = 1;
+    Add(kPlain, 0x0000).bQuestDiffCheck = 1;
+    D2ItemsTxt& tQuest = Add(kPlain, 0x0020);
+    tQuest.bQuest = 1;
+    tQuest.bQuestDiffCheck = 1;
+    f.aItemTypes[kPlain + 1].varinvgfx = 1;
+    Add(kPlain + 1, 0x0800);
+    Add(kPlain, 0x1000).bHasInv = true;
+    f.Install();
+    ResetCaptures();
+    RealmLink::SetActive(true);
+    Check(RealmTables::Send(), "sent");
+    const CapturedCall* pItems = FindKind(XP_TABLE_ITEMS);
+    Check(pItems && pItems->nRowCount == nFirst + aExpect.size(), "all items sent");
+    for (size_t i = 0; pItems && i < aExpect.size() && nFirst + i < pItems->nRowCount; i++) {
+        const uint8_t* p = pItems->aBytes.data() + (nFirst + i) * XP_ROW_ITEMS;
+        Check((uint16_t)(p[4] | (p[5] << 8)) == aExpect[i], ("flag of added item " + std::to_string(i)).c_str());
+    }
+    RealmLink::SetActive(false);
+    xp_close();
+}
+
 void TestB_LimitsAndMissing() {
     s_sCase = "b.limits_and_missing";
     const std::string sDir = TempDir("b");
@@ -664,8 +712,8 @@ void TestB_LimitsAndMissing() {
         Check(RealmTables::SoundCount() == 0, "SoundCount returns 0 when sounds.txt missing");
         const int nOpensFirst = s_nSoundTxtOpens;
         Check(nOpensFirst == 1, "SoundCount attempted sounds.txt once");
-        Check(RealmTables::SoundCount() == 0, "SoundCount second call returns cached 0");
-        Check(s_nSoundTxtOpens == nOpensFirst, "SoundCount cached per mod folder");
+        Check(RealmTables::SoundCount() == 0, "SoundCount still 0");
+        Check(s_nSoundTxtOpens == nOpensFirst + 1, "a failed read of sounds.txt is tried again");
 
         auto CountStr = [](const std::string& s) {
             return RealmTables::CountSoundTxtRows(reinterpret_cast<const uint8_t*>(s.data()), s.size());
@@ -758,7 +806,29 @@ void TestC_StrictStubAndLifecycle() {
     Client::ShutdownConnection();
     xp_close();
 
-    // 5. Flag off: QServerStartServer with singleplayer / ConnectAndRunGameLoop sends nothing.
+    // 5. A second game of the same client whose table can't be sent doesn't start with the first game's; the next one does.
+    OpenStub(sDir, "strict=1 delay=1");
+    f.Install();
+    for (int nGame = 1; nGame <= 3; nGame++) {
+        StubSignInAndJoin();
+        ResetCaptures();
+        if (nGame == 2) {
+            s_nForceErrorKind = XP_TABLE_SKILLS;
+            s_nForceErrorCode = XP_E_ARGUMENT;
+        }
+        geGameType = GAMETYPE_BNET;
+        Mode::ClientAppModeQueue(APPMODE_ENTERGAME);
+        Mode::QServerStartServer();
+        if (nGame == 2) {
+            Check(!Client::IsConnected() && RealmGame::GetEnd().nReason == XP_REASON_INTERNAL, "a table that can't be sent ends the second game");
+        } else {
+            Check(Client::IsConnected() && ChannelState(XP_CHANNEL_GAME) == XP_STATE_OPEN, "the games before and after it open");
+        }
+        Client::ShutdownConnection();
+    }
+    xp_close();
+
+    // 6. Flag off: Send itself does nothing. The call sites aren't run: a TCP/IP start would connect to a real port.
     OpenStub(sDir, "strict=1 delay=1");
     f.Install();
     ResetCaptures();
@@ -1052,6 +1122,9 @@ void TestDE_RealTables(const char* szMpqDir, bool bMedian) {
 
 extern "C" {
 
+// The engine keeps the locks of its memory pools until the program ends; any other leak fails the test.
+const char* __lsan_default_suppressions() { return "leak:Fog::Memory::InitPoolSystem\n"; }
+
 void __wrap_D2CRASH_ReportHalt(int nLine, void*) {
     fprintf(stderr, "FAIL: %s: halt at line %d\n", s_sCase.c_str(), nLine);
     _exit(2);
@@ -1109,6 +1182,7 @@ int main(int argc, char** argv) {
     const std::string sMode = argc >= 2 ? argv[1] : "unit";
     if (sMode == "unit") {
         TestA_HandWorkedBytes();
+        TestA_EachItemFlagAlone();
         TestB_LimitsAndMissing();
         TestC_StrictStubAndLifecycle();
         TestF_HostMessagesSound();

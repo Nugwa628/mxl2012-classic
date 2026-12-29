@@ -19,6 +19,7 @@
 #include "Source/D2Common/DataTbls/ItemTbls.h"
 #include "Source/D2Common/DataTbls/MonsterTbls.h"
 #include "Source/D2Common/DataTbls/ObjectTbls.h"
+#include "Source/D2Net/Src/RealmGame.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Win/D2Win.globals.h"
 #include "Source/Fog/Source/SFile.h"
@@ -448,7 +449,7 @@ int32_t SoundCount() {
     if (!s_bSoundCacheValid || !(s_tSoundCacheKey == tKey)) {
         s_tSoundCacheKey = tKey;
         s_nCachedSounds = ReadSoundTxtCount();
-        s_bSoundCacheValid = true;
+        s_bSoundCacheValid = s_nCachedSounds > 0;  // a failed read is tried again
     }
     return s_nCachedSounds;
 }
@@ -469,6 +470,7 @@ bool Send() {
     bOk &= SendItems(pData);
     bOk &= SendRunes();
     bOk &= SendCounts(pData);
+    D2Net::SRC::RealmGame::NoteTables(bOk);
     return bOk;
 }
 

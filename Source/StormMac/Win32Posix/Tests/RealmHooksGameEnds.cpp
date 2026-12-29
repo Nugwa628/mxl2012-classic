@@ -105,6 +105,9 @@ void* __wrap__ZN8D2Client4UNIT5CUnit14GetCurrentRoomEv() { return s_pRoom; }
 BOOL __wrap__ZN5D2gfx5D2GFX10BeginSceneEijjj(BOOL, uint32_t, uint32_t, uint32_t) { return FALSE; }
 BOOL __wrap__ZN5Storm21SMsgBreakHandlerChainEPv(void*) { return TRUE; }
 
+// No game files, so no tables: RealmHooksTables.cpp is about them.
+bool __wrap__ZN8D2Client4GAME11RealmTables4SendEv() { return true; }
+
 int32_t __real_xp_recv(int32_t, uint8_t*, uint32_t, uint32_t*, uint32_t);
 int32_t __wrap_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) {
     const int32_t nResult = __real_xp_recv(nChannel, p, nCapacity, pn, nMs);

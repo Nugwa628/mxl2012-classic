@@ -34,6 +34,7 @@ End s_tEnd;             // under the lock, as the next one
 bool s_bGoodbye;        // its reason is only what the goodbye says
 std::atomic<bool> s_bLeft{false};  // the player has sent the message that leaves: what comes after it is no end to tell of
 std::atomic<bool> s_bClosing{false};
+std::atomic<bool> s_bNoTables{false};  // see NoteTables
 std::atomic<uint32_t> s_nOpened{0};
 bool s_abRefused[256];  // the main thread's
 
@@ -166,6 +167,8 @@ const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted) {
     return Game::Server::GetIncomingPacketSizeFromTableAndVariableSize((char*)pBytes, nBytes, &nSize) && nSize == (int)nBytes ? nullptr : "realm.length";
 }
 
+void NoteTables(bool bSent) { s_bNoTables = !bSent; }
+
 void Begin() {
     bool bOurs = RealmLink::IsActive() && !Game::Server::CheckIfConnectionTypeIsSinglePlayer();
 #if D2_WIFI_PLAY
@@ -187,6 +190,11 @@ void Begin() {
 
 void Open() {
     if (s_bClosing) {
+        return;
+    }
+    if (s_bNoTables) {
+        fprintf(stderr, "Realm: the game channel does not open: a table is missing\n");
+        Finish(XP_REASON_INTERNAL);
         return;
     }
     const int32_t nResult = xp_open_channel(XP_CHANNEL_GAME);

@@ -50,6 +50,10 @@ struct Frame {
 // The rule a frame breaks, or null: the two queues and those who read them can take it. bStarted: AF 00 has come before.
 const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted);
 
+// Whether the library has all the tables of the game that comes next; if not, its channel isn't opened: the library would still
+// have the last game's. Before each connection.
+void NoteTables(bool bSent);
+
 void Begin();  // a new connection; from here on IsOurs() is right
 void Open();   // on the connecting thread: returns once the channel is open or has ended, or Close was called
 // On the reading thread, until the end. pfnQueue takes frames in their order; false: too many wait.
