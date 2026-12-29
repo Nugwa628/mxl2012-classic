@@ -41,4 +41,7 @@ bool StepPad(const Win32Posix::Pad::Intent& tIntent, uint64_t nNowMs);
 std::string PanelSummaryLine(const std::string& sRealm, const std::string& sAccount,
                              D2Launch::Src::RealmWords::Platform ePlatform);
 
+// Computes centered panel rectangle fitting cleanly inside 640x480, 800x600, 1068x600, or any larger screen.
+D2Launch::Src::RealmWords::Rect ComputeBoxRect(int nScreenW, int nScreenH);
+
 }  // namespace D2Client::UI::RealmBoxes

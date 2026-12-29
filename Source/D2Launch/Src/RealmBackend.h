@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "xplay/include/d2_xplay_client.h"
 
 namespace D2Launch::Src::RealmBackend {
 
@@ -22,24 +23,34 @@ struct RealmCharacter {
 struct AuthResult {
     bool bDone = false;
     RealmWords::RealmError eError = RealmWords::RealmError::None;
+    int32_t nXpReason = 0;   // XP_REASON_* when backed by d2_xplay
+    uint32_t nXpDetail = 0;  // XP detail (e.g. rate limit wait seconds)
     std::string sAccount;
     std::vector<RealmCharacter> aCharacters;
 };
 
-// Abstract seam that RealmScreens talks to. Replaced by StubRealmBackend once client/xplay/stub lands.
+// Abstract seam that RealmScreens talks to. Plugged into xplay/stub or xplay/ffi when D2_XPLAY is linked.
 class IBackend {
 public:
     virtual ~IBackend() = default;
 
+    // Session lifecycle around RealmLink::SetActive (contracts/ABI.md section 5).
+    virtual bool OpenSession() = 0;
+    virtual void CloseSession() = 0;
+
     // Auto-discovery of owner login file on desktop (never reads user's real file in tests).
     virtual bool HasAutoOwnerFile() const = 0;
+    virtual bool HasSavedLogin(std::string* psAccountOut = nullptr) const = 0;
     virtual std::string SourceOfferUrl() const = 0;
+    virtual std::string BuildInfo() const = 0;
 
     // Start async auth calls. Implementers MUST NOT log, save in plain text, or copy secrets to clipboard.
+    virtual void StartSavedLogin() = 0;
     virtual void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) = 0;
     virtual void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                                    const std::string& sDeviceLabel) = 0;
     virtual void StartOwnerFile(const std::string& sFilePath, const std::string& sAccount, const std::string& sPassword) = 0;
+    virtual void SignOut() = 0;
     virtual void Cancel() = 0;
 
     // Poll async state once per frame.
@@ -62,8 +73,22 @@ public:
     FakeBackend();
 
     void SetAutoOwnerFile(bool bHas) { m_bAutoOwnerFile = bHas; }
+    void SetSavedLogin(bool bHas, std::string sAccount = "Wanderer") {
+        m_bHasSavedLogin = bHas;
+        m_sSavedAccount = std::move(sAccount);
+    }
     void SetSourceOfferUrl(std::string sUrl) { m_sSourceUrl = std::move(sUrl); }
-    void SetNextError(RealmWords::RealmError eError) { m_eNextError = eError; }
+    void SetBuildInfo(std::string sInfo) { m_sBuildInfo = std::move(sInfo); }
+    void SetNextError(RealmWords::RealmError eError) {
+        m_eNextError = eError;
+        m_nNextXpReason = 0;
+        m_nNextXpDetail = 0;
+    }
+    void SetNextXpReason(int32_t nReason, uint32_t nDetail = 0) {
+        m_nNextXpReason = nReason;
+        m_nNextXpDetail = nDetail;
+        m_eNextError = RealmWords::RealmErrorFromXpReason(nReason);
+    }
     void SetDelayPolls(int nPolls) { m_nDelayPolls = nPolls; }
     void SetCharacters(std::vector<RealmCharacter> aChars) { m_aChars = std::move(aChars); }
     void SetInRealmGame(bool bInGame, std::string sAccount = "Wanderer", std::string sRealm = "Median XL Realm");
@@ -74,15 +99,22 @@ public:
     int InviteCallCount() const { return m_nInviteCalls; }
     int OwnerCallCount() const { return m_nOwnerCalls; }
     int CancelCallCount() const { return m_nCancelCalls; }
+    bool IsSessionOpen() const { return m_bSessionOpen; }
     const std::string& LastAccountSubmitted() const { return m_sLastAccount; }
     const std::vector<std::string>& AuditLog() const { return m_aAuditLog; }
 
+    bool OpenSession() override;
+    void CloseSession() override;
     bool HasAutoOwnerFile() const override { return m_bAutoOwnerFile; }
+    bool HasSavedLogin(std::string* psAccountOut = nullptr) const override;
     std::string SourceOfferUrl() const override { return m_sSourceUrl; }
+    std::string BuildInfo() const override { return m_sBuildInfo; }
+    void StartSavedLogin() override;
     void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) override;
     void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                            const std::string& sDeviceLabel) override;
     void StartOwnerFile(const std::string& sFilePath, const std::string& sAccount, const std::string& sPassword) override;
+    void SignOut() override;
     void Cancel() override;
     AuthResult Poll() override;
     RealmWords::RealmError SelectCharacter(const RealmCharacter& tChar) override;
@@ -94,9 +126,15 @@ public:
     void LeaveRealmGame() override;
 
 private:
+    bool m_bSessionOpen = false;
     bool m_bAutoOwnerFile = false;
+    bool m_bHasSavedLogin = false;
+    std::string m_sSavedAccount;
     std::string m_sSourceUrl;
+    std::string m_sBuildInfo = "fake-local";
     RealmWords::RealmError m_eNextError = RealmWords::RealmError::None;
+    int32_t m_nNextXpReason = 0;
+    uint32_t m_nNextXpDetail = 0;
     RealmWords::RealmError m_eInGameError = RealmWords::RealmError::None;
     int m_nDelayPolls = 0;
     int m_nPollsLeft = 0;
@@ -113,8 +151,81 @@ private:
     int m_nCancelCalls = 0;
 };
 
-// Active backend pointer (defaults to an internal FakeBackend until wired to xplay stub).
+// C-ABI function table matching xplay/include/d2_xplay_client.h.
+// Allows XplayBackend to talk to d2_xplay (stub or Rust) and be unit-tested cleanly against a scripted C-ABI mock.
+struct XpApi {
+    uint32_t (XP_CALL *abi_version)(void) = nullptr;
+    const char* (XP_CALL *build_info)(void) = nullptr;
+    int32_t (XP_CALL *open)(const xp_config*) = nullptr;
+    int32_t (XP_CALL *close)(void) = nullptr;
+    int32_t (XP_CALL *sign_in)(const xp_sign_in_request*) = nullptr;
+    int32_t (XP_CALL *signed_in)(xp_login_info*) = nullptr;
+    int32_t (XP_CALL *saved_login)(xp_login_info*) = nullptr;
+    int32_t (XP_CALL *sign_out)(void) = nullptr;
+    int32_t (XP_CALL *get_channel)(int32_t, xp_channel_info*) = nullptr;
+    int32_t (XP_CALL *close_channel)(int32_t) = nullptr;
+
+    static XpApi DefaultLinked();  // Populated when D2_XPLAY is linked, null pointers otherwise.
+};
+
+struct XplayConfig {
+    std::string sHost = "127.0.0.1:24112";
+    std::string sServerName;
+    std::vector<uint8_t> aTrust;
+    uint32_t nTrustKind = XP_TRUST_FINGERPRINT;
+    std::string sDataDir;
+    std::string sClientVersion = "1.14d";
+    std::string sSourceOfferUrl;
+};
+
+// Real C-ABI backend speaking xplay/include/d2_xplay_client.h (works with both xplay/stub and xplay/ffi).
+class XplayBackend final : public IBackend {
+public:
+    XplayBackend(XpApi tApi, XplayConfig tConfig);
+    ~XplayBackend() override;
+
+    bool OpenSession() override;
+    void CloseSession() override;
+    bool HasAutoOwnerFile() const override { return m_bAutoOwnerFile; }
+    bool HasSavedLogin(std::string* psAccountOut = nullptr) const override;
+    std::string SourceOfferUrl() const override { return m_tConfig.sSourceOfferUrl; }
+    std::string BuildInfo() const override;
+
+    void StartSavedLogin() override;
+    void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) override;
+    void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
+                           const std::string& sDeviceLabel) override;
+    void StartOwnerFile(const std::string& sFilePath, const std::string& sAccount, const std::string& sPassword) override;
+    void SignOut() override;
+    void Cancel() override;
+    AuthResult Poll() override;
+    RealmWords::RealmError SelectCharacter(const RealmCharacter& tChar) override;
+
+    bool IsInRealmGame() const override;
+    std::string CurrentAccount() const override { return m_sAccount; }
+    std::string CurrentRealmName() const override { return m_sRealmName; }
+    RealmWords::RealmError PollInGameError() override;
+    void LeaveRealmGame() override;
+
+    void SetAutoOwnerFile(bool bHas) { m_bAutoOwnerFile = bHas; }
+
+private:
+    static std::string EncodeCrockford(const uint8_t* pBytes, size_t nLen);
+    bool EnsureOpen();
+
+    XpApi m_tApi;
+    XplayConfig m_tConfig;
+    bool m_bOpen = false;
+    bool m_bPending = false;
+    bool m_bAutoOwnerFile = false;
+    uint32_t m_nLastGameOpened = 0;
+    int32_t m_nLastGameError = XP_REASON_NONE;
+    std::string m_sAccount;
+    std::string m_sRealmName = "Median XL Realm";
+};
+
+// Active backend pointer (defaults to XplayBackend when D2_XPLAY is linked, else FakeBackend).
 IBackend& ActiveBackend();
-void SetBackend(IBackend* pBackend);  // nullptr resets to default fake
+void SetBackend(IBackend* pBackend);  // nullptr resets to default backend
 
 }  // namespace D2Launch::Src::RealmBackend

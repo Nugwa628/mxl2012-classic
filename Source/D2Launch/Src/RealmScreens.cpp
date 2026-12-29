@@ -29,9 +29,12 @@
 #endif
 #include "Source/D2Multi/Src/ChatDlg.h"
 #include "Source/D2Win/D2Win.h"
+#include "Source/D2Win/D2WinEditBox.h"
 #include "Source/D2Win/Src/D2WinButton.h"
+#include "Source/D2Win/Src/D2WinEditBox.h"
 #include "Source/D2Win/Src/D2WinFont.h"
 #include "Source/D2gfx/D2gfx.public.h"
+#include "xplay/include/d2_xplay_client.h"
 
 #if D2_BACKEND_POSIX
 #include "Source/StormMac/Win32Posix/Phone.h"
@@ -209,9 +212,11 @@ struct Screen {
     Part* pBack = nullptr;
     BOOL(__fastcall* pfnDrawBackground)(D2ControlStrc*) = nullptr;
 
-    // Phone keyboard focus tracking: ALWAYS cleared when dismissed or leaving screen so stick/LB/RB stay active.
+    // Phone keyboard focus tracking: uses a zero-storage silent FORM_EditBox proxy so PadForms::StepTextEntry
+    // drives Android's soft keyboard natively and releases focus cleanly when dismissed.
     bool bTextEntryOn = false;
     Box rcTextEntry{};
+    D2ControlStrc* pTextProxy = nullptr;
 
     // Scroll state (Licences & Source, character list)
     int nScrollTop = 0;
@@ -248,6 +253,8 @@ struct RealmFormState {
 
     // Error state
     RW::RealmError eError = RW::RealmError::None;
+    int32_t nXpReason = XP_REASON_NONE;
+    uint32_t nXpDetail = 0;
     std::function<void()> fnRetry;
 
     // Licences lines cache
@@ -266,8 +273,20 @@ void Go(std::function<void()> fnNext) {
     gfnNext = std::move(fnNext);
 }
 
+// Rejects every character in the silent EditBox proxy so zero secret bytes ever touch D2WinEditBox or clipboard.
+int __stdcall RejectProxyChar(::D2WinEditBox*, int, char*) {
+    return 0;
+}
+
+BOOL __fastcall DrawNoop(D2ControlStrc*) {
+    return TRUE;
+}
+
 void DismissSoftKeyboard() {
     gScreen.bTextEntryOn = false;
+    if (gScreen.pTextProxy) {
+        D2Win::Src::D2WinMain::SetFocusedControl(nullptr);
+    }
 #if D2_BACKEND_POSIX
     Pad::SetTextEntry(false);
 #endif
@@ -280,6 +299,13 @@ void RequestSoftKeyboard(const Box& tBox) {
     }
     gScreen.bTextEntryOn = true;
     gScreen.rcTextEntry = tBox;
+    if (gScreen.pTextProxy) {
+        gScreen.pTextProxy->dwPosX = tBox.nX;
+        gScreen.pTextProxy->dwPosY = tBox.nY + tBox.nHeight;
+        gScreen.pTextProxy->dwSizeX = tBox.nWidth;
+        gScreen.pTextProxy->dwSizeY = tBox.nHeight;
+        D2Win::Src::D2WinMain::SetFocusedControl(gScreen.pTextProxy);
+    }
 #if D2_BACKEND_POSIX
     const Pad::PadRect rc = {tBox.nX, tBox.nY, tBox.nX + tBox.nWidth, tBox.nY + tBox.nHeight};
     Pad::SetTextEntry(true, &rc);
@@ -543,13 +569,15 @@ BOOL __fastcall Tick(D2ControlStrc*) {
         if (tRes.bDone) {
             gForm.bWaiting = false;
             gForm.bWaitScreenShown = false;
-            if (tRes.eError == RW::RealmError::None) {
+            if (tRes.eError == RW::RealmError::None && tRes.nXpReason == XP_REASON_NONE) {
                 gForm.sSignedInAccount = tRes.sAccount;
                 gForm.aChars = tRes.aCharacters;
                 gForm.nSelectedChar = 0;
                 Go(ShowCharListScreen);
             } else {
                 gForm.eError = tRes.eError;
+                gForm.nXpReason = tRes.nXpReason;
+                gForm.nXpDetail = tRes.nXpDetail;
                 Go(ShowErrorScreen);
             }
         } else if (!gForm.bWaitScreenShown && NowMs() - gForm.nWaitSinceMs >= kPleaseWaitAfterMs) {
@@ -630,6 +658,20 @@ void Begin(const std::string& sTitle, void (*pfnDraw)(), void (*pfnTick)()) {
     pBg->fpDrawEx = Tick;
     pBg->fpListCheck = OnChar;
     pBg->fpKey = OnKey;
+
+    if (IsPhoneUi()) {
+        // Silent zero-storage EditBox proxy so PadForms::StepTextEntry drives Android's soft keyboard
+        // without fighting Tick() and without ever storing secrets in D2WinEditBox.
+        FORMS_PredefinedFormStrc tProxyForm = {FORM_EditBox, {0, 1, 1, 1}, 0, 0, nullptr, nullptr, nullptr, nullptr, 0};
+        D2ControlStrc* pProxy = AddForm(&tProxyForm);
+        if (pProxy) {
+            pProxy->fpDraw = DrawNoop;
+            auto* pEdit = reinterpret_cast<::D2WinEditBox*>(pProxy);
+            pEdit->nMaxLength = 0;
+            D2Win::Src::D2WinEditBox::SetFilterCallback(pEdit, RejectProxyChar);
+            gScreen.pTextProxy = pProxy;
+        }
+    }
 }
 
 Part* AddPart(Part::Kind eKind, const Box& tBox, const std::string& sName, std::function<void()> fnPress, int nWhich = 0) {
@@ -668,6 +710,7 @@ Part* AddNext(const std::string& sName, std::function<void()> fnPress) {
 void ReturnToTitle() {
     WipeSecrets();
     DismissSoftKeyboard();
+    RB::ActiveBackend().CloseSession();
     gScreen.bOpen = false;
     gForm.bWaiting = false;
     gForm.bWaitScreenShown = false;
@@ -702,8 +745,15 @@ void ShowWaitScreen() {
 
 // ---- Error screen ----
 
+RW::Message ActiveErrorMessage() {
+    if (gForm.nXpReason != XP_REASON_NONE) {
+        return RW::ErrorWordsFromXpReason(gForm.nXpReason, gForm.nXpDetail, CurrentPlatform());
+    }
+    return RW::ErrorWords(gForm.eError, CurrentPlatform());
+}
+
 void DrawError() {
-    const RW::Message tMsg = RW::ErrorWords(gForm.eError, CurrentPlatform());
+    const RW::Message tMsg = ActiveErrorMessage();
     DrawPanel(kWholePanel);
     int nTotal = -14;
     for (const std::string& sP : tMsg.aParagraphs) {
@@ -717,7 +767,7 @@ void DrawError() {
 }
 
 void ShowErrorScreen() {
-    const RW::Message tMsg = RW::ErrorWords(gForm.eError, CurrentPlatform());
+    const RW::Message tMsg = ActiveErrorMessage();
     Begin(tMsg.sTitle.empty() ? "Median XL Realm" : tMsg.sTitle, DrawError, nullptr);
     AddBack("BACK", [] {
         if (gForm.fnReturnOnBack) {
@@ -775,7 +825,12 @@ void TickLicences() {
 void ShowLicencesScreen(std::function<void()> fnBack) {
     gForm.fnLicencesBack = std::move(fnBack);
     gForm.aLicenceLines.clear();
-    const auto aParas = RW::LicencesAndSourceParagraphs(RB::ActiveBackend().SourceOfferUrl());
+    auto aParas = RW::LicencesAndSourceParagraphs(RB::ActiveBackend().SourceOfferUrl());
+    const std::string sBuild = RB::ActiveBackend().BuildInfo();
+    if (!sBuild.empty() && RW::IsRenderableAscii(sBuild)) {
+        aParas.push_back("");
+        aParas.push_back("Realm library: " + sBuild);
+    }
     const int nMaxW = kRowWidth - kArrowWidth - 46;
     for (const std::string& sP : aParas) {
         if (sP.empty()) {
@@ -1243,6 +1298,9 @@ void ShowChooseMethod() {
 void OpenRealm() {
     gForm.bWaiting = false;
     gForm.bWaitScreenShown = false;
+    gForm.nXpReason = XP_REASON_NONE;
+    gForm.nXpDetail = 0;
+    RB::ActiveBackend().OpenSession();
     ShowChooseMethod();
 }
 

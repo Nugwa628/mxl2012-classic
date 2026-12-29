@@ -73,12 +73,18 @@ void DrawBoxFrame(int nLeft, int nTop, int nRight, int nBottom) {
 }  // namespace
 
 std::string PanelSummaryLine(const std::string& sRealm, const std::string& sAccount, RW::Platform ePlatform) {
+    (void)ePlatform;
     const std::string sR = sRealm.empty() ? "Median XL Realm" : sRealm;
     const std::string sA = sAccount.empty() ? "Signed in" : ("Account: " + sAccount);
-    const std::string sSave = ePlatform == RW::Platform::Phone
-                                  ? "Online characters are saved on the realm server."
-                                  : "Online characters are saved on the realm server.";
-    return sR + " - " + sA + ". " + sSave;
+    return sR + " - " + sA + ". Online characters are saved on the realm server.";
+}
+
+RW::Rect ComputeBoxRect(int nScreenW, int nScreenH) {
+    const int nW = nScreenW > 0 ? nScreenW : 800;
+    const int nH = nScreenH > 0 ? nScreenH : 600;
+    const int nBoxW = std::min(520, std::max(240, nW - 40));
+    const int nBoxH = std::min(260, std::max(180, nH - 40));
+    return {(nW - nBoxW) / 2, (nH - nBoxH) / 2, nBoxW, nBoxH};
 }
 
 bool IsOurs() {
@@ -131,30 +137,53 @@ void Draw() {
     if (gBox.eShown == Shown::None) {
         return;
     }
-    const int nOffX = WideArtOffsetX();
-    const int nCenterX = nOffX + 400;
-    const int nLeft = nCenterX - 260;
-    const int nRight = nCenterX + 260;
-    const int nTop = 160;
-    const int nBottom = 420;
+    const RW::Rect rc = ComputeBoxRect(ui::ScreenSizeX, Inv::ScreenSizeY);
+    const int nLeft = rc.nX;
+    const int nTop = rc.nY;
+    const int nRight = rc.nX + rc.nWidth;
+    const int nBottom = rc.nY + rc.nHeight;
+    const int nCenterX = rc.nX + rc.nWidth / 2;
+    const int nMaxTextW = rc.nWidth - 40;
     DrawBoxFrame(nLeft, nTop, nRight, nBottom);
 
+    auto fnWidth = [](const std::string& s) {
+        D2Win::Src::D2WinFont::SetAndReturnLastFont(5);
+        return D2Win::Src::D2WinFont::DrawText0(Wide(s).data());
+    };
+
     if (gBox.eShown == Shown::Panel) {
-        DrawCenteredLine(nCenterX, nTop + 24, 2, 7, "Online Realm");
-        DrawCenteredLine(nCenterX, nTop + 72, 5, 0,
-                         RB::ActiveBackend().CurrentRealmName() + " - " + RB::ActiveBackend().CurrentAccount());
-        DrawCenteredLine(nCenterX, nTop + 106, 5, 0, "Your character is saved on the realm server.");
-        DrawCenteredLine(nCenterX, nTop + 140, 5, 7, "Source code and licenses are under Online Realm on the title menu.");
-        DrawCenteredLine(nCenterX, nBottom - 52, 5, 7, "Press Escape or Return to go back to the game.");
+        DrawCenteredLine(nCenterX, nTop + 20, 2, 7, "Online Realm");
+        int nY = nTop + 68;
+        const std::string sLine1 = RB::ActiveBackend().CurrentRealmName() + " - " + RB::ActiveBackend().CurrentAccount();
+        for (const std::string& s : RW::WrapLines(sLine1, nMaxTextW, fnWidth)) {
+            DrawCenteredLine(nCenterX, nY, 5, 0, s);
+            nY += 22;
+        }
+        nY += 8;
+        for (const std::string& s : RW::WrapLines("Your character is saved on the realm server.", nMaxTextW, fnWidth)) {
+            DrawCenteredLine(nCenterX, nY, 5, 0, s);
+            nY += 22;
+        }
+        nY += 8;
+        for (const std::string& s : RW::WrapLines("Licenses and source code are under Online Realm on the title menu.", nMaxTextW, fnWidth)) {
+            DrawCenteredLine(nCenterX, nY, 5, 7, s);
+            nY += 22;
+        }
+        DrawCenteredLine(nCenterX, nBottom - 40, 5, 7, "Press Escape or Return to go back.");
     } else {
         const RW::Message tMsg = RW::ErrorWords(gBox.eError, CurrentPlatform());
-        DrawCenteredLine(nCenterX, nTop + 24, 2, 1, tMsg.sTitle);
-        int nY = nTop + 80;
+        DrawCenteredLine(nCenterX, nTop + 20, 2, 1, tMsg.sTitle);
+        int nY = nTop + 68;
         for (const std::string& sP : tMsg.aParagraphs) {
-            DrawCenteredLine(nCenterX, nY, 5, 0, sP);
-            nY += 32;
+            for (const std::string& s : RW::WrapLines(sP, nMaxTextW, fnWidth)) {
+                if (nY + 22 < nBottom - 46) {
+                    DrawCenteredLine(nCenterX, nY, 5, 0, s);
+                }
+                nY += 22;
+            }
+            nY += 8;
         }
-        DrawCenteredLine(nCenterX, nBottom - 52, 5, 7, "Press Escape or Return to continue.");
+        DrawCenteredLine(nCenterX, nBottom - 40, 5, 7, "Press Escape or Return to continue.");
     }
 }
 

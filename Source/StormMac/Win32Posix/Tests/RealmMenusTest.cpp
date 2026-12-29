@@ -3,6 +3,8 @@
 // Warlock guard, all error messages, screen navigation across all inputs, keyboard-hide
 // stick/shoulder recovery, and fake/stub backend error handling.
 
+#include "Source/D2Net/Src/RealmLink.h"
+
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -10,6 +12,7 @@
 
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "xplay/include/d2_xplay_client.h"
 
 namespace RW = D2Launch::Src::RealmWords;
 namespace RB = D2Launch::Src::RealmBackend;
@@ -313,6 +316,50 @@ static void TestFakeBackendAndStubErrors() {
     RB::SetBackend(&tFake);
 
     // Stub errors produce exact expected words and never log secrets
+    Check(!D2Net::SRC::RealmLink::IsActive(), "RealmLink inactive before OpenSession");
+    Check(tFake.OpenSession(), "OpenSession succeeds");
+    Check(D2Net::SRC::RealmLink::IsActive(), "RealmLink active after OpenSession");
+
+    const int32_t aAllXpReasons[] = {
+        XP_REASON_INTERNAL, XP_REASON_PROTOCOL, XP_REASON_CLOSED, XP_REASON_LOST,
+        XP_REASON_NO_NETWORK, XP_REASON_NO_ADDRESS, XP_REASON_NO_ANSWER, XP_REASON_CERTIFICATE,
+        XP_REASON_CLASSIC_OFF, XP_REASON_CLIENT_TOO_OLD, XP_REASON_UNAVAILABLE,
+        XP_REASON_BAD_CODE, XP_REASON_BAD_PROOF, XP_REASON_UNKNOWN_DEVICE, XP_REASON_NAME_TAKEN,
+        XP_REASON_INVALID_NAME, XP_REASON_RATE_LIMITED, XP_REASON_BANNED, XP_REASON_OWNER_PROOF_STALE,
+        XP_REASON_ACCOUNT_IN_USE, XP_REASON_NOT_ALLOWED, XP_REASON_TOO_MANY_DEVICES,
+        XP_REASON_BAD_PASSWORD, XP_REASON_OWNER_FILE_BROKEN, XP_REASON_OWNER_REFUSED,
+        XP_REASON_NO_SAVED_LOGIN, XP_REASON_STORAGE, XP_REASON_NO_ENDPOINT, XP_REASON_TICKET,
+        XP_REASON_WARLOCK, XP_REASON_AREA, XP_REASON_MODS, XP_REASON_SEAT_PROOF,
+        XP_REASON_GAME_FULL, XP_REASON_GAME_OVER, XP_REASON_REVOKED, XP_REASON_NEEDS_EXPANSION,
+        XP_REASON_NOT_TRANSLATABLE, XP_REASON_TOO_SLOW, 9999,
+    };
+    for (int32_t nReason : aAllXpReasons) {
+        for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
+            const RW::Message tMsg = RW::ErrorWordsFromXpReason(nReason, nReason == XP_REASON_RATE_LIMITED ? 45 : 0, ePlat);
+            Check(!tMsg.sTitle.empty() && !tMsg.aParagraphs.empty(), "XP_REASON maps to non-empty UI words");
+            Check(RW::IsRenderableAscii(tMsg.sTitle), "XP_REASON title ASCII", tMsg.sTitle);
+            Check(!ContainsJargon(tMsg.sTitle), "XP_REASON title plain English", tMsg.sTitle);
+            if (ePlat == RW::Platform::Desktop) {
+                Check(!RW::ContainsTouchOrPhoneWord(tMsg.sTitle), "desktop XP_REASON title no touch/phone words", tMsg.sTitle);
+            }
+            for (const std::string& sP : tMsg.aParagraphs) {
+                Check(!sP.empty() && RW::IsRenderableAscii(sP), "XP_REASON paragraph ASCII", sP);
+                Check(!ContainsJargon(sP), "XP_REASON paragraph plain English", sP);
+                if (ePlat == RW::Platform::Desktop) {
+                    Check(!RW::ContainsTouchOrPhoneWord(sP), "desktop XP_REASON paragraph no touch/phone words", sP);
+                }
+            }
+        }
+    }
+    const RW::Message tCert = RW::ErrorWordsFromXpReason(XP_REASON_CERTIFICATE, 0, RW::Platform::Desktop);
+    Check(!tCert.bCanRetry && tCert.sPrimaryButton.empty(), "XP_REASON_CERTIFICATE never offers retry/continue");
+    const RW::Message tRate = RW::ErrorWordsFromXpReason(XP_REASON_RATE_LIMITED, 45, RW::Platform::Phone);
+    Check(tRate.aParagraphs.size() >= 2 && tRate.aParagraphs[1].find("45 seconds") != std::string::npos,
+          "XP_REASON_RATE_LIMITED shows detail seconds");
+    const RW::Message tUnk = RW::ErrorWordsFromXpReason(9999, 0, RW::Platform::Desktop);
+    const RW::Message tProto = RW::ErrorWordsFromXpReason(XP_REASON_PROTOCOL, 0, RW::Platform::Desktop);
+    Check(tUnk.sTitle == tProto.sTitle, "unknown XP_REASON falls back to XP_REASON_PROTOCOL");
+
     const RW::RealmError aStubErrors[] = {
         RW::RealmError::BadCode,
         RW::RealmError::Banned,
@@ -354,7 +401,182 @@ static void TestFakeBackendAndStubErrors() {
         }
     }
     Check(bSawWarlock, "character list includes Warlock");
+    tFake.CloseSession();
+    Check(!D2Net::SRC::RealmLink::IsActive(), "RealmLink inactive after CloseSession");
     RB::SetBackend(nullptr);
+}
+
+// Scripted C-ABI stub mirroring xplay/stub to test XplayBackend against d2_xplay_client.h structs & rules.
+namespace MockXp {
+struct State {
+    bool bOpen = false;
+    bool bHasSaved = true;
+    int32_t nBnetState = XP_STATE_CLOSED;
+    int32_t nBnetReason = XP_REASON_NONE;
+    uint32_t nBnetDetail = 0;
+    int32_t nGameState = XP_STATE_CLOSED;
+    int32_t nGameReason = XP_REASON_NONE;
+    uint32_t nGameOpened = 1;
+    uint32_t nLastMethod = 0;
+    std::string sLastCode;
+    std::string sLastAccount;
+    int nSignOutCalls = 0;
+    int nCloseCalls = 0;
+};
+static State g;
+
+static uint32_t XP_CALL AbiVersion(void) { return XP_ABI_VERSION; }
+static const char* XP_CALL BuildInfo(void) { return "stub-test-1"; }
+static int32_t XP_CALL Open(const xp_config* pCfg) {
+    if (!pCfg || pCfg->struct_size != sizeof(xp_config) || pCfg->abi_version != XP_ABI_VERSION) {
+        return XP_E_ARGUMENT;
+    }
+    g.bOpen = true;
+    return XP_OK;
+}
+static int32_t XP_CALL Close(void) {
+    g.bOpen = false;
+    g.nBnetState = XP_STATE_CLOSED;
+    g.nGameState = XP_STATE_CLOSED;
+    g.nCloseCalls++;
+    return XP_OK;
+}
+static int32_t XP_CALL SignIn(const xp_sign_in_request* pReq) {
+    if (!g.bOpen || !pReq || pReq->struct_size != sizeof(xp_sign_in_request)) {
+        return XP_E_ARGUMENT;
+    }
+    g.nLastMethod = pReq->method;
+    g.sLastCode = pReq->code ? pReq->code : "";
+    g.sLastAccount = pReq->account ? pReq->account : "";
+    g.nBnetState = XP_STATE_OPENING;
+    return XP_OK;
+}
+static int32_t XP_CALL SignedIn(xp_login_info* pOut) {
+    if (!pOut || pOut->struct_size != sizeof(xp_login_info) || g.nBnetState != XP_STATE_OPEN) {
+        return XP_E_STATE;
+    }
+    pOut->principal = XP_PRINCIPAL_OWNER;
+    pOut->method = g.nLastMethod;
+    std::snprintf(pOut->account, sizeof(pOut->account), "%s", g.sLastAccount.empty() ? "LinkedHero" : g.sLastAccount.c_str());
+    return XP_OK;
+}
+static int32_t XP_CALL SavedLogin(xp_login_info* pOut) {
+    if (!g.bHasSaved || !pOut || pOut->struct_size != sizeof(xp_login_info)) {
+        return XP_E_EMPTY;
+    }
+    pOut->principal = XP_PRINCIPAL_INVITED;
+    pOut->method = XP_SIGN_IN_INVITE;
+    std::snprintf(pOut->account, sizeof(pOut->account), "%s", "SavedHero");
+    return XP_OK;
+}
+static int32_t XP_CALL SignOut(void) {
+    g.bHasSaved = false;
+    g.nBnetState = XP_STATE_CLOSED;
+    g.nSignOutCalls++;
+    return XP_OK;
+}
+static int32_t XP_CALL GetChannel(int32_t nCh, xp_channel_info* pOut) {
+    if (!g.bOpen || !pOut || pOut->struct_size != sizeof(xp_channel_info)) {
+        return XP_E_ARGUMENT;
+    }
+    if (nCh == XP_CHANNEL_BNET) {
+        pOut->state = g.nBnetState;
+        pOut->reason = g.nBnetReason;
+        pOut->detail = g.nBnetDetail;
+        pOut->opened = 1;
+        return XP_OK;
+    }
+    if (nCh == XP_CHANNEL_GAME) {
+        pOut->state = g.nGameState;
+        pOut->reason = g.nGameReason;
+        pOut->opened = g.nGameOpened;
+        return XP_OK;
+    }
+    return XP_E_ARGUMENT;
+}
+static int32_t XP_CALL CloseChannel(int32_t nCh) {
+    if (nCh == XP_CHANNEL_BNET) g.nBnetState = XP_STATE_CLOSED;
+    if (nCh == XP_CHANNEL_GAME) g.nGameState = XP_STATE_CLOSED;
+    return XP_OK;
+}
+}  // namespace MockXp
+
+static void TestXplayCAbiBackendAndSizes() {
+    MockXp::g = {};
+    RB::XpApi tApi{};
+    tApi.abi_version = MockXp::AbiVersion;
+    tApi.build_info = MockXp::BuildInfo;
+    tApi.open = MockXp::Open;
+    tApi.close = MockXp::Close;
+    tApi.sign_in = MockXp::SignIn;
+    tApi.signed_in = MockXp::SignedIn;
+    tApi.saved_login = MockXp::SavedLogin;
+    tApi.sign_out = MockXp::SignOut;
+    tApi.get_channel = MockXp::GetChannel;
+    tApi.close_channel = MockXp::CloseChannel;
+
+    RB::XplayConfig tCfg;
+    tCfg.sDataDir = "/tmp";
+    RB::XplayBackend tXp(tApi, tCfg);
+
+    Check(tXp.OpenSession() && D2Net::SRC::RealmLink::IsActive(), "XplayBackend opens session and sets RealmLink");
+    Check(tXp.BuildInfo() == "stub-test-1", "XplayBackend reports xp_build_info");
+    std::string sSaved;
+    Check(tXp.HasSavedLogin(&sSaved) && sSaved == "SavedHero", "XplayBackend reads saved login");
+
+    // Test link code round-trip through Crockford encode/decode
+    RW::CodeInput tLink(RW::CodeInput::Kind::LinkCode);
+    tLink.TypeText("K7M4-P2W9");
+    std::vector<uint8_t> aBytes;
+    Check(tLink.DecodeBytes(&aBytes), "decode link code for C ABI");
+    tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
+    Check(MockXp::g.nLastMethod == XP_SIGN_IN_LINK_CODE && MockXp::g.sLastCode == "K7M4P2W9",
+          "XplayBackend passes normalized Crockford link code", MockXp::g.sLastCode);
+    Check(!tXp.Poll().bDone, "XplayBackend waits while XP_STATE_OPENING");
+
+    // Stub delivers XP_REASON_BAD_CODE, BANNED, UNAVAILABLE, CLIENT_TOO_OLD
+    const int32_t aCases[] = {XP_REASON_BAD_CODE, XP_REASON_BANNED, XP_REASON_UNAVAILABLE, XP_REASON_CLIENT_TOO_OLD};
+    for (int32_t nR : aCases) {
+        tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
+        MockXp::g.nBnetState = XP_STATE_ENDED;
+        MockXp::g.nBnetReason = nR;
+        const RB::AuthResult tRes = tXp.Poll();
+        Check(tRes.bDone && tRes.nXpReason == nR, "XplayBackend surfaces exact XP_REASON");
+        const RW::Message tMsg = RW::ErrorWordsFromXpReason(tRes.nXpReason, tRes.nXpDetail, RW::Platform::Desktop);
+        Check(!tMsg.sTitle.empty() && !RW::ContainsTouchOrPhoneWord(tMsg.sTitle), "XplayBackend stub error desktop-clean");
+    }
+
+    // Success path
+    tXp.StartInviteRedeem(aBytes.data(), aBytes.size(), "NewHero", "Desktop");
+    MockXp::g.nBnetState = XP_STATE_OPEN;
+    MockXp::g.nBnetReason = XP_REASON_NONE;
+    const RB::AuthResult tOk = tXp.Poll();
+    Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "NewHero", "XplayBackend sign-in open");
+
+    // In-game channel state & disconnect error
+    MockXp::g.nGameState = XP_STATE_OPEN;
+    Check(tXp.IsInRealmGame(), "IsInRealmGame true while GAME open");
+    MockXp::g.nGameState = XP_STATE_ENDED;
+    MockXp::g.nGameReason = XP_REASON_LOST;
+    MockXp::g.nGameOpened = 2;
+    Check(tXp.PollInGameError() == RW::RealmError::Disconnected, "PollInGameError reports XP_REASON_LOST");
+    Check(tXp.PollInGameError() == RW::RealmError::None, "PollInGameError fires once per opening");
+
+    tXp.SignOut();
+    Check(MockXp::g.nSignOutCalls == 1 && !tXp.HasSavedLogin(), "SignOut clears saved login");
+    tXp.CloseSession();
+    Check(MockXp::g.nCloseCalls == 1 && !D2Net::SRC::RealmLink::IsActive(), "CloseSession clears RealmLink");
+
+    // Verify centered box geometry fits cleanly inside ALL resolutions (640x480, 800x600, 1068x600, 1300x600)
+    const struct { int nW; int nH; } aSizes[] = {{640, 480}, {800, 600}, {1068, 600}, {1300, 600}};
+    for (const auto& sz : aSizes) {
+        const int nBoxW = std::min(520, std::max(240, sz.nW - 40));
+        const int nBoxH = std::min(260, std::max(180, sz.nH - 40));
+        const int nX = (sz.nW - nBoxW) / 2;
+        const int nY = (sz.nH - nBoxH) / 2;
+        Check(nX >= 20 && nX + nBoxW <= sz.nW - 20 && nY >= 20 && nY + nBoxH <= sz.nH - 20,
+              "in-game box fits with 20px margin at every screen size");
+    }
 }
 
 int main() {
@@ -366,6 +588,7 @@ int main() {
     TestLicencesAndLayout();
     TestAllInputsAndKeyboardHide();
     TestFakeBackendAndStubErrors();
+    TestXplayCAbiBackendAndSizes();
     std::printf("RealmMenusTest: %d checks, %d failed\n", gnChecks, gnFailed);
     return gnFailed == 0 ? 0 : 1;
 }

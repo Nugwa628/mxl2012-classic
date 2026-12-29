@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Realm menus: pure wording, Crockford codes, secret hygiene, Warlock policy, and screen navigation state.
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "xplay/include/d2_xplay_client.h"
 
 #include <algorithm>
 #include <cctype>
@@ -359,6 +360,186 @@ Message ErrorWords(RealmError eError, Platform ePlatform) {
                     true};
     }
     return {"Could not sign in", {"Something went wrong while contacting the realm. Try again."}, "TRY AGAIN", true};
+}
+
+RealmError RealmErrorFromXpReason(int32_t nReason) {
+    switch (nReason) {
+        case XP_REASON_NONE: return RealmError::None;
+        case XP_REASON_CLASSIC_OFF: return RealmError::Disabled;
+        case XP_REASON_CLIENT_TOO_OLD: return RealmError::VersionTooOld;
+        case XP_REASON_UNAVAILABLE: return RealmError::Unavailable;
+        case XP_REASON_NO_NETWORK:
+        case XP_REASON_NO_ADDRESS:
+        case XP_REASON_NO_ANSWER: return RealmError::RealmDown;
+        case XP_REASON_LOST:
+        case XP_REASON_CLOSED:
+        case XP_REASON_TOO_SLOW: return RealmError::Disconnected;
+        case XP_REASON_BAD_CODE: return RealmError::BadCode;
+        case XP_REASON_BAD_PROOF:
+        case XP_REASON_BAD_PASSWORD:
+        case XP_REASON_OWNER_REFUSED:
+        case XP_REASON_SEAT_PROOF: return RealmError::BadProof;
+        case XP_REASON_UNKNOWN_DEVICE:
+        case XP_REASON_NO_SAVED_LOGIN: return RealmError::UnknownDevice;
+        case XP_REASON_NAME_TAKEN: return RealmError::AccountNameTaken;
+        case XP_REASON_INVALID_NAME: return RealmError::InvalidName;
+        case XP_REASON_RATE_LIMITED: return RealmError::RateLimited;
+        case XP_REASON_BANNED:
+        case XP_REASON_REVOKED: return RealmError::Banned;
+        case XP_REASON_OWNER_PROOF_STALE: return RealmError::OwnerProofStale;
+        case XP_REASON_ACCOUNT_IN_USE: return RealmError::AccountInUse;
+        case XP_REASON_NOT_ALLOWED:
+        case XP_REASON_WARLOCK:
+        case XP_REASON_AREA:
+        case XP_REASON_NEEDS_EXPANSION: return RealmError::NotAllowed;
+        case XP_REASON_TOO_MANY_DEVICES: return RealmError::TooManyDevices;
+        case XP_REASON_OWNER_FILE_BROKEN: return RealmError::OwnerFileInvalid;
+        default: return RealmError::RealmDown;
+    }
+}
+
+Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlatform) {
+    const std::string sDev = DeviceWord(ePlatform);
+    switch (nReason) {
+        case XP_REASON_NONE:
+            return {};
+        case XP_REASON_INTERNAL:
+            return {"Something went wrong",
+                    {"An unexpected error stopped the online connection.",
+                     "Your offline characters and local saves on this " + sDev + " are unchanged."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_PROTOCOL:
+        case XP_REASON_NOT_TRANSLATABLE:
+            return {"Unexpected realm reply",
+                    {"The realm sent something this version of mxl2012-pocket could not understand.",
+                     "Check for an app update or try again later."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_CLOSED:
+            return {"Disconnected",
+                    {"The realm closed the connection.", "Your online characters are kept safely on the realm."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_LOST:
+            return ErrorWords(RealmError::Disconnected, ePlatform);
+        case XP_REASON_NO_NETWORK:
+            return {"No internet connection",
+                    {"This " + sDev + " appears to be offline.",
+                     "Check your internet connection and try again."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_NO_ADDRESS:
+        case XP_REASON_NO_ANSWER:
+        case XP_REASON_UNAVAILABLE:
+            return ErrorWords(RealmError::RealmDown, ePlatform);
+        case XP_REASON_CERTIFICATE:
+            // ABI.md / d2_xplay_client.h: never offer to go on!
+            return {"Connection blocked for safety",
+                    {"The realm server could not be verified as genuine.",
+                     "For your safety, sign-in was stopped. Check your network or app update and do not share codes here."},
+                    "",
+                    false};
+        case XP_REASON_CLASSIC_OFF:
+            return ErrorWords(RealmError::Disabled, ePlatform);
+        case XP_REASON_CLIENT_TOO_OLD:
+            return ErrorWords(RealmError::VersionTooOld, ePlatform);
+        case XP_REASON_BAD_CODE:
+            return ErrorWords(RealmError::BadCode, ePlatform);
+        case XP_REASON_BAD_PROOF:
+        case XP_REASON_SEAT_PROOF:
+            return ErrorWords(RealmError::BadProof, ePlatform);
+        case XP_REASON_UNKNOWN_DEVICE:
+        case XP_REASON_NO_SAVED_LOGIN:
+            return ErrorWords(RealmError::UnknownDevice, ePlatform);
+        case XP_REASON_NAME_TAKEN:
+            return ErrorWords(RealmError::AccountNameTaken, ePlatform);
+        case XP_REASON_INVALID_NAME:
+            return ErrorWords(RealmError::InvalidName, ePlatform);
+        case XP_REASON_RATE_LIMITED: {
+            Message tMsg = ErrorWords(RealmError::RateLimited, ePlatform);
+            if (nDetail > 0) {
+                tMsg.aParagraphs[1] = "Wait " + std::to_string(nDetail) +
+                                      (nDetail == 1 ? " second" : " seconds") + " and try again.";
+            }
+            return tMsg;
+        }
+        case XP_REASON_BANNED:
+            return ErrorWords(RealmError::Banned, ePlatform);
+        case XP_REASON_REVOKED:
+            return {"Session ended",
+                    {"Access for this " + sDev + " was ended by the realm.",
+                     "This happens if the device was unlinked, the account signed in elsewhere, or the account was closed."},
+                    "",
+                    false};
+        case XP_REASON_OWNER_PROOF_STALE:
+            return ErrorWords(RealmError::OwnerProofStale, ePlatform);
+        case XP_REASON_ACCOUNT_IN_USE:
+            return ErrorWords(RealmError::AccountInUse, ePlatform);
+        case XP_REASON_NOT_ALLOWED:
+            return ErrorWords(RealmError::NotAllowed, ePlatform);
+        case XP_REASON_TOO_MANY_DEVICES:
+            return ErrorWords(RealmError::TooManyDevices, ePlatform);
+        case XP_REASON_BAD_PASSWORD:
+            return {"Wrong account or password",
+                    {"That account name or password was not accepted.",
+                     "Check your spelling and try again."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_OWNER_FILE_BROKEN:
+            return ErrorWords(RealmError::OwnerFileInvalid, ePlatform);
+        case XP_REASON_OWNER_REFUSED:
+            return {"Ownership could not be verified",
+                    {"The realm did not accept your Diablo II: Resurrected login file.",
+                     "Make sure you signed in recently on your PC, then try again."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_STORAGE:
+            return {"Could not save login",
+                    {"This " + sDev + " could not save your realm login to storage.",
+                     "Check free storage space and try again."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_NO_ENDPOINT:
+        case XP_REASON_TICKET:
+            return {"Could not enter game",
+                    {"The game ticket expired or was not ready.",
+                     "Choose the game again from the list."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_WARLOCK:
+            return WarlockBlockedWords("");
+        case XP_REASON_AREA:
+            return {"Character location not supported",
+                    {"This character is in an area that only exists in Diablo II: Resurrected.",
+                     "Move the character to town in Diablo II: Resurrected first. Your character is safe and unchanged."},
+                    "",
+                    false};
+        case XP_REASON_MODS:
+            return {"Different mod version",
+                    {"Your installed Median XL files do not match the realm.",
+                     "Install the matching Median XL version and try again."},
+                    "",
+                    false};
+        case XP_REASON_GAME_FULL:
+            return {"Game is full", {"That game already has the maximum number of players."}, "TRY AGAIN", true};
+        case XP_REASON_GAME_OVER:
+            return {"Game has ended", {"That game is no longer open on the realm."}, "TRY AGAIN", true};
+        case XP_REASON_NEEDS_EXPANSION:
+            return {"Expansion required",
+                    {"That game requires the expansion, which is not available on this account."},
+                    "",
+                    false};
+        case XP_REASON_TOO_SLOW:
+            return {"Connection fell behind",
+                    {"The game could not keep up with messages from the realm.",
+                     "Your online character is kept safely on the realm."},
+                    "TRY AGAIN",
+                    true};
+        default:
+            // ABI.md section 7: show an unknown reason like XP_REASON_PROTOCOL.
+            return ErrorWordsFromXpReason(XP_REASON_PROTOCOL, 0, ePlatform);
+    }
 }
 
 // ---- Sign-in screen wording ----

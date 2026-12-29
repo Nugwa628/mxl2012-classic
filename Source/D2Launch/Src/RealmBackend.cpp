@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Realm backend fake implementation (until client/xplay/stub lands).
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
+#include "xplay/include/d2_xplay_client.h"
 
+#include <cstring>
+#include <fstream>
 #include <utility>
 
 namespace D2Launch::Src::RealmBackend {
@@ -33,6 +37,47 @@ void FakeBackend::SetInRealmGame(bool bInGame, std::string sAccount, std::string
     if (!bInGame) {
         m_eInGameError = RealmWords::RealmError::None;
     }
+}
+
+bool FakeBackend::OpenSession() {
+    m_bSessionOpen = true;
+#if D2_BACKEND_POSIX
+    D2Net::SRC::RealmLink::SetActive(true);
+#endif
+    return true;
+}
+
+void FakeBackend::CloseSession() {
+    m_bSessionOpen = false;
+    m_bPending = false;
+    m_bInGame = false;
+#if D2_BACKEND_POSIX
+    D2Net::SRC::RealmLink::SetActive(false);
+#endif
+}
+
+bool FakeBackend::HasSavedLogin(std::string* psAccountOut) const {
+    if (!m_bHasSavedLogin) {
+        return false;
+    }
+    if (psAccountOut) {
+        *psAccountOut = m_sSavedAccount;
+    }
+    return true;
+}
+
+void FakeBackend::StartSavedLogin() {
+    m_bPending = true;
+    m_nPollsLeft = m_nDelayPolls;
+    m_sLastAccount = m_sSavedAccount;
+    m_aAuditLog.push_back("saved_login");
+}
+
+void FakeBackend::SignOut() {
+    m_bHasSavedLogin = false;
+    m_sSavedAccount.clear();
+    m_bPending = false;
+    m_bInGame = false;
 }
 
 void FakeBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) {
@@ -85,7 +130,9 @@ AuthResult FakeBackend::Poll() {
     m_bPending = false;
     tRes.bDone = true;
     tRes.eError = m_eNextError;
-    if (tRes.eError == RealmWords::RealmError::None) {
+    tRes.nXpReason = m_nNextXpReason;
+    tRes.nXpDetail = m_nNextXpDetail;
+    if (tRes.eError == RealmWords::RealmError::None && tRes.nXpReason == XP_REASON_NONE) {
         tRes.sAccount = m_sLastAccount.empty() ? "Wanderer" : m_sLastAccount;
         tRes.aCharacters = m_aChars;
         m_sAccount = tRes.sAccount;
@@ -113,6 +160,293 @@ RealmWords::RealmError FakeBackend::PollInGameError() {
 void FakeBackend::LeaveRealmGame() {
     m_bInGame = false;
     m_eInGameError = RealmWords::RealmError::None;
+}
+
+// ---- XplayBackend (speaks xplay/include/d2_xplay_client.h) ----
+
+XpApi XpApi::DefaultLinked() {
+    XpApi t{};
+#if defined(D2_XPLAY) && D2_XPLAY
+    t.abi_version = xp_abi_version;
+    t.build_info = xp_build_info;
+    t.open = xp_open;
+    t.close = xp_close;
+    t.sign_in = xp_sign_in;
+    t.signed_in = xp_signed_in;
+    t.saved_login = xp_saved_login;
+    t.sign_out = xp_sign_out;
+    t.get_channel = xp_get_channel;
+    t.close_channel = xp_close_channel;
+#endif
+    return t;
+}
+
+XplayBackend::XplayBackend(XpApi tApi, XplayConfig tConfig)
+    : m_tApi(tApi), m_tConfig(std::move(tConfig)) {}
+
+XplayBackend::~XplayBackend() {
+    CloseSession();
+}
+
+std::string XplayBackend::EncodeCrockford(const uint8_t* pBytes, size_t nLen) {
+    static constexpr const char kAlphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    std::string sOut;
+    if (!pBytes || nLen == 0) {
+        return sOut;
+    }
+    sOut.reserve((nLen * 8 + 4) / 5);
+    uint32_t nBits = 0;
+    int nBitCount = 0;
+    for (size_t i = 0; i < nLen; ++i) {
+        nBits = (nBits << 8) | pBytes[i];
+        nBitCount += 8;
+        while (nBitCount >= 5) {
+            nBitCount -= 5;
+            sOut.push_back(kAlphabet[(nBits >> nBitCount) & 31u]);
+        }
+    }
+    if (nBitCount > 0) {
+        sOut.push_back(kAlphabet[(nBits << (5 - nBitCount)) & 31u]);
+    }
+    return sOut;
+}
+
+bool XplayBackend::EnsureOpen() {
+    if (m_bOpen) {
+        return true;
+    }
+    if (!m_tApi.abi_version || !m_tApi.open || m_tApi.abi_version() != XP_ABI_VERSION) {
+        return false;
+    }
+#if D2_BACKEND_POSIX
+    D2Net::SRC::RealmLink::SetActive(true);
+#endif
+    xp_config tCfg{};
+    tCfg.struct_size = sizeof(tCfg);
+    tCfg.abi_version = XP_ABI_VERSION;
+    tCfg.host = m_tConfig.sHost.c_str();
+    tCfg.server_name = m_tConfig.sServerName.empty() ? nullptr : m_tConfig.sServerName.c_str();
+    tCfg.trust = m_tConfig.aTrust.empty() ? nullptr : m_tConfig.aTrust.data();
+    tCfg.trust_size = static_cast<uint32_t>(m_tConfig.aTrust.size());
+    tCfg.trust_kind = m_tConfig.nTrustKind;
+    tCfg.data_dir = m_tConfig.sDataDir.c_str();
+    tCfg.client_version = m_tConfig.sClientVersion.c_str();
+    const int32_t rc = m_tApi.open(&tCfg);
+    if (rc == XP_OK || rc == XP_E_STATE) {
+        m_bOpen = true;
+        return true;
+    }
+#if D2_BACKEND_POSIX
+    D2Net::SRC::RealmLink::SetActive(false);
+#endif
+    return false;
+}
+
+bool XplayBackend::OpenSession() {
+    return EnsureOpen();
+}
+
+void XplayBackend::CloseSession() {
+    m_bPending = false;
+    if (m_bOpen && m_tApi.close) {
+        m_tApi.close();
+    }
+    m_bOpen = false;
+#if D2_BACKEND_POSIX
+    D2Net::SRC::RealmLink::SetActive(false);
+#endif
+}
+
+bool XplayBackend::HasSavedLogin(std::string* psAccountOut) const {
+    if (!m_bOpen || !m_tApi.saved_login) {
+        return false;
+    }
+    xp_login_info tInfo{};
+    tInfo.struct_size = sizeof(tInfo);
+    if (m_tApi.saved_login(&tInfo) != XP_OK) {
+        return false;
+    }
+    if (psAccountOut) {
+        tInfo.account[sizeof(tInfo.account) - 1] = '\0';
+        *psAccountOut = tInfo.account;
+    }
+    return true;
+}
+
+std::string XplayBackend::BuildInfo() const {
+    if (m_tApi.build_info) {
+        const char* sz = m_tApi.build_info();
+        return sz ? std::string(sz) : "";
+    }
+    return "";
+}
+
+void XplayBackend::StartSavedLogin() {
+    if (!EnsureOpen() || !m_tApi.sign_in) {
+        return;
+    }
+    xp_sign_in_request tReq{};
+    tReq.struct_size = sizeof(tReq);
+    tReq.method = XP_SIGN_IN_SAVED;
+    m_bPending = (m_tApi.sign_in(&tReq) == XP_OK);
+}
+
+void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) {
+    if (!EnsureOpen() || !m_tApi.sign_in) {
+        return;
+    }
+    std::string sCode = EncodeCrockford(pCodeBytes, nCodeLen);
+    xp_sign_in_request tReq{};
+    tReq.struct_size = sizeof(tReq);
+    tReq.method = XP_SIGN_IN_LINK_CODE;
+    tReq.code = sCode.c_str();
+    tReq.device_label = sDeviceLabel.empty() ? nullptr : sDeviceLabel.c_str();
+    m_bPending = (m_tApi.sign_in(&tReq) == XP_OK);
+    RealmWords::SecureClearString(sCode);
+}
+
+void XplayBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
+                                     const std::string& sDeviceLabel) {
+    if (!EnsureOpen() || !m_tApi.sign_in) {
+        return;
+    }
+    std::string sCode = EncodeCrockford(pCodeBytes, nCodeLen);
+    xp_sign_in_request tReq{};
+    tReq.struct_size = sizeof(tReq);
+    tReq.method = XP_SIGN_IN_INVITE;
+    tReq.code = sCode.c_str();
+    tReq.account = sAccount.c_str();
+    tReq.device_label = sDeviceLabel.empty() ? nullptr : sDeviceLabel.c_str();
+    m_bPending = (m_tApi.sign_in(&tReq) == XP_OK);
+    RealmWords::SecureClearString(sCode);
+}
+
+void XplayBackend::StartOwnerFile(const std::string& sFilePath, const std::string& sAccount, const std::string& sPassword) {
+    if (!EnsureOpen() || !m_tApi.sign_in) {
+        return;
+    }
+    std::vector<uint8_t> aFileBytes;
+    if (!sFilePath.empty()) {
+        std::ifstream f(sFilePath, std::ios::binary | std::ios::ate);
+        if (f) {
+            const std::streamsize nSize = f.tellg();
+            if (nSize > 0 && nSize <= 65536) {
+                aFileBytes.resize(static_cast<size_t>(nSize));
+                f.seekg(0, std::ios::beg);
+                if (!f.read(reinterpret_cast<char*>(aFileBytes.data()), nSize)) {
+                    RealmWords::SecureZero(aFileBytes.data(), aFileBytes.size());
+                    aFileBytes.clear();
+                }
+            }
+        }
+    }
+    xp_sign_in_request tReq{};
+    tReq.struct_size = sizeof(tReq);
+    tReq.method = XP_SIGN_IN_OWNER_FILE;
+    tReq.account = sAccount.c_str();
+    tReq.password = sPassword.c_str();
+    tReq.owner_file = aFileBytes.empty() ? nullptr : aFileBytes.data();
+    tReq.owner_file_size = static_cast<uint32_t>(aFileBytes.size());
+    m_bPending = (m_tApi.sign_in(&tReq) == XP_OK);
+    if (!aFileBytes.empty()) {
+        RealmWords::SecureZero(aFileBytes.data(), aFileBytes.size());
+    }
+}
+
+void XplayBackend::SignOut() {
+    m_bPending = false;
+    m_sAccount.clear();
+    if (m_bOpen && m_tApi.sign_out) {
+        m_tApi.sign_out();
+    }
+}
+
+void XplayBackend::Cancel() {
+    m_bPending = false;
+    if (m_bOpen && m_tApi.close_channel) {
+        m_tApi.close_channel(XP_CHANNEL_BNET);
+    }
+}
+
+AuthResult XplayBackend::Poll() {
+    AuthResult tRes;
+    if (!m_bPending || !m_bOpen || !m_tApi.get_channel) {
+        return tRes;
+    }
+    xp_channel_info tCh{};
+    tCh.struct_size = sizeof(tCh);
+    if (m_tApi.get_channel(XP_CHANNEL_BNET, &tCh) != XP_OK) {
+        m_bPending = false;
+        tRes.bDone = true;
+        tRes.nXpReason = XP_REASON_INTERNAL;
+        tRes.eError = RealmWords::RealmError::RealmDown;
+        return tRes;
+    }
+    if (tCh.state == XP_STATE_OPENING) {
+        return tRes;
+    }
+    m_bPending = false;
+    tRes.bDone = true;
+    if (tCh.state == XP_STATE_OPEN) {
+        if (m_tApi.signed_in) {
+            xp_login_info tInfo{};
+            tInfo.struct_size = sizeof(tInfo);
+            if (m_tApi.signed_in(&tInfo) == XP_OK) {
+                tInfo.account[sizeof(tInfo.account) - 1] = '\0';
+                m_sAccount = tInfo.account;
+            }
+        }
+        tRes.sAccount = m_sAccount;
+        tRes.eError = RealmWords::RealmError::None;
+        tRes.nXpReason = XP_REASON_NONE;
+        return tRes;
+    }
+    tRes.nXpReason = tCh.reason != XP_REASON_NONE ? tCh.reason : XP_REASON_CLOSED;
+    tRes.nXpDetail = tCh.detail;
+    tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
+    return tRes;
+}
+
+RealmWords::RealmError XplayBackend::SelectCharacter(const RealmCharacter& tChar) {
+    if (RealmWords::IsWarlockClass(tChar.nClassId) || tChar.bDead) {
+        return RealmWords::RealmError::NotAllowed;
+    }
+    return RealmWords::RealmError::None;
+}
+
+bool XplayBackend::IsInRealmGame() const {
+    if (!m_bOpen || !m_tApi.get_channel) {
+        return false;
+    }
+    xp_channel_info tCh{};
+    tCh.struct_size = sizeof(tCh);
+    if (m_tApi.get_channel(XP_CHANNEL_GAME, &tCh) != XP_OK) {
+        return false;
+    }
+    return tCh.state == XP_STATE_OPEN || tCh.state == XP_STATE_OPENING;
+}
+
+RealmWords::RealmError XplayBackend::PollInGameError() {
+    if (!m_bOpen || !m_tApi.get_channel) {
+        return RealmWords::RealmError::None;
+    }
+    xp_channel_info tCh{};
+    tCh.struct_size = sizeof(tCh);
+    if (m_tApi.get_channel(XP_CHANNEL_GAME, &tCh) != XP_OK) {
+        return RealmWords::RealmError::None;
+    }
+    if (tCh.state == XP_STATE_ENDED && tCh.opened != m_nLastGameOpened) {
+        m_nLastGameOpened = tCh.opened;
+        m_nLastGameError = tCh.reason;
+        return RealmWords::RealmErrorFromXpReason(tCh.reason);
+    }
+    return RealmWords::RealmError::None;
+}
+
+void XplayBackend::LeaveRealmGame() {
+    if (m_bOpen && m_tApi.close_channel) {
+        m_tApi.close_channel(XP_CHANNEL_GAME);
+    }
 }
 
 IBackend& ActiveBackend() {

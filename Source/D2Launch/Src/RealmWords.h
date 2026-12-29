@@ -128,6 +128,12 @@ std::string AccountNameHint();
 // Plain-English error title & paragraphs for every RealmError; never contains technical terms or desktop touch words.
 Message ErrorWords(RealmError eError, Platform ePlatform);
 
+// Plain-English error title & paragraphs for every XP_REASON_* code in xplay/include/d2_xplay_client.h.
+// Unknown reasons are shown like XP_REASON_PROTOCOL (contracts/ABI.md section 7).
+// XP_REASON_CERTIFICATE never offers retry or continue.
+Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlatform);
+RealmError RealmErrorFromXpReason(int32_t nReason);
+
 // Plain-English text helpers for sign-in screens (strictly ASCII, no touch/phone words on Desktop).
 std::string ChooseMethodIntro();
 std::string LinkMethodSubtitle(Platform ePlatform);
