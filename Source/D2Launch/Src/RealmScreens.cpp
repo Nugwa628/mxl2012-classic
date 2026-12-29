@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -16,10 +17,13 @@
 #include <utility>
 #include <vector>
 
+#include "Source/Bnclient/BnRealm.h"
 #include "Source/D2Client/D2GfxDataStrc.h"
+#include "Source/D2Client/D2IniConfigStrc.h"
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2Launch/D2Launch.globals.h"
 #include "Source/D2Launch/Launcher.h"
+#include "Source/D2Launch/Src/CharSel.h"
 #include "Source/D2Launch/Src/MainMenus.data.h"
 #include "Source/D2Launch/Src/MainMenus.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
@@ -28,6 +32,7 @@
 #include "Source/D2Launch/Src/WifiScreens.h"
 #endif
 #include "Source/D2Multi/Src/ChatDlg.h"
+#include "Source/D2Sound/D2Sound.h"
 #include "Source/D2Win/D2Win.h"
 #include "Source/D2Win/D2WinEditBox.h"
 #include "Source/D2Win/Src/D2WinButton.h"
@@ -470,6 +475,7 @@ void PadTo(const Part& t) {
 void ShowWaitScreen();
 void ShowErrorScreen();
 void ShowCharListScreen();
+void ShowEngineCharacters();
 void ShowChooseMethod();
 
 void CancelWaiting() {
@@ -583,7 +589,7 @@ BOOL __fastcall Tick(D2ControlStrc*) {
                 gForm.sSignedInAccount = tRes.sAccount;
                 gForm.aChars = tRes.aCharacters;
                 gForm.nSelectedChar = 0;
-                Go(ShowCharListScreen);
+                Go(tRes.bEngineTookOver ? ShowEngineCharacters : ShowCharListScreen);
             } else {
                 gForm.eError = tRes.eError;
                 gForm.nXpReason = tRes.nXpReason;
@@ -1416,7 +1422,32 @@ void ShowOwnerFile() {
     };
 }
 
-// ---- Realm character list (for stub/fake mode; live MCP uses CharSel.cpp with the same Warlock guard) ----
+// ---- The realm's characters: the engine's own screen ----
+
+bool TakeOver(const char* szAccount) {
+#if D2_BACKEND_POSIX
+    D2IniConfigStrc* pIni = MainMenus::D2IniData_launcher;
+    Launcher::InitNetworkLobbyQueue(pIni);
+    std::snprintf(pIni->szLastBnetAccount, sizeof(pIni->szLastBnetAccount), "%s", szAccount);
+    return Bnclient::BnRealm::SignedIn();
+#else
+    (void)szAccount;
+    return false;
+#endif
+}
+
+// As the engine's own login goes on.
+void ShowEngineCharacters() {
+    WipeSecrets();
+    DismissSoftKeyboard();
+    gScreen.bOpen = false;
+    MainMenus::OogCurrentCharSelectionMode = CHAR_SELECTION_BNET;
+    D2Sound::Src::D2SoundFast::FadeOutAllSoundEffects();
+    MainMenus::FormsFreeLists();
+    CharSel::UIMenuCharacterSelectAllGameTypes();
+}
+
+// ---- Character list without the engine (FakeBackend) ----
 
 const char* ClassLabel(int nClassId) {
     static const char* const kNames[] = {
@@ -1590,6 +1621,7 @@ void OpenRealm() {
     gForm.bWaitScreenShown = false;
     gForm.nXpReason = XP_REASON_NONE;
     gForm.nXpDetail = 0;
+    RB::SetEngineLink({TakeOver});
     RB::ActiveBackend().OpenSession();
     ShowChooseMethod();
 }

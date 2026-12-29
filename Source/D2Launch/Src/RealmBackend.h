@@ -26,8 +26,15 @@ struct AuthResult {
     int32_t nXpReason = 0;   // XP_REASON_* when backed by d2_xplay
     uint32_t nXpDetail = 0;  // XP detail (e.g. rate limit wait seconds)
     std::string sAccount;
-    std::vector<RealmCharacter> aCharacters;
+    bool bEngineTookOver = false;  // the engine has the chat server now, and its own screens show the characters
+    std::vector<RealmCharacter> aCharacters;  // without the engine
 };
+
+// The engine's side of a session. It is set from outside, so that this file does without the engine.
+struct EngineLink {
+    bool (*pfnTakeOver)(const char* szAccount) = nullptr;  // once BNET is open; from then on nobody else receives from it
+};
+void SetEngineLink(const EngineLink& tLink);
 
 // Abstract seam that RealmScreens talks to. Plugged into xplay/stub or xplay/ffi when D2_XPLAY is linked.
 class IBackend {
@@ -177,11 +184,8 @@ struct XpApi {
     int32_t (XP_CALL *signed_in)(xp_login_info*) = nullptr;
     int32_t (XP_CALL *saved_login)(xp_login_info*) = nullptr;
     int32_t (XP_CALL *sign_out)(void) = nullptr;
-    int32_t (XP_CALL *open_channel)(int32_t) = nullptr;
     int32_t (XP_CALL *get_channel)(int32_t, xp_channel_info*) = nullptr;
     int32_t (XP_CALL *close_channel)(int32_t) = nullptr;
-    int32_t (XP_CALL *send)(int32_t, const uint8_t*, uint32_t) = nullptr;
-    int32_t (XP_CALL *recv)(int32_t, uint8_t*, uint32_t, uint32_t*, uint32_t) = nullptr;
 
     static XpApi DefaultLinked();  // Populated when d2_xplay is linked, null pointers otherwise.
 };
@@ -233,13 +237,10 @@ private:
     enum class AuthStage {
         Idle,
         BnetOpening,
-        RealmOpening,
-        RealmWaitingChars,
         ImmediateError,
     };
 
     static std::string EncodeCrockford(const uint8_t* pBytes, size_t nLen);
-    static bool ParseCharList19(const uint8_t* pFrame, uint32_t nSize, std::vector<RealmCharacter>* pOut);
     bool EnsureOpen();
     void PrepareSignInChannel();
     void FailImmediately(int32_t nXpReason);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Realm backend fake implementation (until client/xplay/stub lands).
+// The menus' side of the realm library, and a fake one for tests.
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "xplay/include/d2_xplay_client.h"
@@ -32,8 +32,13 @@ FakeBackend& DefaultFake() {
 }
 
 IBackend* gpActiveBackend = nullptr;
+EngineLink gtEngineLink;
 
 }  // namespace
+
+void SetEngineLink(const EngineLink& tLink) {
+    gtEngineLink = tLink;
+}
 
 FakeBackend::FakeBackend() {
     m_aChars = {
@@ -220,11 +225,8 @@ XpApi XpApi::DefaultLinked() {
     t.signed_in = xp_signed_in;
     t.saved_login = xp_saved_login;
     t.sign_out = xp_sign_out;
-    t.open_channel = xp_open_channel;
     t.get_channel = xp_get_channel;
     t.close_channel = xp_close_channel;
-    t.send = xp_send;
-    t.recv = xp_recv;
 #endif
     return t;
 }
@@ -321,54 +323,6 @@ void XplayBackend::PrepareSignInChannel() {
 void XplayBackend::FailImmediately(int32_t nXpReason) {
     m_eStage = AuthStage::ImmediateError;
     m_nImmediateReason = nXpReason;
-}
-
-bool XplayBackend::ParseCharList19(const uint8_t* pFrame, uint32_t nSize, std::vector<RealmCharacter>* pOut) {
-    if (!pFrame || !pOut || nSize < 9 || pFrame[0] != 0x19) {
-        return false;
-    }
-    const uint16_t nSent = static_cast<uint16_t>(pFrame[7] | (static_cast<uint16_t>(pFrame[8]) << 8));
-    uint32_t nPos = 9;
-    pOut->clear();
-    for (uint16_t i = 0; i < nSent; ++i) {
-        if (nPos + 4 >= nSize) {
-            return false;
-        }
-        nPos += 4;  // expire timestamp
-        const uint32_t nNameStart = nPos;
-        while (nPos < nSize && pFrame[nPos] != 0) {
-            ++nPos;
-        }
-        if (nPos >= nSize) {
-            return false;
-        }
-        std::string sName(reinterpret_cast<const char*>(pFrame + nNameStart), nPos - nNameStart);
-        ++nPos;  // skip NUL
-
-        const uint32_t nLooksStart = nPos;
-        while (nPos < nSize && pFrame[nPos] != 0) {
-            ++nPos;
-        }
-        if (nPos >= nSize) {
-            return false;
-        }
-        const uint32_t nLooksLen = nPos - nLooksStart;
-        ++nPos;  // skip NUL
-
-        RealmCharacter tChar;
-        tChar.sName = std::move(sName);
-        if (nLooksLen >= 28) {
-            const uint8_t* pLooks = pFrame + nLooksStart;
-            tChar.nClassId = pLooks[13] > 0 ? static_cast<int>(pLooks[13]) - 1 : 0;
-            tChar.nLevel = static_cast<int>(pLooks[25]);
-            const uint16_t nFlags = static_cast<uint16_t>((pLooks[26] & 0x7fu) | ((pLooks[27] & 0x7fu) << 7));
-            tChar.bHardcore = (nFlags & 0x04u) != 0;
-            tChar.bDead = (nFlags & 0x08u) != 0;
-            tChar.bExpansion = (nFlags & 0x20u) != 0;
-        }
-        pOut->push_back(std::move(tChar));
-    }
-    return true;
 }
 
 bool XplayBackend::PickOwnerFile(std::string* psPathOut) {
@@ -598,80 +552,15 @@ AuthResult XplayBackend::Poll() {
                 m_sAccount = tInfo.account;
             }
         }
-        // If channel I/O is wired (stub/rust), fetch the realm character list over XP_CHANNEL_REALM.
-        if (m_tApi.open_channel && m_tApi.send && m_tApi.recv) {
-            const int32_t rcOpen = m_tApi.open_channel(XP_CHANNEL_REALM);
-            if (rcOpen == XP_OK) {
-                m_eStage = AuthStage::RealmOpening;
-                return tRes;
-            }
-        }
         m_eStage = AuthStage::Idle;
         tRes.bDone = true;
-        tRes.sAccount = m_sAccount;
-        tRes.eError = RealmWords::RealmError::None;
-        tRes.nXpReason = XP_REASON_NONE;
-        return tRes;
-    }
-
-    if (m_eStage == AuthStage::RealmOpening) {
-        xp_channel_info tCh{};
-        tCh.struct_size = sizeof(tCh);
-        if (m_tApi.get_channel(XP_CHANNEL_REALM, &tCh) != XP_OK) {
-            m_eStage = AuthStage::Idle;
-            tRes.bDone = true;
+        if (!gtEngineLink.pfnTakeOver || !gtEngineLink.pfnTakeOver(m_sAccount.c_str())) {
             tRes.nXpReason = XP_REASON_INTERNAL;
-            tRes.eError = RealmWords::RealmError::RealmDown;
-            return tRes;
-        }
-        if (tCh.state == XP_STATE_OPENING) {
-            return tRes;
-        }
-        if (tCh.state != XP_STATE_OPEN) {
-            m_eStage = AuthStage::Idle;
-            tRes.bDone = true;
-            tRes.nXpReason = tCh.reason != XP_REASON_NONE ? tCh.reason : XP_REASON_CLOSED;
-            tRes.nXpDetail = tCh.detail;
             tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
             return tRes;
         }
-        const uint8_t abLogon[5] = {0x01, 0, 0, 0, 0};
-        const uint8_t abList[5] = {0x19, 8, 0, 0, 0};
-        m_tApi.send(XP_CHANNEL_REALM, abLogon, sizeof(abLogon));
-        m_tApi.send(XP_CHANNEL_REALM, abList, sizeof(abList));
-        m_eStage = AuthStage::RealmWaitingChars;
-        return tRes;
-    }
-
-    if (m_eStage == AuthStage::RealmWaitingChars) {
-        uint8_t abBuf[XP_MAX_REALM_FRAME];
-        uint32_t nGot = 0;
-        for (int nIter = 0; nIter < 8; ++nIter) {
-            const int32_t rc = m_tApi.recv(XP_CHANNEL_REALM, abBuf, sizeof(abBuf), &nGot, 0);
-            if (rc == XP_E_EMPTY) {
-                return tRes;
-            }
-            if (rc != XP_OK) {
-                xp_channel_info tCh{};
-                tCh.struct_size = sizeof(tCh);
-                m_tApi.get_channel(XP_CHANNEL_REALM, &tCh);
-                m_eStage = AuthStage::Idle;
-                tRes.bDone = true;
-                tRes.nXpReason = tCh.reason != XP_REASON_NONE ? tCh.reason : XP_REASON_CLOSED;
-                tRes.nXpDetail = tCh.detail;
-                tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
-                return tRes;
-            }
-            if (nGot > 0 && abBuf[0] == 0x19) {
-                ParseCharList19(abBuf, nGot, &tRes.aCharacters);
-                m_eStage = AuthStage::Idle;
-                tRes.bDone = true;
-                tRes.sAccount = m_sAccount;
-                tRes.eError = RealmWords::RealmError::None;
-                tRes.nXpReason = XP_REASON_NONE;
-                return tRes;
-            }
-        }
+        tRes.sAccount = m_sAccount;
+        tRes.bEngineTookOver = true;
         return tRes;
     }
 

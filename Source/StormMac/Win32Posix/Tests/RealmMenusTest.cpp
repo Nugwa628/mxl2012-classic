@@ -520,6 +520,7 @@ static void TestFakeBackendAndStubErrors() {
     tFake.StartOwnerFile("/secret/path/cookie.bin", "HeroOwner", "SuperSecretPass99");
     const RB::AuthResult tOk = tFake.Poll();
     Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.aCharacters.size() == 4, "fake backend returns char list");
+    Check(!tOk.bEngineTookOver, "fake backend shows its own list");
     for (const std::string& sLog : tFake.AuditLog()) {
         Check(sLog.find("SuperSecretPass99") == std::string::npos, "password never appears in audit log", sLog);
         Check(sLog.find("cookie.bin") == std::string::npos, "owner file path never appears in audit log", sLog);
@@ -637,6 +638,19 @@ static int32_t XP_CALL CloseChannel(int32_t nCh) {
 }
 }  // namespace MockXp
 
+// The engine's side of a session, recorded.
+static struct {
+    int nCalls = 0;
+    bool bRefuse = false;
+    std::string sAccount;
+} gtTaken;
+
+static bool TakeOver(const char* szAccount) {
+    gtTaken.nCalls++;
+    gtTaken.sAccount = szAccount;
+    return !gtTaken.bRefuse;
+}
+
 static void TestXplayCAbiBackendAndSizes() {
     MockXp::g = {};
     RB::XpApi tApi{};
@@ -682,12 +696,29 @@ static void TestXplayCAbiBackendAndSizes() {
         Check(!tMsg.sTitle.empty() && !RW::ContainsTouchOrPhoneWord(tMsg.sTitle), "XplayBackend stub error desktop-clean");
     }
 
+    Check(gtTaken.nCalls == 0, "the engine takes over nothing that is not signed in");
+    MockXp::g.nBnetReason = XP_REASON_NONE;
+    tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
+    MockXp::g.nBnetState = XP_STATE_OPEN;
+    const RB::AuthResult tNoEngine = tXp.Poll();
+    Check(tNoEngine.bDone && !tNoEngine.bEngineTookOver && tNoEngine.nXpReason == XP_REASON_INTERNAL, "without the engine no sign-in is good");
+    RB::SetEngineLink({TakeOver});
+    gtTaken.bRefuse = true;
+    tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
+    MockXp::g.nBnetState = XP_STATE_OPEN;
+    const RB::AuthResult tRefused = tXp.Poll();
+    Check(tRefused.bDone && !tRefused.bEngineTookOver && tRefused.nXpReason == XP_REASON_INTERNAL && gtTaken.nCalls == 1,
+          "nor when the engine refuses");
+    Check(!tXp.Poll().bDone, "and it is said once");
+    gtTaken = {};
+
     // Success path
     tXp.StartInviteRedeem(aBytes.data(), aBytes.size(), "NewHero", "Desktop");
     MockXp::g.nBnetState = XP_STATE_OPEN;
     MockXp::g.nBnetReason = XP_REASON_NONE;
     const RB::AuthResult tOk = tXp.Poll();
     Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "NewHero", "XplayBackend sign-in open");
+    Check(tOk.bEngineTookOver && gtTaken.nCalls == 1 && gtTaken.sAccount == "NewHero", "the engine takes over with the account's name", gtTaken.sAccount);
 
     // In-game channel state & disconnect error
     MockXp::g.nGameState = XP_STATE_OPEN;
@@ -819,26 +850,22 @@ static void TestRealXplayStubLibrary() {
     const RB::AuthResult tHandErr = WaitPoll(tXp);
     Check(tHandErr.bDone && tHandErr.nXpReason == XP_REASON_BANNED, "real stub hand keyword BANNED triggers XP_REASON_BANNED");
 
-    // 3) Success sign-in -> real XP_CHANNEL_REALM 0x19 character list with Warlock "Hexer" (class 7)
+    // 3) Success sign-in: the engine takes over (the characters themselves: RealmHooksBnet.cpp)
+    gtTaken = {};
     tXp.StartInviteRedeem(aInviteCode, sizeof(aInviteCode), "AureliaAcc", "Desktop");
     const RB::AuthResult tOk = WaitPoll(tXp);
     Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "AureliaAcc",
           "real stub sign-in succeeds", tOk.sAccount);
-    Check(tOk.aCharacters.size() == 4, "real stub returns 4 MCP 0x19 heroes");
-    bool bFoundHexerWarlock = false;
-    bool bFoundStubby = false;
-    for (const RB::RealmCharacter& tCh : tOk.aCharacters) {
-        if (tCh.sName == "Hexer" && RW::IsWarlockClass(tCh.nClassId) && tCh.nLevel == 42) {
-            bFoundHexerWarlock = true;
-            Check(tXp.SelectCharacter(tCh) == RW::RealmError::NotAllowed, "real stub Warlock Hexer blocked on select");
-        }
-        if (tCh.sName == "Stubby" && tCh.nClassId == 1 && tCh.nLevel == 30) {
-            bFoundStubby = true;
-            Check(tXp.SelectCharacter(tCh) == RW::RealmError::None, "real stub Sorceress Stubby allowed");
-        }
-    }
-    Check(bFoundHexerWarlock, "real stub character list contains Warlock Hexer (class 7)");
-    Check(bFoundStubby, "real stub character list contains Sorceress Stubby");
+    Check(tOk.bEngineTookOver && gtTaken.nCalls == 1 && gtTaken.sAccount == "AureliaAcc", "the engine takes the real stub's session over", gtTaken.sAccount);
+    xp_channel_info tRealm{};
+    tRealm.struct_size = sizeof(tRealm);
+    Check(xp_get_channel(XP_CHANNEL_REALM, &tRealm) == XP_OK && tRealm.state == XP_STATE_CLOSED && tRealm.opened == 0,
+          "the menus leave the realm's channel to the engine");
+    RB::RealmCharacter tHexer, tStubby;
+    tHexer.nClassId = RW::kWarlockClassId;
+    tStubby.nClassId = 1;
+    Check(tXp.SelectCharacter(tHexer) == RW::RealmError::NotAllowed, "Warlock Hexer blocked on select");
+    Check(tXp.SelectCharacter(tStubby) == RW::RealmError::None, "Sorceress Stubby allowed");
 
     // 4) Saved login persisted by real stub, works with StartSavedLogin, cleared by SignOut
     std::string sSaved;

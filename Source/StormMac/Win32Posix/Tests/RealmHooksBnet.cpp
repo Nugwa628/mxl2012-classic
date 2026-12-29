@@ -535,6 +535,23 @@ void Unasked() {
     Check(szAfter == szBefore && !strcmp(szAfter, "Diablo II"), "a list in use is not replaced");
 }
 
+struct Hero19 {
+    std::string sName;
+    int nClass, nLevel;  // as sent: the class counts from 1
+};
+
+std::vector<Hero19> Heroes19(const uint8_t* p) {
+    std::vector<Hero19> a;
+    int n = p[7] | p[8] << 8;
+    for (p += 9; n-- > 0;) {
+        const char* szName = (const char*)p + 4;
+        const uint8_t* pLooks = (const uint8_t*)szName + strlen(szName) + 1;
+        a.push_back({szName, pLooks[13], pLooks[25]});
+        p = pLooks + strlen((const char*)pLooks) + 1;
+    }
+    return a;
+}
+
 void Lobby() {
     SignIn();
     Mcp::FreeMCP();
@@ -545,6 +562,17 @@ void Lobby() {
 
     Mcp::SendCharList2();
     Check(Pump([] { return Mcp::GetCharListPacket() != nullptr; }), "the characters");
+
+    const std::vector<Hero19> aHeroes = Heroes19((const uint8_t*)Mcp::GetCharListPacket());
+    Same(aHeroes.size(), 4, "heroes");
+    auto Has = [&](const char* szName, int nClass, int nLevel) {
+        for (const Hero19& t : aHeroes) {
+            if (t.sName == szName) return t.nClass == nClass && t.nLevel == nLevel;
+        }
+        return false;
+    };
+    Check(Has("Hexer", 8, 42), "Hexer is a Warlock of level 42");
+    Check(Has("Stubby", 2, 30), "Stubby is a Sorceress of level 30");
 
     Mcp::SetCharLogonSuccess(0);
     Mcp::SendCharLogonThunk((char*)"Stubby");
