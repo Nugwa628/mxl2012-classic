@@ -2,77 +2,19 @@
 //! Runs the crate over files of cases; the README has the formats.
 #![allow(clippy::indexing_slicing)]
 
-use std::error::Error as StdError;
+mod tsv;
+
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 
 use serde_json::{Value, json};
-use xplay_items::{Error, Event, ItemRow, LegacyTables, Output, RuneRow, StatRow, Translator, maps, save};
-
-type Res<T> = Result<T, Box<dyn StdError>>;
+use tsv::{Res, unhex};
+use xplay_items::{Error, Event, LegacyTables, Output, Translator, maps, save};
 
 const USAGE: &str = "xlate --tables T wire|save-to-native|save-to-legacy IN OUT\nxlate dump-maps";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(text: &str) -> Res<Vec<u8>> {
-    if !text.is_ascii() || !text.len().is_multiple_of(2) {
-        return Err("not hex".into());
-    }
-    (0..text.len()).step_by(2).map(|at| Ok(u8::from_str_radix(text.get(at..at + 2).unwrap_or(""), 16)?)).collect()
-}
-
-fn code(text: &str) -> Res<[u8; 4]> {
-    unhex(text)?.try_into().map_err(|_| "a code has 4 bytes".into())
-}
-
-fn ids<const N: usize>(text: &str) -> Res<[u16; N]> {
-    let all = text.split(',').map(|t| if t == "-" { Ok(0) } else { t.parse() }).collect::<Result<Vec<u16>, _>>()?;
-    all.try_into().map_err(|_| format!("{N} ids wanted: {text}").into())
-}
-
-fn load(path: &str) -> Res<LegacyTables> {
-    let (mut stats, mut items, mut runes) = (Vec::new(), Vec::new(), Vec::new());
-    for line in BufReader::new(File::open(path)?).lines() {
-        let line = line?;
-        let row: Vec<&str> = line.split('\t').collect();
-        match row[..] {
-            _ if line.starts_with('#') || line.is_empty() => {}
-            ["stat", id, bits, add, param_bits, shift, encode] => stats.push(StatRow {
-                id: id.parse()?,
-                save_bits: bits.parse()?,
-                save_add: add.parse()?,
-                save_param_bits: param_bits.parse()?,
-                val_shift: shift.parse()?,
-                encode: encode.parse()?,
-            }),
-            ["item", class_id, code_hex, component, flags, types] => items.push(ItemRow {
-                class_id: class_id.parse()?,
-                code: code(code_hex)?,
-                component: component.parse()?,
-                flags: u16::from_str_radix(flags, 16)?,
-                types: types.split(',').filter(|t| *t != "-").map(str::parse).collect::<Result<_, _>>()?,
-            }),
-            ["rune", row, string_id, itypes, etypes, codes, complete] => {
-                let codes: Vec<_> =
-                    codes.split(',').map(|c| if c == "-" { Ok(None) } else { code(c).map(Some) }).collect::<Res<_>>()?;
-                runes.push(RuneRow {
-                    row: row.parse()?,
-                    string_id: string_id.parse()?,
-                    itypes: ids(itypes)?,
-                    etypes: ids(etypes)?,
-                    runes: codes.try_into().map_err(|_| "6 runes wanted")?,
-                    complete: complete == "1",
-                });
-            }
-            _ => return Err(format!("not a table row: {line}").into()),
-        }
-    }
-    let tables = LegacyTables::from_rows(&stats, &items, &runes)?;
-    tables.check_realm()?;
-    Ok(tables)
 }
 
 fn event(e: &Event) -> Value {
@@ -185,7 +127,7 @@ fn main() -> Res<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["dump-maps"] => dump_maps(),
         ["--tables", tables, command @ ("wire" | "save-to-native" | "save-to-legacy"), input, output] => {
-            run(command, &load(tables)?, input, output)
+            run(command, &tsv::read(tables)?.load()?, input, output)
         }
         _ => Err(USAGE.into()),
     }

@@ -40,10 +40,9 @@ impl IdMap {
 
     /// Every (legacy, native) pair.
     pub fn pairs(self) -> impl Iterator<Item = (u32, u32)> {
-        self.runs
-            .iter()
-            .flat_map(|&(first, count, _)| u32::from(first)..u32::from(first) + u32::from(count))
-            .filter_map(move |legacy| Some((legacy, self.to_native(legacy)?)))
+        self.runs.iter().flat_map(|&(first, count, shift)| {
+            (first..first + count).map(move |legacy| (legacy.into(), u32::from(legacy).wrapping_add_signed(shift.into())))
+        })
     }
 }
 

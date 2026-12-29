@@ -7,7 +7,7 @@ owner of an item: the client gets a translated picture of it, and nothing the cl
 | Module | What it does |
 | --- | --- |
 | `stream` | item messages 0x9C and 0x9D from realm to client; runeword names; the record of what the realm sent |
-| `reverse` | the client's item packets; which carry what |
+| `reverse` | the client's item packets and what each carries; it changes none |
 | `save` | items in the save form |
 | `codec`, `convert` | one record; one record in the other side's numbers |
 | `tables` | the 1.14d tables, handed over as rows; the table says which engine field each value is |
@@ -34,6 +34,14 @@ for output in out.drain(..) {
 ```
 
 `flush` when the connection ends, `forget(guid)` when the unit is gone, `reset` when the game ends.
+
+## What this crate changes, and what it leaves to `world`
+
+This crate changes bytes only in 0x9C and 0x9D and in item save records. No client packet carries item contents or an
+item code, so none is changed here. Client packets 0x3C and 0x51 carry a skill number; `reverse::check` reports them as
+`Carries::Skill`, and `world` converts them. The item stat update 0x3E from the realm is `world`'s too: it takes the stat
+id and parameter from `convert::stat_and_param`, the function item stats go through here, and leaves the value as it is
+(only item records have the Save Add bias).
 
 ## xlate
 
@@ -69,3 +77,12 @@ in the same order. Unknown fields are ignored. A failed case has `error` set and
     native_only_stat  id           save_bits      save_param_bits
     save_add          legacy_stat  legacy         native
     code              legacy_hex   native_hex
+
+## Tests
+
+    cargo test
+    XPLAY_TABLES=tables.tsv cargo test --release --test real_tables -- --ignored --nocapture
+    cargo +nightly fuzz run wire CORPUS_DIR      # also: stream, save
+
+The first uses made-up tables. The second takes a table file in the format above, which is not in the repository, and goes
+through every base, stat and runeword. Keep fuzz corpora outside the repository.

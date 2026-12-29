@@ -7,7 +7,7 @@
 use crate::codec::{Body, Details, Full, Item, Lists, Stat, flag, quality};
 use crate::error::{Error, Event};
 use crate::maps::{self, IdMap};
-use crate::tables::{LegacyTables, Side, View};
+use crate::tables::{LegacyTables, Side, StatLayout};
 
 /// The text the 1.14d client itself falls back to when an item has no name part: a blank.
 pub const BLANK_NAME: u16 = 0x0F9B;
@@ -55,43 +55,44 @@ fn convert_param(kind: Param, param: u32, to: Side) -> Option<u32> {
     }
 }
 
-enum Moved {
-    Stat(Stat),
-    /// The value is outside the range; the nearest one that fits.
-    Outside(Stat),
-    NoStat,
-    NoParam,
+/// A stat id and its parameter (the "layer") in the numbers of `to`. This is the one place where they move; the stats
+/// of an item record go through it too.
+///
+/// For a stat outside an item record, such as the one in server message 0x3E, this is all there is to do: its value is
+/// the plain one, the same on both sides, without Save Add and without a shift. Save Add belongs to item records only
+/// ([`stored_value`]).
+///
+/// `Error::UnknownStat`: the other side has no such stat. `Error::Parameter`: the skill, monster, state or class in the
+/// parameter has no number there, or one of the two parameters needs more than the 16 bits both engines keep.
+pub fn stat_and_param(tables: &LegacyTables, to: Side, stat: u32, param: u32) -> Result<(u32, u32), Error> {
+    let map = match to {
+        Side::Legacy => maps::STATS.to_legacy(stat).map(|legacy| (legacy, legacy)),
+        Side::Native => maps::STATS.to_native(stat).map(|native| (stat, native)),
+    };
+    let (legacy, id) = map.ok_or(Error::UnknownStat(stat))?;
+    let encode = tables.view(to).stat(id).ok_or(Error::UnknownStat(stat))?.encode;
+    // The engine would cut a larger parameter on reading, so the record does not mean what it says.
+    let moved = Some(param).filter(|p| *p <= MOST_PARAM).and_then(|p| convert_param(param_kind(legacy, encode), p, to));
+    Ok((id, moved.filter(|p| *p <= MOST_PARAM).ok_or(Error::Parameter { stat, param })?))
 }
 
-/// One stat in the other side's numbers. Grouped values and shifts are the same on both sides.
-fn move_stat(stat: Stat, from: View, to: View) -> Result<Moved, Error> {
-    let (legacy, id) = match to.side() {
-        Side::Legacy => {
-            let Some(legacy) = maps::STATS.to_legacy(stat.id) else { return Ok(Moved::NoStat) };
-            (legacy, legacy)
-        }
-        Side::Native => {
-            let Some(native) = maps::STATS.to_native(stat.id) else { return Ok(Moved::NoStat) };
-            (stat.id, native)
-        }
-    };
-    let old = from.stat(stat.id).ok_or(Error::UnknownStat(stat.id))?;
-    let new = to.stat(id).ok_or(Error::UnknownStat(id))?;
-    let mut out = Stat { id, ..stat };
-    if old.save_param_bits > 0 {
-        let fits = |p: &u32| *p <= MOST_PARAM && u64::from(*p) >> new.save_param_bits == 0;
-        let Some(param) = convert_param(param_kind(legacy, new.encode), stat.param, to.side()).filter(fits) else {
-            return Ok(Moved::NoParam);
-        };
-        out.param = param;
+/// The value field of an item record in the other side's Save Add, and whether it had to be cut to the field.
+fn stored_value(raw: u32, old: StatLayout, new: StatLayout) -> (u32, bool) {
+    let wanted = i64::from(raw) - i64::from(old.save_add) + i64::from(new.save_add);
+    let fits = wanted.clamp(0, (1i64 << new.save_bits) - 1);
+    (fits as u32, fits != wanted)
+}
+
+/// A stat of an item record, and whether its value had to be cut. Grouped values and shifts are the same on both sides.
+fn move_stat(stat: Stat, tables: &LegacyTables, from: Side, to: Side) -> Result<(Stat, bool), Error> {
+    let old = tables.view(from).stat(stat.id).ok_or(Error::UnknownStat(stat.id))?;
+    let (id, param) = stat_and_param(tables, to, stat.id, stat.param)?;
+    let new = tables.view(to).stat(id).ok_or(Error::UnknownStat(stat.id))?;
+    if u64::from(param) >> new.save_param_bits != 0 {
+        return Err(Error::Parameter { stat: stat.id, param: stat.param });
     }
-    if old.save_add == new.save_add {
-        return Ok(Moved::Stat(out));
-    }
-    let wanted = i64::from(stat.raw) - i64::from(old.save_add) + i64::from(new.save_add);
-    let most = (1i64 << new.save_bits) - 1;
-    out.raw = u32::try_from(wanted.clamp(0, most)).map_err(|_| Error::Value { stat: stat.id, raw: stat.raw })?;
-    Ok(if (0..=most).contains(&wanted) { Moved::Stat(out) } else { Moved::Outside(out) })
+    let (raw, cut) = if old.save_add == new.save_add { (stat.raw, false) } else { stored_value(stat.raw, old, new) };
+    Ok((Stat { id, param, raw, ..stat }, cut))
 }
 
 fn check_strength(list: &[Stat]) -> Result<(), Error> {
@@ -140,7 +141,6 @@ fn move_code(item: &mut Item, code: fn([u8; 4]) -> [u8; 4]) {
 /// [`LegacyTables::runeword`]); without one the blank text is taken.
 pub fn to_legacy(item: &Item, tables: &LegacyTables, runeword: Option<u16>, events: &mut Vec<Event>) -> Result<Item, Error> {
     check_loadable(item)?;
-    let (from, to) = (tables.view(Side::Native), tables.view(Side::Legacy));
     let mut out = item.clone();
     move_code(&mut out, maps::code_to_legacy);
     let ear = match &mut out.body {
@@ -153,13 +153,13 @@ pub fn to_legacy(item: &Item, tables: &LegacyTables, runeword: Option<u16>, even
         ear.class = maps::STAND_IN_CLASS;
     }
     if let Body::Full(f) = &mut out.body {
-        full_to_legacy(f, from, to, runeword, events)?;
+        full_to_legacy(f, tables, runeword, events)?;
     }
     clean_pad(&mut out);
     Ok(out)
 }
 
-fn full_to_legacy(f: &mut Full, from: View, to: View, runeword: Option<u16>, events: &mut Vec<Event>) -> Result<(), Error> {
+fn full_to_legacy(f: &mut Full, tables: &LegacyTables, runeword: Option<u16>, events: &mut Vec<Event>) -> Result<(), Error> {
     move_monster(&mut f.details, |m| maps::MONSTERS.to_legacy(m))?;
     if let Some(text) = &mut f.runeword {
         if runeword.is_none() {
@@ -171,14 +171,16 @@ fn full_to_legacy(f: &mut Full, from: View, to: View, runeword: Option<u16>, eve
         let mut moved = Vec::with_capacity(list.len());
         for &stat in list.iter() {
             let Stat { id, param, raw, .. } = stat;
-            match move_stat(stat, from, to)? {
-                Moved::Stat(s) => moved.push(s),
-                Moved::Outside(s) => {
-                    events.push(Event::ValueClamped { stat: id, raw, shown: s.raw });
+            match move_stat(stat, tables, Side::Native, Side::Legacy) {
+                Ok((s, cut)) => {
+                    if cut {
+                        events.push(Event::ValueClamped { stat: id, raw, shown: s.raw });
+                    }
                     moved.push(s);
                 }
-                Moved::NoStat => events.push(Event::StatDropped { stat: id, param, raw }),
-                Moved::NoParam => events.push(Event::ParameterDropped { stat: id, param, raw }),
+                Err(Error::UnknownStat(_)) => events.push(Event::StatDropped { stat: id, param, raw }),
+                Err(Error::Parameter { .. }) => events.push(Event::ParameterDropped { stat: id, param, raw }),
+                Err(e) => return Err(e),
             }
         }
         // A stat left out between two strengths would bring them together.
@@ -191,7 +193,6 @@ fn full_to_legacy(f: &mut Full, from: View, to: View, runeword: Option<u16>, eve
 /// A 1.14d item in the realm's numbers. The runeword's text number stays: the realm works its own out.
 pub fn to_native(item: &Item, tables: &LegacyTables) -> Result<Item, Error> {
     check_loadable(item)?;
-    let (from, to) = (tables.view(Side::Legacy), tables.view(Side::Native));
     let mut out = item.clone();
     move_code(&mut out, maps::code_to_native);
     let ear = match &out.body {
@@ -205,13 +206,11 @@ pub fn to_native(item: &Item, tables: &LegacyTables) -> Result<Item, Error> {
     if let Body::Full(f) = &mut out.body {
         move_monster(&mut f.details, |m| maps::MONSTERS.to_native(m))?;
         for stat in f.lists.iter_mut().flat_map(Lists::iter_mut).flatten() {
-            let Stat { id, param, raw, .. } = *stat;
-            *stat = match move_stat(*stat, from, to)? {
-                Moved::Stat(s) => s,
-                Moved::Outside(_) => return Err(Error::Value { stat: id, raw }),
-                Moved::NoStat => return Err(Error::UnknownStat(id)),
-                Moved::NoParam => return Err(Error::Parameter { stat: id, param }),
-            };
+            let (moved, cut) = move_stat(*stat, tables, Side::Legacy, Side::Native)?;
+            if cut {
+                return Err(Error::Value { stat: stat.id, raw: stat.raw });
+            }
+            *stat = moved;
         }
     }
     clean_pad(&mut out);
