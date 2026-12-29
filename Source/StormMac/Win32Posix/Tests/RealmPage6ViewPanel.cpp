@@ -12,6 +12,8 @@
 #include "Source/D2Client/UI/ui.h"
 #include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
 
+extern std::string g_sTempDir;
+
 namespace {
 
 namespace Pages = D2Client::UI::ExtraPages;
@@ -57,6 +59,14 @@ bool HasTarget(const Pages::Target* a, int n, Pages::TargetKind eKind, Pages::Ta
     return false;
 }
 
+// Each case runs in a process of its own and makes a folder of its own.
+void RemoveSettings() {
+    if (!g_sTempDir.empty() && g_sTempDir != "/tmp") {
+        unlink((g_sTempDir + "/Win32Posix.ini").c_str());
+        rmdir(g_sTempDir.c_str());
+    }
+}
+
 void Setup(const char* szName, bool bRealm, const std::function<void()>& fn) {
     Case(szName, Role::None, [&] {
         g_aSent.clear();
@@ -73,6 +83,7 @@ void Setup(const char* szName, bool bRealm, const std::function<void()>& fn) {
         Pages::SetByCharm(false);
         Pages::SetOpen(true);
         fn();
+        RemoveSettings();
     });
 }
 
@@ -390,10 +401,7 @@ int RunCases() {
 int main() {
     MakeStart();
     const int nFailures = RunCases();
-    if (!g_sTempDir.empty() && g_sTempDir != "/tmp") {
-        unlink((g_sTempDir + "/Win32Posix.ini").c_str());
-        rmdir(g_sTempDir.c_str());
-    }
+    RemoveSettings();
     printf("%d failed\n", nFailures);
     fflush(nullptr);
     _exit(nFailures ? 1 : 0);
