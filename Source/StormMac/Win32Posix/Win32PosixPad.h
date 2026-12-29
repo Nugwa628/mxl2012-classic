@@ -427,7 +427,7 @@ struct SnapItem {
     int nId;
 };
 
-constexpr int kMaxSnapItems = 512;
+constexpr int kMaxSnapItems = 640;
 
 // The item to jump to from fX,fY (game pixels) in eDirection, as an index; -1 when there is none that way.
 int FindSnap(const SnapItem* pItems, int nItems, float fX, float fY, Direction eDirection);
