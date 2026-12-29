@@ -510,7 +510,7 @@ BOOL __stdcall OnPush(D2ControlMsg* pMsg) {
     if (NowMs() < gScreen.nDeafUntilMs || gScreen.bStalePress) {
         return 1;
     }
-#if D2_WIFI_PLAY
+#if D2_BACKEND_POSIX
     if (MainMenus::IsBoxOpen()) {
         return 1;
     }
@@ -631,15 +631,10 @@ BOOL __fastcall Tick(D2ControlStrc*) {
 }
 
 D2ControlStrc* AddForm(FORMS_PredefinedFormStrc* ptForm) {
-#if D2_WIFI_PLAY
+#if D2_BACKEND_POSIX
     return MainMenus::AddScreenForm(ptForm);
 #else
-    if (FORMS_nListExExCount >= 0x40) {
-        return nullptr;
-    }
-    D2ControlStrc* pForm = D2Win::Src::D2WinMain::FormsCreateAnyForm(ptForm);
-    FORMS_pListExEx[FORMS_nListExExCount++] = pForm;
-    return pForm;
+    return D2Win::Src::D2WinMain::FormsCreateAnyForm(ptForm);
 #endif
 }
 
@@ -867,7 +862,110 @@ void ShowLicencesScreen(std::function<void()> fnBack) {
     });
 }
 
-// ---- Sign in by PC link code ----
+// ---- Sign in with existing account and password ----
+
+void ShowAccountLogin();
+
+bool IsAccountLoginReady() {
+    return RW::IsValidSignInAccountName(gForm.sAccountName) && !gForm.tPassword.IsEmpty();
+}
+
+void SubmitAccountLogin() {
+    if (!IsAccountLoginReady()) {
+        return;
+    }
+    RB::ActiveBackend().StartAccountPassword(gForm.sAccountName, gForm.tPassword.UnsafeValue());
+    gForm.tPassword.Clear();
+    BeginWait("Signing in to your realm account...", ShowAccountLogin, ShowAccountLogin);
+}
+
+void DrawAccountLogin() {
+    DrawPanel(kWholePanel);
+    DrawWrapped({56, 104, 688, 0}, kWhite, kCenter, RW::AccountLoginInstructions());
+
+    const Box rcName = {250, 176, 490, 44};
+    const Box rcPass = {250, 242, 490, 44};
+    DrawLine(56, 188, kTextFont, kGold, kLeft, "Account name");
+    DrawInputBox(rcName, gForm.sAccountName.empty() ? "Your realm account" : gForm.sAccountName,
+                 gForm.nActiveField == 0, gForm.sAccountName.empty());
+
+    DrawLine(56, 254, kTextFont, kGold, kLeft, "Password");
+    DrawInputBox(rcPass, gForm.tPassword.IsEmpty() ? "Enter password" : gForm.tPassword.Masked(),
+                 gForm.nActiveField == 1, gForm.tPassword.IsEmpty());
+
+    DrawWrapped({56, IsPhoneUi() ? 372 : 326, 688, 0}, kGold, kCenter, RW::AccountLoginHint(CurrentPlatform()));
+    DrawWrapped({56, 446, 688, 0}, kGrey, kCenter, RW::AccountLoginPrivacyNotice(CurrentPlatform()));
+}
+
+void ShowAccountLogin() {
+    gForm.nActiveField = 0;
+    Begin("Sign in to your account", DrawAccountLogin, [] {
+        if (!gScreen.aParts.empty()) {
+            gScreen.aParts.back()->bOff = !IsAccountLoginReady();
+        }
+    });
+    const Box rcName = {250, 176, 490, 44};
+    const Box rcPass = {250, 242, 490, 44};
+    AddPart(Part::kField, rcName, "", [rcName] {
+        gForm.nActiveField = 0;
+        RequestSoftKeyboard(rcName);
+    });
+    AddPart(Part::kField, rcPass, "", [rcPass] {
+        gForm.nActiveField = 1;
+        RequestSoftKeyboard(rcPass);
+    });
+    if (IsPhoneUi()) {
+        gScreen.pKeyboardToggle = AddPart(Part::kChoice, {250, 308, 280, 44}, "Show keyboard", [rcName, rcPass] {
+            if (gScreen.bTextEntryOn) {
+                DismissSoftKeyboard();
+            } else {
+                RequestSoftKeyboard(gForm.nActiveField == 0 ? rcName : rcPass);
+            }
+        });
+        gScreen.pFirst = gScreen.pKeyboardToggle;
+    }
+    AddBack("BACK", [] {
+        gForm.tPassword.Clear();
+        Go(ShowChooseMethod);
+    });
+    Part* pSignIn = AddNext("SIGN IN", SubmitAccountLogin);
+    pSignIn->bOff = !IsAccountLoginReady();
+    if (!IsPhoneUi()) {
+        gScreen.pFirst = pSignIn;
+    }
+    gScreen.pfnKey = [](WPARAM nKey) {
+        if (nKey == kKeyTab || nKey == kKeyDown || nKey == kKeyUp) {
+            gForm.nActiveField = (gForm.nActiveField + 1) % 2;
+        }
+    };
+    gScreen.pfnType = [](char c) {
+        if (c == '\r') {
+            if (gForm.nActiveField == 0) {
+                gForm.nActiveField = 1;
+            } else {
+                SubmitAccountLogin();
+            }
+            return;
+        }
+        if (gForm.nActiveField == 0) {
+            if (c == '\b') {
+                if (!gForm.sAccountName.empty()) {
+                    gForm.sAccountName.pop_back();
+                }
+            } else if (gForm.sAccountName.size() < 31 && RW::IsValidAccountNameChar(c)) {
+                gForm.sAccountName.push_back(c);
+            }
+        } else {
+            if (c == '\b') {
+                gForm.tPassword.Delete();
+            } else {
+                gForm.tPassword.Type(c);
+            }
+        }
+    };
+}
+
+// ---- Sign in by PC link code (works with controller alone via on-screen Crockford keypad, mouse, touch, or keyboard) ----
 
 void ShowLinkCode();
 
@@ -888,27 +986,31 @@ void SubmitLinkCode() {
 
 void DrawLinkCode() {
     DrawPanel(kWholePanel);
-    int nY = 108;
-    nY += DrawWrapped({60, nY, 680, 0}, kWhite, kLeft, RW::LinkInstructionsLine1()) + 10;
-    nY += DrawWrapped({60, nY, 680, 0}, kWhite, kLeft, RW::LinkInstructionsLine2()) + 28;
+    DrawLine(400, 92, kTextFont, kWhite, kCenter, "Enter the 8-character code shown on your PC.");
 
     const std::string& sCode = gForm.tLinkCode.RawChars();
-    constexpr int kBoxW = 64, kBoxH = 62, kGap = 10, kMidGap = 34;
+    constexpr int kBoxW = 62, kBoxH = 50, kGap = 10, kMidGap = 32;
     const int nTotalW = 8 * kBoxW + 6 * kGap + kMidGap;
     const int nStartX = (800 - nTotalW) / 2;
+    const int nBoxY = 122;
     for (int i = 0; i < 8; ++i) {
         const int nBx = nStartX + i * (kBoxW + kGap) + (i >= 4 ? (kMidGap - kGap) : 0);
         const bool bCur = i == static_cast<int>(sCode.size());
-        Fill({nBx, nY, kBoxW, kBoxH}, Palette(6, 6, 8), 250);
-        Frame({nBx, nY, kBoxW, kBoxH}, bCur ? Palette(255, 233, 168) : Palette(112, 88, 52), bCur ? 3 : 2);
+        Fill({nBx, nBoxY, kBoxW, kBoxH}, Palette(6, 6, 8), 250);
+        Frame({nBx, nBoxY, kBoxW, kBoxH}, bCur ? Palette(255, 233, 168) : Palette(112, 88, 52), bCur ? 3 : 2);
         if (i < static_cast<int>(sCode.size())) {
-            DrawLine(nBx + kBoxW / 2, nY + (kBoxH - 20) / 2, kTextFont, kGold, kCenter, sCode.substr(i, 1));
+            DrawLine(nBx + kBoxW / 2, nBoxY + (kBoxH - 20) / 2, kTextFont, kGold, kCenter, sCode.substr(i, 1));
         }
     }
-    DrawLine(400, nY + (kBoxH - 20) / 2, kTextFont, kGrey, kCenter, "-");
-    nY += kBoxH + (IsPhoneUi() ? 94 : 28);
-    DrawWrapped({60, nY, 680, 0}, kGold, kCenter, RW::LinkInputHint(CurrentPlatform()));
-    DrawWrapped({60, 466, 680, 0}, kGrey, kCenter, "This code works once and is never logged or saved.");
+    DrawLine(400, nBoxY + (kBoxH - 20) / 2, kTextFont, kGrey, kCenter, "-");
+
+    if (IsPhoneUi()) {
+        DrawWrapped({50, 434, 700, 0}, kGold, kCenter, RW::LinkInputHint(CurrentPlatform()));
+        DrawWrapped({50, 470, 700, 0}, kGrey, kCenter, RW::LinkPrivacyNotice(CurrentPlatform()));
+    } else {
+        DrawWrapped({50, 398, 700, 0}, kGold, kCenter, RW::LinkInputHint(CurrentPlatform()));
+        DrawWrapped({50, 452, 700, 0}, kGrey, kCenter, RW::LinkPrivacyNotice(CurrentPlatform()));
+    }
 }
 
 void ShowLinkCode() {
@@ -917,17 +1019,39 @@ void ShowLinkCode() {
             gScreen.aParts.back()->bOff = !gForm.tLinkCode.IsComplete();
         }
     });
-    const Box rcCodeBoxes = {97, 190, 606, 62};
+    const Box rcCodeBoxes = {104, 122, 592, 50};
     AddPart(Part::kField, rcCodeBoxes, "", [rcCodeBoxes] { RequestSoftKeyboard(rcCodeBoxes); });
+
+    // On-screen 9x4 Crockford Base32 keypad: all 32 valid code chars + Del + Clear (controller-only friendly).
+    constexpr int kCols = 9, kKeyW = 64, kKeyH = 40, kGapX = 8, kGapY = 8;
+    constexpr int kStartX = (800 - (kCols * kKeyW + (kCols - 1) * kGapX)) / 2;  // 80
+    constexpr int kStartY = 186;
+    const auto& aKeys = RW::CrockfordKeypadKeys();
+    for (size_t i = 0; i < aKeys.size(); ++i) {
+        const int nRow = static_cast<int>(i) / kCols;
+        const int nCol = static_cast<int>(i) % kCols;
+        const char cKey = aKeys[i][0];
+        Part* pKey = AddPart(Part::kChoice,
+                             {kStartX + nCol * (kKeyW + kGapX), kStartY + nRow * (kKeyH + kGapY), kKeyW, kKeyH},
+                             aKeys[i], [cKey] { gForm.tLinkCode.Type(cKey); }, static_cast<int>(i));
+        if (i == 0) {
+            gScreen.pFirst = pKey;
+        }
+    }
+    const int nRow3Y = kStartY + 3 * (kKeyH + kGapY);
+    AddPart(Part::kChoice, {kStartX + 5 * (kKeyW + kGapX), nRow3Y, 2 * kKeyW + kGapX, kKeyH}, "Del",
+            [] { gForm.tLinkCode.Delete(); });
+    AddPart(Part::kChoice, {kStartX + 7 * (kKeyW + kGapX), nRow3Y, 2 * kKeyW + kGapX, kKeyH}, "Clear",
+            [] { gForm.tLinkCode.Clear(); });
+
     if (IsPhoneUi()) {
-        gScreen.pKeyboardToggle = AddPart(Part::kChoice, {250, 280, 300, 48}, "Show keyboard", [rcCodeBoxes] {
+        gScreen.pKeyboardToggle = AddPart(Part::kChoice, {260, 384, 280, 40}, "Show keyboard", [rcCodeBoxes] {
             if (gScreen.bTextEntryOn) {
                 DismissSoftKeyboard();
             } else {
                 RequestSoftKeyboard(rcCodeBoxes);
             }
         });
-        gScreen.pFirst = gScreen.pKeyboardToggle;
     }
     AddBack("BACK", [] {
         gForm.tLinkCode.Clear();
@@ -935,9 +1059,6 @@ void ShowLinkCode() {
     });
     Part* pSignIn = AddNext("SIGN IN", SubmitLinkCode);
     pSignIn->bOff = !gForm.tLinkCode.IsComplete();
-    if (!IsPhoneUi()) {
-        gScreen.pFirst = pSignIn;
-    }
     gScreen.pfnType = [](char c) {
         if (c == '\b') {
             gForm.tLinkCode.Delete();
@@ -949,7 +1070,7 @@ void ShowLinkCode() {
     };
 }
 
-// ---- Sign in by invite code ----
+// ---- Sign in by invite code (controller-only keypad switches cleanly between Crockford code and account name) ----
 
 void ShowInviteCode();
 
@@ -972,22 +1093,90 @@ void SubmitInviteCode() {
     BeginWait("Creating your realm account...", ShowInviteCode, ShowInviteCode);
 }
 
+void RefreshInviteKeypad(std::vector<Part*>& aPadParts) {
+    if (gForm.nActiveField == 0) {
+        const auto& aCrock = RW::CrockfordKeypadKeys();
+        for (size_t i = 0; i < aPadParts.size(); ++i) {
+            Part* p = aPadParts[i];
+            if (i < aCrock.size()) {
+                p->sName = aCrock[i];
+                const char c = aCrock[i][0];
+                p->fnPress = [c] { gForm.tInviteCode.Type(c); };
+                ShowPart(p, true);
+            } else if (i == 32) {
+                p->sName = "Del";
+                p->fnPress = [] { gForm.tInviteCode.Delete(); };
+                ShowPart(p, true);
+            } else if (i == 33) {
+                p->sName = "Clr";
+                p->fnPress = [] { gForm.tInviteCode.Clear(); };
+                ShowPart(p, true);
+            } else if (i == 34) {
+                p->sName = "Name";
+                p->fnPress = [aPadParts]() mutable {
+                    gForm.nActiveField = 1;
+                    RefreshInviteKeypad(aPadParts);
+                };
+                ShowPart(p, true);
+            } else {
+                ShowPart(p, false);
+            }
+        }
+    } else {
+        const auto& aAcc = RW::AccountKeypadKeys();
+        for (size_t i = 0; i < aPadParts.size(); ++i) {
+            Part* p = aPadParts[i];
+            if (i < aAcc.size()) {
+                p->sName = aAcc[i];
+                const char c = aAcc[i][0];
+                p->fnPress = [c] {
+                    if (gForm.sAccountName.size() < 15 && RW::IsValidAccountNameChar(c)) {
+                        gForm.sAccountName.push_back(c);
+                    }
+                };
+                ShowPart(p, true);
+            } else if (i == 38) {
+                p->sName = "Del";
+                p->fnPress = [] {
+                    if (!gForm.sAccountName.empty()) {
+                        gForm.sAccountName.pop_back();
+                    }
+                };
+                ShowPart(p, true);
+            } else if (i == 39) {
+                p->sName = "Code";
+                p->fnPress = [aPadParts]() mutable {
+                    gForm.nActiveField = 0;
+                    RefreshInviteKeypad(aPadParts);
+                };
+                ShowPart(p, true);
+            } else {
+                ShowPart(p, false);
+            }
+        }
+    }
+}
+
 void DrawInviteCode() {
     DrawPanel(kWholePanel);
-    DrawWrapped({56, 102, 688, 0}, kWhite, kCenter, RW::InviteInstructions());
 
-    const Box rcInvite = {250, 186, 490, 44};
-    const Box rcName = {250, 256, 490, 44};
-    DrawLine(56, 198, kTextFont, kGold, kLeft, "Invite code");
+    const Box rcInvite = {220, 88, 520, 38};
+    const Box rcName = {220, 136, 520, 38};
+    DrawLine(46, 98, kTextFont, kGold, kLeft, "Invite code");
     DrawInputBox(rcInvite, gForm.tInviteCode.IsEmpty() ? "XXXX-XXXX-XXXX-XXXX" : gForm.tInviteCode.Formatted(),
                  gForm.nActiveField == 0, gForm.tInviteCode.IsEmpty());
 
-    DrawLine(56, 268, kTextFont, kGold, kLeft, "Account name");
+    DrawLine(46, 146, kTextFont, kGold, kLeft, "Account name");
     DrawInputBox(rcName, gForm.sAccountName.empty() ? "Choose a name" : gForm.sAccountName,
                  gForm.nActiveField == 1, gForm.sAccountName.empty());
 
-    DrawWrapped({56, IsPhoneUi() ? 392 : 334, 688, 0}, kGold, kCenter, RW::InviteInputHint(CurrentPlatform()));
-    DrawWrapped({56, 456, 688, 0}, kGrey, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
+    if (IsPhoneUi()) {
+        DrawWrapped({46, 416, 708, 0}, kGold, kCenter, RW::InviteInputHint(CurrentPlatform()));
+        DrawWrapped({46, 468, 708, 0}, kGrey, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
+    } else {
+        DrawWrapped({46, 382, 708, 0}, kGold, kCenter, RW::InviteInputHint(CurrentPlatform()));
+        DrawWrapped({46, 444, 708, 0}, kGrey, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
+    }
 }
 
 void ShowInviteCode() {
@@ -997,25 +1186,46 @@ void ShowInviteCode() {
             gScreen.aParts.back()->bOff = !IsInviteFormReady();
         }
     });
-    const Box rcInvite = {250, 186, 490, 44};
-    const Box rcName = {250, 256, 490, 44};
-    AddPart(Part::kField, rcInvite, "", [rcInvite] {
+    const Box rcInvite = {220, 88, 520, 38};
+    const Box rcName = {220, 136, 520, 38};
+
+    // 10x4 on-screen keypad supporting both 16-char Crockford codes and account names with controller alone.
+    constexpr int kCols = 10, kKeyW = 60, kKeyH = 38, kGapX = 6, kGapY = 6;
+    constexpr int kStartX = (800 - (kCols * kKeyW + (kCols - 1) * kGapX)) / 2;  // 73
+    constexpr int kStartY = 186;
+    auto pPadParts = std::make_shared<std::vector<Part*>>();
+    pPadParts->reserve(40);
+    for (int i = 0; i < 40; ++i) {
+        const int nRow = i / kCols;
+        const int nCol = i % kCols;
+        Part* pKey = AddPart(Part::kChoice,
+                             {kStartX + nCol * (kKeyW + kGapX), kStartY + nRow * (kKeyH + kGapY), kKeyW, kKeyH},
+                             "", nullptr, i);
+        pPadParts->push_back(pKey);
+        if (i == 0) {
+            gScreen.pFirst = pKey;
+        }
+    }
+    RefreshInviteKeypad(*pPadParts);
+
+    AddPart(Part::kField, rcInvite, "", [rcInvite, pPadParts] {
         gForm.nActiveField = 0;
+        RefreshInviteKeypad(*pPadParts);
         RequestSoftKeyboard(rcInvite);
     });
-    AddPart(Part::kField, rcName, "", [rcName] {
+    AddPart(Part::kField, rcName, "", [rcName, pPadParts] {
         gForm.nActiveField = 1;
+        RefreshInviteKeypad(*pPadParts);
         RequestSoftKeyboard(rcName);
     });
     if (IsPhoneUi()) {
-        gScreen.pKeyboardToggle = AddPart(Part::kChoice, {250, 326, 260, 44}, "Show keyboard", [rcInvite, rcName] {
+        gScreen.pKeyboardToggle = AddPart(Part::kChoice, {260, 368, 280, 38}, "Show keyboard", [rcInvite, rcName] {
             if (gScreen.bTextEntryOn) {
                 DismissSoftKeyboard();
             } else {
                 RequestSoftKeyboard(gForm.nActiveField == 0 ? rcInvite : rcName);
             }
         });
-        gScreen.pFirst = gScreen.pKeyboardToggle;
     }
     AddBack("BACK", [] {
         gForm.tInviteCode.Clear();
@@ -1023,18 +1233,24 @@ void ShowInviteCode() {
     });
     Part* pCreate = AddNext("CREATE ACCOUNT", SubmitInviteCode);
     pCreate->bOff = !IsInviteFormReady();
-    if (!IsPhoneUi()) {
-        gScreen.pFirst = pCreate;
-    }
+
+    static std::weak_ptr<std::vector<Part*>> s_wpInvitePad;
+    s_wpInvitePad = pPadParts;
     gScreen.pfnKey = [](WPARAM nKey) {
         if (nKey == kKeyTab || nKey == kKeyDown || nKey == kKeyUp) {
             gForm.nActiveField = (gForm.nActiveField + 1) % 2;
+            if (auto p = s_wpInvitePad.lock()) {
+                RefreshInviteKeypad(*p);
+            }
         }
     };
     gScreen.pfnType = [](char c) {
         if (c == '\r') {
             if (gForm.nActiveField == 0) {
                 gForm.nActiveField = 1;
+                if (auto p = s_wpInvitePad.lock()) {
+                    RefreshInviteKeypad(*p);
+                }
             } else {
                 SubmitInviteCode();
             }
@@ -1058,13 +1274,12 @@ void ShowInviteCode() {
     };
 }
 
-// ---- Sign in by owner file ----
+// ---- Sign in by owner file (never probes or reads the file until the player presses the button) ----
 
 void ShowOwnerFile();
 
 bool IsOwnerFormReady() {
-    const bool bHasFile = gForm.bOwnerFileReady || RB::ActiveBackend().HasAutoOwnerFile();
-    return bHasFile && RW::IsValidSignInAccountName(gForm.sAccountName) && !gForm.tPassword.IsEmpty();
+    return gForm.bOwnerFileReady && RW::IsValidSignInAccountName(gForm.sAccountName) && !gForm.tPassword.IsEmpty();
 }
 
 void SubmitOwnerFile() {
@@ -1080,13 +1295,12 @@ void DrawOwnerFile() {
     DrawPanel(kWholePanel);
     DrawWrapped({56, 98, 688, 0}, kWhite, kCenter, RW::OwnerInstructions());
 
-    const bool bHasFile = gForm.bOwnerFileReady || RB::ActiveBackend().HasAutoOwnerFile();
+    const bool bHasFile = gForm.bOwnerFileReady;
     Fill({60, 148, 680, 62}, Palette(0, 0, 0), 150);
     Frame({60, 148, 680, 62}, bHasFile ? Palette(120, 165, 95) : Palette(96, 76, 44), 2);
     if (bHasFile) {
-        DrawLine(400, 158, kTextFont, kGreen, kCenter,
-                 IsPhoneUi() ? "Login file selected" : "Login file found on this computer");
-        DrawLine(400, 182, kTextFont, kWhite, kCenter, "Ready to verify your account with the realm");
+        DrawLine(400, 158, kTextFont, kGreen, kCenter, "Login file chosen");
+        DrawLine(400, 182, kTextFont, kWhite, kCenter, "Ready to send a one-time proof when you press Sign in");
     } else {
         DrawLine(400, 158, kTextFont, kGold, kCenter, "No file chosen yet");
         DrawLine(400, 182, kTextFont, kWhite, kCenter, RW::OwnerMissingHint(CurrentPlatform()));
@@ -1102,7 +1316,7 @@ void DrawOwnerFile() {
     DrawInputBox(rcPass, gForm.tPassword.IsEmpty() ? "Enter password" : gForm.tPassword.Masked(),
                  gForm.nActiveField == 1, gForm.tPassword.IsEmpty());
 
-    DrawWrapped({56, 462, 688, 0}, kGrey, kCenter, RW::OwnerPrivacyNote(CurrentPlatform()));
+    DrawWrapped({56, 456, 688, 0}, kGrey, kCenter, RW::OwnerPrivacyNote(CurrentPlatform()));
 }
 
 void ShowOwnerFile() {
@@ -1123,17 +1337,24 @@ void ShowOwnerFile() {
         RequestSoftKeyboard(rcPass);
     });
 
+    auto fnPickFile = [] {
+        // File is NEVER looked for before the player presses this button.
+        std::string sPath;
+        if (RB::ActiveBackend().PickOwnerFile(&sPath)) {
+            gForm.sOwnerFilePath = std::move(sPath);
+            gForm.bOwnerFileReady = true;
+            Go(ShowOwnerFile);
+        } else {
+            gForm.bOwnerFileReady = false;
+            gForm.eError = RW::RealmError::OwnerFileMissing;
+            gForm.fnReturnOnBack = ShowOwnerFile;
+            gForm.fnRetry = ShowOwnerFile;
+            Go(ShowErrorScreen);
+        }
+    };
+
     if (IsPhoneUi()) {
-        AddPart(Part::kChoice, {60, 352, 330, 44}, "Choose file from this phone", [] {
-            // File picker integration arrives with Android package/xplay stub; mark ready when chosen.
-            gForm.bOwnerFileReady = RB::ActiveBackend().HasAutoOwnerFile();
-            if (!gForm.bOwnerFileReady) {
-                gForm.eError = RW::RealmError::OwnerFileMissing;
-                gForm.fnReturnOnBack = ShowOwnerFile;
-                gForm.fnRetry = ShowOwnerFile;
-                Go(ShowErrorScreen);
-            }
-        });
+        AddPart(Part::kChoice, {60, 352, 330, 44}, "Choose file from this phone", fnPickFile);
         AddPart(Part::kChoice, {410, 352, 330, 44}, "Link from your PC instead", [] {
             gForm.tPassword.Clear();
             Go(ShowLinkCode);
@@ -1147,21 +1368,14 @@ void ShowOwnerFile() {
         });
         gScreen.pFirst = gScreen.pKeyboardToggle;
     } else {
-        const bool bAutoFound = RB::ActiveBackend().HasAutoOwnerFile();
         AddPart(Part::kChoice, {210, 358, 380, 44},
-                (gForm.bOwnerFileReady || bAutoFound) ? "Choose a different file..." : "Choose login file...", [] {
-            gForm.bOwnerFileReady = RB::ActiveBackend().HasAutoOwnerFile();
-            if (!gForm.bOwnerFileReady) {
-                gForm.eError = RW::RealmError::OwnerFileMissing;
-                gForm.fnReturnOnBack = ShowOwnerFile;
-                gForm.fnRetry = ShowOwnerFile;
-                Go(ShowErrorScreen);
-            }
-        });
+                gForm.bOwnerFileReady ? "Choose a different file..." : "Choose login file...", fnPickFile);
     }
 
     AddBack("BACK", [] {
         gForm.tPassword.Clear();
+        gForm.bOwnerFileReady = false;
+        RW::SecureClearString(gForm.sOwnerFilePath);
         Go(ShowChooseMethod);
     });
     Part* pSignIn = AddNext("SIGN IN", SubmitOwnerFile);
@@ -1262,6 +1476,10 @@ void ShowCharListScreen() {
         }
     }
     AddBack("BACK", [] { Go(ShowChooseMethod); });
+    AddPart(Part::kButton, {170, kButtonsY, 272, kButtonHeight}, "SIGN OUT", [] {
+        RB::ActiveBackend().SignOut();
+        Go(ShowChooseMethod);
+    });
     AddNext("PLAY", [] {
         if (gForm.nSelectedChar < 0 || gForm.nSelectedChar >= static_cast<int>(gForm.aChars.size())) {
             return;
@@ -1286,13 +1504,13 @@ void ShowCharListScreen() {
 void DrawChooseMethod() {
     const bool bHasSaved = RB::ActiveBackend().HasSavedLogin();
     if (!bHasSaved) {
-        DrawPanel({kRowX, 78, kRowWidth, 80});
-        DrawWrapped({42, 96, 716, 48}, kWhite, kCenter, RW::ChooseMethodIntro());
-        DrawPanel({kRowX, 456, kRowWidth, 68});
-        DrawWrapped({42, 476, 716, 32}, kGold, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
+        DrawPanel({kRowX, 78, kRowWidth, 56});
+        DrawWrapped({42, 86, 716, 44}, kWhite, kCenter, RW::ChooseMethodIntro());
+        DrawPanel({kRowX, 442, kRowWidth, 78});
+        DrawWrapped({42, 456, 716, 56}, kGold, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
     } else {
-        DrawPanel({kRowX, 424, kRowWidth, 72});
-        DrawWrapped({42, 444, 716, 36}, kGold, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
+        DrawPanel({kRowX, 436, kRowWidth, 84});
+        DrawWrapped({42, 454, 716, 56}, kGold, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
     }
 }
 
@@ -1303,8 +1521,8 @@ void StartSavedSignIn() {
 
 void ShowChooseMethod() {
     WipeSecrets();
+    gForm.bOwnerFileReady = false;
     const RW::Platform ePlat = CurrentPlatform();
-    const bool bAutoOwner = RB::ActiveBackend().HasAutoOwnerFile();
     std::string sSavedAccount;
     const bool bHasSaved = RB::ActiveBackend().HasSavedLogin(&sSavedAccount);
 
@@ -1312,44 +1530,54 @@ void ShowChooseMethod() {
 
     if (bHasSaved) {
         const std::string sContinue = sSavedAccount.empty() ? "Continue saved login" : ("Continue as " + sSavedAccount);
-        Part* pSaved = AddPart(Part::kRow, {kRowX, 78, kRowWidth - 150, 76}, sContinue, StartSavedSignIn, 10);
+        Part* pSaved = AddPart(Part::kRow, {kRowX, 78, kRowWidth - 150, 68}, sContinue, StartSavedSignIn, 10);
         pSaved->sDetails = RW::SavedLoginSubtitle(ePlat);
         pSaved->sRight = "Saved";
         pSaved->sRightBelow = "Sign in";
         pSaved->eRightBelow = kGreen;
         gScreen.pFirst = pSaved;
 
-        AddPart(Part::kChoice, {kRowX + kRowWidth - 142, 78, 142, 76}, "Sign out", [] {
+        AddPart(Part::kChoice, {kRowX + kRowWidth - 142, 78, 142, 68}, "Sign out", [] {
             RB::ActiveBackend().SignOut();
             Go(ShowChooseMethod);
         }, 11);
     }
 
-    const int nRowH = bHasSaved ? 76 : 82;
-    const int nStep = bHasSaved ? 84 : 94;
-    const int nTopY = bHasSaved ? 164 : 172;
+    const int nRowH = bHasSaved ? 64 : 68;
+    const int nStep = bHasSaved ? 70 : 74;
+    const int nTopY = bHasSaved ? 152 : 142;
 
-    Part* pLink = AddPart(Part::kRow, {kRowX, nTopY, kRowWidth, nRowH}, "Link from your PC", [] { Go(ShowLinkCode); }, 0);
+    Part* pAccount = AddPart(Part::kRow, {kRowX, nTopY, kRowWidth, nRowH}, "Sign in with account and password",
+                             [] { Go(ShowAccountLogin); }, 0);
+    pAccount->sDetails = RW::AccountLoginMethodSubtitle();
+    pAccount->sRightBelow = "Existing account";
+    pAccount->eRightBelow = kGold;
+    if (!gScreen.pFirst) {
+        gScreen.pFirst = pAccount;
+    }
+
+    Part* pLink = AddPart(Part::kRow, {kRowX, nTopY + nStep, kRowWidth, nRowH}, "Link from your PC",
+                          [] { Go(ShowLinkCode); }, 1);
     pLink->sDetails = RW::LinkMethodSubtitle(ePlat);
     pLink->sRight = ePlat == RW::Platform::Phone ? "Recommended" : "";
     pLink->sRightBelow = ePlat == RW::Platform::Phone ? "No files to copy" : "Quick setup";
     pLink->eRightBelow = kGreen;
-    if (!gScreen.pFirst) {
-        gScreen.pFirst = pLink;
-    }
 
-    Part* pInvite = AddPart(Part::kRow, {kRowX, nTopY + nStep, kRowWidth, nRowH}, "Enter an invite code",
-                            [] { Go(ShowInviteCode); }, 1);
+    Part* pInvite = AddPart(Part::kRow, {kRowX, nTopY + 2 * nStep, kRowWidth, nRowH}, "Enter an invite code",
+                            [] { Go(ShowInviteCode); }, 2);
     pInvite->sDetails = RW::InviteMethodSubtitle();
     pInvite->sRightBelow = "New account";
     pInvite->eRightBelow = kGold;
 
-    Part* pOwner = AddPart(Part::kRow, {kRowX, nTopY + 2 * nStep, kRowWidth, nRowH},
-                           "Use your Diablo II: Resurrected file", [] { Go(ShowOwnerFile); }, 2);
-    pOwner->sDetails = RW::OwnerMethodSubtitle(ePlat, bAutoOwner);
-    pOwner->sRight = (ePlat == RW::Platform::Desktop && bAutoOwner) ? "Ready" : "";
+    Part* pOwner = AddPart(Part::kRow, {kRowX, nTopY + 3 * nStep, kRowWidth, nRowH},
+                           "Use your Diablo II: Resurrected file", [] {
+                               gForm.bOwnerFileReady = false;
+                               RW::SecureClearString(gForm.sOwnerFilePath);
+                               Go(ShowOwnerFile);
+                           }, 3);
+    pOwner->sDetails = RW::OwnerMethodSubtitle(ePlat);
     pOwner->sRightBelow = "Own copy";
-    pOwner->eRightBelow = (ePlat == RW::Platform::Desktop && bAutoOwner) ? kGreen : kGold;
+    pOwner->eRightBelow = kGold;
 
     AddBack("BACK", ReturnToTitle);
     AddNext("LICENSES & SOURCE", [] { Go([] { ShowLicencesScreen(ShowChooseMethod); }); });

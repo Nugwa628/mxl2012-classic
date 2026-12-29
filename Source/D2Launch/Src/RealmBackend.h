@@ -38,14 +38,15 @@ public:
     virtual bool OpenSession() = 0;
     virtual void CloseSession() = 0;
 
-    // Auto-discovery of owner login file on desktop (never reads user's real file in tests).
-    virtual bool HasAutoOwnerFile() const = 0;
+    // Owner login file is NEVER looked for before the player explicitly presses the Choose File button.
+    virtual bool PickOwnerFile(std::string* psPathOut) = 0;
     virtual bool HasSavedLogin(std::string* psAccountOut = nullptr) const = 0;
     virtual std::string SourceOfferUrl() const = 0;
     virtual std::string BuildInfo() const = 0;
 
     // Start async auth calls. Implementers MUST NOT log, save in plain text, or copy secrets to clipboard.
     virtual void StartSavedLogin() = 0;
+    virtual void StartAccountPassword(const std::string& sAccount, const std::string& sPassword) = 0;
     virtual void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) = 0;
     virtual void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                                    const std::string& sDeviceLabel) = 0;
@@ -73,7 +74,7 @@ class FakeBackend final : public IBackend {
 public:
     FakeBackend();
 
-    void SetAutoOwnerFile(bool bHas) { m_bAutoOwnerFile = bHas; }
+    void SetPickedOwnerFile(std::string sPath) { m_sPickedOwnerFile = std::move(sPath); }
     void SetSavedLogin(bool bHas, std::string sAccount = "Wanderer") {
         m_bHasSavedLogin = bHas;
         m_sSavedAccount = std::move(sAccount);
@@ -100,9 +101,11 @@ public:
     }
 
     // Inspection for tests (note: stores ONLY counts/non-secret metadata, never raw secrets!).
+    int AccountCallCount() const { return m_nAccountCalls; }
     int LinkCallCount() const { return m_nLinkCalls; }
     int InviteCallCount() const { return m_nInviteCalls; }
     int OwnerCallCount() const { return m_nOwnerCalls; }
+    int PickFileCallCount() const { return m_nPickFileCalls; }
     int CancelCallCount() const { return m_nCancelCalls; }
     bool IsSessionOpen() const { return m_bSessionOpen; }
     const std::string& LastAccountSubmitted() const { return m_sLastAccount; }
@@ -110,11 +113,14 @@ public:
 
     bool OpenSession() override;
     void CloseSession() override;
-    bool HasAutoOwnerFile() const override { return m_bAutoOwnerFile; }
+    bool PickOwnerFile(std::string* psPathOut) override;
     bool HasSavedLogin(std::string* psAccountOut = nullptr) const override;
-    std::string SourceOfferUrl() const override { return m_sSourceUrl; }
+    std::string SourceOfferUrl() const override {
+        return m_sSourceUrl.empty() ? RealmWords::ConfiguredSourceUrl() : m_sSourceUrl;
+    }
     std::string BuildInfo() const override { return m_sBuildInfo; }
     void StartSavedLogin() override;
+    void StartAccountPassword(const std::string& sAccount, const std::string& sPassword) override;
     void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) override;
     void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                            const std::string& sDeviceLabel) override;
@@ -133,7 +139,7 @@ public:
 
 private:
     bool m_bSessionOpen = false;
-    bool m_bAutoOwnerFile = false;
+    std::string m_sPickedOwnerFile;
     bool m_bHasSavedLogin = false;
     std::string m_sSavedAccount;
     std::string m_sSourceUrl;
@@ -152,9 +158,11 @@ private:
     std::string m_sLastAccount;
     std::vector<RealmCharacter> m_aChars;
     std::vector<std::string> m_aAuditLog;
+    int m_nAccountCalls = 0;
     int m_nLinkCalls = 0;
     int m_nInviteCalls = 0;
     int m_nOwnerCalls = 0;
+    int m_nPickFileCalls = 0;
     int m_nCancelCalls = 0;
 };
 
@@ -196,12 +204,15 @@ public:
 
     bool OpenSession() override;
     void CloseSession() override;
-    bool HasAutoOwnerFile() const override { return m_bAutoOwnerFile; }
+    bool PickOwnerFile(std::string* psPathOut) override;
     bool HasSavedLogin(std::string* psAccountOut = nullptr) const override;
-    std::string SourceOfferUrl() const override { return m_tConfig.sSourceOfferUrl; }
+    std::string SourceOfferUrl() const override {
+        return m_tConfig.sSourceOfferUrl.empty() ? RealmWords::ConfiguredSourceUrl() : m_tConfig.sSourceOfferUrl;
+    }
     std::string BuildInfo() const override;
 
     void StartSavedLogin() override;
+    void StartAccountPassword(const std::string& sAccount, const std::string& sPassword) override;
     void StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) override;
     void StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                            const std::string& sDeviceLabel) override;
@@ -217,8 +228,6 @@ public:
     RealmWords::RealmError PollInGameError() override;
     int32_t PollInGameXpReason() override;
     void LeaveRealmGame() override;
-
-    void SetAutoOwnerFile(bool bHas) { m_bAutoOwnerFile = bHas; }
 
 private:
     enum class AuthStage {
@@ -240,7 +249,6 @@ private:
     bool m_bOpen = false;
     AuthStage m_eStage = AuthStage::Idle;
     int32_t m_nImmediateReason = XP_REASON_NONE;
-    bool m_bAutoOwnerFile = false;
     uint32_t m_nLastGameOpened = 0;
     int32_t m_nLastGameError = XP_REASON_NONE;
     std::string m_sAccount;

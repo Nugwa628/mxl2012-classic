@@ -165,14 +165,18 @@ static void TestErrorsAndPlatformWording() {
     const std::vector<std::string> aDesktopStrings = {
         RW::ChooseMethodIntro(),
         RW::SavedLoginSubtitle(RW::Platform::Desktop),
+        RW::AccountLoginMethodSubtitle(),
         RW::LinkMethodSubtitle(RW::Platform::Desktop),
         RW::InviteMethodSubtitle(),
-        RW::OwnerMethodSubtitle(RW::Platform::Desktop, true),
-        RW::OwnerMethodSubtitle(RW::Platform::Desktop, false),
+        RW::OwnerMethodSubtitle(RW::Platform::Desktop),
         RW::SecretPrivacyNotice(RW::Platform::Desktop),
+        RW::AccountLoginInstructions(),
+        RW::AccountLoginHint(RW::Platform::Desktop),
+        RW::AccountLoginPrivacyNotice(RW::Platform::Desktop),
         RW::LinkInstructionsLine1(),
         RW::LinkInstructionsLine2(),
         RW::LinkInputHint(RW::Platform::Desktop),
+        RW::LinkPrivacyNotice(RW::Platform::Desktop),
         RW::InviteInstructions(),
         RW::InviteInputHint(RW::Platform::Desktop),
         RW::OwnerInstructions(),
@@ -183,6 +187,36 @@ static void TestErrorsAndPlatformWording() {
         Check(!s.empty() && RW::IsRenderableAscii(s), "desktop string ASCII", s);
         Check(!ContainsJargon(s), "desktop string plain English", s);
         Check(!RW::ContainsTouchOrPhoneWord(s), "desktop string has no touch/phone words", s);
+    }
+
+    // Point 3: Login file wording must be word-for-word truthful (no false "never sent" / "stays private" / "found automatically").
+    for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
+        const std::string sNote = RW::OwnerPrivacyNote(ePlat);
+        Check(sNote.find("proof") != std::string::npos && sNote.find("sent to the realm") != std::string::npos,
+              "owner file note truthfully states proof is sent", sNote);
+        Check(sNote.find("not saved") != std::string::npos && sNote.find("logged") != std::string::npos,
+              "owner file note states file/password not saved or logged", sNote);
+        Check(sNote.find("never sent") == std::string::npos && sNote.find("stays private") == std::string::npos,
+              "owner file note makes no false never-sent claim", sNote);
+        const std::string sSub = RW::OwnerMethodSubtitle(ePlat);
+        Check(sSub.find("Found automatically") == std::string::npos,
+              "owner method never claims auto-probe before button press", sSub);
+        const std::string sMiss = RW::OwnerMissingHint(ePlat);
+        Check(sMiss.find("until you choose") != std::string::npos,
+              "owner hint states file is not read until chosen", sMiss);
+    }
+
+    // Point 4: Codes/passwords never saved AND device stays signed in until Sign out.
+    for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
+        const std::string sPriv = RW::SecretPrivacyNotice(ePlat);
+        Check(sPriv.find("never saved") != std::string::npos && sPriv.find("Sign out") != std::string::npos,
+              "privacy notice mentions never saved and stays signed in until Sign out", sPriv);
+        const std::string sLinkPriv = RW::LinkPrivacyNotice(ePlat);
+        Check(sLinkPriv.find("never saved") != std::string::npos && sLinkPriv.find("Sign out") != std::string::npos,
+              "link privacy notice mentions never saved and Sign out", sLinkPriv);
+        const std::string sAccPriv = RW::AccountLoginPrivacyNotice(ePlat);
+        Check(sAccPriv.find("never saved") != std::string::npos && sAccPriv.find("Sign out") != std::string::npos,
+              "account login privacy notice mentions never saved and Sign out", sAccPriv);
     }
 }
 
@@ -233,8 +267,67 @@ static void TestLicencesAndLayout() {
         }
     }
 
-    // Verify phone title menu button rectangles (including ONLINE REALM) have zero overlap
-    const RW::Rect aPhoneTitle[] = {
+    // Point 6: Source URL validation & release gate when D2_SOURCE_URL is unset.
+    Check(RW::IsValidSourceOfferUrl("https://example.org/mxl2012-pocket"), "https URL valid");
+    Check(RW::IsValidSourceOfferUrl("http://example.org/src"), "http URL valid");
+    Check(!RW::IsValidSourceOfferUrl(""), "empty URL invalid");
+    Check(!RW::IsValidSourceOfferUrl("ftp://example.org/src"), "ftp URL invalid");
+    Check(!RW::IsValidSourceOfferUrl("https://example.org/with space"), "space in URL invalid");
+    Check(!RW::IsValidSourceOfferUrl("https://"), "hostless URL invalid");
+    if (RW::ConfiguredSourceUrl().empty()) {
+        Check(!RW::IsBuildReleasable(), "unconfigured D2_SOURCE_URL build is not releasable");
+        const auto aUnset = RW::LicencesAndSourceParagraphs("");
+        bool bWarned = false;
+        for (const std::string& s : aUnset) {
+            if (s.find("not for release") != std::string::npos) bWarned = true;
+        }
+        Check(bWarned, "unset source URL warns test build not for release");
+    } else {
+        Check(RW::IsBuildReleasable(), "configured D2_SOURCE_URL build is releasable");
+    }
+
+    // Point 5: Controller-only on-screen keypad covers all 32 Crockford chars and all 38 account chars without keyboard.
+    const auto& aCrockKeys = RW::CrockfordKeypadKeys();
+    Check(aCrockKeys.size() == 32, "Crockford keypad has all 32 canonical characters");
+    for (const std::string& sKey : aCrockKeys) {
+        RW::CodeInput tOne(RW::CodeInput::Kind::LinkCode);
+        Check(sKey.size() == 1 && tOne.Type(sKey[0]) && tOne.RawChars() == sKey,
+              "every Crockford keypad key is accepted canonically", sKey);
+    }
+    // Verify a full 8-char link code can be entered purely from keypad keys and decoded to 5 bytes.
+    RW::CodeInput tPadLink(RW::CodeInput::Kind::LinkCode);
+    for (int i = 0; i < 8; ++i) {
+        Check(tPadLink.Type(aCrockKeys[static_cast<size_t>((i * 4) % 32)][0]), "controller keypad enters link code char");
+    }
+    std::vector<uint8_t> aPadBytes;
+    Check(tPadLink.IsComplete() && tPadLink.DecodeBytes(&aPadBytes) && aPadBytes.size() == 5,
+          "controller-only link code decodes to 5 bytes");
+
+    const auto& aAccKeys = RW::AccountKeypadKeys();
+    Check(aAccKeys.size() == 38, "account keypad has 0-9, A-Z, -, _");
+    for (const std::string& sKey : aAccKeys) {
+        Check(sKey.size() == 1 && RW::IsValidAccountNameChar(sKey[0]), "account keypad key is valid account char", sKey);
+    }
+
+    // Verify LinkCode 9x4 keypad + Del/Clear + phone keyboard toggle have zero overlap.
+    std::vector<RW::Rect> aLinkParts;
+    aLinkParts.push_back({104, 122, 592, 50});  // code boxes
+    for (int i = 0; i < 32; ++i) {
+        aLinkParts.push_back({80 + (i % 9) * 72, 186 + (i / 9) * 48, 64, 40});
+    }
+    aLinkParts.push_back({80 + 5 * 72, 186 + 3 * 48, 136, 40});  // Del
+    aLinkParts.push_back({80 + 7 * 72, 186 + 3 * 48, 136, 40});  // Clear
+    aLinkParts.push_back({260, 384, 280, 40});                   // Show keyboard (phone)
+    aLinkParts.push_back({20, 534, 128, 47});                    // Back
+    aLinkParts.push_back({508, 534, 272, 47});                   // Sign in
+    for (size_t i = 0; i < aLinkParts.size(); ++i) {
+        for (size_t j = i + 1; j < aLinkParts.size(); ++j) {
+            Check(!RW::RectsOverlap(aLinkParts[i], aLinkParts[j]), "link code keypad layout has no overlap");
+        }
+    }
+
+    // Verify unified title menu button rectangles (shared by phone and computer, no legacy Battle.net gateway)
+    const RW::Rect aUnifiedTitle[] = {
         {264, 289, 272, 35},  // SINGLE PLAYER
         {264, 338, 272, 35},  // MULTIPLAYER (unchanged for Wi-Fi tests!)
         {264, 378, 272, 35},  // ONLINE REALM
@@ -244,14 +337,14 @@ static void TestLicencesAndLayout() {
         {402, 503, 135, 25},  // CINEMATICS
         {264, 533, 272, 35},  // EXIT DIABLO II
     };
-    for (size_t i = 0; i < sizeof(aPhoneTitle) / sizeof(aPhoneTitle[0]); ++i) {
-        for (size_t j = i + 1; j < sizeof(aPhoneTitle) / sizeof(aPhoneTitle[0]); ++j) {
-            Check(!RW::RectsOverlap(aPhoneTitle[i], aPhoneTitle[j]), "phone title menu buttons do not overlap");
+    for (size_t i = 0; i < sizeof(aUnifiedTitle) / sizeof(aUnifiedTitle[0]); ++i) {
+        for (size_t j = i + 1; j < sizeof(aUnifiedTitle) / sizeof(aUnifiedTitle[0]); ++j) {
+            Check(!RW::RectsOverlap(aUnifiedTitle[i], aUnifiedTitle[j]), "unified title menu buttons do not overlap");
         }
     }
     // Verify Wi-Fi MULTIPLAYER click point (400, 355) still hits MULTIPLAYER
-    Check(400 >= aPhoneTitle[1].nX && 400 < aPhoneTitle[1].nX + aPhoneTitle[1].nWidth &&
-          355 >= aPhoneTitle[1].nY && 355 < aPhoneTitle[1].nY + aPhoneTitle[1].nHeight,
+    Check(400 >= aUnifiedTitle[1].nX && 400 < aUnifiedTitle[1].nX + aUnifiedTitle[1].nWidth &&
+          355 >= aUnifiedTitle[1].nY && 355 < aUnifiedTitle[1].nY + aUnifiedTitle[1].nHeight,
           "Wi-Fi test click (400, 355) still hits MULTIPLAYER");
 }
 
@@ -274,6 +367,13 @@ static void TestAllInputsAndKeyboardHide() {
         Check(tFlow.OpenLicences(eSrc) && tFlow.State().eScreen == RW::ScreenId::Licences, "open licences");
         Check(tFlow.ScrollLicences(4, 30, 19) && tFlow.State().nScrollTop == 4, "scroll licences");
         Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::ChooseMethod, "leave licences");
+
+        Check(tFlow.ChooseAccountLogin(eSrc) && tFlow.State().eScreen == RW::ScreenId::AccountLogin, "enter account login");
+        Check(!tFlow.SubmitCurrent(eSrc, false), "empty account login blocked");
+        Check(tFlow.SubmitCurrent(eSrc, true) && tFlow.State().eScreen == RW::ScreenId::Connecting, "submit account login");
+        Check(tFlow.OnConnectResult(RW::RealmError::BadProof) && tFlow.State().eScreen == RW::ScreenId::Error, "account login error screen");
+        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::AccountLogin, "back from error returns to account login");
+        Check(tFlow.GoBack(eSrc) && tFlow.State().eScreen == RW::ScreenId::ChooseMethod, "leave account login");
 
         Check(tFlow.ChooseLinkCode(eSrc) && tFlow.State().eScreen == RW::ScreenId::LinkCode, "enter link code");
         Check(!tFlow.SubmitCurrent(eSrc, false), "incomplete link code blocked");
@@ -395,6 +495,18 @@ static void TestFakeBackendAndStubErrors() {
         Check(tRes.bDone && tRes.eError == eErr, "fake backend delivers stub error");
         const RW::Message tMsg = RW::ErrorWords(tRes.eError, RW::Platform::Phone);
         Check(!tMsg.sTitle.empty() && !tMsg.aParagraphs.empty(), "stub error maps to non-empty UI words");
+    }
+
+    // Existing account password login never logs password and file picker is never probed automatically
+    Check(tFake.PickFileCallCount() == 0, "owner file never probed before button press");
+    tFake.SetNextError(RW::RealmError::None);
+    tFake.SetDelayPolls(0);
+    tFake.StartAccountPassword("InvitedHero", "MySecretPass42");
+    const RB::AuthResult tAccOk = tFake.Poll();
+    Check(tAccOk.bDone && tAccOk.eError == RW::RealmError::None && tFake.AccountCallCount() == 1,
+          "account password login works on fake backend");
+    for (const std::string& sLog : tFake.AuditLog()) {
+        Check(sLog.find("MySecretPass42") == std::string::npos, "account password never logged", sLog);
     }
 
     // Owner file auth never logs password
@@ -586,20 +698,32 @@ static void TestXplayCAbiBackendAndSizes() {
     const RB::AuthResult tFail = tXp.Poll();
     Check(tFail.bDone && tFail.nXpReason == XP_REASON_OWNER_FILE_BROKEN, "missing owner file fails cleanly without hanging");
 
-    // Saved login choose-method layout (with Saved row + Sign out + 3 methods) has zero overlap
+    // Saved login choose-method layout (with Saved row + Sign out + 4 methods) has zero overlap
     const RW::Rect aChooseSaved[] = {
-        {20, 78, 610, 76},   // Continue as <account>
-        {638, 78, 142, 76},  // Sign out
-        {20, 164, 760, 76},  // Link from PC
-        {20, 248, 760, 76},  // Invite code
-        {20, 332, 760, 76},  // Owner file
-        {20, 424, 760, 72},  // Privacy notice
+        {20, 78, 610, 68},   // Continue as <account>
+        {638, 78, 142, 68},  // Sign out
+        {20, 152, 760, 64},  // Sign in with account and password
+        {20, 222, 760, 64},  // Link from PC
+        {20, 292, 760, 64},  // Invite code
+        {20, 362, 760, 64},  // Owner file
+        {20, 436, 760, 84},  // Privacy & stay-signed-in notice
         {20, 534, 128, 47},  // Back
         {508, 534, 272, 47}, // Licenses & Source
     };
     for (size_t i = 0; i < sizeof(aChooseSaved) / sizeof(aChooseSaved[0]); ++i) {
         for (size_t j = i + 1; j < sizeof(aChooseSaved) / sizeof(aChooseSaved[0]); ++j) {
             Check(!RW::RectsOverlap(aChooseSaved[i], aChooseSaved[j]), "choose-method saved-login layout has no overlap");
+        }
+    }
+    // CharList bottom buttons (BACK, SIGN OUT, PLAY) have zero overlap
+    const RW::Rect aCharButtons[] = {
+        {20, 534, 128, 47},
+        {170, 534, 272, 47},
+        {508, 534, 272, 47},
+    };
+    for (size_t i = 0; i < 3; ++i) {
+        for (size_t j = i + 1; j < 3; ++j) {
+            Check(!RW::RectsOverlap(aCharButtons[i], aCharButtons[j]), "char list bottom buttons do not overlap");
         }
     }
 

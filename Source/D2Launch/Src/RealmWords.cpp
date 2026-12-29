@@ -7,6 +7,14 @@
 #include <cctype>
 #include <cstring>
 
+#if defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD
+#if !defined(D2_SOURCE_URL)
+#error "D2_SOURCE_URL must be defined for release builds (AGPL-3.0-or-later Corresponding Source)"
+#endif
+static_assert(sizeof(D2_SOURCE_URL) > sizeof("https://"),
+              "D2_SOURCE_URL must be a valid URL for release builds");
+#endif
+
 namespace D2Launch::Src::RealmWords {
 
 namespace {
@@ -580,6 +588,10 @@ std::string SavedLoginSubtitle(Platform ePlatform) {
     return std::string("Sign in using the realm login saved on this ") + DeviceWord(ePlatform);
 }
 
+std::string AccountLoginMethodSubtitle() {
+    return "Use your existing realm account name and password";
+}
+
 std::string LinkMethodSubtitle(Platform ePlatform) {
     return ePlatform == Platform::Phone
                ? "Enter a short code from a PC already signed in to the realm"
@@ -587,19 +599,34 @@ std::string LinkMethodSubtitle(Platform ePlatform) {
 }
 
 std::string InviteMethodSubtitle() {
-    return "Create an online account with a single-use code from a friend";
+    return "Create a new online account with a single-use code from a friend";
 }
 
-std::string OwnerMethodSubtitle(Platform ePlatform, bool bAutoFound) {
-    if (ePlatform == Platform::Phone) {
-        return "Pick the login file you copied from your PC";
-    }
-    return bAutoFound ? "Found automatically on this computer, or pick a different file"
-                      : "Pick the login file from your copy of Diablo II: Resurrected";
+std::string OwnerMethodSubtitle(Platform ePlatform) {
+    return ePlatform == Platform::Phone
+               ? "Choose the login file you copied from your PC when you sign in"
+               : "Choose the login file from your copy of Diablo II: Resurrected";
 }
 
 std::string SecretPrivacyNotice(Platform ePlatform) {
-    return std::string("Codes and passwords are never saved on this ") + DeviceWord(ePlatform) + " or copied.";
+    const std::string sDev = DeviceWord(ePlatform);
+    return "Codes and passwords are never saved or copied. This " + sDev +
+           " stays signed in with a private key until you choose Sign out.";
+}
+
+std::string AccountLoginInstructions() {
+    return "Sign in with your existing realm account name and password.";
+}
+
+std::string AccountLoginHint(Platform ePlatform) {
+    return ePlatform == Platform::Phone
+               ? "Use your keyboard or controller to move between fields."
+               : "Press Tab or Up and Down to move between fields.";
+}
+
+std::string AccountLoginPrivacyNotice(Platform ePlatform) {
+    const std::string sDev = DeviceWord(ePlatform);
+    return "Passwords are never saved. This " + sDev + " stays signed in until Sign out.";
 }
 
 std::string LinkInstructionsLine1() {
@@ -612,8 +639,13 @@ std::string LinkInstructionsLine2() {
 
 std::string LinkInputHint(Platform ePlatform) {
     return ePlatform == Platform::Phone
-               ? "You can also type with a keyboard or use your controller."
-               : "Type the code with your keyboard and press Enter, or select Sign in.";
+               ? "Pick characters above with your controller, or use a keyboard."
+               : "Use your controller, mouse, or keyboard to enter the code.";
+}
+
+std::string LinkPrivacyNotice(Platform ePlatform) {
+    const std::string sDev = DeviceWord(ePlatform);
+    return "Codes are never saved or logged. This " + sDev + " stays signed in until Sign out.";
 }
 
 std::string InviteInstructions() {
@@ -621,9 +653,8 @@ std::string InviteInstructions() {
 }
 
 std::string InviteInputHint(Platform ePlatform) {
-    return ePlatform == Platform::Phone
-               ? "No password is needed. This phone signs in with its own private key."
-               : "Press Tab or Up and Down to move between fields. No password is needed.";
+    const std::string sDev = DeviceWord(ePlatform);
+    return "No password needed. This " + sDev + " stays signed in until Sign out.";
 }
 
 std::string OwnerInstructions() {
@@ -631,13 +662,33 @@ std::string OwnerInstructions() {
 }
 
 std::string OwnerMissingHint(Platform ePlatform) {
-    return ePlatform == Platform::Phone
-               ? "Easier way: Link from your PC needs only a short code, with no file to copy."
-               : "Choose the login file from your Diablo II: Resurrected install folder.";
+    (void)ePlatform;
+    return "No file is read until you choose it and press Sign in.";
 }
 
 std::string OwnerPrivacyNote(Platform ePlatform) {
-    return std::string("Your file stays private on this ") + DeviceWord(ePlatform) + " and is never logged or shared.";
+    (void)ePlatform;
+    return "A one-time proof from the file is sent to the realm when you press Sign in. The file and password are not saved or logged.";
+}
+
+const std::vector<std::string>& CrockfordKeypadKeys() {
+    static const std::vector<std::string> kKeys = {
+        "0", "1", "2", "3", "4", "5", "6", "7", "8",
+        "9", "A", "B", "C", "D", "E", "F", "G", "H",
+        "J", "K", "M", "N", "P", "Q", "R", "S", "T",
+        "V", "W", "X", "Y", "Z",
+    };
+    return kKeys;
+}
+
+const std::vector<std::string>& AccountKeypadKeys() {
+    static const std::vector<std::string> kKeys = {
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J",
+        "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T",
+        "U", "V", "W", "X", "Y", "Z", "-", "_",
+    };
+    return kKeys;
 }
 
 // ---- Warlock policy ----
@@ -670,7 +721,47 @@ Message WarlockBlockedWords(const std::string& sCharName) {
 
 // ---- Licences & Source ----
 
+bool IsValidSourceOfferUrl(const std::string& sUrl) {
+    if (sUrl.size() < 10 || !IsRenderableAscii(sUrl)) {
+        return false;
+    }
+    const bool bHttps = sUrl.rfind("https://", 0) == 0;
+    const bool bHttp = sUrl.rfind("http://", 0) == 0;
+    if (!bHttps && !bHttp) {
+        return false;
+    }
+    const size_t nHostStart = bHttps ? 8 : 7;
+    if (nHostStart >= sUrl.size() || sUrl[nHostStart] == '/' || sUrl[nHostStart] == ' ') {
+        return false;
+    }
+    return sUrl.find(' ') == std::string::npos;
+}
+
+std::string ConfiguredSourceUrl() {
+#if defined(D2_SOURCE_URL)
+    const std::string sUrl = D2_SOURCE_URL;
+    return IsValidSourceOfferUrl(sUrl) ? sUrl : "";
+#else
+    return "";
+#endif
+}
+
+const char* UnconfiguredSourceMarker() {
+    return "UNCONFIGURED-SOURCE-URL: not for release (set -DD2_SOURCE_URL)";
+}
+
+bool IsBuildReleasable() {
+    const bool bOk = IsValidSourceOfferUrl(ConfiguredSourceUrl());
+    if (!bOk) {
+        // Keep marker reachable in unconfigured test builds so release checks detect it.
+        static volatile const char* s_pMarker = UnconfiguredSourceMarker();
+        (void)s_pMarker;
+    }
+    return bOk;
+}
+
 std::vector<std::string> LicencesAndSourceParagraphs(const std::string& sSourceUrl) {
+    const std::string sEffectiveUrl = IsValidSourceOfferUrl(sSourceUrl) ? sSourceUrl : ConfiguredSourceUrl();
     std::vector<std::string> aOut;
     aOut.push_back("mxl2012-pocket - Open Source & Licenses");
     aOut.push_back("");
@@ -678,7 +769,11 @@ std::vector<std::string> LicencesAndSourceParagraphs(const std::string& sSourceU
     aOut.push_back("");
     aOut.push_back("Corresponding Source Code:");
     aOut.push_back("Anyone who uses this app or plays on this realm may download the full source code for both at no charge:");
-    aOut.push_back(sSourceUrl.empty() ? "See the project download page for the full source repository." : sSourceUrl);
+    aOut.push_back(sEffectiveUrl.empty() ? "Source URL not configured (test build only - not for release)." : sEffectiveUrl);
+    if (sEffectiveUrl.empty()) {
+        // Reference non-releasable marker whenever a build has no configured source URL.
+        (void)IsBuildReleasable();
+    }
     aOut.push_back("");
     aOut.push_back("Game Files:");
     aOut.push_back("No Diablo II or Median XL art, sounds, text, or game data are included. The app uses only the game files from your own install.");
@@ -767,6 +862,15 @@ bool ScreenFlow::OpenRealmFromTitle(InputSource /*eSource*/) {
     return true;
 }
 
+bool ScreenFlow::ChooseAccountLogin(InputSource /*eSource*/) {
+    if (m_tState.eScreen != ScreenId::ChooseMethod) {
+        return false;
+    }
+    m_eReturnScreen = ScreenId::AccountLogin;
+    SetScreen(ScreenId::AccountLogin);
+    return true;
+}
+
 bool ScreenFlow::ChooseLinkCode(InputSource /*eSource*/) {
     if (m_tState.eScreen != ScreenId::ChooseMethod) {
         return false;
@@ -807,8 +911,8 @@ bool ScreenFlow::SubmitCurrent(InputSource /*eSource*/, bool bInputsValid) {
     if (!bInputsValid) {
         return false;
     }
-    if (m_tState.eScreen != ScreenId::LinkCode && m_tState.eScreen != ScreenId::InviteCode &&
-        m_tState.eScreen != ScreenId::OwnerFile) {
+    if (m_tState.eScreen != ScreenId::AccountLogin && m_tState.eScreen != ScreenId::LinkCode &&
+        m_tState.eScreen != ScreenId::InviteCode && m_tState.eScreen != ScreenId::OwnerFile) {
         return false;
     }
     m_eReturnScreen = m_tState.eScreen;
@@ -837,6 +941,7 @@ bool ScreenFlow::GoBack(InputSource /*eSource*/) {
         case ScreenId::ChooseMethod:
             SetScreen(ScreenId::Title);
             return true;
+        case ScreenId::AccountLogin:
         case ScreenId::LinkCode:
         case ScreenId::InviteCode:
         case ScreenId::OwnerFile:
@@ -858,8 +963,8 @@ bool ScreenFlow::OpenPhoneKeyboard(int nFieldIndex) {
     if (m_tState.ePlatform != Platform::Phone) {
         return false;
     }
-    if (m_tState.eScreen != ScreenId::LinkCode && m_tState.eScreen != ScreenId::InviteCode &&
-        m_tState.eScreen != ScreenId::OwnerFile) {
+    if (m_tState.eScreen != ScreenId::AccountLogin && m_tState.eScreen != ScreenId::LinkCode &&
+        m_tState.eScreen != ScreenId::InviteCode && m_tState.eScreen != ScreenId::OwnerFile) {
         return false;
     }
     if (nFieldIndex < 0 || nFieldIndex > 2) {

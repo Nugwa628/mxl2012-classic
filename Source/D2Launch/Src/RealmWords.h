@@ -140,18 +140,27 @@ RealmError RealmErrorFromXpReason(int32_t nReason);
 // Plain-English text helpers for sign-in screens (strictly ASCII, no touch/phone words on Desktop).
 std::string ChooseMethodIntro();
 std::string SavedLoginSubtitle(Platform ePlatform);
+std::string AccountLoginMethodSubtitle();
 std::string LinkMethodSubtitle(Platform ePlatform);
 std::string InviteMethodSubtitle();
-std::string OwnerMethodSubtitle(Platform ePlatform, bool bAutoFound);
+std::string OwnerMethodSubtitle(Platform ePlatform);
 std::string SecretPrivacyNotice(Platform ePlatform);
+std::string AccountLoginInstructions();
+std::string AccountLoginHint(Platform ePlatform);
+std::string AccountLoginPrivacyNotice(Platform ePlatform);
 std::string LinkInstructionsLine1();
 std::string LinkInstructionsLine2();
 std::string LinkInputHint(Platform ePlatform);
+std::string LinkPrivacyNotice(Platform ePlatform);
 std::string InviteInstructions();
 std::string InviteInputHint(Platform ePlatform);
 std::string OwnerInstructions();
 std::string OwnerMissingHint(Platform ePlatform);
 std::string OwnerPrivacyNote(Platform ePlatform);
+
+// Controller-only on-screen keypad character sets (all 32 Crockford Base32 chars; all valid account name chars).
+const std::vector<std::string>& CrockfordKeypadKeys();
+const std::vector<std::string>& AccountKeypadKeys();
 
 // ---- Warlock character select policy ----
 
@@ -167,6 +176,13 @@ Message WarlockBlockedWords(const std::string& sCharName);
 
 // ---- Licences & Source (AGPL-3.0-or-later Section 13) ----
 
+bool IsValidSourceOfferUrl(const std::string& sUrl);
+// Returns the single build-configured source URL (from -DD2_SOURCE_URL), or "" when unset/invalid.
+std::string ConfiguredSourceUrl();
+// False when -DD2_SOURCE_URL was not configured to a valid http(s) URL (build must not be released).
+bool IsBuildReleasable();
+// Non-releasable marker string embedded when D2_SOURCE_URL is unset/invalid.
+const char* UnconfiguredSourceMarker();
 std::vector<std::string> LicencesAndSourceParagraphs(const std::string& sSourceUrl);
 
 // ---- Text / layout helpers ----
@@ -192,6 +208,7 @@ bool RectsOverlap(const Rect& a, const Rect& b);
 enum class ScreenId {
     Title,
     ChooseMethod,
+    AccountLogin,
     LinkCode,
     InviteCode,
     OwnerFile,
@@ -238,6 +255,7 @@ public:
 
     // Navigate between screens; returns false if the transition is not allowed.
     bool OpenRealmFromTitle(InputSource eSource);
+    bool ChooseAccountLogin(InputSource eSource);
     bool ChooseLinkCode(InputSource eSource);
     bool ChooseInviteCode(InputSource eSource);
     bool ChooseOwnerFile(InputSource eSource);

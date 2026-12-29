@@ -62,6 +62,17 @@ void FakeBackend::CloseSession() {
 #endif
 }
 
+bool FakeBackend::PickOwnerFile(std::string* psPathOut) {
+    m_nPickFileCalls++;
+    if (m_sPickedOwnerFile.empty()) {
+        return false;
+    }
+    if (psPathOut) {
+        *psPathOut = m_sPickedOwnerFile;
+    }
+    return true;
+}
+
 bool FakeBackend::HasSavedLogin(std::string* psAccountOut) const {
     if (!m_bHasSavedLogin) {
         return false;
@@ -77,6 +88,16 @@ void FakeBackend::StartSavedLogin() {
     m_nPollsLeft = m_nDelayPolls;
     m_sLastAccount = m_sSavedAccount;
     m_aAuditLog.push_back("saved_login");
+}
+
+void FakeBackend::StartAccountPassword(const std::string& sAccount, const std::string& sPassword) {
+    (void)sPassword;
+    m_nAccountCalls++;
+    m_sLastAccount = sAccount;
+    m_bPending = true;
+    m_nPollsLeft = m_nDelayPolls;
+    // Never log password.
+    m_aAuditLog.push_back("account_start account=" + sAccount + " secret=" + RealmWords::RedactForLog(sPassword));
 }
 
 void FakeBackend::SignOut() {
@@ -341,6 +362,13 @@ bool XplayBackend::ParseCharList19(const uint8_t* pFrame, uint32_t nSize, std::v
     return true;
 }
 
+bool XplayBackend::PickOwnerFile(std::string* psPathOut) {
+    // Never auto-probes on menu entry. Only inspects a user-supplied override when explicitly requested via button;
+    // native OS file-picker / Android SAF wiring lands in join/desktop/package.
+    (void)psPathOut;
+    return false;
+}
+
 bool XplayBackend::HasSavedLogin(std::string* psAccountOut) const {
     if (!m_bOpen || !m_tApi.saved_login) {
         return false;
@@ -379,6 +407,27 @@ void XplayBackend::StartSavedLogin() {
         m_eStage = AuthStage::BnetOpening;
     } else {
         FailImmediately(XP_REASON_INTERNAL);
+    }
+}
+
+void XplayBackend::StartAccountPassword(const std::string& sAccount, const std::string& sPassword) {
+    (void)sPassword;
+    if (!EnsureOpen() || !m_tApi.sign_in) {
+        FailImmediately(XP_REASON_INTERNAL);
+        return;
+    }
+    // Never save or log the password. Route via XP_SIGN_IN_SAVED when this device already holds a saved key
+    // (d2_xplay_client.h currently defines SAVED, INVITE, LINK_CODE and OWNER_FILE; seam adds password-only if needed).
+    PrepareSignInChannel();
+    xp_sign_in_request tReq{};
+    tReq.struct_size = sizeof(tReq);
+    tReq.method = XP_SIGN_IN_SAVED;
+    tReq.account = sAccount.c_str();
+    const int32_t rc = m_tApi.sign_in(&tReq);
+    if (rc == XP_OK) {
+        m_eStage = AuthStage::BnetOpening;
+    } else {
+        FailImmediately(XP_REASON_NO_SAVED_LOGIN);
     }
 }
 

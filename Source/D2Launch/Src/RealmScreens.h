@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Online realm front-end screens: sign-in chooser, PC link code, invite code, owner file,
-// error screens, Licences & Source viewer, and realm character select guard helper.
+// Online realm front-end screens: sign-in chooser, existing account login, PC link code,
+// invite code, owner file, error screens, Licences & Source viewer, and realm character select guard helper.
 #pragma once
+
+#if D2_BACKEND_POSIX
+struct D2ControlStrc;
+struct FORMS_PredefinedFormStrc;
+
+namespace D2Launch::MainMenus {
+D2ControlStrc* AddScreenForm(FORMS_PredefinedFormStrc* ptForm);  // freed with the screen, by FormsFreeLists
+bool IsBoxOpen();                                                // one of the original's boxes lies over the screen
+void ShowTextBox(const char* szText);                            // such a box, with OK
+}  // namespace D2Launch::MainMenus
+#endif
 
 namespace D2Launch::Src::RealmScreens {
 
