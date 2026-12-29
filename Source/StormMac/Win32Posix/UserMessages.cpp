@@ -238,12 +238,19 @@ static bool ScreenTakes(const SDL_Event& tEvent) {
             return bWasTaken;
         }
         if (tKey.repeat) {
+            if (bOpen && !bControls) {
+                KeyRemapScreen(tKey);
+            }
             s_bText = bOpen || bWasTaken;
             return s_bText;
         }
         bTaken = s_bText = bOpen;
-        if (bOpen && (tKey.key == SDLK_ESCAPE || tKey.key == SDLK_AC_BACK)) {
-            (bControls ? Pad::LeaveControlsScreen : Pad::CloseRemapScreen)();
+        if (bControls) {
+            if (tKey.key == SDLK_ESCAPE || tKey.key == SDLK_AC_BACK) {
+                Pad::LeaveControlsScreen();
+            }
+        } else if (bOpen) {
+            KeyRemapScreen(tKey);
         }
         return bOpen;
     }

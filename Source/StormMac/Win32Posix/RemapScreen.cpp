@@ -993,6 +993,57 @@ void DrawRemapScreen(SDL_Renderer* pRenderer) {
     SDL_SetRenderDrawColorFloat(pRenderer, tDrawColor.r, tDrawColor.g, tDrawColor.b, tDrawColor.a);
 }
 
+void KeyRemapScreen(const SDL_KeyboardEvent& tKey) {
+    if (!s_tScreen.bOpen) {
+        return;
+    }
+    const SDL_Keycode nKey = tKey.key;
+    if (s_tScreen.bCapture) {
+        if (!tKey.repeat && (nKey == SDLK_ESCAPE || nKey == SDLK_AC_BACK)) {
+            EndCapture();
+        }
+        return;
+    }
+    const bool bBack = !tKey.repeat && (nKey == SDLK_ESCAPE || nKey == SDLK_AC_BACK);
+    const bool bUp = nKey == SDLK_UP;
+    const bool bDown = nKey == SDLK_DOWN;
+    const bool bLeft = nKey == SDLK_LEFT;
+    const bool bRight = nKey == SDLK_RIGHT;
+    const bool bSelect = !tKey.repeat && (nKey == SDLK_RETURN || nKey == SDLK_KP_ENTER || nKey == SDLK_SPACE);
+    if (s_tScreen.bConfirm) {
+        if (bBack) {
+            s_tScreen.bConfirm = false;
+        } else if (bUp || bDown || bLeft || bRight) {
+            s_tScreen.bConfirmYes = !s_tScreen.bConfirmYes;
+        } else if (bSelect) {
+            if (s_tScreen.bConfirmYes) {
+                ResetAll();
+            } else {
+                s_tScreen.bConfirm = false;
+            }
+        }
+        return;
+    }
+    if (bBack) {
+        CloseRemapScreen();
+    } else if (!tKey.repeat && nKey == SDLK_TAB) {
+        SwitchTab(s_tScreen.eTab + ((tKey.mod & SDL_KMOD_SHIFT) ? -1 : 1));
+    } else if (nKey == SDLK_PAGEUP || nKey == SDLK_PAGEDOWN) {
+        TurnPage(nKey == SDLK_PAGEUP ? -1 : 1);
+    } else if (bUp || bDown) {
+        const int nRows = RowCount(s_tScreen.eTab) + 1;
+        s_tScreen.nRow = (s_tScreen.nRow - kTabRow + (bDown ? 1 : nRows - 1)) % nRows + kTabRow;
+        ShowRow();
+    } else if (bLeft || bRight) {
+        Sideways(bRight ? 1 : -1);
+    } else if (bSelect) {
+        Activate();
+    } else if (!tKey.repeat && (nKey == SDLK_BACKSPACE || nKey == SDLK_DELETE) && !HasOptions(s_tScreen.eTab) &&
+               s_tScreen.nRow != kTabRow) {
+        ClearSlot();
+    }
+}
+
 namespace Pad {
 
 // Lets go of all that is held on both sides of the screen: a menu's button or key while it opens, a control while it closes.
@@ -1032,7 +1083,7 @@ void StepRemapScreen(const Intent& tIntent, uint64_t nNowMs) {
         return;
     }
     bool bPad = IsPadConnected();
-    if (s_tScreen.bPad && !bPad && ActiveDevice() != kDeviceTouch) {
+    if (HasTouch() && s_tScreen.bPad && !bPad && ActiveDevice() != kDeviceTouch) {
         CloseRemapScreen();  // nothing is left that works it
         return;
     }

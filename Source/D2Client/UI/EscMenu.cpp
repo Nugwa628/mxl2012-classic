@@ -58687,6 +58687,11 @@ static int PadCenterY() {
     return (Inv::ScreenSizeY - 0x50) / 2 - gpEscMenuItemCount->nVerticalSpacing * nLines / 2;
 }
 
+// On desktop without a pad only the Change buttons line is shown so mouse/keyboard players can reach item options.
+static bool IsDesktopChangeOnly() {
+    return !::Win32Posix::Pad::HasTouch() && PadOwnLines() - WifiLines() == 1;
+}
+
 // In the game's large font: the original lines are pictures of their words.
 static void PadDrawOwnLine(int nLine, int nBottomY) {
     constexpr int kFont42 = 3, kLower = 6;  // its letters end that far above the ones of the pictures
@@ -58694,7 +58699,7 @@ static void PadDrawOwnLine(int nLine, int nBottomY) {
     static uint16_t s_awszLines[3][16] = {{'W', 'I', '-', 'F', 'I', ' ', 'G', 'A', 'M', 'E'},
                                           {'C', 'O', 'N', 'T', 'R', 'O', 'L', 'S'},
                                           {'C', 'H', 'A', 'N', 'G', 'E', ' ', 'B', 'U', 'T', 'T', 'O', 'N', 'S'}};
-    const int nIdx = nLine + 1 - WifiLines();
+    const int nIdx = (IsDesktopChangeOnly() && nLine == WifiLines()) ? 2 : (nLine + 1 - WifiLines());
     uint16_t* wszLine = (nIdx == 0 && RealmBoxes::IsOurs()) ? s_awszRealmLine : s_awszLines[nIdx];
     const int nLastFont = D2Win::Src::D2WinFont::SetAndReturnLastFont(kFont42);
     D2Win::Src::D2WinFont::D2WinFontDrawText(wszLine, (ui::ScreenSizeX - D2Win::Src::D2WinFont::DrawText0(wszLine)) / 2, nBottomY + kLower, 0, 0);
@@ -59976,7 +59981,7 @@ static void __fastcall PadClickOwnLine(D2EscMenuItemStrc * pItem, D2UIMouseMsgSt
       RealmBoxes::OpenPanel();
       return;
     }
-    Input::AskForControls(nLine != 0);
+    Input::AskForControls(nLine != 0 || IsDesktopChangeOnly());
 }
 
 void PadSetOwnLines(int nControlLines) {

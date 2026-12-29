@@ -296,6 +296,89 @@ int main() {
     CHECK(IsRemapScreenOpen());
     CloseRemapScreen();
 
+    // Keyboard-only navigation on RemapScreen (no pad connected): Tab, arrows, Enter/Space, PageDown/Up, Escape.
+    {
+        auto PushKey = [&](SDL_Keycode nKey, SDL_Scancode nScan, SDL_Keymod nMod = SDL_KMOD_NONE) {
+            SDL_Event tDown = {};
+            tDown.type = SDL_EVENT_KEY_DOWN;
+            tDown.key.windowID = SDL_GetWindowID(pWin);
+            tDown.key.key = nKey;
+            tDown.key.scancode = nScan;
+            tDown.key.mod = nMod;
+            tDown.key.down = true;
+            SDL_PushEvent(&tDown);
+            SDL_Event tUp = tDown;
+            tUp.type = SDL_EVENT_KEY_UP;
+            tUp.key.down = false;
+            SDL_PushEvent(&tUp);
+        };
+        Settings tStart = GetSettings();
+        const bool bWasLabels = tStart.bLabelToggle;
+        const bool bWasGold = tStart.bAutoGold;
+        const D2Client::Input::LootFilter eWasFilter = tStart.eLootFilter;
+        OpenRemapScreen();
+        CHECK(IsRemapScreenOpen());
+        // Tab twice: Game -> Menus -> Items; Enter toggles Item names; Down+Right adjusts Loot filter; Down+Space toggles AutoGold.
+        PushKey(SDLK_TAB, SDL_SCANCODE_TAB);
+        PushKey(SDLK_TAB, SDL_SCANCODE_TAB);
+        PushKey(SDLK_RETURN, SDL_SCANCODE_RETURN);
+        PushKey(SDLK_DOWN, SDL_SCANCODE_DOWN);
+        PushKey(SDLK_RIGHT, SDL_SCANCODE_RIGHT);
+        PushKey(SDLK_DOWN, SDL_SCANCODE_DOWN);
+        PushKey(SDLK_SPACE, SDL_SCANCODE_SPACE);
+        Drain();
+        CHECK(IsRemapScreenOpen());
+        CHECK(GetSettings().bLabelToggle != bWasLabels);
+        CHECK(GetSettings().eLootFilter != eWasFilter);
+        CHECK(GetSettings().bAutoGold != bWasGold);
+        // Tab to Options, Up twice (row 0 -> kTabRow -> Reset), Enter opens confirm box, Escape cancels box only, second Escape closes screen.
+        PushKey(SDLK_TAB, SDL_SCANCODE_TAB);
+        PushKey(SDLK_UP, SDL_SCANCODE_UP);
+        PushKey(SDLK_UP, SDL_SCANCODE_UP);
+        PushKey(SDLK_RETURN, SDL_SCANCODE_RETURN);
+        PushKey(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
+        Drain();
+        CHECK(IsRemapScreenOpen());
+        PushKey(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
+        Drain();
+        CHECK(!IsRemapScreenOpen());
+        // Restore original settings.
+        SaveSettings(tStart);
+    }
+
+    // Mouse-only navigation on RemapScreen (no pad connected): Items tab, toggle Item names, adjust Loot filter, Done.
+    {
+        auto PushClick = [&](float fX, float fY) {
+            SDL_Event tDown = {};
+            tDown.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            tDown.button.windowID = SDL_GetWindowID(pWin);
+            tDown.button.button = SDL_BUTTON_LEFT;
+            tDown.button.down = true;
+            tDown.button.clicks = 1;
+            tDown.button.x = fX;
+            tDown.button.y = fY;
+            SDL_PushEvent(&tDown);
+            SDL_Event tUp = tDown;
+            tUp.type = SDL_EVENT_MOUSE_BUTTON_UP;
+            tUp.button.down = false;
+            SDL_PushEvent(&tUp);
+        };
+        Settings tStart = GetSettings();
+        OpenRemapScreen();
+        CHECK(IsRemapScreenOpen());
+        // Window is 800x600: fWidth=768, fLeft=16, x=31, u=600 -> tab 2 (Items) is at x=331..475, y=27..87; row 0 value x=513..777, y=129..189; row 1 plus x=717..777, y=189..249.
+        PushClick(400.0f, 55.0f);
+        PushClick(650.0f, 155.0f);
+        PushClick(745.0f, 215.0f);
+        Drain();
+        CHECK(GetSettings().bLabelToggle != tStart.bLabelToggle);
+        CHECK(GetSettings().eLootFilter != tStart.eLootFilter);
+        PushClick(720.0f, 55.0f);
+        Drain();
+        CHECK(!IsRemapScreenOpen());
+        SaveSettings(tStart);
+    }
+
     SDL_DestroyRenderer(pRen);
     DestroyWindow(hWnd);
     char szRm[256];

@@ -75,7 +75,7 @@ void OpenSetup() {
 }  // namespace
 
 void PublishEscLines() {
-    UI::EscMenu::PadSetOwnLines(Pad::IsPadConnected() ? 2 : Pad::IsTouchInUse() ? 1 : 0);
+    UI::EscMenu::PadSetOwnLines(Pad::IsPadConnected() ? 2 : (!Pad::HasTouch() || Pad::IsTouchInUse()) ? 1 : 0);
 }
 
 void AskForControls(bool bChange) {
