@@ -25,7 +25,7 @@ use xplay_core::login::{LoginStore, OwnerProof, SavedLogin, Secret, Slot};
 
 use crate::chat::{ChatReader, ChatWriter};
 use crate::frames::Call;
-use crate::realm_stream::{self, Endpoint, Joined, RealmReader, RealmWriter};
+use crate::realm_stream::{self, Classes, Endpoint, Joined, RealmReader, RealmWriter};
 use crate::session::{Session, Verdict, refused};
 use crate::{Dialer, Ended, Realm, Stop};
 
@@ -73,13 +73,14 @@ pub struct Player {
     /// The game's connection uses it too: the game server has to see the address that the gateway saw.
     pub dialer: Dialer,
     conn: QuicConn,
+    classes: Classes,
     joined: Joined,
 }
 
 impl Player {
     /// Opens the stream for characters and games.
     pub fn open_realm(&self, stop: &Stop, until: Instant) -> Result<(RealmReader, RealmWriter), Ended> {
-        realm_stream::open(&self.conn, &self.dialer, &self.joined, Call { stop, until })
+        realm_stream::open(&self.conn, &self.dialer, &self.classes, &self.joined, Call { stop, until })
     }
 
     /// The game of the last good join, once: a ticket is good for one connection.
@@ -286,7 +287,16 @@ impl Gateway {
         Self {
             reader,
             writer: ChatWriter::new(writer, tokens),
-            player: Player { account, principal, method, seat, dialer, conn, joined: Joined::default() },
+            player: Player {
+                account,
+                principal,
+                method,
+                seat,
+                dialer,
+                conn,
+                classes: Classes::default(),
+                joined: Joined::default(),
+            },
         }
     }
 }

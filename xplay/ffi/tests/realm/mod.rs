@@ -14,7 +14,7 @@ use d2_transport::JoinReach;
 use xplay_core::abi::TableKind;
 use xplay_core::maps::{MapBundle, Table};
 use xplay_fakes::{
-    FakeNode, GAME_ID, GAME_TOKEN, Lobby, Offer, PAGES_ID, PATIENCE, Seat, Server, choose_on_gateway, device_grant,
+    FakeNode, GAME_ID, GAME_TOKEN, Gate, Lobby, Offer, PAGES_ID, PATIENCE, Seat, Server, choose_on_gateway, device_grant,
 };
 
 /// The items' made-up tables.
@@ -61,14 +61,27 @@ pub fn joining() -> [(Vec<u8>, u8); 2] {
 
 /// A gateway that signs the player in and lets the hero join the game at `to` on `node`. It goes on until the player leaves.
 pub fn gateway(server: &Server, node: &Arc<FakeNode>, to: SocketAddr) -> JoinHandle<()> {
+    gateway_with(server, node, to, |gate| {
+        let mut realm = Lobby::accept(gate);
+        choose_on_gateway(&mut realm);
+        realm
+    })
+}
+
+/// The same, with its own way to the stream on which the hero is chosen.
+pub fn gateway_with(
+    server: &Server,
+    node: &Arc<FakeNode>,
+    to: SocketAddr,
+    choose: impl FnOnce(&Gate) -> Lobby + Send + 'static,
+) -> JoinHandle<()> {
     let node = Arc::clone(node);
     server.serve(move |next| {
         let mut gate = next();
         gate.greet();
         let key = *gate.device().proof().unwrap().0;
         gate.let_in(SignedInAs::InvitedClassic, "Guest");
-        let mut realm = Lobby::accept(&gate);
-        choose_on_gateway(&mut realm);
+        let mut realm = choose(&gate);
         let request_id = realm.take::<hero::JoinGame>(4).request_id;
         let ticket = node.ticket("Hero", device_grant(Principal::InvitedClassic, key));
         let endpoint = lobby::JoinGameEndpoint::new(request_id, vec![to], node.fingerprint(), JoinReach::Direct);

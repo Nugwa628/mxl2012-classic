@@ -20,6 +20,7 @@ use crate::frames::{Call, Kind, OWN_MESSAGES, Reader, Writer, busy, halves, is_b
 use crate::{Dialer, Ended, Stop, lock};
 
 const CREATE: u8 = 0x02;
+const CREATE_GAME: u8 = 0x03;
 const JOIN: u8 = 0x04;
 const LOGON: u8 = 0x07;
 const HEROES: u8 = 0x17;
@@ -28,6 +29,8 @@ const ENDPOINT: u8 = 0xe4;
 
 /// The class that 1.14d does not have.
 const WARLOCK: u8 = 7;
+/// The engine counts the heroes of a list in a byte.
+const MAX_HEROES: usize = 255;
 /// Only not zero: nothing ever connects to it.
 const GAME_ADDRESS: [u8; 4] = [198, 18, 0, 1];
 
@@ -75,11 +78,35 @@ impl Joined {
     }
 }
 
+/// The classes of the account's heroes by lower-case name. Outlives the stream: the engine lists them once for several streams.
+#[derive(Clone, Default)]
+pub(crate) struct Classes(Arc<Mutex<HashMap<String, u8>>>);
+
+impl Classes {
+    fn learn<'a>(&self, heroes: impl Iterator<Item = (&'a str, &'a [u8])>) {
+        *lock(&self.0) = heroes
+            .filter_map(|(name, looks)| Some((name.to_ascii_lowercase(), parse_character(looks)?.class)))
+            .take(MAX_HEROES)
+            .collect();
+    }
+
+    fn add(&self, hero: &Hero) {
+        let (mut classes, name) = (lock(&self.0), hero.name.to_ascii_lowercase());
+        if classes.len() < MAX_HEROES || classes.contains_key(&name) {
+            classes.insert(name, hero.class);
+        }
+    }
+
+    /// A hero that no list named has no class here, so no game opens with it.
+    fn known(&self, name: String) -> Option<Hero> {
+        let class = *lock(&self.0).get(&name.to_ascii_lowercase())?;
+        Some(Hero { name, class })
+    }
+}
+
 /// What the stream has said about heroes and games so far.
 #[derive(Default)]
 struct Book {
-    /// By lower-case name.
-    classes: HashMap<String, u8>,
     /// Asked for and not answered yet.
     creates: Option<Hero>,
     chooses: Option<Hero>,
@@ -95,6 +122,7 @@ struct Shared {
     dialer: Dialer,
     out: Mutex<Out>,
     book: Mutex<Book>,
+    classes: Classes,
     joined: Joined,
 }
 
@@ -132,6 +160,7 @@ fn connect(conn: &QuicConn, dialer: &Dialer, call: Call<'_>) -> Result<(Reader, 
 pub(crate) fn open(
     conn: &QuicConn,
     dialer: &Dialer,
+    classes: &Classes,
     joined: &Joined,
     call: Call<'_>,
 ) -> Result<(RealmReader, RealmWriter), Ended> {
@@ -141,6 +170,7 @@ pub(crate) fn open(
         dialer: dialer.clone(),
         out: Mutex::new(Out { writer, said: Some(Vec::new()), reopening: false, over: None }),
         book: Mutex::default(),
+        classes: classes.clone(),
         joined: joined.clone(),
     });
     Ok((RealmReader { frames, shared: Arc::clone(&shared), busy: 0, again: None, limit: None }, RealmWriter(shared)))
@@ -238,24 +268,39 @@ fn parse<T: Body>(body: &[u8]) -> Result<T, Ended> {
     T::from_body(body).map_err(|_| Ended::new(Reason::Protocol, "a realm message that makes no sense"))
 }
 
+fn refusal(id: u8, body: &impl Body) -> Result<Vec<u8>, Ended> {
+    let body = body.to_body().map_err(|_| Ended::new(Reason::Internal, "a refusal that can't be written"))?;
+    Ok([&[id], body.as_slice()].concat())
+}
+
+/// Of a request for a game, also when the rest can't be read.
+fn request_id(body: &[u8]) -> u16 {
+    body.first_chunk().map_or(0, |&id| u16::from_le_bytes(id))
+}
+
+/// All else is zero: the engine takes any address for a good answer, whatever the result.
+fn no_join(request_id: u16) -> Result<Vec<u8>, Ended> {
+    refusal(JOIN, &server::JoinGame { request_id, result: server::result::LOGON_FAILED, ..Default::default() })
+}
+
 impl Shared {
     /// Learns from a frame of the gateway, `id body`, and makes it right for the engine.
-    fn note(&self, frame: &mut [u8]) -> Result<(), Ended> {
+    fn note(&self, frame: &mut Vec<u8>) -> Result<(), Ended> {
         let mut book = lock(&self.book);
         let Some((id, body)) = frame.split_first_mut() else { return Ok(()) };
         match *id {
             HEROES => {
                 let list: server::CharList = parse(body)?;
-                book.learn(list.characters.iter().map(|hero| (hero.name.as_str(), hero.statstring.as_slice())));
+                self.classes.learn(list.characters.iter().map(|hero| (hero.name.as_str(), hero.statstring.as_slice())));
             }
             HEROES_WITH_TIME => {
                 let list: server::CharList2 = parse(body)?;
-                book.learn(list.characters.iter().map(|hero| (hero.name.as_str(), hero.statstring.as_slice())));
+                self.classes.learn(list.characters.iter().map(|hero| (hero.name.as_str(), hero.statstring.as_slice())));
             }
             CREATE => {
                 let made: server::CharCreate = parse(body)?;
                 if let Some(hero) = book.creates.take().filter(|_| made.result == server::result::OK) {
-                    book.classes.insert(hero.name.to_ascii_lowercase(), hero.class);
+                    self.classes.add(&hero);
                 }
             }
             LOGON => {
@@ -271,18 +316,18 @@ impl Shared {
             }
             JOIN => {
                 let answer: server::JoinGame = parse(body)?;
-                if book.joins != Some(answer.request_id) {
-                    return Ok(());
-                }
-                book.joins = None;
-                let endpoint = book.endpoint.take();
+                let asked = book.joins.take_if(|id| *id == answer.request_id).is_some();
+                let endpoint = if asked { book.endpoint.take() } else { None };
                 if answer.result != server::result::OK {
                     return Ok(());
                 }
+                let (Some((endpoint, ticket)), Some(hero)) = (endpoint, book.hero.clone()) else {
+                    *frame = no_join(answer.request_id)?;
+                    return Ok(());
+                };
                 if let Some(address) = body.get_mut(6..10) {
                     address.copy_from_slice(&GAME_ADDRESS);
                 }
-                let (Some((endpoint, ticket)), Some(hero)) = (endpoint, book.hero.clone()) else { return Ok(()) };
                 self.joined.put(Some(Endpoint {
                     candidates: endpoint.candidates,
                     certificate: endpoint.node_cert_sha256,
@@ -299,30 +344,15 @@ impl Shared {
     }
 }
 
-impl Book {
-    fn learn<'a>(&mut self, heroes: impl Iterator<Item = (&'a str, &'a [u8])>) {
-        self.classes =
-            heroes.filter_map(|(name, looks)| Some((name.to_ascii_lowercase(), parse_character(looks)?.class))).collect();
-    }
-
-    /// A hero that no list named has no class here, so no game opens with it.
-    fn known(&self, name: String) -> Option<Hero> {
-        let class = *self.classes.get(&name.to_ascii_lowercase())?;
-        Some(Hero { name, class })
-    }
-}
-
 impl RealmWriter {
     /// One whole frame, `id body`, which `engine_frame` must have let through. Gives the answer for the engine when the frame may
-    /// not go out: a hero of a class that 1.14d can't play.
+    /// not go out: a hero of a class that 1.14d can't play, or a game without a known hero.
     pub fn send(&self, frame: &[u8], stop: &Stop, until: Instant) -> Result<Option<Vec<u8>>, Ended> {
         let internal = |what| Ended::new(Reason::Internal, what);
         engine_frame(Channel::Realm, frame).map_err(|_| internal("a realm message that may not go out"))?;
         let (id, body) = frame.split_first().ok_or_else(|| internal("an empty realm message"))?;
         stop.check()?;
-        if !self.may_go(*id, body) {
-            let mut refusal = vec![LOGON];
-            refusal.extend_from_slice(&server::result::LOGON_FAILED.to_le_bytes());
+        if let Some(refusal) = self.refuses(*id, body)? {
             return Ok(Some(refusal));
         }
         let frame = d2_bnet::frame::mcp_frame(*id, body).map_err(|_| internal("a realm message that is too long"))?;
@@ -350,8 +380,10 @@ impl RealmWriter {
         }
     }
 
-    /// Remembers what the engine asks for, and is false for a hero that can't be played. The gateway refuses what can't be read.
-    fn may_go(&self, id: u8, body: &[u8]) -> bool {
+    /// Remembers what the engine asks for, and answers what may not go out: a join would hold a seat that nobody can take. The
+    /// gateway refuses what can't be read.
+    fn refuses(&self, id: u8, body: &[u8]) -> Result<Option<Vec<u8>>, Ended> {
+        let result = server::result::LOGON_FAILED;
         let mut book = lock(&self.0.book);
         match id {
             CREATE => {
@@ -361,20 +393,27 @@ impl RealmWriter {
             }
             LOGON => {
                 (book.hero, book.chooses) = (None, None);
-                let chosen = client::CharLogon::from_body(body).ok().and_then(|asked| book.known(asked.name));
+                let chosen = client::CharLogon::from_body(body).ok().and_then(|asked| self.0.classes.known(asked.name));
                 if chosen.as_ref().is_some_and(|hero| hero.class == WARLOCK) {
-                    return false;
+                    return refusal(LOGON, &server::CharLogon { result }).map(Some);
                 }
                 book.chooses = chosen;
             }
+            CREATE_GAME if book.hero.is_none() => {
+                let request_id = request_id(body);
+                return refusal(CREATE_GAME, &server::CreateGame { request_id, result, ..Default::default() }).map(Some);
+            }
             JOIN => {
-                book.joins = client::JoinGame::from_body(body).ok().map(|asked| asked.request_id);
-                book.endpoint = None;
+                (book.joins, book.endpoint) = (None, None);
                 self.0.joined.put(None);
+                if book.hero.is_none() {
+                    return no_join(request_id(body)).map(Some);
+                }
+                book.joins = client::JoinGame::from_body(body).ok().map(|asked| asked.request_id);
             }
             _ => {}
         }
-        true
+        Ok(None)
     }
 }
 

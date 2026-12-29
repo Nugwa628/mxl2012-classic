@@ -74,6 +74,21 @@ fn endpoint(request_id: u16, ticket: &[u8]) -> server::JoinGameEndpoint {
     }
 }
 
+/// What the engine gets for a join that leads nowhere. It takes any address but zero for a good answer.
+fn no_join(request_id: u16) -> Vec<u8> {
+    let [low, high] = request_id.to_le_bytes();
+    [&[4, low, high][..], &[0; 12], &[0x7a, 0, 0, 0]].concat()
+}
+
+/// Lets the hero in that the client chooses, and into the game it joins.
+fn let_play(lobby: &mut Lobby) {
+    lobby.take::<client::CharLogon>(0x07);
+    lobby.send(0x07, &server::CharLogon { result: 0 });
+    let request_id = lobby.take::<client::JoinGame>(0x04).request_id;
+    lobby.send(0xe4, &endpoint(request_id, b"ticket"));
+    lobby.send(0x04, &answer(request_id, 0));
+}
+
 /// The client's side of [`choose_on_gateway`].
 fn choose(client: &mut Client) {
     assert_eq!(client.read()[0], 0x19);
@@ -127,9 +142,9 @@ fn an_endpoint_belongs_to_the_last_join_only() {
         lobby.send(0x04, &answer(5, 0x2a));
     });
     choose(&mut client);
-    assert_eq!(client.read(), frame(0x04, &answer(1, 0)));
+    assert_eq!(client.read(), no_join(1));
     assert!(client.gateway.player.take_endpoint().is_none());
-    for (id, result) in [(2, 0), (3, 0x2a), (4, 0), (5, 0x2a)] {
+    for (id, result) in [(2, 0x7a), (3, 0x2a), (4, 0), (5, 0x2a)] {
         client.send(0x04, &join(id));
         assert_eq!(client.read()[15..], u32::to_le_bytes(result));
         if id != 4 {
@@ -171,21 +186,135 @@ fn a_hero_is_known_from_its_creation_and_not_without_a_good_choice() {
             lobby.send(0x02, &server::CharCreate { result: created });
             lobby.take::<client::CharLogon>(0x07);
             lobby.send(0x07, &server::CharLogon { result: chosen });
-            lobby.take::<client::JoinGame>(0x04);
-            lobby.send(0xe4, &endpoint(1, b"ticket"));
-            lobby.send(0x04, &answer(1, 0));
         }
+        lobby.take::<client::JoinGame>(0x04);
+        lobby.send(0xe4, &endpoint(1, b"ticket"));
+        lobby.send(0x04, &answer(1, 0));
     });
     for good in [false, false, true] {
         client.send(0x02, &client::CharCreate { character_class: 6, flags: 0x20, name: "New".into() });
         client.read();
         client.send(0x07, &logon("New"));
         client.read();
-        client.send(0x04, &join(1));
-        client.read();
+        let refusal = client.send(0x04, &join(1));
+        assert_eq!(refusal, (!good).then(|| no_join(1)));
+        if good {
+            client.read();
+        }
         let hero = client.gateway.player.take_endpoint().map(|endpoint| endpoint.hero);
         assert_eq!(hero, good.then(|| Hero { name: "New".into(), class: 6 }));
     }
+    gate_end(client, gate);
+}
+
+/// The engine lists the heroes once and then only names one on each new stream.
+#[test]
+fn a_hero_stays_known_on_the_next_stream() {
+    let (gateway, gate) = signed_in(|gate| {
+        let mut first = Lobby::accept(&gate);
+        choose_on_gateway(&mut first);
+        assert_eq!(first.read(), None);
+        drop(first);
+        let mut second = Lobby::accept(&gate);
+        let_play(&mut second);
+        assert_eq!(second.read(), None);
+    });
+    let mut client = Client::new(gateway);
+    choose(&mut client);
+    let Client { reader, writer, gateway } = client;
+    drop((reader, writer));
+    let mut client = Client::new(gateway);
+    assert_eq!(client.send(0x07, &logon("hero")), None);
+    assert_eq!(client.read(), [7, 0, 0, 0, 0]);
+    assert_eq!(client.send(0x04, &join(5)), None);
+    assert_eq!(client.read()[15..], [0; 4]);
+    let hero = client.gateway.player.take_endpoint().map(|endpoint| endpoint.hero);
+    assert_eq!(hero, Some(Hero { name: "hero".into(), class: 3 }));
+    gate_end(client, gate);
+}
+
+#[test]
+fn no_game_without_a_known_hero_reaches_the_gateway() {
+    let (mut client, gate) = in_lobby(|lobby| {
+        lobby.send(0x19, &heroes(&[("Hero", 3)]));
+        lobby.take::<client::CharLogon>(0x07);
+        lobby.send(0x07, &server::CharLogon { result: 0 });
+        lobby.read()
+    });
+    client.read();
+    let create = client::CreateGame { request_id: 0x0106, game_name: "game".into(), ..Default::default() };
+    let no_game = Some(vec![3, 6, 1, 0, 0, 0, 0, 0x7a, 0, 0, 0]);
+    assert_eq!(client.send(0x04, &join(0x0105)), Some(no_join(0x0105)), "none chosen");
+    assert_eq!(client.send(0x03, &create), no_game);
+    assert_eq!(client.send(0x07, &logon("stranger")), None);
+    assert_eq!(client.read(), [7, 0, 0, 0, 0]);
+    assert_eq!(client.send(0x04, &join(0x0107)), Some(no_join(0x0107)), "not on the list");
+    assert_eq!(client.send(0x03, &create), no_game);
+    assert!(client.gateway.player.take_endpoint().is_none());
+    assert_eq!(gate_end(client, gate), None);
+}
+
+#[test]
+fn a_good_join_without_its_endpoint_is_a_refusal_for_the_engine() {
+    let (mut client, gate) = in_lobby(|lobby| {
+        choose_on_gateway(lobby);
+        for id in [5, 6] {
+            lobby.take::<client::JoinGame>(0x04);
+            if id == 6 {
+                lobby.send(0xe4, &endpoint(5, b"late"));
+            }
+            lobby.send(0x04, &server::JoinGame { game_server_ip: Ipv4([10, 0, 0, 1]), ..answer(id, 0) });
+        }
+    });
+    choose(&mut client);
+    for id in [5, 6] {
+        assert_eq!(client.send(0x04, &join(id)), None);
+        assert_eq!(client.read(), no_join(id));
+        assert!(client.gateway.player.take_endpoint().is_none());
+    }
+    gate_end(client, gate);
+}
+
+#[test]
+fn another_sign_in_knows_no_hero_of_the_last_one() {
+    let (mut client, gate) = in_lobby(choose_on_gateway);
+    choose(&mut client);
+    gate_end(client, gate);
+    let (mut client, gate) = in_lobby(|lobby| {
+        lobby.take::<client::CharLogon>(0x07);
+        lobby.send(0x07, &server::CharLogon { result: 0 });
+        lobby.read()
+    });
+    client.send(0x07, &logon("hero"));
+    client.read();
+    assert_eq!(client.send(0x04, &join(5)), Some(no_join(5)));
+    assert_eq!(gate_end(client, gate), None);
+}
+
+#[test]
+fn a_full_account_learns_no_more_heroes() {
+    let (mut client, gate) = in_lobby(|lobby| {
+        for _ in 0..=MAX_HEROES {
+            lobby.take::<client::CharCreate>(0x02);
+            lobby.send(0x02, &server::CharCreate { result: 0 });
+        }
+        for _ in 0..2 {
+            lobby.take::<client::CharLogon>(0x07);
+            lobby.send(0x07, &server::CharLogon { result: 0 });
+        }
+        lobby.take::<client::JoinGame>(0x04);
+        lobby.send(0x04, &answer(5, 0x2a));
+    });
+    for n in 0..=MAX_HEROES {
+        client.send(0x02, &client::CharCreate { character_class: 6, flags: 0x20, name: format!("h{n}") });
+        client.read();
+    }
+    for (name, known) in [("h255", false), ("H254", true)] {
+        client.send(0x07, &logon(name));
+        client.read();
+        assert_eq!(client.send(0x04, &join(5)), (!known).then(|| no_join(5)), "{name}");
+    }
+    assert_eq!(client.read()[15..], [0x2a, 0, 0, 0]);
     gate_end(client, gate);
 }
 

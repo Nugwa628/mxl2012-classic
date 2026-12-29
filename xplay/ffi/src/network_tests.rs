@@ -4,10 +4,10 @@
 use d2_bnet::device_auth::SignedInAs;
 use xplay_core::abi::{CallError, Channel, PRINCIPAL_INVITED, SIGN_IN_INVITE, State};
 use xplay_core::login::{SavedLogin, Secret, Slot};
-use xplay_fakes::{FakeNode, Gate, Link, Offer, Relay, Server};
+use xplay_fakes::{FakeNode, Gate, Link, Lobby, Offer, Relay, Server, choose_on_gateway};
 use xplay_net::{FileStore, Trust};
 
-use self::realm::{WALK, gateway, good, goodbye, items, joining, node, tables};
+use self::realm::{WALK, gateway, gateway_with, good, goodbye, items, joining, node, tables};
 use super::*;
 use crate::channels::Channels;
 use crate::client::Client;
@@ -203,6 +203,45 @@ fn let_in(gate: &mut Gate) {
     gate.greet();
     gate.device();
     gate.let_in(SignedInAs::InvitedClassic, "Guest");
+}
+
+/// After a game the engine opens another realm stream and only names the hero, without a list.
+#[test]
+fn a_second_realm_stream_without_a_list_leads_into_a_game() {
+    let (server, node) = (Server::start(), node());
+    let gate = gateway_with(&server, &node, node.addr(), |gate| {
+        let mut first = Lobby::accept(gate);
+        choose_on_gateway(&mut first);
+        assert!(first.read().is_none());
+        drop(first);
+        let mut second = Lobby::accept(gate);
+        second.take::<d2_bnet::mcp_client::CharLogon>(7);
+        second.send(7, &d2_bnet::mcp_server::CharLogon { result: 0 });
+        second
+    });
+    let way = Way::new(&server, server.addr());
+    way.client.sign_in(SignIn::Saved).unwrap();
+    way.until(Channel::Bnet, State::Open);
+    way.client.open_channel(Channel::Realm).unwrap();
+    way.until(Channel::Realm, State::Open);
+    assert_eq!(way.read(Channel::Realm)[0], 0x19);
+    let [logon, join] = joining();
+    way.send(Channel::Realm, &logon.0);
+    assert_eq!(way.read(Channel::Realm), [7, 0, 0, 0, 0]);
+    way.channels.close(Channel::Realm);
+    way.client.open_channel(Channel::Realm).unwrap();
+    way.until(Channel::Realm, State::Open);
+    way.send(Channel::Realm, &logon.0);
+    assert_eq!(way.read(Channel::Realm), [7, 0, 0, 0, 0]);
+    way.send(Channel::Realm, &join.0);
+    assert_eq!(way.read(Channel::Realm)[15..], [0; 4]);
+    way.enter();
+    way.send(Channel::Game, &WALK);
+    assert_eq!(way.read(Channel::Game), [5]);
+    way.send(Channel::Game, &[0x69]);
+    way.channels.close(Channel::Game);
+    way.close();
+    good(node, gate);
 }
 
 /// Else the realm says that the account is in use.
