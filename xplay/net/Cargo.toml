@@ -8,6 +8,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# TEST ONLY: made-up owners for a realm on this machine. Such a build opens sockets on loopback only.
+rig-proof = ["d2-tickets/rig-proof", "d2-transport/loopback-only"]
+
 [dependencies]
 d2-bnet.workspace = true
 d2-gs = { path = "../../../d2-proto/crates/d2-gs", default-features = false }
