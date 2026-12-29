@@ -6,6 +6,9 @@
 #endif
 #if !defined(_WIN32) || D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include "Source/D2Headers/D2SaveSize.h"
 #include "Source/StormMac/Win32Posix/PhoneSetupInternal.h"
 

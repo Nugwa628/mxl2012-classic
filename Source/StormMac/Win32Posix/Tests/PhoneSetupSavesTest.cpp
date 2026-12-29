@@ -2,7 +2,7 @@
 #if 0
 #include "Source/StormMac/Win32Posix/Win32PosixHost.h"
 #endif
-#if !defined(_WIN32)
+#if !defined(_WIN32) || D2_BACKEND_POSIX
 
 #include "Source/D2Headers/D2SaveSize.h"
 #include "Source/StormMac/Win32Posix/PhoneSetup.h"
@@ -532,6 +532,9 @@ void TestReplace() {
 
 void TestLinks() {
     const std::string sOutside = g_sRoot + "/outside";
+#if defined(_WIN32)
+    if (TestHost::HasLinks()) {
+#endif
     WriteFile(sOutside, MakeD2s("Hero"));
     for (const char* szType : {"d2s", "key"}) {
         Fresh();
@@ -553,9 +556,16 @@ void TestLinks() {
     CHECK(ReadFolder(g_sSaves) == kNewFiles);
     CHECK(ReadFile(sOutside) == MakeD2s("Hero"));
     unlink(sOutside.c_str());
+#if defined(_WIN32)
+    }
+#endif
     // A folder and a pipe with the name of a save.
     Fresh();
+#if defined(_WIN32)  // no pipes in a folder
+    CHECK(mkdir((g_sSaves + "/Dir.d2s").c_str(), 0755) == 0);
+#else
     CHECK(mkdir((g_sSaves + "/Dir.d2s").c_str(), 0755) == 0 && mkfifo((g_sSaves + "/Pipe.d2s").c_str(), 0644) == 0);
+#endif
     std::string sZip;
     CHECK(ListCharacters(g_sSaves).empty() && MakeBackup(g_sSaves, 1 << 20, &sZip) && sZip.size() == 22);
 }
@@ -775,4 +785,4 @@ int PhoneSetupSavesTests() {
     return g_nFailures;
 }
 
-#endif  // !defined(_WIN32)
+#endif  // !defined(_WIN32) || D2_BACKEND_POSIX

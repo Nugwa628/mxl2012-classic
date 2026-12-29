@@ -6,12 +6,17 @@
 #endif
 #if !defined(_WIN32) || D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include "Source/StormMac/Win32Posix/PhoneSetupFolder.h"
 #include "Source/StormMac/Win32Posix/PhoneSetupInternal.h"
 #include "Source/StormMac/Win32Posix/PhoneSetupWords.h"
 
 #include <errno.h>
+#if !defined(_WIN32)
 #include <fnmatch.h>
+#endif
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>

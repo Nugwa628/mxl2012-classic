@@ -811,6 +811,11 @@ void TestDropComing() {
         CHECK_FOR(StartIncoming(t.t, SomeMod()) == ModResult::Ok, sFor);
         fs::create_directory_symlink(sAway, IncomingDir(t.t) + "/link");
         CHECK_FOR(DropComing(t.t) && !HasLeftovers(t) && ReadFile(sAway + "/keep") == "keep", sFor);
+#if defined(_WIN32)
+        if (!TestHost::HasLinks()) {
+            continue;
+        }
+#endif
         CHECK_FOR(StartIncoming(t.t, SomeMod()) == ModResult::Ok, sFor);
         fs::rename(IncomingDir(t.t), sAway + "/new");
         fs::create_directory_symlink(sAway + "/new", IncomingDir(t.t));
@@ -866,7 +871,13 @@ void TestAdd() {
         Find(t);
         CHECK_FOR(AddMod(t.t, "SOME MOD!", &sId) == ModResult::Ok && sId == "some-mod" && IsInstalled(t.t, sId), sFor);
         CHECK_FOR(ReadModState(t.t, sId, &tState) && tState.sName == "SOME MOD!" && !tState.bHasLimits, sFor);
+#if defined(_WIN32)  // "PATCH_D2.MPQ" is the new one's name too
+        CHECK_FOR(std::none_of(fs::directory_iterator(GameDataDir(t.t, sId)), fs::directory_iterator(),
+                               [](const auto& tEntry) { return tEntry.path().filename() == "PATCH_D2.MPQ"; }) &&
+                      ReadFile(GameDataDir(t.t, sId) + "/PATCH_D2.MPQ") == kPatch && !fs::exists(GameDataDir(t.t, sId) + "/d2sfx.mpq"), sFor);
+#else
         CHECK_FOR(!fs::exists(GameDataDir(t.t, sId) + "/PATCH_D2.MPQ") && !fs::exists(GameDataDir(t.t, sId) + "/d2sfx.mpq"), sFor);
+#endif
         CHECK_FOR(ReadFile(sHalf + "/Save/Hero.d2s") == "hero" && ReadFile(sHalf + "/default.key") == "keys", sFor);
         CHECK_FOR(ReadFile(sHalf + "/Save backup/Hero 1/Hero.d2s") == "old hero" && !HasLeftovers(t), sFor);
 

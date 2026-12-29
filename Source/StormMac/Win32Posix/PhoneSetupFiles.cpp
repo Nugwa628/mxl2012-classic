@@ -6,6 +6,9 @@
 #endif
 #if !defined(_WIN32) || D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include "Source/StormMac/Win32Posix/PhoneSetupInternal.h"
 
 #include <array>
@@ -16,7 +19,9 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#if !defined(_WIN32)
 #include <sys/statvfs.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 

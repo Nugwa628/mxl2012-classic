@@ -3,6 +3,9 @@
 // as the matching Win32 file call does, then makes the host's call on the POSIX path.
 #if D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -84,6 +87,11 @@ bool WriteAll(int fd, const char* pBytes, size_t nSize) {
 // Whether the folder refuses a new file beside this one or in its place: a desktop's file can be writable in a folder
 // that is not, or be mounted there by itself. A full or failing disk is not that.
 bool FolderRefuses(int nError) {
+#if defined(_WIN32)  // a busy file is one that another program holds, not a mount
+    if (nError == EBUSY) {
+        return false;
+    }
+#endif
     return nError == EACCES || nError == EPERM || nError == EROFS || nError == EBUSY;
 }
 
@@ -175,6 +183,16 @@ int Win32Posix_stat(const char* szPath, struct stat* pStat) {
     return (stat)(Path_ToPosixForRead(szPath).c_str(), pStat);
 }
 
+#if defined(_WIN32)
+int Win32Posix_statInto(const char* szPath, unsigned* pnMode, int64_t* pnSize, int64_t* pnTime) {
+    struct stat t = {};
+    const int nResult = Win32Posix_stat(szPath, &t);
+    *pnMode = t.st_mode;
+    *pnSize = t.st_size;
+    *pnTime = t.st_mtime;
+    return nResult;
+}
+#else
 int _stat(const char* szPath, struct stat* pStat) {
     return Win32Posix_stat(szPath, pStat);
 }
@@ -182,6 +200,7 @@ int _stat(const char* szPath, struct stat* pStat) {
 int _stat64(const char* szPath, struct stat* pStat) {
     return Win32Posix_stat(szPath, pStat);
 }
+#endif
 
 int Win32Posix_rename(const char* szOld, const char* szNew) {
     if (!szOld || !szNew) {
@@ -384,6 +403,7 @@ int _findclose(intptr_t hFind) {
     return FindClose((HANDLE)(uintptr_t)hFind) ? 0 : -1;
 }
 
+#if !defined(_WIN32)  // the C library's own there
 void _splitpath(const char* szPath, char* szDrive, char* szDir, char* szFname, char* szExt) {
     std::string sPath = szPath ? szPath : "";
     std::string sDrive, sDir, sFname, sExt;
@@ -440,5 +460,6 @@ void _makepath(char* szPath, const char* szDrive, const char* szDir, const char*
     }
     memcpy(szPath, s.c_str(), s.size() + 1);
 }
+#endif
 
 #endif  // D2_BACKEND_POSIX

@@ -1,6 +1,9 @@
 // The phone's side of the game (Phone.h). No SDL outside __ANDROID__: the server library has this unit too.
 #if D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include "Source/StormMac/Win32Posix/Phone.h"
 
 #include <errno.h>

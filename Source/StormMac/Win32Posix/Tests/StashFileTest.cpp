@@ -541,6 +541,11 @@ void TestFirstTable() {
     g_aRefused.clear();
     const std::string sBothNew = Get(kP);
     for (const char* szLink : {kS, "Bram.d2s"}) {
+#if defined(_WIN32)
+        if (!TestHost::HasLinks()) {
+            break;
+        }
+#endif
         SetAll({{kP, sBothNew}});
         CHECK(symlink(szLink, PathOf(szLink).c_str()) == 0);
         const Pair tNow = Fingerprints(Lock(g_sSave, ""), Kind::Softcore, "Bram");
@@ -1332,7 +1337,12 @@ void TestFolderAway() {
     const Bytes aStash = B(S(1));
     const std::string sAway = g_sSave + "-away";
     const Lock tLock(g_sSave, "");
+#if defined(_WIN32)  // with the lock's file open in it nobody can rename it, but it can be deleted; in Wine it is the other way round
+    CHECK(rename(g_sSave.c_str(), sAway.c_str()) != 0 && All() == tBefore);
+    CHECK(TestHost::IsWine() ? TestHost::FolderAway(g_sSave, sAway) : system(("rm -rf '" + g_sSave + "'").c_str()) == 0);
+#else
     CHECK(syscall(SYS_renameat2, AT_FDCWD, g_sSave.c_str(), AT_FDCWD, sAway.c_str(), 0) == 0);
+#endif
     Fingerprint tBase;
     Stash tStash;
     tStash.nGold = 5;
@@ -1350,7 +1360,12 @@ void TestFolderAway() {
     if (access(g_sSave.c_str(), F_OK) == 0) {
         (void)system(("rm -rf '" + g_sSave + "'").c_str());
     }
+#if defined(_WIN32)
+    CHECK(TestHost::IsWine() ? TestHost::FolderAway(sAway, g_sSave) : mkdir(g_sSave.c_str(), 0755) == 0);
+    SetAll(tBefore);
+#else
     CHECK(syscall(SYS_renameat2, AT_FDCWD, sAway.c_str(), AT_FDCWD, g_sSave.c_str(), 0) == 0);
+#endif
     CHECK(All() == tBefore && Read(tLock, Kind::Softcore, nullptr) == State::Whole && Save(1).bFinished && Get(kS) == S(1));
 }
 
@@ -1655,9 +1670,18 @@ void TestUnreadable() {
 
     g_sRow = "A refused for good, S new";
     SetAll({{kS, S(1)}, {kP, sP}});
+#if defined(_WIN32)
+    Recovered t;
+    if (TestHost::HasLinks()) {
+        CHECK(symlink("Bram.d2s", PathOf("Bram.d2s").c_str()) == 0);
+        t = DoRecover();
+        CHECK(t.eAnswer == Recovery::SetAside && Get(t.sFile) == sP && Get(kS) == S(1) && IsLink("Bram.d2s"));
+    }
+#else
     CHECK(symlink("Bram.d2s", PathOf("Bram.d2s").c_str()) == 0);
     Recovered t = DoRecover();
     CHECK(t.eAnswer == Recovery::SetAside && Get(t.sFile) == sP && Get(kS) == S(1) && IsLink("Bram.d2s"));
+#endif
 
     // Without a P nothing can be mixed: the save of the character alone goes on, as it always did, and heals the file.
     struct Broken {
@@ -1668,6 +1692,11 @@ void TestUnreadable() {
     for (const Broken& tCase : {Broken{"EIO at open", "open", EIO}, Broken{"EIO at read", "read", EIO}, Broken{"EACCES", "open", EACCES},
                                 Broken{"more than 8 MB", nullptr, 0}, Broken{"a link to itself", nullptr, ELOOP}, Broken{"mode 0200", nullptr, EACCES}}) {
         g_sRow = std::string("the character alone: ") + tCase.szName;
+#if defined(_WIN32)
+        if (tCase.nError == ELOOP && !TestHost::HasLinks()) {
+            continue;
+        }
+#endif
         const auto Break = [&] {
             if (tCase.szCall) {
                 return;
@@ -1729,6 +1758,12 @@ void TestUnreadable() {
             const bool bFile = nError == EIO && strncmp(szCall, "opendir", 7) != 0;
             const State eState = Read(tLock, Kind::Softcore, nullptr, &tBase);
             CHECK(strcmp(szCall, "readdir") == 0 ? eState == State::Whole : eState == (bFile ? State::Damaged : State::NotNow) && tBase.eIs == Fingerprint::Is::Unreadable);
+#if defined(_WIN32)  // "bram.d2s" is found without reading the folder
+            if (strcmp(szCall, "readdir") == 0) {
+                CHECK(Same(Fingerprints(tLock, Kind::Softcore, "Bram").tCharacter, FingerprintOf(A(0).data(), A(0).size())));
+                continue;
+            }
+#endif
             CHECK(Fingerprints(tLock, Kind::Softcore, "Bram").tCharacter.eIs == Fingerprint::Is::Unreadable);
         }
     }
@@ -1762,7 +1797,11 @@ void TestUnreadable() {
                 const Lock tOther(g_sSave + "/Save", "");
                 CHECK_AT(tOther.IsHeld() ? tOther.Dir() == g_sSave + "/save" : tOther.Error() != 0, nAt);
             }
+#if defined(_WIN32)  // any spelling is found: there is one folder, and it kept its own
+            CHECK_AT(std::filesystem::directory_iterator(g_sSave)->path().filename() == "save", nAt);
+#else
             CHECK_AT(access((g_sSave + "/Save").c_str(), F_OK) != 0, nAt);
+#endif
             if (g_nReadCalls <= nAt) {
                 break;
             }
@@ -1818,6 +1857,14 @@ void TestSpelling() {
     g_aRefused.clear();
     CHECK(DoRecover().eAnswer == Recovery::Finished && Get("bram.d2s") == A(2, "bram") && Get(kS) == S(2) && Asides().empty());
 
+#if defined(_WIN32)
+    g_sRow = "a file that is there, saved under another spelling, while its save is waiting";
+    SetAll({{"Bram.d2s", A(0)}, {kS, S(0)}});
+    g_aRefused = {"Bram.d2s", "bram.d2s"};
+    CHECK(Save(1).bSafe && Save(2, "bram").bSafe);
+    g_aRefused.clear();
+    CHECK(DoRecover().eAnswer == Recovery::Finished && Get("Bram.d2s") == A(2, "bram") && Get(kS) == S(2) && Asides().empty() && All().size() == 3);
+#else
     g_sRow = "two characters that differ in case only";
     SetAll({{"Bram.d2s", A(0)}, {"bram.d2s", A(0, "bram")}, {kS, S(0)}});
     g_aRefused = {"Bram.d2s"};
@@ -1827,6 +1874,7 @@ void TestSpelling() {
     CHECK(!tOther.bSafe && tOther.eWhy == Why::OtherPending && Get(kP) == sP);
     g_aRefused.clear();
     CHECK(DoRecover().eAnswer == Recovery::Finished && Get("Bram.d2s") == A(1) && Get("bram.d2s") == A(0, "bram"));
+#endif
     g_sRow.clear();
 }
 
@@ -1920,6 +1968,9 @@ void TestDamaged() {
     // A folder, a link to nowhere, a file nobody may read: there is something, so it is not missing.
     CHECK(mkdir(PathOf(kS).c_str(), 0755) == 0 && Read(Lock(g_sSave, ""), Kind::Softcore, nullptr) == State::Damaged && !Save(1).bSafe);
     CHECK(rmdir(PathOf(kS).c_str()) == 0);
+#if defined(_WIN32)
+    if (TestHost::HasLinks())
+#endif
     CHECK(symlink("nowhere", PathOf(kS).c_str()) == 0 && Read(Lock(g_sSave, ""), Kind::Softcore, nullptr) == State::Damaged && !Save(1).bSafe);
     CHECK(!IsThere("nowhere"));
     Remove(kS);
@@ -2096,6 +2147,7 @@ void TestSeen() {
 void TestTwins() {
     g_sRow = "twins";
     const auto Warns = [](const char* sz) { return Seen::Compare(Lock(g_sSave, ""), Kind::Softcore, sz); };
+#if !defined(_WIN32)  // one file there
     SetAll({{"Aldric.d2s", A(0, "Aldric")}, {"aldric.d2s", A(0, "aldric")}, {kS, S(0)}});
     for (int i = 0; i < 3; i++) {
         CHECK(!Warns("Aldric") && !Warns("aldric"));
@@ -2114,6 +2166,7 @@ void TestTwins() {
     Put("Aldric.d2s", "by hand");
     Seen::MakeNew(Lock(g_sSave, ""), {"aldric"});
     CHECK(!Warns("aldric") && Warns("Aldric"));
+#endif
     // One character in another spelling is still that one.
     SetAll({{"Aldric.d2s", A(0, "Aldric")}, {kS, S(0)}});
     CHECK(!Warns("ALDRIC") && !Warns("Aldric"));
@@ -2373,6 +2426,7 @@ void TestKeptNames() {
 
 void TestLock() {
     SetAll({{"Bram.d2s", A(0)}, {kS, S(0)}});
+#if !defined(_WIN32)  // a second program holds it in WindowsFilesTest.cpp
     int aPipe[2], aBack[2];
     CHECK(pipe(aPipe) == 0 && pipe(aBack) == 0);
     fflush(nullptr);
@@ -2393,6 +2447,7 @@ void TestLock() {
     }
     kill(nPid, SIGKILL);
     waitpid(nPid, nullptr, 0);
+#endif
     CHECK(PairNow() == 0);
     {
         const Lock tFirst(g_sSave, ""), tSecond(g_sSave + "/", "");

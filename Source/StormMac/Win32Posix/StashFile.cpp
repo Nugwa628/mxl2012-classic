@@ -1,6 +1,9 @@
 // The shared stash on the disk (StashFile.h). Section 5 of the design has the tables this follows.
 #if D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include "Source/StormMac/Win32Posix/StashFile.h"
 
 #include <dirent.h>
@@ -445,7 +448,13 @@ RecoverHook g_pfnRecoverHook = nullptr;
 int CheckFolder(std::string* psDir) {
     const std::string sDir = *psDir + "/";
     std::string sDone;
+#if defined(_WIN32)  // the drive or the share is no part to look up
+    const size_t nRoot = WindowsFiles::RootLength(sDir);
+    sDone = sDir.substr(0, nRoot);
+    for (size_t i = nRoot + 1, nEnd; (nEnd = sDir.find('/', i)) != std::string::npos; i = nEnd + 1) {
+#else
     for (size_t i = 1, nEnd; (nEnd = sDir.find('/', i)) != std::string::npos; i = nEnd + 1) {
+#endif
         const std::string sPart = sDir.substr(i, nEnd - i);
         struct stat tStat;
         if (lstat((sDone + "/" + sPart).c_str(), &tStat) == 0) {

@@ -467,9 +467,14 @@ void TestAllClear() {
     After("Hero works, Zann another", [](Phone* p) { p->Put({"Zann", 300, 0, 43, 1, 0x24}); }, __LINE__);
     After("Hero works, Zann another", [](Phone* p) { p->Put({"Zann", 300, 0, 43, 1, 0}); }, __LINE__);
     After("Hero works, Zann another", [](Phone* p) { p->Put({"Zann", 300, 299, 43}); }, __LINE__);
+#if !defined(_WIN32)  // that is Zann.d2s there
     After("Hero works, Zann another", [](Phone* p) { WriteFile(p->File("ZANN.d2s"), TestSave::Make({"ZANN", 300})); }, __LINE__);
+#endif
     After("Hero works, Zann unreadable", [](Phone* p) { WriteFile(p->File("Zann.d2s"), p->Now("Zann").substr(0, 700)); }, __LINE__);
     After("Hero works, Zann unreadable", [](Phone* p) { WriteFile(p->File("Zann.d2s"), "x"); }, __LINE__);
+#if defined(_WIN32)
+    if (TestHost::HasLinks())
+#endif
     After("Hero works, Zann unreadable", [](Phone* p) {
         fs::rename(p->File("Zann.d2s"), p->sDir + "/moved");
         fs::create_symlink(p->sDir + "/moved", p->File("Zann.d2s"));

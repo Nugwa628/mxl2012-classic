@@ -6,6 +6,9 @@
 #endif
 #if !defined(_WIN32) || D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include "Source/StormMac/Win32Posix/ModLibrary.h"
 #include "Source/StormMac/Win32Posix/PhoneSetupInternal.h"
 
@@ -1442,7 +1445,12 @@ bool RemoveMod(const ModPlace& tPlace, const std::string& sId) {
     if (!IsModId(sId) || (ReadCommit(tPlace, &sAdding, &tIni) && sAdding == sId && !DropNew(tPlace))) {
         return false;
     }
+#if defined(_WIN32)
+    auto ptSaves = std::make_unique<const OpenSaves>(GameSaveDir(tPlace, sId), sId);
+    const OpenSaves& tSaves = *ptSaves;
+#else
     const OpenSaves tSaves(GameSaveDir(tPlace, sId), sId);
+#endif
     if (!tSaves.IsWhole()) {
         return false;
     }
@@ -1456,6 +1464,12 @@ bool RemoveMod(const ModPlace& tPlace, const std::string& sId) {
     for (const std::string& sMods : {DataMods(tPlace), SharedMods(tPlace)}) {
         std::string sGone;
         if (bOk && MayExist(sMods + "/" + sId)) {
+#if defined(_WIN32)
+            // Windows renames no folder with an open file in it. Who takes the lock now makes the rename fail, and all stays.
+            if (sMods == SharedMods(tPlace)) {
+                ptSaves.reset();
+            }
+#endif
             bOk = MoveAway(sMods, sId, sId, &sGone);
             if (bOk) {
                 asGone.push_back(sGone);

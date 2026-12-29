@@ -6,6 +6,9 @@
 #endif
 #if !defined(_WIN32) || D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include "Source/StormMac/Win32Posix/CharacterMove.h"
 
 #include <dirent.h>

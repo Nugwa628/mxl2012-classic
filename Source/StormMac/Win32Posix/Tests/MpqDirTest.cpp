@@ -308,7 +308,11 @@ int Child() {
 
 // The Windows spelling of a POSIX directory, with the separator.
 std::string WinDir(const std::string& sPosix) {
+#if defined(_WIN32)  // the drive is part of it
+    std::string s = sPosix + "\\";
+#else
     std::string s = "C:" + sPosix + "\\";
+#endif
     for (char& c : s) {
         if (c == '/') {
             c = '\\';
@@ -336,7 +340,12 @@ std::string Paths(const std::string& sInstall, const std::string& sMpq, const ch
 }
 
 void CheckText(const std::string& sGot, const std::string& sWant, int nLine) {
-    Check(sGot == sWant, ("got:\n" + sGot + "wanted:\n" + sWant).c_str(), nLine);
+#if defined(_WIN32)  // a name is found in any spelling, and given back in the one asked for
+    const bool bSame = _stricmp(sGot.c_str(), sWant.c_str()) == 0;
+#else
+    const bool bSame = sGot == sWant;
+#endif
+    Check(bSame, ("got:\n" + sGot + "wanted:\n" + sWant).c_str(), nLine);
 }
 
 // The two layouts: the originals in a folder of their own, and in the shared one (no external storage, the desktop).
@@ -468,7 +477,11 @@ int main(int argc, char** argv) {
     }
     szSelf[nSelf] = '\0';
 #endif
+#if defined(_WIN32)  // no bundles
+    g_sApp = sBeside + "/Diablo II.exe";
+#else
     g_sApp = sBeside + "/Diablo II.app/Contents/MacOS/Diablo II";
+#endif
     std::string sCopy = "cp '" + std::string(szSelf) + "' '" + g_sApp + "'";
     if (system(sCopy.c_str()) != 0) {
         return 2;

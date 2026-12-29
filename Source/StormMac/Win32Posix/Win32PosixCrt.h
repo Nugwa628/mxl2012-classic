@@ -73,7 +73,9 @@ struct _finddata_t {
 // Behind the redirecting macros below: stdio.h's.
 FILE* Win32Posix_fopen(const char* szPath, const char* szMode);
 FILE* Win32Posix_freopen(const char* szPath, const char* szMode, FILE* pStream);
+#if !defined(_WIN32) || defined(WINDOWSFILES_H)  // else in KernelWindows.h
 int Win32Posix_stat(const char* szPath, struct stat* pStat);
+#endif
 int Win32Posix_rename(const char* szOld, const char* szNew);
 // Puts a file in place whole: after a kill or a full disk it holds the old bytes or the new ones. FALSE leaves the
 // old file as it was, with the reason in errno. Only where the folder takes no new file is the old one written over.
@@ -102,6 +104,10 @@ int _findnext(intptr_t hFind, struct _finddata_t* pFindData);
 int _findclose(intptr_t hFind);
 void _splitpath(const char* szPath, char* szDrive, char* szDir, char* szFname, char* szExt);
 void _makepath(char* szPath, const char* szDrive, const char* szDir, const char* szFname, const char* szExt);
+#endif
+
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/KernelWindows.h"
 #endif
 
 #endif  // WIN32POSIX_CRT_DECLARED

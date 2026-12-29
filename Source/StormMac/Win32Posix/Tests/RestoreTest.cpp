@@ -930,7 +930,11 @@ void TestTakenBack() {
         unlink((sStaged + "Dora.d2s").c_str());
         CHECK(Finish().eIs == RestoreFinish::Is::SetAside);
         struct stat tStat = {};
+#if defined(_WIN32)
+        CHECK(stat((g_sSave + "/" + kSoft).c_str(), &tStat) == 0 && TestHost::IsClosed(g_sSave + "/" + kSoft));
+#else
         CHECK(stat((g_sSave + "/" + kSoft).c_str(), &tStat) == 0 && (tStat.st_mode & 0777) == 0);
+#endif
         chmod((g_sSave + "/" + kSoft).c_str(), 0644);
         CHECK(All(g_sSave) == Today());
     }
@@ -1022,7 +1026,13 @@ void TestPutMeanwhile() {
                     CHECK(asKept.empty());
                 }
                 for (Files* p : {&tNow, &tDone, &tBefore}) {
+#if defined(_WIN32)  // put there over a file of another spelling, it is that one
+                    for (auto it = p->begin(); it != p->end();) {
+                        it = strcasecmp(it->first.c_str(), sFile.c_str()) == 0 ? p->erase(it) : std::next(it);
+                    }
+#else
                     p->erase(sFile);
+#endif
                 }
                 CHECK(tNow == (bBack ? tBefore : tDone));
                 (bBack ? nBack : nFinished)++;
@@ -1049,12 +1059,18 @@ void TestPutMeanwhile() {
 
     // One that can't be read at all is another one, and nobody waits for it. The next restore is not held up.
     g_sFor = "one that can't be read";
+#if defined(_WIN32)
+    if (TestHost::HasLinks()) {
+#endif
     LeaveList(t, nListAt);
     unlink((g_sSave + "/Dora.d2s").c_str());
     CHECK(symlink("/nowhere", (g_sSave + "/Dora.d2s").c_str()) == 0);
     CHECK(FinishRestore(StashFile::Lock(g_sSave, "")).eIs == RestoreFinish::Is::Finished);
     CHECK(All(g_sSave) == Restored() && !Is(g_sStage) && Asides().size() == 1 && Names(g_sRoot + "/" + Asides()[0]).size() == 1);
     CHECK(Restore(t) == RestoreResult::Done && All(g_sSave) == Restored() && Asides().size() == 1);
+#if defined(_WIN32)
+    }
+#endif
 
     // At every moment: when the folder has its new name, the note is there. One that can't be written holds the name back.
     g_sFor = "the note";
@@ -1139,7 +1155,9 @@ void TestImportCut() {
                 CHECK(ListCharacters(g_sSave).size() == 1 && Get(InItsSpelling(AT_FDCWD, (g_sSave + "/aldric.d2s").c_str())) == sNew);
                 if (nWay != 0) {
                     CHECK(ListCharacters(g_sSave).size() == 1 && Whole() == 1);
+#if !defined(_WIN32)  // Is finds any spelling there, and which one stays is the system's affair
                     CHECK(Is(g_sSave + "/aldric.d2s") == (nWay == 2));
+#endif
                 }
                 g_bAnySpelling = g_bRespells = false;
                 if (nExit == 100) {
@@ -1196,7 +1214,12 @@ void TestImportBetween() {
             CHECK(tNow.count("aldric.key") && tNow.at("aldric.key") == "new" && !tNow.count("Aldric.key"));
         }
     }
+#if defined(_WIN32)
+    printf("%d states between the two renames\n", nBetween);
+    CHECK(TestHost::IsWine() ? nBetween >= 1 : nBetween == 1);  // Wine leaves the old spelling, and the state goes on
+#else
     CHECK(nBetween == 1);
+#endif
 
     // It is one for the setup, in every spelling.
     g_sFor = "listed";
@@ -1416,6 +1439,7 @@ void TestBackAfterKept() {
 
 // Several spellings, and none is the one that comes: nobody can tell which of them is meant.
 void TestSeveral() {
+#if !defined(_WIN32)  // one file there
     const Files tHere = {{"ALDRIC.d2s", D2s("ALDRIC", 3)}, {"Aldric.d2s", D2s("Aldric", 7)}, {"Aldric.key", kKey}, {kSoft, Stash(2)}};
     Backup t;
     CHECK(CheckBackup(BackupOf({{"aldric.d2s", D2s("aldric", 1)}, {"Bram.d2s", D2s("Bram", 1)}, {kSoft, Stash(1)}}), Game(), &t) == BackupFault::None);
@@ -1444,6 +1468,7 @@ void TestSeveral() {
     CHECK(Get(g_sSave + "/Aldric.d2s") == D2s("Aldric", 7));
     unlink((g_sSave + "/ALDRIC.d2s").c_str());
     CHECK(SeveralHere(g_sSave, "aldric").empty() && Look(t).asSeveral.empty());
+#endif
 }
 
 // "Aldric" beside "aldric" is another character where the file system lets both be there.
@@ -1455,6 +1480,7 @@ void TestSpellings() {
     tBoth["aldric.d2s"] = D2s("aldric", 2);
     tBoth["aldric.key"] = kKey;
     tBoth[kSoft] = Stash(2);
+#if !defined(_WIN32)  // one file there
     Fresh(tBoth);
     StashFile::Seen::MakeNew(StashFile::Lock(g_sSave, ""), {"Aldric", "aldric"});
     CHECK(Look(t).asNewer == std::vector<std::string>{"Aldric"});
@@ -1467,6 +1493,7 @@ void TestSpellings() {
     // The list knows each by its own: an older one put back is noticed for that one.
     Put(g_sSave + "/Aldric.d2s", D2s("Aldric", 3));
     CHECK(!Warns("aldric") && Warns("Aldric"));
+#endif
 
     // Only the other spelling is there: it is the character, as ever.
     Files tOther = tAldric;
@@ -1477,10 +1504,13 @@ void TestSpellings() {
 
     // One file under both, as on a file system that takes any spelling.
     Fresh(tOther);
+#if !defined(_WIN32)  // it is already
     CHECK(link((g_sSave + "/Aldric.d2s").c_str(), (g_sSave + "/aldric.d2s").c_str()) == 0);
+#endif
     CHECK(Look(t).asNewer.empty() && Restore(t) == RestoreResult::Done);
     CHECK((All(g_sSave) == Files{{"aldric.d2s", D2s("aldric", 1)}, {kSoft, Stash(1)}}));
 
+#if !defined(_WIN32)
     // The one in the backup can't be read, and the other spelling is not that one.
     CHECK(CheckBackup(BackupOf({{"aldric.d2s", "damaged"}, {"Bram.d2s", D2s("Bram", 1)}, {kSoft, Stash(1)}}), Game(), &t) == BackupFault::None);
     Fresh(tBoth);
@@ -1495,6 +1525,7 @@ void TestSpellings() {
     tNow["aldric.d2s"] = D2s("aldric", 5);
     tNow[kSoft] = Stash(2);
     CHECK(All(g_sSave) == tNow);
+#endif
 }
 
 // A file of the restore that fails at every look: not for ever.
@@ -1878,6 +1909,7 @@ void TestNoAccess() {
 
 void TestTwice() {
     Files t = Monday();
+#if !defined(_WIN32)  // one file there
     t["BRAM.d2s"] = D2s("BRAM", 4);
     Fresh(t);
     std::string sZip;
@@ -1892,6 +1924,7 @@ void TestTwice() {
           sZip.find("Bram.key") == std::string::npos);
     CHECK(MakeBackup(g_sSave, kMaxBackup, &sZip, &tLabel, "Bram", &asTwice) && sZip.find("BRAM.d2s") == std::string::npos &&
           sZip.find("Bram.key") != std::string::npos);
+#endif
     // Only a small file is there twice: the character's own goes in.
     Backup tBackup;
     t = Monday();

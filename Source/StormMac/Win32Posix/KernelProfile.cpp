@@ -9,6 +9,9 @@
 // the file afresh, so an edit made while the game runs is seen.
 #if D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,6 +100,9 @@ bool IniFile::Save(const std::string& sPath) const {
         return false;
     }
     bool bOk = fwrite(sText.data(), 1, sText.size(), pFile) == sText.size();
+#if defined(_WIN32)  // NTFS can keep the new name and lose the bytes in a power loss
+    bOk = fflush(pFile) == 0 && _commit(_fileno(pFile)) == 0 && bOk;
+#endif
     bOk = fclose(pFile) == 0 && bOk;
     return bOk && rename(sTemp.c_str(), sPath.c_str()) == 0;
 }

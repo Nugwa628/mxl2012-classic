@@ -11,6 +11,9 @@
 // change, so a crash loses nothing.
 #if D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

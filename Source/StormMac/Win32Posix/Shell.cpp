@@ -4,6 +4,210 @@
 // Mach exception server).
 #if D2_BACKEND_POSIX
 
+#if defined(_WIN32)
+
+#include "Source/StormMac/Win32Posix/WindowsFiles.h"
+
+#if !D2_WIN32POSIX_HEADLESS
+#include <SDL3/SDL_misc.h>
+#endif
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
+
+using namespace Win32Posix;
+
+// ---- the shell ----
+
+namespace {
+
+// Web pages only: Windows would start a program that "file:" or a bare name leads to.
+bool OpenPage(const char* sz) {
+#if D2_WIN32POSIX_HEADLESS
+    (void)sz;
+    return false;
+#else
+    return sz && (_strnicmp(sz, "https://", 8) == 0 || _strnicmp(sz, "http://", 7) == 0) && SDL_OpenURL(sz);
+#endif
+}
+
+}  // namespace
+
+HINSTANCE ShellExecuteA(HWND, LPCSTR lpOperation, LPCSTR lpFile, LPCSTR, LPCSTR, INT) {
+    const bool bOpen = !lpOperation || !*lpOperation || _stricmp(lpOperation, "open") == 0;
+    const intptr_t nResult = !lpFile || !*lpFile ? SE_ERR_FNF : bOpen && OpenPage(lpFile) ? 33 : SE_ERR_NOASSOC;
+    return (HINSTANCE)nResult;
+}
+
+int STORM_LaunchURL(char* szURL) {
+    return OpenPage(szURL);
+}
+
+// All of them are the game's own data folder: the real ones hold the folders of the player's own Diablo II.
+HRESULT SHGetFolderPathA(HWND, int nFolder, HANDLE, DWORD, LPSTR pszPath) {
+    if (!pszPath) {
+        return E_FAIL;
+    }
+    *pszPath = '\0';
+    const int n = nFolder & 0xff;
+    const std::string s = Path_ToWindows(SharedDir());
+    if ((n != CSIDL_APPDATA && n != CSIDL_LOCAL_APPDATA && n != CSIDL_COMMON_APPDATA && n != CSIDL_PERSONAL) || s.size() >= MAX_PATH) {
+        return E_FAIL;
+    }
+    memcpy(pszPath, s.c_str(), s.size() + 1);
+    return S_OK;
+}
+
+// ---- the crash path ----
+
+namespace {
+
+POSIX_CRASHPROC g_pfnCrash = nullptr;
+std::atomic<int> g_nCrashing{0};
+
+void WriteToStderr(void*, const char* szLine) {
+    fprintf(stderr, "  %s\n", szLine);
+}
+
+// A module's name and the place in it, which stays the same at every start (llvm-symbolizer --relative-address).
+void WriteFrame(POSIX_LINEPROC pfnLine, void* pContext, DWORD64 nAddress) {
+    char szLine[MAX_PATH * 3 + 64];
+    wchar_t aPath[MAX_PATH] = L"";
+    HMODULE hModule = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(nAddress), &hModule)) {
+        GetModuleFileNameW(hModule, aPath, MAX_PATH - 1);
+        const wchar_t* pLeaf = wcsrchr(aPath, L'\\');
+        snprintf(szLine, sizeof(szLine), "%s+0x%llx [%p]", WindowsFiles::Utf8(pLeaf ? pLeaf + 1 : aPath).c_str(),
+                 static_cast<unsigned long long>(nAddress - reinterpret_cast<uintptr_t>(hModule)), reinterpret_cast<void*>(nAddress));
+    } else {
+        snprintf(szLine, sizeof(szLine), "%p", reinterpret_cast<void*>(nAddress));
+    }
+    pfnLine(pContext, szLine);
+}
+
+void WalkStack(CONTEXT t, POSIX_LINEPROC pfnLine, void* pContext, int nSkip) {
+    ULONG_PTR nLow, nHigh;
+    GetCurrentThreadStackLimits(&nLow, &nHigh);
+    for (int i = 0; i < 64 && t.Rip; i++) {
+        if (i >= nSkip) {
+            WriteFrame(pfnLine, pContext, t.Rip);
+        }
+        if (t.Rsp < nLow || t.Rsp + 8 > nHigh) {
+            return;
+        }
+        DWORD64 nBase, nFrame;
+        void* pHandler;
+        if (PRUNTIME_FUNCTION p = RtlLookupFunctionEntry(t.Rip, &nBase, nullptr)) {
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, nBase, t.Rip, p, &t, &pHandler, &nFrame, nullptr);
+        } else {  // a leaf, or a call to nowhere
+            t.Rip = *reinterpret_cast<DWORD64*>(t.Rsp);
+            t.Rsp += 8;
+        }
+    }
+}
+
+void Report(int nSignal, void* pAddress, const CONTEXT& t) {
+    if (g_nCrashing.exchange(1) != 0) {
+        return;
+    }
+    fprintf(stderr, "[CRASH] signal %d, address %p, pc %p\n", nSignal, pAddress, reinterpret_cast<void*>(t.Rip));
+    WalkStack(t, WriteToStderr, nullptr, 0);
+    fflush(stderr);
+    if (g_pfnCrash) {
+        g_pfnCrash(nSignal, pAddress);
+    }
+}
+
+LONG WINAPI OnException(EXCEPTION_POINTERS* p) {
+    const EXCEPTION_RECORD& t = *p->ExceptionRecord;
+    int nSignal = SIGSEGV;
+    switch (t.ExceptionCode) {
+        case EXCEPTION_ILLEGAL_INSTRUCTION:
+        case EXCEPTION_PRIV_INSTRUCTION: nSignal = SIGILL; break;
+        case EXCEPTION_INT_DIVIDE_BY_ZERO:
+        case EXCEPTION_INT_OVERFLOW:
+        case EXCEPTION_FLT_DIVIDE_BY_ZERO:
+        case EXCEPTION_FLT_INVALID_OPERATION:
+        case EXCEPTION_FLT_OVERFLOW: nSignal = SIGFPE; break;
+        default: break;
+    }
+    const bool bData = t.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && t.NumberParameters >= 2;
+    Report(nSignal, bData ? reinterpret_cast<void*>(t.ExceptionInformation[1]) : t.ExceptionAddress, *p->ContextRecord);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void OnAbort(int) {
+    CONTEXT t;
+    RtlCaptureContext(&t);
+    Report(SIGABRT, nullptr, t);
+}
+
+// Without it the C library ends the program at once, with no report.
+void OnInvalidParameter(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {
+    abort();
+}
+
+struct Version {
+    DWORD nMajor = 0, nMinor = 0, nBuild = 0;
+};
+
+// Not GetVersionEx, which answers with what the manifest names.
+Version SystemVersion() {
+    using GetVersion = LONG(NTAPI*)(OSVERSIONINFOW*);
+    OSVERSIONINFOW t = {};
+    t.dwOSVersionInfoSize = sizeof(t);
+    const auto pfn = reinterpret_cast<GetVersion>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
+    Version tVersion;
+    if (pfn && pfn(&t) == 0) {
+        tVersion.nMajor = t.dwMajorVersion;
+        tVersion.nMinor = t.dwMinorVersion;
+        tVersion.nBuild = t.dwBuildNumber;
+    }
+    return tVersion;
+}
+
+}  // namespace
+
+float POSIX_GetSystemVersion(void) {
+    const Version t = SystemVersion();
+    return (float)t.nMajor + (float)t.nMinor / 10.0f;
+}
+
+const char* POSIX_GetSystemRelease(void) {
+    static const std::string s_s = [] {
+        const Version t = SystemVersion();
+        return t.nMajor ? std::to_string(t.nMajor) + "." + std::to_string(t.nMinor) + "." + std::to_string(t.nBuild) : std::string("unknown");
+    }();
+    return s_s.c_str();
+}
+
+void POSIX_SetCrashHandler(POSIX_CRASHPROC pfnCrash) {
+    g_pfnCrash = pfnCrash;
+    ULONG nRoom = 256 * 1024;  // for the report after a stack overflow on this thread
+    SetThreadStackGuarantee(&nRoom);
+    SetUnhandledExceptionFilter(OnException);
+    signal(SIGABRT, OnAbort);
+    _set_invalid_parameter_handler(OnInvalidParameter);
+}
+
+__attribute__((noinline)) void POSIX_WriteBacktrace(POSIX_LINEPROC pfnLine, void* pContext, int nSkipFrames) {
+    CONTEXT t;
+    RtlCaptureContext(&t);
+    WalkStack(t, pfnLine, pContext, 1 + (nSkipFrames > 0 ? nSkipFrames : 0));
+}
+
+extern "C" void D2CRASH_ReportHalt(int nLine, void* nAddress) {
+    fprintf(stderr, "[HALT] line %d, call site %p\n", nLine, nAddress);
+    POSIX_WriteBacktrace(WriteToStderr, nullptr, 1);
+    fflush(stderr);
+}
+
+#else
+
 #if !D2_WIN32POSIX_HEADLESS
 #include <SDL3/SDL_misc.h>
 #endif
@@ -419,5 +623,7 @@ extern "C" void D2CRASH_ReportHalt(int nLine, void * nAddress) {
     POSIX_WriteBacktrace(WriteToStderr, nullptr, 1);
     fflush(stderr);
 }
+
+#endif  // _WIN32
 
 #endif  // D2_BACKEND_POSIX
