@@ -762,7 +762,9 @@ static SaveFaults sFinishSaves() {
     const auto WordsFor = [](int nError) {
       switch (nError) {
         case ENOSPC:
+#ifdef EDQUOT  // not on Windows
         case EDQUOT:
+#endif
           return "There is not enough free space to finish the last save. Free some space and try again. Nothing is lost.";
         case EWOULDBLOCK:
           return "Another program is using these characters. Close it and try again. Nothing is lost.";

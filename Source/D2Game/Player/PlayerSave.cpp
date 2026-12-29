@@ -2540,7 +2540,9 @@ int32_t __fastcall LoadPlayerFromSaveFile(::SGAMEDATA * pGame, D2ClientStrc * pC
 static const char * sWhyNotFinished(int nError) {
     switch (nError) {
       case ENOSPC:
+#ifdef EDQUOT  // not on Windows
       case EDQUOT:
+#endif
         return "The last save needs more free space. Free some and try again. Nothing is lost.";
       case EWOULDBLOCK:
         return "Another program is using these characters. Close it and try again.";

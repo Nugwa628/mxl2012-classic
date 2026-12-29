@@ -10,7 +10,7 @@
 #   - _USER32_ and _GDI32_ take the dllimport off user32's and gdi32's declarations: the layer defines those calls itself.
 #   - No Wi-Fi play: D2_MBEDTLS_DIR is not read.
 #
-#   d2_modern   the program, the program named in android/app-identity.properties; SDL3.dll lies beside it
+#   d2_modern   the program (its name is in android/app-identity.properties); SDL3.dll lies beside it
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "desktop-windows: 64-bit Windows only (toolchain cmake/desktop-zig.cmake)")
 endif()
