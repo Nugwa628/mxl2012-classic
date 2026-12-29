@@ -26,7 +26,7 @@
 #else
 #  define XP_API
 #endif
-#if defined(__cplusplus) && __cplusplus >= 201103L
+#if defined(__cplusplus) && (__cplusplus >= 201103L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L))
 #  define XP_NOEXCEPT noexcept
 #else
 #  define XP_NOEXCEPT
@@ -45,10 +45,10 @@ extern "C" {
 #define XP_E_STATE     (-2)  /* not now: not open, not signed in, already open */
 #define XP_E_EMPTY     (-3)  /* nothing there within the timeout; ask again */
 #define XP_E_ENDED     (-4)  /* the channel has ended and every frame before that was handed out; see xp_channel_info */
-#define XP_E_SPACE     (-5)  /* the buffer is too small; the length needed is set and nothing is lost */
+#define XP_E_SPACE     (-5)  /* the buffer is too small; *size is set as for XP_OK and nothing is lost */
 #define XP_E_FULL      (-6)  /* the send queue is full; the frame was not taken */
 #define XP_E_REFUSED   (-7)  /* this frame may never be sent here; the channel goes on */
-#define XP_E_BUSY      (-8)  /* another thread is in xp_recv for this channel, or in xp_open or xp_close */
+#define XP_E_BUSY      (-8)  /* another thread is in xp_recv for this channel, or in xp_open, xp_close or xp_sign_out */
 #define XP_E_INTERNAL  (-9)  /* a fault inside the library was caught */
 #define XP_E_ABI       (-10) /* the header and the library don't fit together */
 
@@ -100,6 +100,8 @@ extern "C" {
 #define XP_REASON_OWNER_REFUSED     43  /* the realm did not accept the proof of ownership */
 #define XP_REASON_NO_SAVED_LOGIN    44
 #define XP_REASON_STORAGE           45  /* the login could not be saved on this device */
+#define XP_REASON_OWNER_FILE_OLD    46  /* start D2R once on that PC, then take the file again */
+#define XP_REASON_OTHER_OWNER       47  /* this account belongs to another copy of D2R */
 
 #define XP_REASON_NO_ENDPOINT       60  /* the game channel was opened without a joined game */
 #define XP_REASON_TICKET            61  /* expired or refused; join again */
@@ -113,6 +115,7 @@ extern "C" {
 #define XP_REASON_NEEDS_EXPANSION   69  /* the game needs an expansion that this account doesn't have */
 #define XP_REASON_NOT_TRANSLATABLE  70  /* the server sent something 1.14d can't show and that can't be left out */
 #define XP_REASON_TOO_SLOW          71  /* the game did not fetch its frames in time */
+#define XP_REASON_PAGE              72  /* this hero has items on a page that 1.14d can't show */
 
 /* ---- structures. The caller sets struct_size to sizeof of the structure, clears the rest and fills it. ---- */
 
@@ -191,13 +194,15 @@ XP_API int32_t XP_CALL xp_sign_in(const xp_sign_in_request* request) XP_NOEXCEPT
 XP_API int32_t XP_CALL xp_signed_in(xp_login_info* out) XP_NOEXCEPT;
 /* The login saved on this device for this realm. XP_E_EMPTY if there is none. */
 XP_API int32_t XP_CALL xp_saved_login(xp_login_info* out) XP_NOEXCEPT;
-/* Closes all channels and removes the saved login from this device, at most 3 seconds. The account stays. */
+/* Closes all channels and removes the saved login from this device, at most 3 seconds. The account stays. XP_OK also
+ * without one; XP_E_STATE before xp_open. */
 XP_API int32_t XP_CALL xp_sign_out(void) XP_NOEXCEPT;
 
 /* ---- channels ---- */
 
 /* XP_CHANNEL_REALM: needs an open BNET channel. XP_CHANNEL_GAME: goes to the game of the last good answer to a join on
- * the realm channel; each join is good for one opening. XP_E_STATE while the channel is OPENING or OPEN.
+ * the realm channel; each join is good for one opening, and without one the channel ends with
+ * XP_REASON_NO_ENDPOINT. XP_E_STATE while the channel is OPENING or OPEN.
  * XP_CHANNEL_BNET is opened by xp_sign_in only: XP_E_ARGUMENT. */
 XP_API int32_t XP_CALL xp_open_channel(int32_t channel) XP_NOEXCEPT;
 /* Returns at once. Frames already taken by xp_send still go out if the connection allows it; waiting ones to read are
@@ -208,7 +213,8 @@ XP_API int32_t XP_CALL xp_get_channel(int32_t channel, xp_channel_info* out) XP_
 /* One whole frame, copied into the queue:
  *   BNET   FF id size:u16 body, the size with these 4 bytes
  *   REALM  id body, without the size
- *   GAME   a 1.14d client message */
+ *   GAME   a 1.14d client message
+ * XP_E_ENDED on an ENDED channel, XP_E_STATE on one that is CLOSED or OPENING. */
 XP_API int32_t XP_CALL xp_send(int32_t channel, const uint8_t* frame, uint32_t size) XP_NOEXCEPT;
 /* The next whole frame, in the order the engine has to take it. Waits up to timeout_ms, 0 for not at all, at most
  * 1000; *size is always set. A thread that waits is woken when the channel ends or is closed. XP_E_STATE while the
@@ -224,7 +230,7 @@ XP_API int32_t XP_CALL xp_recv(int32_t channel, uint8_t* buffer, uint32_t capaci
 XP_API int32_t XP_CALL xp_notify(int32_t event) XP_NOEXCEPT;
 
 /* The next line for the log, UTF-8 with a zero byte, never a secret. XP_E_EMPTY if there is none. The library keeps the
- * newest 256; *size is the length without the zero byte. Good at any time, also after xp_close. */
+ * newest 256; *size is the length without the zero byte, which needs room too. Good at any time, also after xp_close. */
 XP_API int32_t XP_CALL xp_next_log(char* buffer, uint32_t capacity, uint32_t* size) XP_NOEXCEPT;
 
 /* ---- the charm page's messages on XP_CHANNEL_GAME, both ways:

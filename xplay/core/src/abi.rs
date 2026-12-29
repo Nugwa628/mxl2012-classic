@@ -121,6 +121,8 @@ numbers! {
         OwnerRefused = 43,
         NoSavedLogin = 44,
         Storage = 45,
+        OwnerFileOld = 46,
+        OtherOwner = 47,
         NoEndpoint = 60,
         Ticket = 61,
         Warlock = 62,
@@ -133,6 +135,7 @@ numbers! {
         NeedsExpansion = 69,
         NotTranslatable = 70,
         TooSlow = 71,
+        Page = 72,
     }
 }
 
