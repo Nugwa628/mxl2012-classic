@@ -387,6 +387,8 @@ fn shadows_are_the_realms_bytes_and_bounded() {
     assert_eq!(*events, [Event::ShadowEvicted { guid: 2 }]);
     assert_eq!((run.t.shadows(), run.t.native_packet(2)), (MOST_SHADOWS, None));
     assert!(run.t.native_packet(1).is_some());
+    // Enough for every item of a full game; the realm's items are known from here only.
+    assert_eq!(MOST_SHADOWS, 16384);
 }
 
 #[test]
@@ -402,6 +404,13 @@ fn a_refused_item_leaves_a_stand_in_at_its_place() {
     assert_eq!(stand_in.place, item.place);
     assert_eq!(stand_in.body, Body::Short { code: xplay_items::maps::code_to_legacy(MARKED) });
     assert_eq!(stand_in.flags, flag::SHORT | flag::REMOVED | flag::RELOAD);
+    // Every other flag stays: ethereal, broken and so on.
+    let mut item = plain(SWORD);
+    item.flags = !(flag::COMPACT | flag::SHORT | flag::EAR | flag::NAMED | flag::SOCKETED | flag::REMOVED | flag::RUNEWORD);
+    full_mut(&mut item).quality = 10;
+    let out = run.push(&world(9, &item, &t)).take();
+    assert!(matches!(&out[0], Output::Refused { reason: Error::BadQuality(10), .. }), "{out:?}");
+    assert_eq!(legacy(&out[0]).flags, (item.flags | flag::SHORT) & !(flag::IDENTIFIED | flag::BOUGHT));
     // An unknown base has none, and neither has a packet on which the client stops.
     let mut packet = world(8, &item, &t);
     packet[1] = 5;

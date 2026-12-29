@@ -22,6 +22,7 @@
 //! | | `complete` | the `complete` column |
 //! | [`TableSizes`] | `set_items` | `nTxtSetItemsSize` |
 //! | | `unique_items` | `nTxtUniqueItemsSize` |
+//! | | `books` | the rows of the books table, which `BooksGetLine` compares with |
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -92,6 +93,7 @@ pub struct RuneRow {
 pub struct TableSizes {
     pub set_items: u32,
     pub unique_items: u32,
+    pub books: u32,
 }
 
 /// Whose numbers and widths a record uses.
@@ -239,8 +241,8 @@ impl LegacyTables {
         if maps::codes().any(|(legacy, _)| !self.by_code.contains_key(&legacy)) {
             return wrong("the item codes");
         }
-        if self.sizes.set_items == 0 || self.sizes.unique_items == 0 {
-            return wrong("the number of set or unique items");
+        if self.sizes.set_items == 0 || self.sizes.unique_items == 0 || self.sizes.books == 0 {
+            return wrong("the number of set items, unique items or books");
         }
         Ok(())
     }

@@ -145,7 +145,7 @@ pub fn legacy_id(table: Table, native: u32) -> Option<u32> {
     maps::exact(&bundle(), table, Side::Legacy, native)
 }
 
-pub const SIZES: TableSizes = TableSizes { set_items: 300, unique_items: 2000 };
+pub const SIZES: TableSizes = TableSizes { set_items: 300, unique_items: 2000, books: 3 };
 
 pub fn tables() -> LegacyTables {
     shared().clone()
@@ -327,7 +327,7 @@ fn full(c: &mut Choices, side: Side, form: Form, t: &LegacyTables, row: &ItemRow
             let pair = monsters[c.below(monsters.len())];
             if side == Side::Legacy { pair.0 } else { pair.1 }
         }),
-        book: (quality == 2 && row.is(f::SCROLL | f::BOOK)).then(|| c.bits(5)),
+        book: (quality == 2 && row.is(f::SCROLL | f::BOOK)).then(|| c.below(SIZES.books as usize) as u32),
         magic: (quality == 4 && known).then(|| (c.bits(11), c.bits(11))),
         row: (matches!(quality, 5 | 7) && known)
             .then(|| c.below(if quality == 5 { SIZES.set_items } else { SIZES.unique_items } as usize) as u32),

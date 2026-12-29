@@ -107,6 +107,26 @@ fn lists(item: &Item) -> Option<&Lists> {
     item.full()?.lists.as_ref()
 }
 
+/// The item with everything blank that a conversion may change.
+fn without_numbers(mut item: Item) -> Item {
+    item.pad = 0;
+    match &mut item.body {
+        Body::Short { code } => *code = [0; 4],
+        Body::Compact(c) => {
+            c.code = [0; 4];
+            c.ear.iter_mut().for_each(|e| e.class = 0);
+        }
+        Body::Full(f) => {
+            f.code = [0; 4];
+            f.ear.iter_mut().for_each(|e| e.class = 0);
+            f.details.monster = f.details.monster.map(|_| 0);
+            f.runeword = f.runeword.map(|_| 0);
+            f.lists.iter_mut().flat_map(Lists::iter_mut).for_each(Vec::clear);
+        }
+    }
+    item
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 4000, failure_persistence: None, ..ProptestConfig::default() })]
 
@@ -123,6 +143,19 @@ proptest! {
         *last |= pad & 0x80;
         if let Ok(item) = read(&odd, form, view) {
             prop_assert_eq!(write(&item, form, view), odd);
+        }
+    }
+
+    /// The numbers that have other rows or ranges on the other side are the only ones that change: not the seed, a gold
+    /// amount, a name or a flag.
+    #[test]
+    fn everything_else_goes_over_as_it_is((_, form) in sides(), bytes in prop::collection::vec(any::<u8>(), 0..1500)) {
+        let t = tables();
+        for side in [Side::Native, Side::Legacy] {
+            let made = item(&mut Choices(&bytes), side, form, &t);
+            let out = if side == Side::Native { convert::to_legacy(&made, &t, None, &mut Vec::new()) } else { convert::to_native(&made, &t) };
+            let Ok(out) = out else { continue };
+            prop_assert_eq!(without_numbers(out), without_numbers(made));
         }
     }
 
@@ -417,6 +450,13 @@ fn what_the_client_would_not_load_is_refused() {
     let mut item = plain(MARKED);
     item.flags |= flag::RUNEWORD;
     assert_eq!(refused(&item), Error::RunewordWithoutField);
+    for code in [SCROLL, BOOK] {
+        let mut item = plain(code);
+        full_mut(&mut item).details.book = Some(SIZES.books - 1);
+        assert_eq!(shown(&item).0.full().unwrap().details.book, Some(SIZES.books - 1));
+        full_mut(&mut item).details.book = Some(SIZES.books);
+        assert_eq!(refused(&item), Error::NoBookRow(SIZES.books));
+    }
 }
 
 #[test]
@@ -507,7 +547,8 @@ fn another_id_map_with_as_many_rows_is_refused() {
 fn table_rows_are_checked() {
     let (mut stats, mut items) = (stat_rows(), item_rows());
     assert_eq!(LegacyTables::from_rows(bundle(), &stats, &items, &[], SIZES).unwrap().check_realm(), Ok(()));
-    for sizes in [TableSizes { set_items: 0, ..SIZES }, TableSizes { unique_items: 0, ..SIZES }] {
+    for sizes in [TableSizes { set_items: 0, ..SIZES }, TableSizes { unique_items: 0, ..SIZES }, TableSizes { books: 0, ..SIZES }]
+    {
         assert!(LegacyTables::from_rows(bundle(), &stats, &items, &[], sizes).unwrap().check_realm().is_err());
     }
     items.push(items[0].clone());

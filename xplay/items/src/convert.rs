@@ -177,6 +177,9 @@ pub fn to_legacy(item: &Item, tables: &LegacyTables, runeword: Option<u16>, even
 
 fn full_to_legacy(f: &mut Full, tables: &LegacyTables, runeword: Option<u16>, events: &mut Vec<Event>) -> Result<(), Error> {
     move_monster(&mut f.details, tables, Side::Legacy)?;
+    if let Some(row) = f.details.book.filter(|&row| row >= tables.sizes().books) {
+        return Err(Error::NoBookRow(row));
+    }
     if let Some(row) = missing_unique(f, tables) {
         events.push(Event::UniqueRowUnknown { row });
         f.details.row = Some(NO_ROW);

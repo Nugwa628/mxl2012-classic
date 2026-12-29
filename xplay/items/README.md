@@ -89,8 +89,9 @@ in the same order. Unknown fields are ignored. A failed case has `error` set and
     stat  id        save_bits  save_add    save_param_bits  val_shift       encode
     item  class_id  code_hex   component   flags_hex        types_csv
     rune  row       string_id  itypes_csv  etypes_csv       rune_codes_csv  complete
-    size  setitems  rows
+    size  setitems     rows
     size  uniqueitems  rows
+    size  books        rows
 
 `dump-maps` prints the maps, tab separated:
 

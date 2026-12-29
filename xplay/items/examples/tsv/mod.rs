@@ -15,7 +15,7 @@ pub struct Rows {
     pub stats: Vec<StatRow>,
     pub items: Vec<ItemRow>,
     pub runes: Vec<RuneRow>,
-    /// A file without `size` lines refuses only the row that always means none.
+    /// A file without `size` lines refuses only the row that always means none, and no book.
     pub sizes: TableSizes,
 }
 
@@ -46,7 +46,7 @@ fn ids<const N: usize>(text: &str) -> Res<[u16; N]> {
 /// The rows of a table file; the README has its format.
 pub fn read(path: &str) -> Res<Rows> {
     let (mut stats, mut items, mut runes) = (Vec::new(), Vec::new(), Vec::new());
-    let mut sizes = TableSizes { set_items: 0xFFF, unique_items: 0xFFF };
+    let mut sizes = TableSizes { set_items: 0xFFF, unique_items: 0xFFF, books: 32 };
     for line in BufReader::new(File::open(path)?).lines() {
         let line = line?;
         let row: Vec<&str> = line.split('\t').collect();
@@ -80,6 +80,7 @@ pub fn read(path: &str) -> Res<Rows> {
                 });
             }
             ["size", "setitems", n] => sizes.set_items = n.parse()?,
+            ["size", "books", n] => sizes.books = n.parse()?,
             ["size", "uniqueitems", n] => sizes.unique_items = n.parse()?,
             _ => return Err(format!("not a table row: {line}").into()),
         }

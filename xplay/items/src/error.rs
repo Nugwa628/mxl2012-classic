@@ -32,6 +32,8 @@ pub enum Error {
     NoSetRow,
     /// A unique item towards the realm whose row is not in the 1.14d table.
     NoUniqueRow,
+    /// A scroll or book whose row is not in the 1.14d table: the client ends a realm's game on it.
+    NoBookRow(u32),
     /// A name that does not fit the 16 bytes the 1.14d loader has for it.
     NameTooLong,
     TooManySockets(u32),
@@ -90,6 +92,7 @@ impl Error {
             Self::BadQuality(_) => "an item of an unknown quality",
             Self::NoSetRow => "a set item without a 1.14d row",
             Self::NoUniqueRow => "a unique item without a 1.14d row",
+            Self::NoBookRow(_) => "a scroll or book without a 1.14d row",
             Self::NameTooLong => "an item with a name that is too long",
             Self::TooManySockets(_) => "an item with too many sockets",
             Self::TooManyStats => "an item with too many stats",
@@ -124,6 +127,7 @@ impl fmt::Display for Error {
             Self::BadQuality(q) => write!(f, "quality {q}"),
             Self::NoSetRow => f.write_str("a set item without a row"),
             Self::NoUniqueRow => f.write_str("a unique item with an unknown row"),
+            Self::NoBookRow(row) => write!(f, "the 1.14d tables have no book {row}"),
             Self::NameTooLong => f.write_str("a name of 16 or more bytes"),
             Self::TooManySockets(n) => write!(f, "{n} sockets"),
             Self::TooManyStats => f.write_str("too many stats in a list"),
