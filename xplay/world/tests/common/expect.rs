@@ -932,9 +932,11 @@ fn want_server(t: &Tables, known: &Known, p: &[u8]) -> Option<Vec<u8>> {
         (0x14 | 0x15, _) => {
             let mut texts = p[3..].split(|&b| b == 0);
             let (text, target) = (texts.next()?, texts.next()?);
-            let start = String::from_utf8_lossy(text).trim_start().to_ascii_lowercase();
-            let command = p[0] == 0x15 && target.is_empty() && start.starts_with("/players");
-            (!command && !text.contains(&0xFF) && !target.contains(&0xFF)).then(|| p.to_vec())
+            // The server takes no command from a text that is not UTF-8; one that plainly is the command is kept back too.
+            let start = std::str::from_utf8(text).map_or(text.trim_ascii_start(), |text| text.trim_start().as_bytes());
+            let command = p[0] == 0x15 && target.is_empty() && start.to_ascii_lowercase().starts_with(b"/players");
+            let fits = |text: &[u8]| text.len() <= 255 && !text.contains(&0xFF);
+            (!command && fits(text) && fits(target)).then(|| p.to_vec())
         }
         (0x18, _) => matches!(number(p, 13, 4), 0 | 2..=4).then(|| p.to_vec()),
         (0x32, _) => matches!(number(p, 9, 2), 0 | 2).then(|| p.to_vec()),

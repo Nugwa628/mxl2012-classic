@@ -51,6 +51,7 @@ fn sensible_messages_arrive_as_the_id_maps_say() {
             let code = [&[0xAF, 0x81], &[4; 128][..]].concat();
             let starts: [&[u8]; 3] = [&[0xAF, 0], &[0xAF, 1], &code];
             assert_eq!(judge.server(starts[stream[0].1.len() % 3], true), [[0xAF, 0]]);
+            assert!(judge.server(&[0xAF, 1], true).is_empty());
             // Each id once, in any order.
             let mut left = ids.clone();
             for (pick, bytes) in &stream {
@@ -150,6 +151,25 @@ fn every_stat_moves_with_every_width_and_parameter() {
 #[test]
 fn every_monster_moves_with_every_part_and_name() {
     every_monster(&mut Judge::new(tables()));
+}
+
+#[test]
+fn only_what_the_server_reads_as_the_players_command_is_kept_from_it() {
+    let mut judge = Judge::new(tables());
+    let long = [b'a'; 256];
+    let texts: [(&[u8], bool); 7] = [
+        (b"/players 8", false),
+        (b" \t/PlayerS", false),
+        ("\u{A0}/players".as_bytes(), false),
+        (b" /players\x80", false),
+        (b"\xC2\xA0/players\x80", true),
+        (&long[1..], true),
+        (&long, false),
+    ];
+    for (text, arrives) in texts {
+        let said = [&[0x15, 1, 0], text, &[0, 0, 0]].concat();
+        assert_eq!(judge.engine(&said, true).len(), usize::from(arrives), "{text:02X?}");
+    }
 }
 
 #[test]
