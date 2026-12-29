@@ -15,12 +15,14 @@
 #include <array>
 #include <vector>
 
+#include "xplay/include/d2_xplay_client.h"
+
 namespace D2Client::UI::ExtraPages::Rules {
 
 constexpr uint8_t kMessage = 0xec;
-constexpr uint16_t kChannel = 6;  // always, on this side of the realm library
-constexpr int kHead = 5;
-constexpr int kMostPayload = 224;
+constexpr uint16_t kChannel = XP_PAGES_CHANNEL;
+constexpr int kHead = XP_PAGES_HEADER;
+constexpr int kMostPayload = XP_PAGES_MAX_PAYLOAD;
 constexpr uint16_t kProtocol = 1;
 constexpr int kVersionBytes = 16;
 

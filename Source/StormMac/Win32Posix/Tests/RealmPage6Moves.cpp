@@ -17,6 +17,7 @@ using Bytes = std::vector<uint8_t>;
 using D2Client::UNIT::PlayerIsUnInterruptable;
 
 int g_nTick = 1000, g_nCannot;
+int32_t g_nHasPages = 1;  // what the realm library says
 
 uint32_t U32(const uint8_t* p) {
     uint32_t n;
@@ -160,6 +161,7 @@ extern "C" void __wrap__ZN8D2Client4GAME3Msg20D2GSSendIntIntIntIntEhiiii(uint8_t
     memcpy(a + 1, an, 16);
     g_pServer->Got(a, 17);
 }
+extern "C" int32_t __wrap_xp_has_player_pages() { return g_nHasPages; }
 extern "C" void __wrap__ZN8D2Client4UNIT7UnitSnd15PlayPlayerSoundEP10D2UnitStrct(D2UnitStrc*, uint16_t) { g_nCannot++; }
 extern "C" int32_t __wrap__ZN8D2Client4UNIT18SoundGetIdFromUnitEP10D2UnitStrc(D2UnitStrc*) { return 0; }
 
@@ -289,10 +291,10 @@ int CasesOfTheMoves() {
         Check(!Pages::IsReady() && !Pages::QuickMove(Unit(100)) && !Pages::ClickSquare(0, 0) && Pages::WhatFits(Unit(100), 0, 0) == Pages::kPlaceNo, "ready too soon");
         Accept();
         Check(Pages::IsReady() && Pages::WhatFits(Unit(100), 0, 0) == Pages::kPlaceFree, "not ready");
-        D2Net::SRC::RealmLink::SetActive(false);
-        Check(!Pages::IsReady() && !Pages::QuickMove(Unit(100)), "ready outside the realm");
+        g_nHasPages = 0;
+        Check(!Pages::IsReady() && !Pages::QuickMove(Unit(100)), "ready without the server's page");
         Check(t.aGot.empty(), "something was sent");
-        D2Net::SRC::RealmLink::SetActive(true);
+        g_nHasPages = 1;
         Pages::Reset();
         Check(!Pages::IsReady(), "ready in the next game");
     });

@@ -43,6 +43,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
     _realm_page6_test(d2_realm_page6_items_test RealmPage6Items
         -Wl,--wrap=_ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates)
     _realm_page6_test(d2_realm_page6_moves_test RealmPage6Moves
+        -Wl,--wrap=xp_has_player_pages
         -Wl,--wrap=_ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates
         -Wl,--wrap=_ZN8D2Client4GAME4Game13GetEntryIndexEv
         -Wl,--wrap=_ZN8D2Client4GAME3Msg27NET_D2GS_CLIENT_Send_ExternEPhi

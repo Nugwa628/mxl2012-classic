@@ -31,7 +31,7 @@
 #include "Source/D2Common/Units/Units.inline.h"
 #include "Source/D2Headers/D2UnitAccess.h"
 #include "Source/D2Headers/d2_enums.h"
-#include "Source/D2Net/Src/RealmLink.h"
+#include "xplay/include/d2_xplay_client.h"
 
 namespace D2Client::UI::ExtraPages {
 
@@ -56,8 +56,7 @@ int s_nHopItem = -1;
 int s_nHopUnder = -1;  // the one a swap lifts
 Rules::Square s_tHopTo;
 
-// Stands in for xp_has_player_pages() until the realm library is linked.
-bool HasPages() { return s_pfnTestServer || D2Net::SRC::RealmLink::IsActive(); }
+bool HasPages() { return s_pfnTestServer || xp_has_player_pages() == 1; }
 
 uint32_t Tick() { return static_cast<uint32_t>(GAME::Game::GetEntryIndex()); }
 uint32_t LagTicks() { return static_cast<uint32_t>(GAME::Game::GetPing()) / kTickMs; }
