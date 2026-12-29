@@ -121,6 +121,11 @@ FolderChoice AskForFolder(const char* szPrompt) {
         tChoice.bDone = true;
         return tChoice;
     }
+    if (!HasDisplay()) {
+        tChoice.bDone = true;
+        tChoice.bFailed = true;
+        return tChoice;
+    }
     // Heap-owned shared state outlives the wait if the user quits before SDL's callback runs; no accept label (zenity 3 rejects it).
     const auto ptChoice = std::make_shared<FolderAnswer>();
     SDL_PropertiesID hProps = SDL_CreateProperties();
@@ -473,8 +478,7 @@ bool InspectModFolder(const std::string& sPickedDir, const std::string& sOrigina
 }
 #endif
 
-bool LocateOriginals(bool* pbAsked) {
-    *pbAsked = false;
+bool LocateOriginals() {
     if (HasGameData(MpqDir())) {
         return true;
     }
@@ -491,9 +495,8 @@ bool LocateOriginals(bool* pbAsked) {
     }
     return false;
 #else
-    *pbAsked = true;
     fprintf(stderr, "Win32Posix: no d2data.mpq in %s; asking for the game folder\n", MpqDir().c_str());
-    if (!HasScriptedPicks() && !SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         fprintf(stderr, "Win32Posix: no folder picker (%s)\n", SDL_GetError());
         return false;
     }
@@ -536,18 +539,14 @@ bool LocateOriginals(bool* pbAsked) {
 }
 
 #if !defined(__ANDROID__)
-bool LocateMod(bool bAskedGame) {
+bool LocateMod() {
     const char* szModEnv = getenv("D2_MOD");
     const char* szModDirEnv = getenv("D2_MOD_DIR");
     const bool bHasModDirEnv = szModDirEnv && *szModDirEnv;
     char szIniModDir[PATH_MAX] = "";
-    char szIniMpqDir[PATH_MAX] = "";
     const bool bHasStoredModDir =
         GetPrivateProfileStringA("Paths", "ModDir", "", szIniModDir, sizeof(szIniModDir), POSIX_SettingsFile()) &&
         *szIniModDir;
-    const bool bHasStoredMpqDir =
-        GetPrivateProfileStringA("Paths", "MpqDir", "", szIniMpqDir, sizeof(szIniMpqDir), POSIX_SettingsFile()) &&
-        *szIniMpqDir;
 
     if (!bHasModDirEnv && szModEnv != nullptr && *szModEnv == '\0') {
         return true;
@@ -571,15 +570,13 @@ bool LocateMod(bool bAskedGame) {
             return true;
         }
         sWarning = "Your remembered Median XL folder is missing or invalid. " + tPick.sError;
-    } else if (!bAskedGame && !bHasStoredMpqDir && !HasScriptedPicks()) {
-        return true;
     }
 
     const bool bRememberedGone = !bHasModDirEnv && bHasStoredModDir;
     const std::string sOldModId = ModId();
 
     fprintf(stderr, "Win32Posix: asking for the mod folder\n");
-    if (!HasScriptedPicks() && !SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         fprintf(stderr, "Win32Posix: no folder picker (%s)\n", SDL_GetError());
         return false;
     }
@@ -664,8 +661,7 @@ bool KeepModForNextStart(const std::string& sFolder, std::string* psWhyNot) {
 #endif
 
 int POSIX_LocateGameData(void) {
-    bool bAskedGame = false;
-    if (!LocateOriginals(&bAskedGame)) {
+    if (!LocateOriginals()) {
         return 0;
     }
 #ifdef __ANDROID__
@@ -678,7 +674,7 @@ int POSIX_LocateGameData(void) {
         return 0;
     }
 #else
-    if (!LocateMod(bAskedGame)) {
+    if (!LocateMod()) {
         return 0;
     }
 #endif

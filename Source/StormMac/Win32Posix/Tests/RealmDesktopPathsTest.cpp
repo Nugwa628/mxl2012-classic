@@ -427,6 +427,37 @@ void TestRenamedModFolder() {
     CHECK(ReadAll(sOldSaveDir + "/Hero.d2s") == "save-data-1");
 }
 
+void TestModRequiredAndInstallPath() {
+    const std::string sHome = g_sRoot + "/home_p1";
+    const std::string sXdg = g_sRoot + "/xdg_p1";
+    const std::string sGame = g_sRoot + "/game_p1";
+    const std::string sData = g_sRoot + "/data_p1";
+    for (const std::string& d : {sHome, sXdg, sGame, sData}) {
+        mkdir(d.c_str(), 0755);
+    }
+    WriteFileData(sGame + "/d2data.mpq", TestArchive::Make(2000, 1));
+    WriteFileData(sGame + "/Patch_D2.mpq", TestArchive::Make(2000, 2));
+    WriteFileData(sData + "/d2data.mpq", TestArchive::Make(2000, 1));
+    WriteFileData(sData + "/Patch_D2.mpq", TestArchive::Make(2000, 2));
+
+    // Point 1: originals in D2_MPQ_DIR or in data folder without D2_MOD="" still ask for a mod (never silently start plain D2).
+    std::string sErr;
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg, "D2_MPQ_DIR=" + sGame}, &sErr) == 20);
+    CHECK(sErr.find("asking for the mod folder") != std::string::npos);
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "D2_INSTALL_DIR=" + sData}, &sErr) == 20);
+    CHECK(sErr.find("asking for the mod folder") != std::string::npos);
+
+    // Only D2_MOD="" starts plain D2, and InstallPath in Registry.ini is InstallDir() (data folder), not MpqDir().
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg, "D2_MPQ_DIR=" + sGame, "D2_MOD="}, &sErr) == 10);
+    const std::string sOut = ReadAll(g_sOut);
+    CHECK(FieldOf(sOut, "mpq") == sGame);
+    CHECK(FieldOf(sOut, "install") == sXdg + "/" + std::string(D2_APP_NAME));
+    CHECK(FieldOf(sOut, "read_data") == sGame + "/d2data.mpq");
+    const std::string sReg = ReadAll(sXdg + "/" + std::string(D2_APP_NAME) + "/Registry.ini");
+    CHECK(sReg.find("InstallPath=sz:C:" + Win32Posix::Path_ToWindows(sXdg + "/" + std::string(D2_APP_NAME)).substr(2) + "\\") !=
+          std::string::npos);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -462,6 +493,7 @@ int main(int argc, char** argv) {
     TestFirstStartPickAndRemember();
     TestLongPathAndSymlinks();
     TestRenamedModFolder();
+    TestModRequiredAndInstallPath();
 
     printf("realm-desktop-paths: %d checks, %d failed\n", g_nChecks, g_nFailures);
     if (g_nFailures == 0) {

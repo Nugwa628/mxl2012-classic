@@ -358,8 +358,13 @@ void TestMods() {
         Write(sInMod + "/PATCH_d2.MPQ", sMod);
         const std::string sEnd = "settings=" + sInstall + "/Win32Posix.ini\n";
         // The paths of today, with no mod and with what is no id.
+#ifdef __ANDROID__
+        const std::string sPlainKeyDir = sMpq;
+#else
+        const std::string sPlainKeyDir = sInstall;
+#endif
         const std::string sPlain = "id=\nshared=" + sInstall + "\ninstall=" + sInstall + "\nmpq=" + sMpq + "\nmodmpq=\n" +
-                                   sEnd + "module=" + sInstall + "/Game.exe\ndefaultkey=" + sMpq + "/default.key\n";
+                                   sEnd + "module=" + sInstall + "/Game.exe\ndefaultkey=" + sPlainKeyDir + "/default.key\n";
         const bool bOne = sMpq == sInstall;
         const std::string sPlainOpen = "D2DATA.MPQ=" + sMpq + "/d2data.mpq\npatch_d2.mpq=" + sMpq +
                                        "/Patch_D2.mpq\nd2exp.mpq=" + sMpq + "/d2exp.mpq\nd2none.mpq=" + sMpq +
@@ -393,7 +398,12 @@ void TestMods() {
         const std::string sIni = "Version=1\nName=Median\nArchives=patch_d2:3000\nPatchSha=\n";
         Write(sInMod + "/PATCH_d2.MPQ", sMod);
         const std::string sNote = sInstall + "/Mods/lastsave.-", sModNote = sInstall + "/Mods/lastsave.median";
-        CHECK(Spawn("start", ModEnv(sInstall, sEnv, nullptr)) == 10);
+#ifdef __ANDROID__
+        const char* const szPlainMod = nullptr;
+#else
+        const char* const szPlainMod = "";
+#endif
+        CHECK(Spawn("start", ModEnv(sInstall, sEnv, szPlainMod)) == 10);
         const std::string sFirst = ReadAll(sNote);
         CHECK(!sFirst.empty() && access(sModNote.c_str(), F_OK) != 0);
         CHECK(Spawn("start", ModEnv(sInstall, sEnv, "median")) == 20);  // no mod.ini
@@ -405,7 +415,7 @@ void TestMods() {
         CHECK(Spawn("start", ModEnv(sInstall, sEnv, "other")) == 20);
         unlink((sInMod + "/PATCH_d2.MPQ").c_str());
         CHECK(Spawn("start", ModEnv(sInstall, sEnv, "median")) == 20);
-        CHECK(Spawn("start", ModEnv(sInstall, sEnv, nullptr)) == 10);
+        CHECK(Spawn("start", ModEnv(sInstall, sEnv, szPlainMod)) == 10);
 #endif
     }
 }
@@ -482,13 +492,20 @@ int main(int argc, char** argv) {
     CHECK(RunCase(sInstall, "") == sBeside);
     // And D2_MPQ_DIR before that.
     CHECK(RunCase(sInstall, sEnv) == sEnv);
-    // InstallPath follows the data, written over an earlier run's value; the module, and with it
-    // the save folder, stays in the install directory.
+    // InstallPath follows the data on Android, and stays in InstallDir on desktop so writes never touch game files.
+#ifdef __ANDROID__
     const std::string sGame = WinDir(sEnv) + "|" + WinDir(sInstall) + "Game.exe";
     CHECK(ReadAll(g_sResult + ".game") == sGame);
     CHECK(RunCase(sInstall, "") == sBeside);
     CHECK(ReadAll(g_sResult + ".game") == WinDir(sBeside) + "|" + WinDir(sInstall) + "Game.exe");
     CHECK(ReadAll(g_sRoot + "/Registry.ini").find("InstallPath=sz:" + WinDir(sBeside)) != std::string::npos);
+#else
+    const std::string sGame = WinDir(sInstall) + "|" + WinDir(sInstall) + "Game.exe";
+    CHECK(ReadAll(g_sResult + ".game") == sGame);
+    CHECK(RunCase(sInstall, "") == sBeside);
+    CHECK(ReadAll(g_sResult + ".game") == WinDir(sInstall) + "|" + WinDir(sInstall) + "Game.exe");
+    CHECK(ReadAll(g_sRoot + "/Registry.ini").find("InstallPath=sz:" + WinDir(sInstall)) != std::string::npos);
+#endif
 
     unlink((sBeside + "/d2data.mpq").c_str());
     TestMods();
