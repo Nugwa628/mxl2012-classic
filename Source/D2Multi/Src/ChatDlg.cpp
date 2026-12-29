@@ -5040,6 +5040,9 @@ int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pD2IniConfig) {
     } else {
       gnOpenBNetMode = 4;
     }
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      D2MCPClient::McpConnect::SetMessageCallback(nullptr);
+    }
 
     GetTickCount();
     D2Sound::Src::D2SoundFast::FreeSoundEffectBuffers();
