@@ -40,6 +40,13 @@ void SetEngineLink(const EngineLink& tLink) {
     gtEngineLink = tLink;
 }
 
+// Before a channel closes: an old reader would take the next opening's frames (ABI.md, 3).
+static void LetEngineGo() {
+    if (gtEngineLink.pfnLetGo) {
+        gtEngineLink.pfnLetGo();
+    }
+}
+
 FakeBackend::FakeBackend() {
     m_aChars = {
         {"Aurelia", 0, 94, false, true, false},
@@ -236,7 +243,8 @@ XplayBackend::XplayBackend(XpApi tApi, XplayConfig tConfig)
 
 XplayBackend::~XplayBackend() {
     if (m_bOpen && m_tApi.close) {
-        m_tApi.close();  // at the program's end the engine has let go
+        // At exit() a reader may still wait: it gets XP_E_STATE (ABI.md, 3). The flag stays on, so no thread turns to a socket.
+        m_tApi.close();
     }
 }
 
@@ -301,8 +309,8 @@ bool XplayBackend::OpenSession() {
 void XplayBackend::CloseSession() {
     m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
-    if (m_bOpen && gtEngineLink.pfnLetGo) {
-        gtEngineLink.pfnLetGo();
+    if (m_bOpen) {
+        LetEngineGo();
     }
     if (m_bOpen && m_tApi.close) {
         m_tApi.close();
@@ -317,6 +325,7 @@ void XplayBackend::PrepareSignInChannel() {
     if (!m_bOpen || !m_tApi.get_channel || !m_tApi.close_channel) {
         return;
     }
+    LetEngineGo();
     xp_channel_info tCh{};
     tCh.struct_size = sizeof(tCh);
     if (m_tApi.get_channel(XP_CHANNEL_BNET, &tCh) == XP_OK &&
@@ -495,6 +504,7 @@ void XplayBackend::SignOut() {
     m_nImmediateReason = XP_REASON_NONE;
     m_sAccount.clear();
     if (m_bOpen && m_tApi.sign_out) {
+        LetEngineGo();
         m_tApi.sign_out();
     }
 }
@@ -503,6 +513,7 @@ void XplayBackend::Cancel() {
     m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
     if (m_bOpen && m_tApi.close_channel) {
+        LetEngineGo();
         m_tApi.close_channel(XP_CHANNEL_BNET);
     }
 }
@@ -560,6 +571,7 @@ AuthResult XplayBackend::Poll() {
         m_eStage = AuthStage::Idle;
         tRes.bDone = true;
         if (!gtEngineLink.pfnTakeOver || !gtEngineLink.pfnTakeOver(m_sAccount.c_str())) {
+            Cancel();
             tRes.nXpReason = XP_REASON_INTERNAL;
             tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
             return tRes;

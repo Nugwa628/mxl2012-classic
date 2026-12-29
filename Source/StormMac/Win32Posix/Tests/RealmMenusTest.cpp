@@ -5,11 +5,14 @@
 
 #include "Source/D2Net/Src/RealmLink.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -543,6 +546,12 @@ static void TestFakeBackendAndStubErrors() {
     RB::SetBackend(nullptr);
 }
 
+// What happens to a session, in order; a capital with the flag still on.
+// l: the engine lets go, b: BNET closes, i: a sign-in begins, s: the saved login goes, c: the library closes
+static std::string gsEnds;
+
+static void NoteEnd(char c) { gsEnds += D2Net::SRC::RealmLink::IsActive() ? static_cast<char>(c - 'a' + 'A') : c; }
+
 // Scripted C-ABI stub mirroring xplay/stub to test XplayBackend against d2_xplay_client.h structs & rules.
 namespace MockXp {
 struct State {
@@ -562,8 +571,6 @@ struct State {
 };
 static State g;
 
-static void (*pfnClosed)() = [] {};
-
 static uint32_t XP_CALL AbiVersion(void) { return XP_ABI_VERSION; }
 static const char* XP_CALL BuildInfo(void) { return "stub-test-1"; }
 static int32_t XP_CALL Open(const xp_config* pCfg) {
@@ -578,7 +585,7 @@ static int32_t XP_CALL Close(void) {
     g.nBnetState = XP_STATE_CLOSED;
     g.nGameState = XP_STATE_CLOSED;
     g.nCloseCalls++;
-    pfnClosed();
+    NoteEnd('c');
     return XP_OK;
 }
 static int32_t XP_CALL SignIn(const xp_sign_in_request* pReq) {
@@ -589,6 +596,7 @@ static int32_t XP_CALL SignIn(const xp_sign_in_request* pReq) {
     g.sLastCode = pReq->code ? pReq->code : "";
     g.sLastAccount = pReq->account ? pReq->account : "";
     g.nBnetState = XP_STATE_OPENING;
+    NoteEnd('i');
     return XP_OK;
 }
 static int32_t XP_CALL SignedIn(xp_login_info* pOut) {
@@ -613,6 +621,7 @@ static int32_t XP_CALL SignOut(void) {
     g.bHasSaved = false;
     g.nBnetState = XP_STATE_CLOSED;
     g.nSignOutCalls++;
+    NoteEnd('s');
     return XP_OK;
 }
 static int32_t XP_CALL GetChannel(int32_t nCh, xp_channel_info* pOut) {
@@ -635,17 +644,16 @@ static int32_t XP_CALL GetChannel(int32_t nCh, xp_channel_info* pOut) {
     return XP_E_ARGUMENT;
 }
 static int32_t XP_CALL CloseChannel(int32_t nCh) {
-    if (nCh == XP_CHANNEL_BNET) g.nBnetState = XP_STATE_CLOSED;
+    if (nCh == XP_CHANNEL_BNET) {
+        g.nBnetState = XP_STATE_CLOSED;
+        NoteEnd('b');
+    }
     if (nCh == XP_CHANNEL_GAME) g.nGameState = XP_STATE_CLOSED;
     return XP_OK;
 }
 }  // namespace MockXp
 
-// The engine's side of a session, recorded.
-static std::string gsEnds;  // l: the engine lets go, c: the library closes; a capital with the flag still on
-
-static void NoteEnd(char c) { gsEnds += D2Net::SRC::RealmLink::IsActive() ? static_cast<char>(c - 'a' + 'A') : c; }
-
+// The engine's side of a session.
 static void LetGo() { NoteEnd('l'); }
 
 static struct {
@@ -674,8 +682,6 @@ static void TestXplayCAbiBackendAndSizes() {
     tApi.get_channel = MockXp::GetChannel;
     tApi.close_channel = MockXp::CloseChannel;
 
-    MockXp::pfnClosed = [] { NoteEnd('c'); };
-
     RB::XplayConfig tCfg;
     tCfg.sDataDir = "/tmp";
     RB::XplayBackend tXp(tApi, tCfg);
@@ -695,6 +701,9 @@ static void TestXplayCAbiBackendAndSizes() {
           "XplayBackend passes normalized Crockford link code", MockXp::g.sLastCode);
     Check(!tXp.Poll().bDone, "XplayBackend waits while XP_STATE_OPENING");
 
+    gtTaken = {};
+    RB::SetEngineLink({TakeOver, LetGo});
+
     // Stub delivers XP_REASON_BAD_CODE, BANNED, UNAVAILABLE, CLIENT_TOO_OLD
     const int32_t aCases[] = {XP_REASON_BAD_CODE, XP_REASON_BANNED, XP_REASON_UNAVAILABLE, XP_REASON_CLIENT_TOO_OLD};
     for (int32_t nR : aCases) {
@@ -708,6 +717,7 @@ static void TestXplayCAbiBackendAndSizes() {
     }
 
     Check(gtTaken.nCalls == 0, "the engine takes over nothing that is not signed in");
+    RB::SetEngineLink({});
     MockXp::g.nBnetReason = XP_REASON_NONE;
     tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
     MockXp::g.nBnetState = XP_STATE_OPEN;
@@ -717,10 +727,12 @@ static void TestXplayCAbiBackendAndSizes() {
     gtTaken.bRefuse = true;
     tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
     MockXp::g.nBnetState = XP_STATE_OPEN;
+    gsEnds.clear();
     const RB::AuthResult tRefused = tXp.Poll();
     Check(tRefused.bDone && !tRefused.bEngineTookOver && tRefused.nXpReason == XP_REASON_INTERNAL && gtTaken.nCalls == 1,
           "nor when the engine refuses");
     Check(!tXp.Poll().bDone, "and it is said once");
+    Check(gsEnds == "LB" && MockXp::g.nBnetState == XP_STATE_CLOSED, "the engine lets go of a refused session, then BNET closes", gsEnds);
     gtTaken = {};
 
     // Success path
@@ -730,6 +742,14 @@ static void TestXplayCAbiBackendAndSizes() {
     const RB::AuthResult tOk = tXp.Poll();
     Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "NewHero", "XplayBackend sign-in open");
     Check(tOk.bEngineTookOver && gtTaken.nCalls == 1 && gtTaken.sAccount == "NewHero", "the engine takes over with the account's name", gtTaken.sAccount);
+
+    // The engine reads now: whatever closes a channel, the engine lets go first
+    gsEnds.clear();
+    tXp.StartSavedLogin();
+    Check(gsEnds == "LBI", "a new sign-in: the engine lets go, BNET closes, BNET opens", gsEnds);
+    gsEnds.clear();
+    tXp.Cancel();
+    Check(gsEnds == "LB", "cancel: the engine lets go, then BNET closes", gsEnds);
 
     // In-game channel state & disconnect error
     MockXp::g.nGameState = XP_STATE_OPEN;
@@ -774,14 +794,17 @@ static void TestXplayCAbiBackendAndSizes() {
         }
     }
 
+    gsEnds.clear();
     tXp.SignOut();
     Check(MockXp::g.nSignOutCalls == 1 && !tXp.HasSavedLogin(), "SignOut clears saved login");
+    Check(gsEnds == "LS", "sign out: the engine lets go, then every channel closes", gsEnds);
     gsEnds.clear();
     tXp.CloseSession();
     Check(MockXp::g.nCloseCalls == 1 && !D2Net::SRC::RealmLink::IsActive(), "CloseSession clears RealmLink");
     Check(gsEnds == "LC", "first the engine lets go, then the library closes, then the flag goes", gsEnds);
     tXp.CloseSession();
     Check(gsEnds == "LC", "a second end does nothing", gsEnds);
+    RB::SetEngineLink({});
 
     // Verify centered box geometry fits cleanly inside ALL resolutions (640x480, 800x600, 1068x600, 1300x600)
     const struct { int nW; int nH; } aSizes[] = {{640, 480}, {800, 600}, {1068, 600}, {1300, 600}};
@@ -806,6 +829,61 @@ static RB::AuthResult WaitPoll(RB::XplayBackend& tXp, int nMaxMs = 2000) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return {};
+}
+
+// exit() from anywhere: the reader waits in xp_recv, nobody lets go, the backend is destroyed. In a process of its own.
+static std::atomic<int32_t> gnReaderGot{1};
+
+[[noreturn]] static void ExitWhileReading(const std::string& sDir) {
+    ::alarm(20);
+    std::atexit([] {  // after the backend's end
+        for (int i = 0; i < 300 && gnReaderGot == 1; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        ::_exit(gnReaderGot != XP_E_STATE ? 11 : !D2Net::SRC::RealmLink::IsActive() ? 12 : 0);
+    });
+    RB::XplayConfig tCfg;
+    tCfg.sHost = "127.0.0.1:24112";
+    tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
+    tCfg.aTrust.assign(32, 0x11);
+    tCfg.sDataDir = sDir;
+    tCfg.sClientVersion = "1.14d";
+    static RB::XplayBackend tXp(RB::XpApi::DefaultLinked(), tCfg);
+    RB::SetEngineLink({TakeOver, LetGo});
+    xp_stub_script("delay=5");
+    const uint8_t aCode[5] = {0x12, 0x34, 0x56, 0x78, 0x9A};
+    tXp.OpenSession();
+    tXp.StartLinkCode(aCode, sizeof(aCode), "Phone");
+    if (!WaitPoll(tXp).bEngineTookOver) {
+        ::_exit(10);
+    }
+    std::thread([] {
+        static uint8_t aFrame[XP_MAX_BNET_FRAME];
+        uint32_t nSize = 0;
+        int32_t n;
+        do {
+            n = xp_recv(XP_CHANNEL_BNET, aFrame, sizeof(aFrame), &nSize, 1000);
+        } while (n == XP_OK || n == XP_E_EMPTY);
+        gnReaderGot = n;
+    }).detach();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::exit(1);
+}
+
+static void TestExitWhileReading() {
+    const std::string sDir = "/tmp/d2_realm_menus_exit_test_" + std::to_string(::getpid());
+    ::mkdir(sDir.c_str(), 0700);
+    std::fflush(nullptr);
+    const pid_t nPid = ::fork();  // before the library is open here
+    if (!nPid) {
+        ExitWhileReading(sDir);
+    }
+    int nStatus = -1;
+    ::waitpid(nPid, &nStatus, 0);
+    ::unlink((sDir + "/xplay-stub-login").c_str());
+    ::rmdir(sDir.c_str());
+    Check(WIFEXITED(nStatus) && WEXITSTATUS(nStatus) == 0, "exit() with a waiting reader: it gets XP_E_STATE and the flag stays on",
+          std::to_string(nStatus));
 }
 
 static void TestRealXplayStubLibrary() {
@@ -867,6 +945,7 @@ static void TestRealXplayStubLibrary() {
 
     // 3) Success sign-in: the engine takes over (the characters themselves: RealmHooksBnet.cpp)
     gtTaken = {};
+    RB::SetEngineLink({TakeOver, LetGo});
     tXp.StartInviteRedeem(aInviteCode, sizeof(aInviteCode), "AureliaAcc", "Desktop");
     const RB::AuthResult tOk = WaitPoll(tXp);
     Check(tOk.bDone && tOk.eError == RW::RealmError::None && tOk.sAccount == "AureliaAcc",
@@ -894,6 +973,7 @@ static void TestRealXplayStubLibrary() {
 
     tXp.CloseSession();
     Check(!D2Net::SRC::RealmLink::IsActive(), "real stub CloseSession clears RealmLink");
+    RB::SetEngineLink({});
     xp_stub_script(nullptr);
     ::unlink((sDir + "/xplay-stub-login").c_str());
     ::rmdir(sDir.c_str());
@@ -911,6 +991,7 @@ int main() {
     TestFakeBackendAndStubErrors();
     TestXplayCAbiBackendAndSizes();
 #if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
+    TestExitWhileReading();
     TestRealXplayStubLibrary();
 #endif
     std::printf("RealmMenusTest: %d checks, %d failed\n", gnChecks, gnFailed);
