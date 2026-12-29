@@ -76,7 +76,7 @@ elseif(D2_XPLAY STREQUAL "rust")
         COMMAND "${CMAKE_COMMAND}" -E env ${_env} ${D2_XPLAY_CARGO} ${_verb} --release --locked -p xplay-ffi
             --target "${D2_XPLAY_RUST_TARGET}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/xplay"
-        BYPRODUCTS "${_lib}"
+        BYPRODUCTS "${_lib}" ${_dll}
         COMMENT "The realm library for ${D2_XPLAY_RUST_TARGET}"
         USES_TERMINAL VERBATIM)
     add_library(d2_xplay INTERFACE)
@@ -84,6 +84,11 @@ elseif(D2_XPLAY STREQUAL "rust")
     target_include_directories(d2_xplay INTERFACE "${CMAKE_SOURCE_DIR}")
     if(_dll)
         target_compile_definitions(d2_xplay INTERFACE XP_DLL)
+        foreach(_objs d2_modern_objs d2_save_load_objs)  # they call the library, but only the programs link it
+            if(TARGET ${_objs})
+                target_compile_definitions(${_objs} PRIVATE XP_DLL)
+            endif()
+        endforeach()
     endif()
     target_link_libraries(d2_xplay INTERFACE "${_lib}" Threads::Threads ${CMAKE_DL_LIBS} ${_system})
     if(NOT WIN32 AND NOT APPLE)

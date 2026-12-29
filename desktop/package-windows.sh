@@ -13,7 +13,7 @@ for arg in "$@"; do
 done
 [[ ${#args[@]} -eq 2 ]] || { echo "Usage: $0 [--allow-stub] BUILD_DIR OUT_DIR" >&2; exit 1; }
 build="$(realpath "${args[0]}")"
-repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 mkdir -p "${args[1]}"; out="$(realpath "${args[1]}")"
 name="$(awk -F= '/^app\.displayName=/{print $2}' "$repo/android/app-identity.properties")"
 [[ -n "$name" ]] || die "no app.displayName in android/app-identity.properties"
@@ -24,7 +24,7 @@ exe="$name.exe"
 stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 cp "$build/$exe" "$build/SDL3.dll" "$stage/"
 suffix=
-if grep -aFq "stub: a scripted realm" "$stage/$exe"; then
+if grep -aFq "stub: a scripted realm" "$stage/$exe" $([[ -f "$build/d2_xplay_client.dll" ]] && echo "$build/d2_xplay_client.dll"); then
     [[ $allow_stub -eq 1 ]] || die "refusing to pack the scripted realm library (--allow-stub for a test zip)"
     suffix=-stub
 else
@@ -65,12 +65,14 @@ for f in [stage / exe, *sorted(stage.glob("*.dll"))]:
             if va <= rva < va + max(size, raw):
                 return off + rva - va
         sys.exit(f"ERROR: {f.name}: a broken import table")
-    names, rva = [], struct.unpack_from("<I", d, opt + 112 + 8)[0]
-    p = at(rva) if rva else None
-    while p is not None and any(d[p:p + 20]):
-        n = at(struct.unpack_from("<I", d, p + 12)[0])
-        names.append(d[n:d.index(b"\0", n)].decode("ascii").lower())
-        p += 20
+    names = []
+    for entry, size, name_at in ((1, 20, 12), (13, 32, 4)):  # the imports, and those that are loaded at their first use
+        rva = struct.unpack_from("<I", d, opt + 112 + 8 * entry)[0]
+        p = at(rva) if rva else None
+        while p is not None and any(d[p:p + size]):
+            n = at(struct.unpack_from("<I", d, p + name_at)[0])
+            names.append(d[n:d.index(b"\0", n)].decode("ascii").lower())
+            p += size
     for n in names:
         if n not in packed and n.removesuffix(".dll") not in system and not re.fullmatch(r"api-ms-win-(crt|core)-[a-z0-9-]+\.dll", n):
             bad.append(f"{f.name} needs {n}, which is neither in the zip nor part of Windows")
