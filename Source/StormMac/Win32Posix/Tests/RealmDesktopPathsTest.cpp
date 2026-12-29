@@ -113,6 +113,8 @@ int DumpPathsChild(bool bLocate) {
     int nLocated = 1;
     if (bLocate) {
         nLocated = POSIX_LocateGameData();
+    } else {
+        InstallPath_Record();
     }
     std::string s = "located=" + std::to_string(nLocated) + "\n";
     s += "shared=" + SharedDir() + "\n";
@@ -155,14 +157,22 @@ void TestSharedDirIdentity() {
     CHECK(SpawnChild("paths", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg}) == 10);
     const std::string sOut1 = ReadAll(g_sOut);
     CHECK(FieldOf(sOut1, "shared") == sXdg + "/" + std::string(D2_APP_NAME));
+    CHECK(access((sXdg + "/" + std::string(D2_APP_NAME) + "/Registry.ini").c_str(), F_OK) == 0);
+    CHECK(access((sXdg + "/Diablo II").c_str(), F_OK) != 0);
 
     CHECK(SpawnChild("paths", {"HOME=" + sHome}) == 10);
     const std::string sOut2 = ReadAll(g_sOut);
     CHECK(FieldOf(sOut2, "shared") == sHome + "/.local/share/" + std::string(D2_APP_NAME));
+    CHECK(access((sHome + "/.local/share/" + std::string(D2_APP_NAME) + "/Registry.ini").c_str(), F_OK) == 0);
+    CHECK(access((sHome + "/.local/share/Diablo II").c_str(), F_OK) != 0);
 
-    CHECK(SpawnChild("paths", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg, "D2_INSTALL_DIR=" + sExplicit}) == 10);
+    const std::string sXdgExp = g_sRoot + "/xdg_explicit1";
+    mkdir(sXdgExp.c_str(), 0755);
+    CHECK(SpawnChild("paths", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgExp, "D2_INSTALL_DIR=" + sExplicit}) == 10);
     const std::string sOut3 = ReadAll(g_sOut);
     CHECK(FieldOf(sOut3, "shared") == sExplicit);
+    CHECK(access((sExplicit + "/Registry.ini").c_str(), F_OK) == 0);
+    CHECK(access((sXdgExp + "/Diablo II").c_str(), F_OK) != 0);
 }
 
 void TestModDirPrecedenceAndReadOnly() {
