@@ -1,6 +1,8 @@
 //! A game with made-up tables of the right number of rows, for every test file.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#![allow(dead_code, clippy::unwrap_used, clippy::type_complexity)]
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::type_complexity)]
+
+pub mod expect;
 
 use std::sync::Arc;
 
@@ -43,11 +45,13 @@ pub fn made_up_rows(maps: &MapBundle) -> EngineTables {
 #[derive(Default)]
 pub struct NoItems {
     pub removed: Vec<u32>,
+    /// Leaves item messages out.
+    pub silent: bool,
 }
 
 impl ItemTranslator for NoItems {
     fn item_message(&mut self, message: &[u8], out: &mut Output) -> Result<(), Fault> {
-        Ok(out.to_engine.push(message)?)
+        if self.silent { Ok(()) } else { Ok(out.to_engine.push(message)?) }
     }
     fn may_pass(&mut self, _: &mut Output) -> Result<bool, Fault> {
         Ok(true)

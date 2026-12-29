@@ -1,28 +1,21 @@
-//! Proofs against real D2R and 1.14d tab-separated tables. Reads both folders independently of src/native.rs and compares
-//! translated outputs by row names in the tables, consulting median.map only for declared stand-ins.
+//! Proofs against the real tables of the realm and of the 1.14d game, read from two folders. Names alone say which rows are
+//! the same thing; the id maps have to agree with them, and then every row of every table goes through the translation.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use common::{JOIN, NoItems};
-use d2_gs::d2gs_messages::{ServerMessage as GsServerMessage, s2c};
-use d2_gs::item_commands::{ItemGuid, encode_item_stat_for_profile, parse_item_stat_for_profile};
-use d2_gs::monsters::{
-    AssignBits, AssignStop, AssignTables, MonsterClassId, SuperUniqueId, UniqueInfo, component_bits, decode_assign_bits,
-    encode_assign_bits,
-};
-use d2_gs::unit_states::{SendWidth, StateMessage, StateStat, decode_state_message_for_profile};
-use d2_tables::DataProfile;
+use common::expect::{Judge, every_monster, every_row, every_stat};
+use d2_gs::monsters::component_bits;
+use d2_gs::unit_states::SendWidth;
 use xplay_core::maps::{Classic, MapBundle, Table};
-use xplay_core::translate::{ModChannel, Output, ServerMessage, Translator};
 use xplay_world::tables::{SkillRow, StatRow};
-use xplay_world::{EngineTables, Tables, World};
+use xplay_world::{EngineTables, Tables};
 
 const PARTS: [&str; 16] =
     ["hdv", "trv", "lgv", "rav", "lav", "rhv", "lhv", "shv", "s1v", "s2v", "s3v", "s4v", "s5v", "s6v", "s7v", "s8v"];
@@ -111,8 +104,87 @@ fn link_monsters(monstats: &Tsv, monstats2: &Tsv) -> Vec<u16> {
         .collect()
 }
 
+/// What is shown for something that only D2R has: native row, 1.14d row, count of native rows from there on.
+const STAND_INS: &[(Table, u16, u16, u16)] = &[
+    // A Necromancer.
+    (Table::CharStats, 7, 2, 1),
+    (Table::Missiles, 686, 620, 3),
+    (Table::Missiles, 693, 464, 1),
+    (Table::Missiles, 699, 620, 6),
+    (Table::Missiles, 705, 464, 1),
+    // The three pets.
+    (Table::MonStats, 742, 53, 1),
+    (Table::MonStats, 743, 11, 1),
+    (Table::MonStats, 744, 546, 1),
+    (Table::MonStats2, 614, 53, 1),
+    (Table::MonStats2, 615, 11, 1),
+    (Table::MonStats2, 616, 546, 1),
+    (Table::PetType, 20, 20, 1),
+    (Table::PetType, 21, 6, 1),
+    (Table::Skills, 373, 401, 1),
+    (Table::Skills, 375, 429, 1),
+    (Table::Skills, 376, 401, 2),
+    (Table::Skills, 379, 697, 1),
+    (Table::Skills, 380, 429, 1),
+    (Table::Skills, 381, 685, 1),
+    (Table::Skills, 382, 697, 1),
+    (Table::Skills, 384, 447, 7),
+    (Table::Skills, 391, 0, 1),
+    (Table::Skills, 392, 242, 1),
+    (Table::Skills, 393, 697, 1),
+    (Table::Skills, 394, 429, 1),
+    (Table::Skills, 395, 533, 1),
+    (Table::Skills, 396, 812, 1),
+    (Table::Skills, 398, 429, 1),
+    (Table::Skills, 399, 697, 2),
+    (Table::Skills, 401, 812, 1),
+    (Table::Skills, 402, 697, 1),
+    (Table::Skills, 416, 0, 4),
+    (Table::Skills, 421, 239, 2),
+];
+
+/// Native rows that have no 1.14d row although one has the same name: that one is another native row's, which D2R names
+/// a second time or with an ending of its own.
+const TAKEN: &[(Table, u16)] = &[
+    (Table::ItemTypes, 1),
+    (Table::Missiles, 722),
+    (Table::Objects, 583),
+    (Table::Objects, 584),
+    (Table::Objects, 585),
+    (Table::Objects, 586),
+    (Table::Skills, 394),
+    (Table::Skills, 401),
+    (Table::Skills, 402),
+    (Table::Sounds, 11917),
+];
+
+/// 1.14d rows that are no native row: the second one without a name.
+const NOT_NATIVE: &[(Table, u16)] = &[(Table::ItemTypes, 1), (Table::SuperUniques, 42)];
+
+/// Whether D2R's name is the 1.14d one, as D2R changes some.
+fn same_name(table: Table, native: &str, classic: &str) -> bool {
+    let (a, b) = (native.to_ascii_lowercase(), classic.to_ascii_lowercase());
+    a == b
+        || match table {
+            // The mod's name before a colon.
+            Table::Objects => a.split_once(':').is_some_and(|(_, tail)| tail == b),
+            // Long ones are cut to 24 letters, then a line and five digits.
+            Table::ItemStatCost => a.len() == 30 && b.len() > 30 && b.starts_with(&a[..24]) && a[24..].starts_with('_'),
+            // Three letters of the mod at the end, where D2R has one of that name itself.
+            Table::Skills => a.strip_prefix(&b).is_some_and(|end| end.len() == 4 && end.starts_with('_')),
+            // Or D2R spells the second and the fifth letter as they should be.
+            Table::Missiles => {
+                let other: Vec<_> = a.bytes().zip(b.bytes()).enumerate().filter(|(_, (a, b))| a != b).collect();
+                a.strip_prefix(&b).is_some_and(|end| end.len() == 4 && end.starts_with('_'))
+                    || (a.len() == b.len() && other == [(1, (b'i', b'e')), (4, (b'a', b'i'))])
+            }
+            // The first row, for no type at all.
+            Table::ItemTypes => (a.as_str(), b.as_str()) == ("any", "none"),
+            _ => false,
+        }
+}
+
 struct RealTables {
-    maps: Arc<MapBundle>,
     tables: Arc<Tables>,
     native_stats: Vec<SendWidth>,
     native_monsters: Vec<u16>,
@@ -122,6 +194,11 @@ struct RealTables {
 }
 
 impl RealTables {
+    fn get() -> &'static Self {
+        static TABLES: OnceLock<RealTables> = OnceLock::new();
+        TABLES.get_or_init(Self::load)
+    }
+
     fn load() -> Self {
         let native_dir = PathBuf::from(std::env::var("XPLAY_NATIVE_TABLES").expect("set XPLAY_NATIVE_TABLES"));
         let classic_dir = PathBuf::from(std::env::var("XPLAY_CLASSIC_TABLES").expect("set XPLAY_CLASSIC_TABLES"));
@@ -203,7 +280,7 @@ impl RealTables {
 
         let engine = EngineTables { stats, monsters, looks, skills, objects, item_states, max_levels };
         let maps = Arc::new(MapBundle::median().expect("load median.map"));
-        let tables = Arc::new(Tables::new(maps.clone(), engine).expect("Tables::new with real 1.14d tables"));
+        let tables = Arc::new(Tables::new(maps, engine).expect("Tables::new with real 1.14d tables"));
 
         let n_stats = Tsv::load(&native_dir, "itemstatcost");
         let n_sb = n_stats.col("send bits");
@@ -223,7 +300,7 @@ impl RealTables {
         let native_looks = parse_components(&n_mon2);
         let native_monsters = link_monsters(&n_mon, &n_mon2);
 
-        let key_specs: [(Table, &str, &str); 12] = [
+        let key_specs: [(Table, &str, &str); 14] = [
             (Table::ItemStatCost, "itemstatcost", "stat"),
             (Table::States, "states", "state"),
             (Table::MonStats, "monstats", "id"),
@@ -236,6 +313,8 @@ impl RealTables {
             (Table::SuperUniques, "superuniques", "superunique"),
             (Table::Sounds, "sounds", "sound"),
             (Table::CharStats, "charstats", "class"),
+            (Table::ItemTypes, "itemtypes", "itemtype"),
+            (Table::Properties, "properties", "code"),
         ];
         let mut native_keys = HashMap::new();
         let mut classic_keys = HashMap::new();
@@ -244,659 +323,84 @@ impl RealTables {
             classic_keys.insert(table, Tsv::load(&classic_dir, stem).keys(col));
         }
 
-        Self { maps, tables, native_stats, native_monsters, native_looks, native_keys, classic_keys }
-    }
-
-    fn same_key(&self, table: Table, native: usize, classic: usize) -> bool {
-        let a = self.native_keys[&table][native].trim().to_ascii_lowercase();
-        let b = self.classic_keys[&table][classic].trim().to_ascii_lowercase();
-        if a == b {
-            return true;
-        }
-        match table {
-            Table::Objects => a.split_once(':').is_some_and(|(_, tail)| tail == b),
-            Table::ItemStatCost => {
-                // D2R truncates stat keys longer than 30 bytes to 24 chars + "_" + 5-hex hash.
-                a.len() == 30
-                    && b.len() > 24
-                    && a.as_bytes()[24] == b'_'
-                    && a.as_bytes()[..24] == b.as_bytes()[..24]
-                    && a.as_bytes()[25..].iter().all(u8::is_ascii_hexdigit)
-            }
-            Table::Skills | Table::Missiles => {
-                if a.len() == b.len() + 4
-                    && a.starts_with(&b)
-                    && a.as_bytes()[b.len()] == b'_'
-                    && a.as_bytes()[b.len() + 1..].iter().all(u8::is_ascii_alphanumeric)
-                {
-                    return true;
-                }
-                if table == Table::Missiles && a.len() == b.len() && a.len() >= 12 {
-                    let diffs = a.bytes().zip(b.bytes()).filter(|(x, y)| x != y).count();
-                    return diffs <= 2 && a.as_bytes()[a.len() - 6..] == b.as_bytes()[b.len() - 6..];
-                }
-                false
-            }
-            _ => false,
-        }
-    }
-
-    fn assert_mapped(&self, table: Table, native: u32, classic: u16, ctx: &str) {
-        let n = native as usize;
-        let c = classic as usize;
-        assert!(c < self.classic_keys[&table].len(), "{ctx}: classic {c} out of bounds for {}", table.name());
-        match self.maps.to_classic(table, native) {
-            Classic::StandIn(expected) => assert_eq!(
-                classic,
-                expected,
-                "{ctx}: {} native {n} stand-in mismatch (expected {expected}, got {classic})",
-                table.name()
-            ),
-            Classic::Dropped | Classic::Unknown => panic!(
-                "{ctx}: {} native {n} ({:?}) was dropped/unknown in map but emitted classic {c} ({:?})",
-                table.name(),
-                self.native_keys[&table][n],
-                self.classic_keys[&table][c]
-            ),
-            Classic::Same(_) => assert!(
-                self.same_key(table, n, c),
-                "{ctx}: {} native {n} ({:?}) mapped to classic {c} ({:?}), names do not match",
-                table.name(),
-                self.native_keys[&table][n],
-                self.classic_keys[&table][c]
-            ),
-        }
-    }
-
-    fn world(&self) -> World<NoItems> {
-        World::new(self.tables.clone(), NoItems::default(), JOIN)
-    }
-
-    fn native_assign(&self) -> TableAssign<'_> {
-        TableAssign { monsters: &self.native_monsters, looks: &self.native_looks, stats: &self.native_stats }
-    }
-
-    fn classic_assign(&self) -> ClassicAssign<'_> {
-        ClassicAssign { engine: self.tables.engine() }
-    }
-}
-
-struct TableAssign<'a> {
-    monsters: &'a [u16],
-    looks: &'a [[u8; 16]],
-    stats: &'a [SendWidth],
-}
-
-impl AssignTables for TableAssign<'_> {
-    fn comp_info(&self, class: MonsterClassId, component: usize) -> Option<u32> {
-        let look = *self.monsters.get(usize::from(class.0))?;
-        let count = if look == NO_LOOK { 0 } else { *self.looks.get(usize::from(look))?.get(component)? };
-        Some(u32::from(count))
-    }
-
-    fn stat_send_bits(&self, stat: u16) -> Option<(u8, u8)> {
-        let w = self.stats.get(usize::from(stat))?;
-        Some((w.param_bits, w.bits))
-    }
-}
-
-struct ClassicAssign<'a> {
-    engine: &'a EngineTables,
-}
-
-impl AssignTables for ClassicAssign<'_> {
-    fn comp_info(&self, class: MonsterClassId, component: usize) -> Option<u32> {
-        let look = *self.engine.monsters.get(usize::from(class.0))?;
-        let count = if look == NO_LOOK { 0 } else { *self.engine.looks.get(usize::from(look))?.get(component)? };
-        Some(u32::from(count))
-    }
-
-    fn stat_send_bits(&self, stat: u16) -> Option<(u8, u8)> {
-        let row = self.engine.stats.get(usize::from(stat))?;
-        Some((row.send.param_bits, row.send.bits))
-    }
-}
-
-fn send(world: &mut World<NoItems>, msg: ServerMessage<'_>) -> Vec<Vec<u8>> {
-    let mut out = Output::default();
-    world.server_message(msg, &mut out).expect("server_message");
-    out.to_engine.iter().map(<[u8]>::to_vec).collect()
-}
-
-fn skipped_count(world: &World<NoItems>, id: u8) -> u64 {
-    world.skipped().iter().filter(|s| s.from_server && s.id == id).map(|s| s.count).sum()
-}
-
-fn setup_player(world: &mut World<NoItems>, guid: u32) {
-    let mut p = [0u8; 26];
-    p[0] = 0x59;
-    p[1..5].copy_from_slice(&guid.to_le_bytes());
-    p[5] = 0;
-    p[6..10].copy_from_slice(b"Hero");
-    p[22..24].copy_from_slice(&100u16.to_le_bytes());
-    p[24..26].copy_from_slice(&100u16.to_le_bytes());
-    let _ = send(world, ServerMessage::Packet(&p));
-    let mut hs = [0u8; 6];
-    hs[0] = 0x0B;
-    hs[1] = 0;
-    hs[2..6].copy_from_slice(&guid.to_le_bytes());
-    let _ = send(world, ServerMessage::Packet(&hs));
-}
-
-#[test]
-#[ignore = "needs XPLAY_NATIVE_TABLES and XPLAY_CLASSIC_TABLES"]
-fn native_widths_agree_with_real_tables() {
-    let rt = RealTables::load();
-    for (n, &w) in rt.native_stats.iter().enumerate() {
-        let got = rt.tables.native_width(n as u16);
-        if w.bits > 0 {
-            assert_eq!(got, Some(w), "itemstatcost native width mismatch at stat {n}");
-        }
-    }
-    for (n, &look_idx) in rt.native_monsters.iter().enumerate() {
-        assert_ne!(look_idx, NO_LOOK, "native monster {n} unexpectedly missing monstats2");
-        let want = rt.native_looks[usize::from(look_idx)];
-        let got = rt.tables.native_look(n as u16).unwrap_or_else(|| panic!("missing native_look for monster {n}"));
-        let want_bits: [u32; 16] = std::array::from_fn(|c| component_bits(u32::from(want[c])));
-        let got_bits: [u32; 16] = std::array::from_fn(|c| component_bits(u32::from(got[c])));
-        assert_eq!(got_bits, want_bits, "monstats2 component bit widths mismatch at native monster {n}");
-    }
-    for n in 0..rt.native_keys[&Table::MonStats2].len() {
-        match rt.maps.to_classic(Table::MonStats2, n as u32) {
-            Classic::Same(c) => assert!(rt.same_key(Table::MonStats2, n, usize::from(c)), "monstats2 {n} -> {c}"),
-            Classic::StandIn(c) => assert!(usize::from(c) < rt.classic_keys[&Table::MonStats2].len()),
-            Classic::Dropped => {}
-            Classic::Unknown => panic!("monstats2 {n} unknown"),
-        }
+        Self { tables, native_stats, native_monsters, native_looks, native_keys, classic_keys }
     }
 }
 
 #[test]
 #[ignore = "needs XPLAY_NATIVE_TABLES and XPLAY_CLASSIC_TABLES"]
-fn every_stat_id_translates_by_name() {
-    let rt = RealTables::load();
-    let mut world = rt.world();
-    setup_player(&mut world, 1);
-
-    let total = rt.native_keys[&Table::ItemStatCost].len();
-    for stat in 0..total {
-        let before = skipped_count(&world, 0x3E);
-        let frame = encode_item_stat_for_profile(ItemGuid(77), false, stat as u16, 1, 0, DataProfile::D2r34Extended)
-            .unwrap_or_else(|| panic!("encode 0x3E stat {stat}"));
-        let out = send(&mut world, ServerMessage::Packet(&frame));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x3E) > before, "stat {stat} dropped without count in 0x3E");
-            assert_eq!(
-                rt.maps.to_classic(Table::ItemStatCost, stat as u32),
-                Classic::Dropped,
-                "stat {stat} ({}) unexpectedly dropped in 0x3E",
-                rt.native_keys[&Table::ItemStatCost][stat]
-            );
-        } else {
-            assert_eq!(out.len(), 1, "0x3E stat {stat}");
-            let parsed = parse_item_stat_for_profile(&out[0], DataProfile::D2r34Vanilla)
-                .unwrap_or_else(|| panic!("parse 1.14d 0x3E for native stat {stat}"));
-            rt.assert_mapped(Table::ItemStatCost, stat as u32, parsed.stat, "0x3E");
+fn the_id_maps_go_by_the_names() {
+    let real = RealTables::get();
+    let maps = real.tables.maps();
+    let (mut stand_ins, mut taken, mut not_native) = (Vec::new(), Vec::new(), Vec::new());
+    for &table in Table::ALL {
+        let (native, classic) = (&real.native_keys[&table], &real.classic_keys[&table]);
+        assert_eq!((native.len(), classic.len()), (maps.native_rows(table), maps.classic_rows(table)), "{}", table.name());
+        // Rows with one name keep their order.
+        let mut last = BTreeMap::new();
+        let mut free = vec![true; classic.len()];
+        for (n, name) in native.iter().enumerate() {
+            let what = format!("{} {n} ({name})", table.name());
+            let there = classic.iter().any(|other| other.eq_ignore_ascii_case(name));
+            match maps.to_classic(table, n as u32) {
+                Classic::Same(c) => {
+                    let other = &classic[usize::from(c)];
+                    assert!(same_name(table, name, other), "{what} is not {c} ({other})");
+                    assert!(std::mem::replace(&mut free[usize::from(c)], false), "{what}: {c} is another row's");
+                    assert!(
+                        last.insert(other.to_ascii_lowercase(), c).is_none_or(|before| before < c),
+                        "{what}: {c} is out of order"
+                    );
+                    assert_eq!(maps.to_native(table, c.into()), Some(n as u16), "{what} does not come back");
+                }
+                Classic::StandIn(c) => {
+                    stand_ins.push((table, n as u16, c));
+                    taken.extend(there.then_some((table, n as u16)));
+                }
+                Classic::Dropped => taken.extend(there.then_some((table, n as u16))),
+                Classic::Unknown => panic!("{what} is not in the map"),
+            }
         }
+        not_native.extend(free.iter().enumerate().filter(|(_, free)| **free).map(|(c, _)| (table, c as u16)));
     }
+    let want: Vec<_> =
+        STAND_INS.iter().flat_map(|&(table, n, c, count)| (0..count).map(move |step| (table, n + step, c))).collect();
+    stand_ins.sort_by_key(|&(table, n, _)| (table.name(), n));
+    assert_eq!(stand_ins, want);
+    assert_eq!(taken, TAKEN);
+    assert_eq!(not_native, NOT_NATIVE);
+}
 
-    for stat in 0..total {
-        let before = skipped_count(&world, 0x1D);
-        let mut frame = [0u8; 4];
-        frame[0] = 0x1D;
-        frame[1..3].copy_from_slice(&(stat as u16).to_le_bytes());
-        frame[3] = 1;
-        let out = send(&mut world, ServerMessage::Packet(&frame));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x1D) > before, "stat {stat} dropped without count in 0x1D");
-            let fits_u8 = matches!(rt.maps.to_classic(Table::ItemStatCost, stat as u32), Classic::Same(c) if c < 255);
-            assert!(!fits_u8, "stat {stat} fits in 1.14d 0x1D but was dropped");
-        } else {
-            assert_eq!(out.len(), 1);
-            assert_eq!(out[0].len(), 3, "1.14d 0x1D must be 3 bytes");
-            rt.assert_mapped(Table::ItemStatCost, stat as u32, u16::from(out[0][1]), "0x1D");
-        }
+#[test]
+#[ignore = "needs XPLAY_NATIVE_TABLES and XPLAY_CLASSIC_TABLES"]
+fn native_widths_are_those_of_the_real_tables() {
+    let real = RealTables::get();
+    for (stat, &width) in real.native_stats.iter().enumerate() {
+        let got = real.tables.native_width(stat as u16).unwrap_or_default();
+        assert_eq!(got.bits, width.bits, "stat {stat}");
+        assert!(width.bits == 0 || got == width, "stat {stat}: {got:?}, not {width:?}");
+    }
+    for (monster, &look) in real.native_monsters.iter().enumerate() {
+        let bits = |look: &[u8; 16]| look.map(|choices| component_bits(choices.into()));
+        let got = real.tables.native_look(monster as u16).unwrap_or_else(|| panic!("monster {monster} has no look"));
+        assert_eq!(bits(got), bits(&real.native_looks[usize::from(look)]), "monster {monster}");
     }
 }
 
 #[test]
 #[ignore = "needs XPLAY_NATIVE_TABLES and XPLAY_CLASSIC_TABLES"]
-fn every_monster_and_superunique_translates_by_name() {
-    let rt = RealTables::load();
-    let native_assign = rt.native_assign();
-    let classic_assign = rt.classic_assign();
-    let mut world = rt.world();
-    setup_player(&mut world, 1);
-
-    let monster_count = rt.native_keys[&Table::MonStats].len();
-    assert_eq!(monster_count, 1839);
-    for m in 0..monster_count {
-        let look_idx = rt.native_monsters[m];
-        let look = rt.native_looks[usize::from(look_idx)];
-        let max_comp: [u8; 16] = std::array::from_fn(|c| look[c].saturating_sub(1));
-        let bits = AssignBits {
-            mode: 1,
-            components: Some(max_comp),
-            unique: None,
-            stored_owner: None,
-            stats: Vec::new(),
-            padding_bits: 1,
-            stop: AssignStop::Complete,
-        };
-        let encoded = encode_assign_bits(MonsterClassId(m as u16), &bits, Some(&native_assign))
-            .unwrap_or_else(|e| panic!("encode 0xAC monster {m}: {e:?}"));
-        let frame = GsServerMessage::AssignNpc(s2c::AssignNpc {
-            unit_id: 1000 + m as u32,
-            class_id: m as u16,
-            x: 100,
-            y: 100,
-            life: 128,
-            bits: encoded,
-        })
-        .encode();
-        let before = skipped_count(&world, 0xAC);
-        let out = send(&mut world, ServerMessage::Packet(&frame));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0xAC) > before, "monster {m} dropped without count");
-            let classic = rt.maps.to_classic(Table::MonStats, m as u32);
-            let no_classic_look = classic.row().is_some_and(|c| rt.tables.engine().monsters[usize::from(c)] == NO_LOOK);
-            assert!(
-                classic == Classic::Dropped || no_classic_look,
-                "monster {m} ({}) unexpectedly dropped in 0xAC",
-                rt.native_keys[&Table::MonStats][m]
-            );
-        } else {
-            assert_eq!(out.len(), 1, "0xAC monster {m}");
-            let msg = &out[0];
-            assert_eq!(msg[0], 0xAC);
-            let c_class = u16::from_le_bytes([msg[5], msg[6]]);
-            rt.assert_mapped(Table::MonStats, m as u32, c_class, "0xAC");
-            let decoded = decode_assign_bits(MonsterClassId(c_class), &msg[13..], Some(&classic_assign));
-            assert_eq!(decoded.stop, AssignStop::Complete, "1.14d 0xAC decode failed for native {m} -> classic {c_class}");
-            let c_look_idx = rt.tables.engine().monsters[usize::from(c_class)];
-            if rt.maps.to_classic(Table::MonStats, m as u32) == Classic::Same(c_class) && c_look_idx != NO_LOOK {
-                rt.assert_mapped(Table::MonStats2, u32::from(look_idx), c_look_idx, "0xAC monstats2");
-            }
-            if let Some(out_comp) = decoded.components
-                && c_look_idx != NO_LOOK
-            {
-                let c_look = rt.tables.engine().looks[usize::from(c_look_idx)];
-                for c in 0..16 {
-                    let max_bits = (1u32 << component_bits(u32::from(c_look[c]))) - 1;
-                    assert!(u32::from(out_comp[c]) <= max_bits, "monster {m} -> {c_class} comp {c} overflow");
-                }
-            }
-        }
-    }
-
-    let su_count = rt.native_keys[&Table::SuperUniques].len();
-    for su in 0..su_count {
-        let bits = AssignBits {
-            mode: 1,
-            components: None,
-            unique: Some(UniqueInfo {
-                superunique: true,
-                superunique_id: Some(SuperUniqueId(su as u16)),
-                name_seed: 42,
-                ..UniqueInfo::default()
-            }),
-            stored_owner: None,
-            stats: Vec::new(),
-            padding_bits: 1,
-            stop: AssignStop::Complete,
-        };
-        let encoded = encode_assign_bits(MonsterClassId(0), &bits, Some(&native_assign)).expect("encode superunique");
-        let frame = GsServerMessage::AssignNpc(s2c::AssignNpc {
-            unit_id: 5000 + su as u32,
-            class_id: 0,
-            x: 100,
-            y: 100,
-            life: 128,
-            bits: encoded,
-        })
-        .encode();
-        let before = skipped_count(&world, 0xAC);
-        let out = send(&mut world, ServerMessage::Packet(&frame));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0xAC) > before, "superunique {su} dropped without count");
-            assert_eq!(
-                rt.maps.to_classic(Table::SuperUniques, su as u32),
-                Classic::Dropped,
-                "superunique {su} unexpectedly dropped"
-            );
-        } else {
-            assert_eq!(out.len(), 1);
-            let decoded = decode_assign_bits(MonsterClassId(0), &out[0][13..], Some(&classic_assign));
-            assert_eq!(decoded.stop, AssignStop::Complete, "superunique {su} decode");
-            let got = decoded.unique.and_then(|u| u.superunique_id).expect("superunique_id present").0;
-            rt.assert_mapped(Table::SuperUniques, su as u32, got, "0xAC superunique");
-        }
-    }
+fn every_real_row_moves_in_every_message_that_names_it() {
+    every_row(&mut Judge::new(RealTables::get().tables.clone()));
 }
 
 #[test]
 #[ignore = "needs XPLAY_NATIVE_TABLES and XPLAY_CLASSIC_TABLES"]
-fn every_state_with_all_sendable_stats_translates_by_name() {
-    let rt = RealTables::load();
-    let mut world = rt.world();
-    setup_player(&mut world, 1);
-
-    let native_width = |s: u16| rt.native_stats.get(usize::from(s)).copied();
-    let classic_width = |s: u16| rt.tables.engine().stats.get(usize::from(s)).map(|r| r.send);
-
-    let all_sendable: Vec<StateStat> = rt
-        .native_stats
-        .iter()
-        .enumerate()
-        .filter(|(_, w)| w.bits > 0)
-        .map(|(s, w)| StateStat { stat: s as u16, param: 0, value: if w.bits == 1 && w.signed { 0 } else { 1 } })
-        .collect();
-    assert!(!all_sendable.is_empty());
-
-    // Chunk sendable stats so every native 0xA8 / wide / 0xAA frame stays within the 255-byte limit.
-    let mut chunks: Vec<Vec<StateStat>> = Vec::new();
-    let mut cur = Vec::new();
-    let mut cur_bits = 0usize;
-    for &st in &all_sendable {
-        let w = rt.native_stats[usize::from(st.stat)];
-        let need = 10 + usize::from(w.param_bits) + usize::from(w.bits);
-        if !cur.is_empty() && cur_bits + need + 10 > (255 - 12) * 8 {
-            chunks.push(std::mem::take(&mut cur));
-            cur_bits = 0;
-        }
-        cur.push(st);
-        cur_bits += need;
-    }
-    if !cur.is_empty() {
-        chunks.push(cur);
-    }
-
-    let state_count = rt.native_keys[&Table::States].len();
-    for state in 0..state_count {
-        let is_wide = state >= 255;
-        let mut seen_stats = 0usize;
-        for chunk in &chunks {
-            let msg = StateMessage::Set { unit_type: 0, unit_id: 1, state: state as u16, stats: chunk.clone() };
-            let raw = msg.encode_for_profile(DataProfile::D2r34Extended, native_width).expect("encode state");
-            let before = skipped_count(&world, 0xA8);
-            let out = if is_wide {
-                // 0xEC wire frame: [0xEC, channel:u16, len:u16, payload..].
-                send(&mut world, ServerMessage::Mod { channel: ModChannel::WideStates, payload: &raw[5..] })
-            } else {
-                send(&mut world, ServerMessage::Packet(&raw))
-            };
-            if out.is_empty() {
-                assert!(skipped_count(&world, 0xA8) > before, "state {state} dropped without count");
-                assert_eq!(
-                    rt.maps.to_classic(Table::States, state as u32),
-                    Classic::Dropped,
-                    "state {state} unexpectedly dropped"
-                );
-            } else {
-                for frame in &out {
-                    let (dec, _) = decode_state_message_for_profile(frame, DataProfile::D2r34Vanilla, classic_width)
-                        .unwrap_or_else(|e| panic!("decode 1.14d state {state}: {e:?}"));
-                    match dec {
-                        StateMessage::On { state: c_st, .. } => rt.assert_mapped(Table::States, state as u32, c_st, "0xA8->0xA7"),
-                        StateMessage::Set { state: c_st, stats, .. } => {
-                            rt.assert_mapped(Table::States, state as u32, c_st, "0xA8");
-                            for st in stats {
-                                let src = chunk
-                                    .iter()
-                                    .find(|orig| rt.same_key(Table::ItemStatCost, usize::from(orig.stat), usize::from(st.stat)));
-                                assert!(
-                                    src.is_some(),
-                                    "state {state}: emitted classic stat {} ({:?}) does not match any input stat in chunk",
-                                    st.stat,
-                                    rt.classic_keys[&Table::ItemStatCost][usize::from(st.stat)]
-                                );
-                                seen_stats += 1;
-                            }
-                        }
-                        other => panic!("unexpected state reply for 0xA8 state {state}: {other:?}"),
-                    }
-                }
-            }
-        }
-        if rt.maps.to_classic(Table::States, state as u32) != Classic::Dropped {
-            assert!(seen_stats > 0, "state {state} emitted zero stats across all sendable chunks");
-        }
-    }
-
-    // 0xAA: all narrow states (0..255), each with all sendable stats across chunks.
-    for state in 0..255usize {
-        for chunk in &chunks {
-            let msg = StateMessage::All { unit_type: 0, unit_id: 1, states: vec![(state as u16, Some(chunk.clone()))] };
-            let raw = msg.encode_for_profile(DataProfile::D2r34Extended, native_width).expect("encode 0xAA");
-            let before = skipped_count(&world, 0xAA);
-            let out = send(&mut world, ServerMessage::Packet(&raw));
-            if out.is_empty() {
-                assert!(skipped_count(&world, 0xAA) > before, "0xAA state {state} dropped without count");
-                assert_eq!(
-                    rt.maps.to_classic(Table::States, state as u32),
-                    Classic::Dropped,
-                    "0xAA state {state} unexpectedly dropped"
-                );
-            } else {
-                for frame in &out {
-                    let (dec, _) = decode_state_message_for_profile(frame, DataProfile::D2r34Vanilla, classic_width)
-                        .unwrap_or_else(|e| panic!("decode 1.14d 0xAA state {state}: {e:?}"));
-                    match dec {
-                        StateMessage::All { states, .. } => {
-                            for (c_st, st_list) in states {
-                                rt.assert_mapped(Table::States, state as u32, c_st, "0xAA");
-                                for st in st_list.unwrap_or_default() {
-                                    assert!(
-                                        chunk.iter().any(|o| rt.same_key(
-                                            Table::ItemStatCost,
-                                            usize::from(o.stat),
-                                            usize::from(st.stat)
-                                        )),
-                                        "0xAA state {state}: emitted stat {} not in chunk",
-                                        st.stat
-                                    );
-                                }
-                            }
-                        }
-                        StateMessage::Set { state: c_st, stats, .. } => {
-                            rt.assert_mapped(Table::States, state as u32, c_st, "0xAA->0xA8");
-                            for st in stats {
-                                assert!(chunk.iter().any(|o| rt.same_key(
-                                    Table::ItemStatCost,
-                                    usize::from(o.stat),
-                                    usize::from(st.stat)
-                                )));
-                            }
-                        }
-                        other => panic!("unexpected reply for 0xAA state {state}: {other:?}"),
-                    }
-                }
-            }
-        }
-    }
+fn every_real_stat_moves_with_its_width_and_parameter() {
+    every_stat(&mut Judge::new(RealTables::get().tables.clone()));
 }
 
 #[test]
 #[ignore = "needs XPLAY_NATIVE_TABLES and XPLAY_CLASSIC_TABLES"]
-fn every_skill_missile_object_overlay_pet_sound_and_class_translates_by_name() {
-    let rt = RealTables::load();
-    let mut world = rt.world();
-    setup_player(&mut world, 1);
-
-    // Skills via 0x21 (ItemOskill: exact match only; StandIn and Dropped are skipped) and 0x4C (cast: exact or StandIn).
-    for sk in 0..rt.native_keys[&Table::Skills].len() {
-        let mut p = [0u8; 12];
-        p[0] = 0x21;
-        p[1] = 0;
-        p[3..7].copy_from_slice(&1u32.to_le_bytes());
-        p[7..9].copy_from_slice(&(sk as u16).to_le_bytes());
-        p[9] = 1;
-        let before = skipped_count(&world, 0x21);
-        let out = send(&mut world, ServerMessage::Packet(&p));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x21) > before, "skill {sk} dropped without count in 0x21");
-            assert!(
-                matches!(rt.maps.to_classic(Table::Skills, sk as u32), Classic::Dropped | Classic::StandIn(_)),
-                "skill {sk} unexpectedly dropped in 0x21"
-            );
-        } else {
-            assert_eq!(out.len(), 1);
-            let got = u16::from_le_bytes([out[0][7], out[0][8]]);
-            assert!(
-                matches!(rt.maps.to_classic(Table::Skills, sk as u32), Classic::Same(_)),
-                "0x21 must not emit stand-in/dropped skill {sk} -> {got}"
-            );
-            rt.assert_mapped(Table::Skills, sk as u32, got, "0x21");
-        }
-
-        let mut cast = [0u8; 16];
-        cast[0] = 0x4C;
-        cast[1] = 1;
-        cast[2..6].copy_from_slice(&10u32.to_le_bytes());
-        cast[6..8].copy_from_slice(&(sk as u16).to_le_bytes());
-        cast[8] = 1;
-        cast[9] = 0;
-        cast[10..14].copy_from_slice(&1u32.to_le_bytes());
-        let before = skipped_count(&world, 0x4C);
-        let out = send(&mut world, ServerMessage::Packet(&cast));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x4C) > before, "skill {sk} dropped without count in 0x4C");
-            assert_eq!(rt.maps.to_classic(Table::Skills, sk as u32), Classic::Dropped, "skill {sk} unexpectedly dropped in 0x4C");
-        } else {
-            assert_eq!(out.len(), 1);
-            let got = u16::from_le_bytes([out[0][6], out[0][7]]);
-            rt.assert_mapped(Table::Skills, sk as u32, got, "0x4C");
-        }
-    }
-
-    // Missiles via 0x73 (Missile).
-    for ms in 0..rt.native_keys[&Table::Missiles].len() {
-        let mut p = [0u8; 32];
-        p[0] = 0x73;
-        p[5..7].copy_from_slice(&(ms as u16).to_le_bytes());
-        p[25] = 0;
-        p[26..30].copy_from_slice(&1u32.to_le_bytes());
-        p[30] = 1;
-        let before = skipped_count(&world, 0x73);
-        let out = send(&mut world, ServerMessage::Packet(&p));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x73) > before, "missile {ms} dropped without count");
-            assert_eq!(rt.maps.to_classic(Table::Missiles, ms as u32), Classic::Dropped, "missile {ms} unexpectedly dropped");
-        } else {
-            assert_eq!(out.len(), 1);
-            let got = u16::from_le_bytes([out[0][5], out[0][6]]);
-            rt.assert_mapped(Table::Missiles, ms as u32, got, "0x73");
-        }
-    }
-
-    // Objects via 0x51 (WorldObject), removing each so the unit table stays small.
-    for obj in 0..rt.native_keys[&Table::Objects].len() {
-        let mode = rt.tables.engine().objects.get(obj).copied().map(|m| m.trailing_zeros() as u8).filter(|&m| m < 8).unwrap_or(0);
-        let guid = 10_000 + obj as u32;
-        let mut p = [0u8; 14];
-        p[0] = 0x51;
-        p[1] = 2;
-        p[2..6].copy_from_slice(&guid.to_le_bytes());
-        p[6..8].copy_from_slice(&(obj as u16).to_le_bytes());
-        p[8..10].copy_from_slice(&100u16.to_le_bytes());
-        p[10..12].copy_from_slice(&100u16.to_le_bytes());
-        p[12] = mode;
-        let before = skipped_count(&world, 0x51);
-        let out = send(&mut world, ServerMessage::Packet(&p));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x51) > before, "object {obj} dropped without count");
-            let classic = rt.maps.to_classic(Table::Objects, obj as u32);
-            let no_mode = classic.row().is_some_and(|c| rt.tables.engine().objects[usize::from(c)] == 0);
-            assert!(classic == Classic::Dropped || no_mode, "object {obj} unexpectedly dropped");
-        } else {
-            assert_eq!(out.len(), 1);
-            let got = u16::from_le_bytes([out[0][6], out[0][7]]);
-            rt.assert_mapped(Table::Objects, obj as u32, got, "0x51");
-        }
-        let mut rm = [0u8; 6];
-        rm[0] = 0x0A;
-        rm[1] = 2;
-        rm[2..6].copy_from_slice(&guid.to_le_bytes());
-        let _ = send(&mut world, ServerMessage::Packet(&rm));
-    }
-
-    // Overlays via 0x11 (UnitOverlay).
-    for ov in 0..rt.native_keys[&Table::Overlay].len() {
-        let mut p = [0u8; 8];
-        p[0] = 0x11;
-        p[1] = 0;
-        p[2..6].copy_from_slice(&1u32.to_le_bytes());
-        p[6..8].copy_from_slice(&(ov as u16).to_le_bytes());
-        let before = skipped_count(&world, 0x11);
-        let out = send(&mut world, ServerMessage::Packet(&p));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x11) > before, "overlay {ov} dropped without count");
-            assert_eq!(rt.maps.to_classic(Table::Overlay, ov as u32), Classic::Dropped, "overlay {ov} unexpectedly dropped");
-        } else {
-            assert_eq!(out.len(), 1);
-            let got = u16::from_le_bytes([out[0][6], out[0][7]]);
-            rt.assert_mapped(Table::Overlay, ov as u32, got, "0x11");
-        }
-    }
-
-    // Pet types via 0x7A (PetUpdate).
-    for pt in 0..rt.native_keys[&Table::PetType].len() {
-        let mut p = [0u8; 13];
-        p[0] = 0x7A;
-        p[1] = 1;
-        p[2] = pt as u8;
-        p[3..5].copy_from_slice(&0u16.to_le_bytes());
-        p[5..9].copy_from_slice(&1u32.to_le_bytes());
-        p[9..13].copy_from_slice(&(20_000 + pt as u32).to_le_bytes());
-        let before = skipped_count(&world, 0x7A);
-        let out = send(&mut world, ServerMessage::Packet(&p));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x7A) > before, "pettype {pt} dropped without count");
-            assert_eq!(rt.maps.to_classic(Table::PetType, pt as u32), Classic::Dropped, "pettype {pt} unexpectedly dropped");
-        } else {
-            assert_eq!(out.len(), 1);
-            rt.assert_mapped(Table::PetType, pt as u32, u16::from(out[0][2]), "0x7A");
-        }
-    }
-
-    // Sounds via 0x5D (QuestItemState, quest 0x21, flags 0x10).
-    for snd in 0..rt.native_keys[&Table::Sounds].len() {
-        let mut p = [0u8; 6];
-        p[0] = 0x5D;
-        p[1] = 0x21;
-        p[2] = 0x10;
-        p[3] = 0;
-        p[4..6].copy_from_slice(&(snd as u16).to_le_bytes());
-        let before = skipped_count(&world, 0x5D);
-        let out = send(&mut world, ServerMessage::Packet(&p));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x5D) > before, "sound {snd} dropped without count");
-            assert_eq!(rt.maps.to_classic(Table::Sounds, snd as u32), Classic::Dropped, "sound {snd} unexpectedly dropped");
-        } else {
-            assert_eq!(out.len(), 1);
-            let got = u16::from_le_bytes([out[0][4], out[0][5]]);
-            rt.assert_mapped(Table::Sounds, snd as u32, got, "0x5D");
-        }
-    }
-
-    // Classes via 0x59 (CreatePlayer).
-    for cls in 0..rt.native_keys[&Table::CharStats].len() {
-        let guid = 30_000 + cls as u32;
-        let mut p = [0u8; 26];
-        p[0] = 0x59;
-        p[1..5].copy_from_slice(&guid.to_le_bytes());
-        p[5] = cls as u8;
-        p[6..10].copy_from_slice(b"Peer");
-        p[22..24].copy_from_slice(&100u16.to_le_bytes());
-        p[24..26].copy_from_slice(&100u16.to_le_bytes());
-        let before = skipped_count(&world, 0x59);
-        let out = send(&mut world, ServerMessage::Packet(&p));
-        if out.is_empty() {
-            assert!(skipped_count(&world, 0x59) > before, "class {cls} dropped without count");
-            assert_eq!(rt.maps.to_classic(Table::CharStats, cls as u32), Classic::Dropped, "class {cls} unexpectedly dropped");
-        } else {
-            assert_eq!(out.len(), 1);
-            rt.assert_mapped(Table::CharStats, cls as u32, u16::from(out[0][5]), "0x59");
-        }
-    }
+fn every_real_monster_moves_with_every_part_and_name() {
+    every_monster(&mut Judge::new(RealTables::get().tables.clone()));
 }
