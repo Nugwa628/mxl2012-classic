@@ -24,7 +24,7 @@ add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_SOURCE_DIR
 include("${CMAKE_SOURCE_DIR}/cmake/desktop-sources.cmake")
 include("${CMAKE_SOURCE_DIR}/android/app-identity.cmake")
 
-set(D2_DESKTOP_FLAGS -g -fwrapv -fno-strict-aliasing -fno-sanitize=undefined -ferror-limit=0 -Wno-writable-strings -Wno-ignored-attributes
+set(D2_DESKTOP_FLAGS -g -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-sanitize=undefined -ferror-limit=0 -Wno-writable-strings -Wno-ignored-attributes
     -Wno-deprecated-declarations "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=." -Werror=implicit-function-declaration)
 function(d2_modern_game_setup _target)
     set_target_properties(${_target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS ON)

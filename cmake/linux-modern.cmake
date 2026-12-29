@@ -57,7 +57,8 @@ endif()
 # type (Storm's list links as each element's own fields, 16-bit stores into 32-bit flags). An
 # optimised build (-O2, both compilers) would reorder those accesses: SComp's Huffman tree then
 # faults. Like -fwrapv, this keeps the original's semantics; at -O0 it changes nothing.
-list(APPEND D2_LINUX_CC_FLAGS -fno-strict-aliasing)
+# Its member functions also ask whether `this` is null, which a compiler may take as never.
+list(APPEND D2_LINUX_CC_FLAGS -fno-strict-aliasing -fno-delete-null-pointer-checks)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
     set(D2_LINUX_ARCH ARM64)
