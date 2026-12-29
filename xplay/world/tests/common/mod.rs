@@ -1,0 +1,99 @@
+//! A game with made-up tables of the right number of rows, for every test file.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#![allow(dead_code)]
+
+use std::sync::Arc;
+
+use d2_gs::unit_states::SendWidth;
+use xplay_core::maps::{MapBundle, Table};
+use xplay_core::translate::{Fault, ItemTranslator, Output, ServerMessage, Translator};
+use xplay_world::tables::SkillRow;
+use xplay_world::{EngineTables, Join, Tables, World};
+
+/// Rows by formula. Stat n: 1 + n % 32 bits, a parameter of 16 bits for every fifth, signed for every third.
+pub fn made_up_rows(maps: &MapBundle) -> EngineTables {
+    let rows = |table| maps.classic_rows(table);
+    EngineTables {
+        stats: (0..rows(Table::ItemStatCost))
+            .map(|n| SendWidth { bits: 1 + (n % 32) as u8, param_bits: if n % 5 == 0 { 16 } else { 0 }, signed: n % 3 == 0 })
+            .collect(),
+        monsters: (0..rows(Table::MonStats)).map(|n| (n % rows(Table::MonStats2)) as u16).collect(),
+        looks: (0..rows(Table::MonStats2)).map(|n| std::array::from_fn(|c| ((n + c) % 9) as u8)).collect(),
+        skills: (0..rows(Table::Skills))
+            .map(|n| SkillRow { anim: (n % 20) as u8, charges: n % 7 == 0, starts: n % 2 == 0 })
+            .collect(),
+        objects: vec![0xFF; rows(Table::Objects)],
+        item_states: (0..rows(Table::States)).map(|n| n % 2 == 0).collect(),
+        max_levels: vec![150; rows(Table::CharStats)],
+    }
+}
+
+/// Hands every item message on as it is and remembers which units were removed.
+#[derive(Default)]
+pub struct NoItems {
+    pub removed: Vec<u32>,
+}
+
+impl ItemTranslator for NoItems {
+    fn item_message(&mut self, message: &[u8], out: &mut Output) -> Result<(), Fault> {
+        Ok(out.to_engine.push(message)?)
+    }
+    fn may_pass(&mut self, _: &mut Output) -> Result<bool, Fault> {
+        Ok(true)
+    }
+    fn item_removed(&mut self, guid: u32) {
+        self.removed.push(guid);
+    }
+    fn code_to_native(&self, code: [u8; 4]) -> [u8; 4] {
+        code
+    }
+    fn code_to_classic(&self, code: [u8; 4]) -> [u8; 4] {
+        code
+    }
+    fn idle(&mut self, _: u64, _: &mut Output) -> Result<(), Fault> {
+        Ok(())
+    }
+    fn reset(&mut self) {}
+}
+
+pub const JOIN: Join = Join { token: 0x1122_3344, game_id: 0x5566, class_id: 1, name: *b"Tester\0\0\0\0\0\0\0\0\0\0" };
+
+pub fn tables() -> Arc<Tables> {
+    let maps = Arc::new(MapBundle::median().unwrap());
+    let rows = made_up_rows(&maps);
+    Arc::new(Tables::new(maps, rows).unwrap())
+}
+
+pub struct Game {
+    pub world: World<NoItems>,
+}
+
+impl Game {
+    pub fn new() -> Self {
+        Self { world: World::new(tables(), NoItems::default(), JOIN) }
+    }
+
+    /// What the engine and the server get for one message of the server.
+    pub fn both(&mut self, message: ServerMessage<'_>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>), Fault> {
+        let mut out = Output::default();
+        self.world.server_message(message, &mut out)?;
+        Ok((out.to_engine.iter().map(<[u8]>::to_vec).collect(), out.to_server.iter().map(<[u8]>::to_vec).collect()))
+    }
+
+    /// What the engine gets for one packet of the server.
+    pub fn server(&mut self, packet: &[u8]) -> Vec<Vec<u8>> {
+        self.both(ServerMessage::Packet(packet)).unwrap().0
+    }
+
+    /// What the server gets for one message of the engine.
+    pub fn engine(&mut self, message: &[u8]) -> Vec<Vec<u8>> {
+        let mut out = Output::default();
+        self.world.engine_message(message, &mut out).unwrap();
+        out.to_server.iter().map(<[u8]>::to_vec).collect()
+    }
+
+    /// How often a message with this id was left out, whole or in part.
+    pub fn skipped(&self, from_server: bool, id: u8) -> u64 {
+        self.world.skipped().iter().filter(|s| s.from_server == from_server && s.id == id).map(|s| s.count).sum()
+    }
+}
