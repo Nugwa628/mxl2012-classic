@@ -114,4 +114,8 @@ pub trait ItemTranslator: Send {
     fn code_to_classic(&self, code: [u8; 4]) -> [u8; 4];
     fn idle(&mut self, now_ms: u64, out: &mut Output) -> Result<(), Fault>;
     fn reset(&mut self);
+    /// What was left out or is shown differently, since the start: `reset` keeps the counts.
+    fn skipped(&self) -> Vec<Skipped> {
+        Vec::new()
+    }
 }

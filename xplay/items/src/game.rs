@@ -9,7 +9,7 @@
 //!
 //! # Faults
 //! Only a message that is not one whole item message is a [`Fault`]: its length byte is what the stream was cut by, so
-//! nothing behind it can be trusted either. An item that can't be shown is counted, see [`Items::skipped`], and the game
+//! nothing behind it can be trusted either. An item that can't be shown is counted, see [`ItemTranslator::skipped`], and the game
 //! goes on.
 
 use std::collections::BTreeMap;
@@ -42,11 +42,6 @@ pub struct Items {
 impl Items {
     pub fn new(tables: LegacyTables) -> Self {
         Self { stream: Translator::new(tables), made: Vec::new(), quiet_since: None, counts: BTreeMap::new() }
-    }
-
-    /// What was left out or is shown differently, since the start: [`ItemTranslator::reset`] keeps the counts.
-    pub fn skipped(&self) -> Vec<Skipped> {
-        self.counts.iter().map(|(&(id, why), &count)| Skipped { from_server: true, id, why, count }).collect()
     }
 
     fn count(&mut self, id: u8, why: &'static str) {
@@ -127,5 +122,9 @@ impl ItemTranslator for Items {
         self.stream.reset();
         self.made.clear();
         self.quiet_since = None;
+    }
+
+    fn skipped(&self) -> Vec<Skipped> {
+        self.counts.iter().map(|(&(id, why), &count)| Skipped { from_server: true, id, why, count }).collect()
     }
 }
