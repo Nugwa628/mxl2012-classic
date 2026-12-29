@@ -79,10 +79,18 @@ d2_win32posix_setup(d2_modern_link_deps)
 target_include_directories(d2_modern_link_deps PRIVATE ${D2_MODERN_INCLUDE_DIRS})
 target_include_directories(d2_modern_link_deps SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/stb")
 
-add_executable(d2_modern EXCLUDE_FROM_ALL
+configure_file("${CMAKE_SOURCE_DIR}/desktop/windows.manifest.in" "${CMAKE_BINARY_DIR}/windows.manifest" @ONLY)
+configure_file("${CMAKE_SOURCE_DIR}/desktop/windows.rc.in" "${CMAKE_BINARY_DIR}/windows.rc" @ONLY)
+enable_language(RC)
+set_source_files_properties("${CMAKE_BINARY_DIR}/windows.rc" PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/windows.manifest;${CMAKE_SOURCE_DIR}/desktop/icon.ico")
+
+add_executable(d2_modern WIN32 EXCLUDE_FROM_ALL "${CMAKE_BINARY_DIR}/windows.rc"
     $<TARGET_OBJECTS:d2_modern_objs> $<TARGET_OBJECTS:d2_modern_main_obj> $<TARGET_OBJECTS:d2_uni_objs>
     $<TARGET_OBJECTS:d2_win32posix> $<TARGET_OBJECTS:d2_modern_link_deps>
     $<$<BOOL:${REDIVIVUS_OPENGL}>:$<TARGET_OBJECTS:d2_modern_opengl_objs>>)
 set_target_properties(d2_modern PROPERTIES OUTPUT_NAME "${D2_APP_NAME}")
 target_link_libraries(d2_modern PRIVATE SDL3::SDL3 opengl32 glu32 ws2_32 user32 gdi32 imm32 shell32 ole32 advapi32 version winmm psapi
     bcrypt crypt32 wintrust Threads::Threads)
+add_custom_command(TARGET d2_modern POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE_DIR:d2_modern>" VERBATIM)

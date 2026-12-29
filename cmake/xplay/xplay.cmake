@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # The realm library behind xplay/include/d2_xplay_client.h (contracts/ABI.md, section 8). Included after every program is defined.
-#   d2_xplay              the target; every program that holds the game's code (d2_modern_objs) links it
+#   d2_xplay              the target; every program that holds the game's code (d2_modern_objs, d2_save_load_objs) links it
 #   -DD2_XPLAY=stub       the scripted library (xplay/stub), no network. The default until the real one is there; never for a release.
 #   -DD2_XPLAY=rust       xplay/ffi, built by cargo. D2_XPLAY_CARGO: the command, with its toolchain.
 include_guard(GLOBAL)
@@ -56,9 +56,17 @@ elseif(D2_XPLAY STREQUAL "rust")
         list(APPEND _env "CC_${_cc_key}=${CMAKE_C_COMPILER}" "AR_${_cc_key}=${CMAKE_AR}"
             "CFLAGS_${_cc_key}=--target=${CMAKE_C_COMPILER_TARGET}")
     endif()
+    if(WIN32 AND NOT MSVC)
+        # A DLL beside the program: Rust's and zig's own runtime parts would meet twice in one file. cargo-zigbuild links it.
+        set(_verb zigbuild --lib)
+        set(_dll "${_target_dir}/${D2_XPLAY_RUST_TARGET}/release/d2_xplay_client.dll")
+        set(_lib "${_target_dir}/${D2_XPLAY_RUST_TARGET}/release/libd2_xplay_client.dll.a")
+    else()
+        set(_verb rustc --crate-type staticlib)
+    endif()
     add_custom_target(d2_xplay_cargo
-        COMMAND "${CMAKE_COMMAND}" -E env ${_env} ${D2_XPLAY_CARGO} rustc --release --locked -p xplay-ffi
-            --crate-type staticlib --target "${D2_XPLAY_RUST_TARGET}"
+        COMMAND "${CMAKE_COMMAND}" -E env ${_env} ${D2_XPLAY_CARGO} ${_verb} --release --locked -p xplay-ffi
+            --target "${D2_XPLAY_RUST_TARGET}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/xplay"
         BYPRODUCTS "${_lib}"
         COMMENT "The realm library for ${D2_XPLAY_RUST_TARGET}"
@@ -66,6 +74,9 @@ elseif(D2_XPLAY STREQUAL "rust")
     add_library(d2_xplay INTERFACE)
     add_dependencies(d2_xplay d2_xplay_cargo)
     target_include_directories(d2_xplay INTERFACE "${CMAKE_SOURCE_DIR}")
+    if(_dll)
+        target_compile_definitions(d2_xplay INTERFACE XP_DLL)
+    endif()
     target_link_libraries(d2_xplay INTERFACE "${_lib}" Threads::Threads ${CMAKE_DL_LIBS} ${_system})
     if(NOT WIN32 AND NOT APPLE)
         # The game exports its own symbols; the library's stay inside.
@@ -80,8 +91,12 @@ foreach(_t IN LISTS _targets)
     get_target_property(_type ${_t} TYPE)
     if(_type STREQUAL "EXECUTABLE" OR _type STREQUAL "SHARED_LIBRARY")
         get_target_property(_sources ${_t} SOURCES)
-        if("${_sources}" MATCHES "TARGET_OBJECTS:d2_modern_objs>")
+        if("${_sources}" MATCHES "TARGET_OBJECTS:(d2_modern_objs|d2_save_load_objs)>")
             target_link_libraries(${_t} PRIVATE d2_xplay)
+            if(_dll)
+                add_custom_command(TARGET ${_t} POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_dll}" "$<TARGET_FILE_DIR:${_t}>" VERBATIM)
+            endif()
         endif()
     endif()
 endforeach()
