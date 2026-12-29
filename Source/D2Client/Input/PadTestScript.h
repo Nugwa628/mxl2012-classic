@@ -22,6 +22,12 @@ public:
         if (!pFile) {
             return false;
         }
+        if (fseek(pFile, 0, SEEK_END) == 0) {
+            const long nSize = ftell(pFile);
+            if (nSize >= 0 && nSize < m_nOffset) {
+                m_nOffset = 0;  // the file was cut short or written anew
+            }
+        }
         std::string sNew;
         if (fseek(pFile, m_nOffset, SEEK_SET) == 0) {
             char a[4096];
@@ -87,10 +93,15 @@ inline bool ParsePanelWord(const char* szWord, PanelWord* pe) {
 // What follows the verb of a step of nLength characters, without the spaces around it.
 inline std::string RestOfStep(const char* szStep, int nLength) {
     const std::string s(szStep, static_cast<size_t>(nLength));
-    const size_t nVerb = s.find_first_not_of(' ');
-    const size_t nSpace = nVerb == std::string::npos ? std::string::npos : s.find(' ', nVerb);
-    const size_t nFirst = nSpace == std::string::npos ? std::string::npos : s.find_first_not_of(' ', nSpace);
-    return nFirst == std::string::npos ? std::string() : s.substr(nFirst, s.find_last_not_of(" \r\n") - nFirst + 1);
+    const char* const szBlank = " \t\r\n";
+    const size_t nVerb = s.find_first_not_of(szBlank);
+    const size_t nSpace = nVerb == std::string::npos ? std::string::npos : s.find_first_of(szBlank, nVerb);
+    const size_t nFirst = nSpace == std::string::npos ? std::string::npos : s.find_first_not_of(szBlank, nSpace);
+    const size_t nLast = s.find_last_not_of(szBlank);
+    if (nFirst == std::string::npos || nLast == std::string::npos || nLast < nFirst) {
+        return std::string();
+    }
+    return s.substr(nFirst, nLast - nFirst + 1);
 }
 
 }  // namespace D2Client::Input::TestHooks

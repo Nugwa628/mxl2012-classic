@@ -25,7 +25,7 @@ import java.util.List;
 final class AppSupport {
     private static final long START_NEXT_MS = 60000;
     private static final List<String> DEBUG_ENV_KEYS = Arrays.asList("D2_XPLAY_HOST", "D2_XPLAY_TRUST",
-            "D2_XPLAY_DATA_DIR", "D2_POSIX_SCRIPT", "D2_PAD_TEST", "D2_PHONE_MENU", "D2_XPLAY_LOG");
+            "D2_XPLAY_DATA_DIR", "D2_POSIX_SCRIPT", "D2_PAD_TEST", "D2_PHONE_MENU");
 
     private AppSupport() {
     }
@@ -57,7 +57,7 @@ final class AppSupport {
         if (!BuildConfig.DEBUG) {
             return;
         }
-        File file = new File(context.getFilesDir(), "debug-env.txt");
+        File file = new File(context.getNoBackupFilesDir(), "debug-env.txt");
         if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) || !file.isFile() || file.length() > 16 * 1024) {
             return;
         }
@@ -71,12 +71,18 @@ final class AppSupport {
                     continue;
                 }
                 String key = line.substring(0, equals);
-                if (DEBUG_ENV_KEYS.contains(key)) {
-                    Os.setenv(key, line.substring(equals + 1), true);
+                String value = line.substring(equals + 1);
+                if (!DEBUG_ENV_KEYS.contains(key) || value.isEmpty() || value.indexOf('\0') >= 0) {
+                    continue;
+                }
+                try {
+                    Os.setenv(key, value, true);
+                } catch (ErrnoException | IllegalArgumentException e) {
+                    Log.w(BuildConfig.APP_NAME, "Failed to set " + key + " from debug-env.txt");
                 }
             }
-        } catch (IOException | ErrnoException | IllegalArgumentException e) {
-            Log.w(BuildConfig.APP_NAME, "Failed to apply debug-env.txt");
+        } catch (IOException e) {
+            Log.w(BuildConfig.APP_NAME, "Failed to read debug-env.txt");
         }
     }
 

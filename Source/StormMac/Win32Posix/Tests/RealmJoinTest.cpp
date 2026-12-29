@@ -2,8 +2,10 @@
 
 // The join lane's overrides and test hooks: the trust override, Android's debug env file, the live step file and the state snapshot.
 #include <stdio.h>
+#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <fstream>
@@ -89,18 +91,24 @@ void CheckDebugEnv() {
     const std::string sLoader = nLoader == std::string::npos ? "" : s.substr(nLoader, s.find("\n    }\n", nLoader) - nLoader);
     const size_t nGuard = sLoader.find("if (!BuildConfig.DEBUG) {\n            return;");
     Check(nGuard != std::string::npos && nGuard < sLoader.find("debug-env.txt"), "nothing is read before the BuildConfig.DEBUG guard");
-    Check(Has(sLoader, "context.getFilesDir(), \"debug-env.txt\""), "the file is app-private");
+    Check(Has(sLoader, "context.getNoBackupFilesDir(), \"debug-env.txt\""), "the file is app-private and never backed up");
+    Check(Has(sLoader, "value.isEmpty() || value.indexOf('\\0') >= 0"), "an empty value or one with NUL is left out");
+    const size_t nLoop = sLoader.find("for (String line");
+    const size_t nSet = sLoader.find("Os.setenv(");
+    const size_t nTry = sLoader.rfind("try {", nSet);
+    Check(nLoop != std::string::npos && nSet != std::string::npos && nTry != std::string::npos && nTry > nLoop,
+          "a line that can't be set doesn't stop the others");
     Check(Has(sLoader, "isFile()") && Has(sLoader, "16 * 1024"), "a regular file of at most 16 KiB");
     Check(Has(sLoader, "DEBUG_ENV_KEYS.contains(key)"), "only allowed keys are set");
     Check(!Has(sLoader, "+ value") && !Has(sLoader, "+ line"), "no value is logged");
     const size_t nKeys = s.find("DEBUG_ENV_KEYS = Arrays.asList(");
     const std::string sKeys = nKeys == std::string::npos ? "" : s.substr(nKeys, s.find(';', nKeys) - nKeys);
-    const char* aszKeys[] = {"D2_XPLAY_HOST", "D2_XPLAY_TRUST", "D2_XPLAY_DATA_DIR", "D2_POSIX_SCRIPT", "D2_PAD_TEST", "D2_PHONE_MENU", "D2_XPLAY_LOG"};
+    const char* aszKeys[] = {"D2_XPLAY_HOST", "D2_XPLAY_TRUST", "D2_XPLAY_DATA_DIR", "D2_POSIX_SCRIPT", "D2_PAD_TEST", "D2_PHONE_MENU"};
     size_t nQuotes = 0;
     for (const char c : sKeys) {
         nQuotes += c == '"';
     }
-    Check(nQuotes == 2 * 7, "the allowlist has seven keys");
+    Check(nQuotes == 2 * 6, "the allowlist has six keys");
     for (const char* szKey : aszKeys) {
         Check(Has(sKeys, std::string("\"") + szKey + "\""), szKey);
     }
@@ -108,6 +116,17 @@ void CheckDebugEnv() {
     Check(nCall != std::string::npos && nCall > s.find("static void exportStoragePaths(Context context)") &&
               nCall > s.find("setEnvIfPresent(\"D2_XPLAY_DATA_DIR\""),
           "it runs in exportStoragePaths, after the app's own folders");
+}
+
+void CheckRealmGuards() {
+    const std::string s = ReadWhole(D2_SOURCE_ROOT "/Source/D2Client/Input/PadTestCall.cpp");
+    const size_t nCall = s.find("TraceScene();\n            }");
+    const size_t nIf = s.rfind("if (", nCall);
+    Check(nCall != std::string::npos && Has(s.substr(nIf, nCall - nIf), "g_bTrace && !bRealm"), "no scene trace on a realm");
+    const size_t nState = s.find("TestHooks::RealmState ReadState() {");
+    const size_t nGuard = s.find("if (!pPlayer) {\n        return t;", nState);
+    const size_t nUse = s.find("NameOfPlayer(pPlayer)", nState);
+    Check(nState != std::string::npos && nGuard < nUse, "the state without a player is not read further");
 }
 
 void CheckStepFile(const std::string& sDir) {
@@ -121,6 +140,8 @@ void CheckStepFile(const std::string& sDir) {
     Append(sPath, "t 5\n,,\npage6panel shut\n");
     Check(tFile.ReadNew(&sSteps) && sSteps == "wait 5,page6panel shut", "appended lines come once, empty steps dropped");
     Check(!tFile.ReadNew(&sSteps), "nothing new");
+    std::ofstream(sPath, std::ios::binary | std::ios::trunc) << "wait 7\n";
+    Check(tFile.ReadNew(&sSteps) && sSteps == "wait 7", "a file cut short is read from its start");
 }
 
 void CheckVerbs() {
@@ -138,6 +159,9 @@ void CheckVerbs() {
     const char* szSpaced = "realmstate  /a dir/s.json ";
     Check(Test::RestOfStep(szSpaced, static_cast<int>(strlen(szSpaced))) == "/a dir/s.json", "the path keeps inner spaces");
     Check(Test::RestOfStep("realmstate", 10).empty(), "no path");
+    const auto Rest = [](const char* sz) { return Test::RestOfStep(sz, static_cast<int>(strlen(sz))); };
+    Check(Rest("realmstate \r\n").empty(), "only a line end after the verb is no path");
+    Check(Rest("realmstate\t/a/s.json\t\r\n") == "/a/s.json", "tabs separate and are trimmed");
     const std::string sLong = "realmstate /" + std::string(300, 'p');
     Check(Test::RestOfStep(sLong.c_str(), static_cast<int>(sLong.size())).size() == 301, "a long path is not cut");
 }
@@ -179,6 +203,23 @@ void CheckState(const std::string& sDir) {
     const std::string sOut = sDir + "/state.json";
     Check(Test::WriteAtomically(sOut, "one") && Test::WriteAtomically(sOut, "two") && ReadWhole(sOut) == "two", "written and replaced");
     Check(access((sOut + ".tmp").c_str(), F_OK) != 0, "no temporary file left");
+    const std::string sVictim = sDir + "/victim";
+    Append(sVictim, "keep");
+    Check(symlink(sVictim.c_str(), (sOut + ".tmp").c_str()) == 0, "a link lies where a temporary file might");
+    Check(Test::WriteAtomically(sOut, "three") && ReadWhole(sOut) == "three", "written beside the link");
+    Check(ReadWhole(sVictim) == "keep", "the link is not followed");
+    struct stat tStat = {};
+    Check(lstat(sOut.c_str(), &tStat) == 0 && S_ISREG(tStat.st_mode) && (tStat.st_mode & 0777) == 0600, "a regular private file");
+    unlink((sOut + ".tmp").c_str());
+    unlink(sVictim.c_str());
+    int nLeft = 0;
+    if (DIR* pDir = opendir(sDir.c_str())) {
+        while (const dirent* pEntry = readdir(pDir)) {
+            nLeft += strstr(pEntry->d_name, "state.json.") != nullptr;
+        }
+        closedir(pDir);
+    }
+    Check(nLeft == 0, "no temporary file of any name left");
     Check(!Test::WriteAtomically(sDir + "/none/state.json", "x"), "a folder that is not there fails");
 }
 
@@ -193,6 +234,7 @@ int main() {
     const std::string sDir = szDir;
     CheckTrust();
     CheckDebugEnv();
+    CheckRealmGuards();
     CheckStepFile(sDir);
     CheckVerbs();
     CheckState(sDir);

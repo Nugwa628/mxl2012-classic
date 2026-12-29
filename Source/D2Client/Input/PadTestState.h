@@ -5,6 +5,13 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#ifndef _WIN32
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <atomic>
+#endif
 
 #include <string>
 #include <vector>
@@ -129,6 +136,7 @@ inline std::string FormatRealmState(const RealmState& t) {
 
 // To a temporary file beside it, then renamed over it: a reader never sees half.
 inline bool WriteAtomically(const std::string& sPath, const std::string& sText) {
+#ifdef _WIN32
     const std::string sTemp = sPath + ".tmp";
     FILE* pFile = fopen(sTemp.c_str(), "wb");
     if (!pFile) {
@@ -136,16 +144,44 @@ inline bool WriteAtomically(const std::string& sPath, const std::string& sText) 
     }
     const bool bWritten = fwrite(sText.data(), 1, sText.size(), pFile) == sText.size();
     const bool bClosed = fclose(pFile) == 0;
-#ifdef _WIN32
     if (bWritten && bClosed) {
         remove(sPath.c_str());  // the CRT's rename replaces nothing
-    }
-#endif
-    if (bWritten && bClosed && rename(sTemp.c_str(), sPath.c_str()) == 0) {
-        return true;
+        if (rename(sTemp.c_str(), sPath.c_str()) == 0) {
+            return true;
+        }
     }
     remove(sTemp.c_str());
     return false;
+#else
+    static std::atomic<unsigned> s_nFiles{0};
+    std::string sTemp;
+    int nFile = -1;
+    for (int i = 0; i < 16 && nFile < 0; i++) {
+        sTemp = sPath + "." + std::to_string(getpid()) + "." + std::to_string(s_nFiles++) + ".tmp";
+        nFile = ::openat(AT_FDCWD, sTemp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (nFile < 0 && errno != EEXIST) {
+            break;
+        }
+    }
+    if (nFile < 0) {
+        return false;
+    }
+    size_t nDone = 0;
+    while (nDone < sText.size()) {
+        const ssize_t n = ::write(nFile, sText.data() + nDone, sText.size() - nDone);
+        if (n > 0) {
+            nDone += static_cast<size_t>(n);
+        } else if (n == 0 || errno != EINTR) {
+            break;
+        }
+    }
+    const bool bClosed = ::close(nFile) == 0;
+    if (nDone == sText.size() && bClosed && ::renameat(AT_FDCWD, sTemp.c_str(), AT_FDCWD, sPath.c_str()) == 0) {
+        return true;
+    }
+    ::unlinkat(AT_FDCWD, sTemp.c_str(), 0);
+    return false;
+#endif
 }
 
 }  // namespace D2Client::Input::TestHooks

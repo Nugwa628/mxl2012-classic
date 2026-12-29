@@ -3198,6 +3198,9 @@ TestHooks::RealmState ReadState() {
     D2UnitStrc* pPlayer = Player();
     t.bInGame = GAME::Game::ServerLoadingComplete && pPlayer && !GAME::Game::GetExitFlag3();
     t.bRealmActive = D2Net::SRC::RealmLink::IsActive();
+    if (!pPlayer) {
+        return t;
+    }
     t.sPlayerName = NameOfPlayer(pPlayer);
     t.nArea = AreaOf(pPlayer);
     const Point tAt = PlaceOf(pPlayer);
@@ -3445,7 +3448,7 @@ void PadTestCall() {
             g_tRun.nFailed += eResult == kFailed;
             g_tRun.nNotHere += eResult == kNotHere;
             s_pStep = StartStep();
-            if (!s_pStep && g_bTrace) {
+            if (!s_pStep && g_bTrace && !bRealm) {
                 TraceScene();
             }
         }
