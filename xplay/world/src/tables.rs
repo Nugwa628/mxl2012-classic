@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use d2_gs::unit_states::SendWidth;
+use d2_gs::unit_states::{SendWidth, StateStat};
 use xplay_core::maps::{Classic, MapBundle, Table};
 
 use crate::native;
@@ -109,34 +109,39 @@ impl Tables {
 
     /// The 1.14d row to show for a native one, a stand-in too.
     pub fn classic(&self, table: Table, native: u32) -> Option<u16> {
-        self.maps.to_classic(table, native).row()
+        self.shown(table, native).ok()
+    }
+
+    /// [`Self::classic`], and why there is none.
+    pub fn shown(&self, table: Table, native: u32) -> Result<u16, &'static str> {
+        match self.maps.to_classic(table, native) {
+            Classic::Same(row) | Classic::StandIn(row) => Ok(row),
+            Classic::Dropped => Err("only D2R has it"),
+            Classic::Unknown => Err("a number that the realm's table does not have"),
+        }
+    }
+
+    /// The 1.14d row that is the same thing: for numbers that mean something, not only show it.
+    pub fn exact(&self, table: Table, native: u32) -> Result<u16, &'static str> {
+        match self.maps.to_classic(table, native) {
+            Classic::StandIn(_) => Err("only D2R has it"),
+            _ => self.shown(table, native),
+        }
     }
 
     pub fn native(&self, table: Table, classic: u32) -> Option<u16> {
         self.maps.to_native(table, classic)
     }
 
-    /// The 1.14d row that is the same thing: for numbers that mean something, not only show it.
-    pub fn exact(&self, table: Table, native: u32) -> Option<u16> {
-        match self.maps.to_classic(table, native) {
-            Classic::Same(row) => Some(row),
-            _ => None,
-        }
-    }
-
     /// A stat and its parameter in 1.14d numbers. What the parameter counts (a skill, a level and a skill, a state, a
     /// monster, a class, a tab of a class, a type of item) moves too. The error says why the stat is left out.
     pub fn stat(&self, native: u16, param: u32) -> Result<(u16, u32), &'static str> {
-        let stat = match self.maps.to_classic(Table::ItemStatCost, native.into()) {
-            Classic::Same(row) => row,
-            Classic::Unknown => return Err("a stat the realm's table does not have"),
-            Classic::StandIn(_) | Classic::Dropped => return Err("no 1.14d stat"),
-        };
-        let row = self.engine.stats.get(usize::from(stat)).ok_or("no 1.14d stat")?;
+        let stat = self.exact(Table::ItemStatCost, native.into())?;
+        let row = self.engine.stats.get(usize::from(stat)).ok_or("no such 1.14d stat")?;
         if param > MOST_PARAM {
             return Err("a stat's parameter out of range");
         }
-        let exact = |table, row| self.exact(table, row).map(u32::from);
+        let exact = |table, row| self.exact(table, row).ok().map(u32::from);
         let moved = match (row.encode, stat) {
             (1, _) | (_, 151) => exact(Table::Skills, param),
             (2 | 3, _) => exact(Table::Skills, param >> LEVEL_BITS).map(|s| s << LEVEL_BITS | param & ((1 << LEVEL_BITS) - 1)),
@@ -151,11 +156,25 @@ impl Tables {
         moved.filter(|&p| p <= MOST_PARAM).map(|p| (stat, p)).ok_or("a stat about something that 1.14d does not have")
     }
 
+    /// A stat of a state or a monster as a 1.14d server sends it, and whether its value had to be cut.
+    pub fn sent(&self, s: StateStat) -> Result<(StateStat, bool), &'static str> {
+        let (stat, param) = self.stat(s.stat, s.param)?;
+        let new = self.width(stat).filter(|w| w.bits > 0).ok_or("a stat that no 1.14d server sends")?;
+        if u64::from(param) >> new.param_bits != 0 {
+            return Err("a stat's parameter out of range");
+        }
+        let wide = self.native_width(s.stat).is_some_and(|old| !old.signed && old.bits == 32);
+        let value = if wide { i64::from(s.value as u32) } else { s.value.into() };
+        let half = 1i64 << (new.bits - 1);
+        let fits = if new.signed { value.clamp(-half, half - 1) } else { value.clamp(0, 2 * half - 1) };
+        Ok((StateStat { stat, param, value: fits as i32 }, fits != value))
+    }
+
     /// How the realm sends a stat.
     pub fn native_width(&self, stat: u16) -> Option<SendWidth> {
         match native::STATS.iter().find(|row| row.0 == stat) {
             Some(&(_, bits, param_bits, signed)) => Some(SendWidth { bits, param_bits, signed }),
-            None => self.width(self.exact(Table::ItemStatCost, stat.into())?),
+            None => self.width(self.exact(Table::ItemStatCost, stat.into()).ok()?),
         }
     }
 

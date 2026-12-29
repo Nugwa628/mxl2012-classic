@@ -103,6 +103,11 @@ impl Game {
         out.to_server.iter().map(<[u8]>::to_vec).collect()
     }
 
+    /// Nothing was left out so far.
+    pub fn world_is_quiet(&self) -> bool {
+        self.world.skipped().is_empty()
+    }
+
     /// How often a message with this id was left out, whole or in part.
     pub fn skipped(&self, from_server: bool, id: u8) -> u64 {
         self.world.skipped().iter().filter(|s| s.from_server == from_server && s.id == id).map(|s| s.count).sum()

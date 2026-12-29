@@ -24,9 +24,9 @@ fn a_stat_gets_its_1_14d_number() {
     assert_eq!(t.stat(6, 0), Ok((6, 0)));
     assert_eq!(t.stat(378, 9), Ok((200, 9)));
     assert_eq!(t.stat(402, 0), Ok((371, 0)));
-    assert_eq!(t.stat(183, 0), Err("no 1.14d stat"));
-    assert_eq!(t.stat(539, 0), Err("a stat the realm's table does not have"));
-    assert_eq!(t.stat(u16::MAX, 0), Err("a stat the realm's table does not have"));
+    assert_eq!(t.stat(183, 0), Err("only D2R has it"));
+    assert_eq!(t.stat(539, 0), Err("a number that the realm's table does not have"));
+    assert_eq!(t.stat(u16::MAX, 0), Err("a number that the realm's table does not have"));
 }
 
 #[test]
