@@ -142,6 +142,9 @@ const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted) {
         return "realm.size";
     }
     const uint8_t nId = pBytes[0];
+    if (!bStarted && nId != kStart) {
+        return "realm.no_start";
+    }
     if (nId == kModMessage) {
         const bool bGood = nBytes >= XP_PAGES_HEADER && U16(pBytes + 1) == XP_PAGES_CHANNEL && U16(pBytes + 3) <= XP_PAGES_MAX_PAYLOAD && nBytes == XP_PAGES_HEADER + U16(pBytes + 3);
         return bGood ? nullptr : "realm.mod";

@@ -307,6 +307,13 @@ void TestRules() {
     }
 
     Check(Rule({0xaf, 0}, false).empty(), "the start");
+    for (int nId = 0; nId < 256; nId++) {
+        const int nSize = nId < 181 ? NET_D2GS_CLIENT_INCOMING_SIZE[nId] : 1;
+        Bytes t(nSize > 0 ? (size_t)nSize : 1, 0);
+        t[0] = (uint8_t)nId;
+        if (nId != 0xaf) Check(Rule(t, false) == "realm.no_start", "id " + std::to_string(nId) + " before the start");
+    }
+    Check(Rule(Mod(6, 3), false) == "realm.no_start" && Rule({}, false) == "realm.size", "a mod message before the start");
     Check(Rule({0xaf, 0}, true) == "realm.second_start", "a second start");
     for (int n = 1; n < 256; n++) {
         Check(Rule({0xaf, (uint8_t)n}, false) == "realm.start", "a start with compression");
@@ -379,12 +386,14 @@ void TestRandom(int nSeconds) {
         // A whole game of good ones, then one that is not.
         s_tLib.Clear();
         Check(Connect() == 2, "random: connects");
+        s_tLib.Give({{0xaf, 0}});
         s_tLib.Give(aGood);
         Bytes tBad;
         do tBad = RandomFrame(tRandom);
-        while (Rule(tBad, false).empty());
+        while (Rule(tBad).empty());
         s_tLib.Give({tBad});
         Check(Wait([] { return !Client::IsConnected(); }), "random: the bad frame ends it");
+        Check(NextSystem() == Bytes({0xaf, 0}), "random: the start");
         size_t nSame = 0;
         for (const Bytes& t : aGood) {
             Bytes tGot = t[0] < 0xaf || t[0] == 0xec ? NextGame() : NextSystem();
@@ -432,7 +441,8 @@ void TestLimit() {
         s_tLib.Clear();
         Check(Connect() == 2, "limit: connects");
         // The count is made before each lot of at most 64.
-        const std::vector<Bytes> aFrames(0x10000 + (bOver ? 200 : 0), Bytes{0x00});
+        std::vector<Bytes> aFrames(0x10000 + (bOver ? 200 : 0), Bytes{0x00});
+        aFrames[0] = {0xaf, 0};
         s_tLib.Give(aFrames);
         Check(Wait([&] { return AllRead() || !Client::IsConnected(); }, 60000), "limit: read");
         Check(!!Client::IsConnected() == !bOver, bOver ? "limit: too many end the game" : "limit: as many as that may wait");
@@ -482,17 +492,26 @@ void TestEnds() {
         Check(RealmGame::GetEnd().nReason == nReason, "ends: it outlives the game");
     }
     // Our own faults.
-    const std::vector<Bytes> aBad[] = {{{0xaf, 0}, {0xaf, 0}}, {{0xaf, 0x81}}, {{0xb5}}, {{0xb3, 0, 0, 0, 0, 0, 0}}, {Mod(7, 3)}, {Bytes(513, 0)}, {Bytes{}}, {{0x05, 0}}};
+    const std::vector<Bytes> aBad[] = {{{0xaf, 0}}, {{0xaf, 0x81}}, {{0xb5}}, {{0xb3, 0, 0, 0, 0, 0, 0}}, {Mod(7, 3)}, {Bytes(513, 0)}, {Bytes{}}, {{0x05, 0}}};
     for (const std::vector<Bytes>& aFrames : aBad) {
         s_tLib.Clear();
         Check(Connect() == 2, "faults: connects");
-        s_tLib.Give({{0x05}});
+        s_tLib.Give({{0xaf, 0}, {0x05}});
         s_tLib.Give(aFrames);
         s_tLib.Give({{0x06}});
         Check(Wait([] { return !Client::IsConnected(); }), "faults: ends");
         Check(RealmGame::GetEnd().nReason == XP_REASON_PROTOCOL, "faults: its reason");
         Check(WaitForSingleObject(hClientConnectionThread, 2000) == WAIT_OBJECT_0 && s_tLib.nState == XP_STATE_CLOSED, "faults: the server is let go");
         Check(NextGame() == Bytes{0x05} && NextGame().empty(), "faults: nothing after it is read");
+        Shutdown();
+    }
+    // Whatever comes before the start.
+    for (const Bytes& tFirst : {Bytes{0x05}, Bytes{0xb0}, Mod(6, 3), Bytes{0x00}}) {
+        s_tLib.Clear();
+        Check(Connect() == 2, "no start: connects");
+        s_tLib.Give({tFirst, {0xaf, 0}});
+        Check(Wait([] { return !Client::IsConnected(); }) && RealmGame::GetEnd().nReason == XP_REASON_PROTOCOL, "no start: ends the game");
+        Check(NextGame().empty() && NextSystem().empty(), "no start: the game sees nothing");
         Shutdown();
     }
     // The library itself.
@@ -586,6 +605,7 @@ void TestShutdown() {
         s_tLib.Clear();
         Check(Connect() == 2, "shutdown: connects");
         std::atomic<bool> bStop{false};
+        s_tLib.Give({{0xaf, 0}});
         std::thread tServer([&] {
             while (!bStop) s_tLib.Give(std::vector<Bytes>(20, Bytes{0x05}));
         });
