@@ -338,7 +338,7 @@ std::string& MpqDirSlot() {
         if (HasGameData(SharedDir())) {
             return SharedDir();
         }
-        char szValue[MAX_PATH];
+        char szValue[PATH_MAX];
         if (GetPrivateProfileStringA("Paths", "MpqDir", "", szValue, sizeof(szValue), POSIX_SettingsFile()) && *szValue) {
             return RealDir(szValue[0] == '/' ? std::string(szValue) : Path_ToPosix(szValue));
         }
@@ -355,7 +355,7 @@ std::string& ModDirSlot() {
         if (szEnv && *szEnv) {
             return RealDir(szEnv);
         }
-        char szValue[MAX_PATH];
+        char szValue[PATH_MAX];
         if (GetPrivateProfileStringA("Paths", "ModDir", "", szValue, sizeof(szValue), POSIX_SettingsFile()) && *szValue) {
             return RealDir(szValue[0] == '/' ? std::string(szValue) : Path_ToPosix(szValue));
         }
@@ -428,7 +428,7 @@ bool InstallPath_Record() {
                         nullptr, &hKey, nullptr) != 0) {
         return false;
     }
-    char szOld[MAX_PATH] = "";
+    char szOld[PATH_MAX] = "";
     DWORD dwType = 0;
     DWORD cbOld = sizeof(szOld) - 1;
     bool bOk = true;
