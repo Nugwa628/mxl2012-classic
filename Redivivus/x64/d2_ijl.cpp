@@ -10,14 +10,16 @@
 // (DirectDraw.cpp GetBackBuffer 675, Windowed.cpp 238), and the original's
 // screenshots come out upright - so a positive DIBHeight is a top-down buffer
 // here, and a negative one is read bottom-up.
-#if !defined(_WIN32)
-// The Win32Posix builds (cmake/mac-modern.cmake, cmake/linux-modern.cmake): the same file calls,
+#if !defined(_WIN32) || D2_BACKEND_POSIX
+// The Win32Posix builds (cmake/mac-modern.cmake, cmake/linux-modern.cmake, cmake/desktop-windows.cmake): the same file calls,
 // on Win32Posix, whose surface spells no file constants (the game passes their values). Read
 // first: glibc's <stdlib.h> brings its own u_long, which d2_platform.h keeps out of the surface.
 #include "Source/D2Headers/d2_platform.h"
+#if !defined(_WIN32)
 #define GENERIC_WRITE 0x40000000u
 #define CREATE_ALWAYS 2
 #define FILE_ATTRIBUTE_NORMAL 0x80
+#endif
 #endif
 #include "d2_x64deps.h"
 
@@ -29,7 +31,7 @@
 #define STBI_WRITE_NO_STDIO
 #include "stb_image_write.h"
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !D2_BACKEND_POSIX
 #include <windows.h>
 #endif
 

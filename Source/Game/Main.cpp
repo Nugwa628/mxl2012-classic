@@ -1993,6 +1993,9 @@ static void StartAndroidLogPipe() {
 // The POSIX process entry: WinMain's client path (the server's is Redivivus/Server/ServerMain.cpp). Windows hands WinMain the command line as one
 // string, and PreInitApplication reads it as its last argument, so the arguments are joined.
 int main(int argc, char** argv) {
+#if defined(_WIN32)
+    SetDllDirectoryW(L"");  // no DLL from the folder the program happens to be started in
+#endif
 #ifdef __ANDROID__
     StartAndroidLogPipe();
     POSIX_SetAndroidCommandLine(argc, argv);
