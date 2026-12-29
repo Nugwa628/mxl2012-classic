@@ -23,7 +23,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::codec::{self, Item, flag, quality};
+use crate::codec::{self, Full, Item, flag, quality};
 use crate::convert;
 use crate::error::{Error, Event};
 use crate::packet::{Frame, guid_of, is_item};
@@ -43,9 +43,24 @@ pub enum Output {
     Foreign,
 }
 
-struct Name {
+/// What a runeword's name depends on beside its runes. Another one of these is another item to the server's rule.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Base {
     code: [u8; 4],
-    runes: Vec<[u8; 4]>,
+    quality: u32,
+    n_socketed: u32,
+    sockets: Option<u32>,
+}
+
+impl Base {
+    fn of(full: &Full) -> Self {
+        let sockets = full.sockets.or(full.hidden_sockets);
+        Self { code: full.code, quality: full.quality, n_socketed: full.n_socketed, sockets }
+    }
+}
+
+struct Name {
+    base: Base,
     text: u16,
 }
 
@@ -184,16 +199,16 @@ impl Translator {
         }
     }
 
-    /// Keeps the packet as the item's shadow. A name survives only on the same base that is still a runeword.
+    /// Keeps the packet as the item's shadow. A name survives only on a runeword of the same [`Base`].
     fn remember(&mut self, guid: u32, packet: &[u8], part: &mut Part) {
-        let code = part.runeword().map(|i| crate::maps::code_to_legacy(i.code()));
+        let base = part.runeword().and_then(Item::full).map(Base::of);
         self.clock += 1;
         let used = self.clock;
         let old = self.shadows.remove(&guid);
         if let Some(old) = &old {
             self.by_use.remove(&old.used);
         }
-        let name = old.and_then(|s| s.name).filter(|n| Some(n.code) == code);
+        let name = old.and_then(|s| s.name).filter(|n| Some(n.base) == base);
         self.shadows.insert(guid, Shadow { packet: packet.into(), name, used });
         self.by_use.insert(used, guid);
         while self.shadows.len() > MOST_SHADOWS {
@@ -203,14 +218,13 @@ impl Translator {
         }
     }
 
-    fn known_name(&self, guid: u32, item: &Item) -> Option<&Name> {
-        let name = self.shadows.get(&guid)?.name.as_ref()?;
-        (name.runes.len() == item.n_socketed() as usize).then_some(name)
+    fn known_name(&self, guid: u32) -> Option<u16> {
+        self.shadows.get(&guid)?.name.as_ref().map(|name| name.text)
     }
 
     fn wants_runes(&self, frame: &Frame, part: &Part) -> bool {
         let Some(item) = part.runeword() else { return false };
-        if frame.takes_away() && self.known_name(frame.guid, item).is_some() {
+        if frame.takes_away() && self.known_name(frame.guid).is_some() {
             return false;
         }
         let holds = self.tables.view(Side::Native).item(item.code()).is_some_and(|r| r.is(item_flag::HAS_INVENTORY));
@@ -237,12 +251,11 @@ impl Translator {
             .filter_map(|p| Some(crate::maps::code_to_legacy(p.item.as_ref().ok()?.code())))
             .collect();
         if runes.len() != full.n_socketed as usize || runes.is_empty() {
-            return self.known_name(guid, item).map(|n| n.text);
+            return self.known_name(guid);
         }
-        let row = self.tables.view(Side::Native).item(full.code)?;
         let text = find_name(&self.tables, item, &runes);
         if let Some(shadow) = self.shadows.get_mut(&guid) {
-            shadow.name = text.map(|text| Name { code: row.code, runes, text });
+            shadow.name = text.map(|text| Name { base: Base::of(full), text });
         }
         text
     }
@@ -272,14 +285,14 @@ impl Translator {
     }
 }
 
-/// The name of a native runeword with these runes (legacy codes). The rule leaves out magic and better items and a
-/// base whose socket count is not the number of runes.
+/// The name of a native runeword with these runes (legacy codes), by the server's rule: no magic or better item, and
+/// as many sockets as runes.
 pub(crate) fn find_name(tables: &LegacyTables, item: &Item, runes: &[[u8; 4]]) -> Option<u16> {
     let full = item.full()?;
     if (quality::MAGIC..=quality::TEMPERED).contains(&full.quality) {
         return None;
     }
-    if full.sockets.or(full.hidden_sockets).is_some_and(|n| n as usize != runes.len()) {
+    if full.sockets.or(full.hidden_sockets).is_none_or(|n| n as usize != runes.len()) {
         return None;
     }
     // Text 0 is a speech, not a name: the tables have the row but the strings do not.

@@ -112,6 +112,11 @@ fn a_magic_base_or_an_empty_socket_makes_no_runeword() {
     };
     assert!(!with(|_| {}));
     assert!(with(|i| full_mut(i).sockets = Some(2)));
+    // The server wants to know that all sockets are full.
+    assert!(with(|i| {
+        i.flags &= !flag::SOCKETED;
+        full_mut(i).sockets = None;
+    }));
     assert!(with(|i| {
         let f = full_mut(i);
         f.quality = 7;
@@ -271,6 +276,40 @@ fn an_unreadable_item_replaces_no_record() {
     let out = run.push(&broken).take();
     assert!(matches!(&out[0], Output::Refused { events, .. } if events.is_empty()), "{:?}", out[0]);
     assert_eq!((run.t.shadows(), run.t.native_packet(1)), (MOST_SHADOWS, Some(&good[..])));
+}
+
+/// The name holds only while everything that made it is the same, also when it changes back.
+#[test]
+fn a_known_name_ends_with_any_change_of_the_base() {
+    let changes: [fn(&mut Item); 5] = [
+        |i| full_mut(i).n_socketed = 1,
+        |i| full_mut(i).sockets = Some(3),
+        |i| {
+            i.flags &= !flag::SOCKETED;
+            full_mut(i).sockets = None;
+        },
+        |i| {
+            let f = full_mut(i);
+            (f.quality, f.details.grade) = (3, Some(1));
+        },
+        |i| full_mut(i).code = ARMOR,
+    ];
+    let gone = |change: fn(&mut Item)| {
+        let mut item = runeword(SWORD, 2);
+        item.flags |= flag::REMOVED;
+        change(&mut item);
+        if item.code() == ARMOR {
+            full_mut(&mut item).armor_class = Some(20);
+        }
+        world(1, &item, &tables())
+    };
+    for (at, change) in changes.into_iter().enumerate() {
+        let mut run = Run::new();
+        run.push(&word(1, SWORD, 2)).push(&rune_in(2, 1, 1)).push(&rune_in(3, 1, 2)).take();
+        assert_eq!(text(&run.push(&gone(|_| {})).take()[0]), 102);
+        assert!(blank(&run.push(&gone(change)).take()[0]), "{at}");
+        assert!(blank(&run.push(&gone(|_| {})).take()[0]), "{at}, back");
+    }
 }
 
 #[test]
