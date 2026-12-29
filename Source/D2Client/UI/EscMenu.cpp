@@ -33,6 +33,7 @@
 #include "Source/D2Client/Input/ControlsGame.h"
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Common/D2Common.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/RealmBoxes.h"
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/D2Client/UI/WifiBoxes.h"
@@ -58660,7 +58661,8 @@ static D2EscMenuHeaderStrc gaPadMainHeaders[3];
 static D2EscMenuItemStrc gaPadMainTables[3][6];
 
 static D2EscMenuHeaderStrc gStashOptionsHeader;
-static D2EscMenuItemStrc gaStashOptionsTable[6];
+static D2EscMenuItemStrc gaStashOptionsTable[7];
+static int g_nCharmsOptionIndex = -1;
 
 static int PadOwnLines() {
     for (int i = 0; i < 3; i++) {
@@ -58721,42 +58723,65 @@ static void __fastcall StashOptionClick(D2EscMenuItemStrc* pItem, D2UIMouseMsgSt
     s_bStashShowOffNote = !bOn;
 }
 
+static void __fastcall CharmsButtonOptionClick(D2EscMenuItemStrc* pItem, D2UIMouseMsgStrc*) {
+    const bool bOn = pItem->nImageIndex != 0;
+    ExtraPages::SetButtonOption(bOn);
+}
+
 static void StashUseOptions() {
     s_bStashShowOffNote = false;
+    g_nCharmsOptionIndex = -1;
     gStashOptionsHeader = gaEscMenuHeaderOptions;
-    gStashOptionsHeader.nItemCount = 6;
     for (int i = 0; i < 4; i++) {
         gaStashOptionsTable[i] = gaEscMenuOptionsTable[i];
     }
-    D2EscMenuItemStrc& tStash = gaStashOptionsTable[4];
+    int nCount = 4;
+    D2EscMenuItemStrc& tStash = gaStashOptionsTable[nCount++];
     tStash = {};
     tStash.nMenuItemType = 1;
     tStash.fpVisibilityCheck = &StashOptionEnabled;
     tStash.fpClickCallback = &StashOptionClick;
     tStash.nSubImageCount = 2;
     tStash.nImageIndex = (!StashTabs::WhyNotHere() && StashFile::IsOn(::Win32Posix::ModId())) ? 1 : 0;
-    gaStashOptionsTable[5] = gaEscMenuOptionsTable[4];
+    if (ExtraPages::IsReady()) {
+        g_nCharmsOptionIndex = nCount;
+        D2EscMenuItemStrc& tCharms = gaStashOptionsTable[nCount++];
+        tCharms = {};
+        tCharms.nMenuItemType = 1;
+        tCharms.fpClickCallback = &CharmsButtonOptionClick;
+        tCharms.nSubImageCount = 2;
+        tCharms.nImageIndex = ExtraPages::IsButtonOptionOn() ? 1 : 0;
+        gStashOptionsHeader.nVerticalSpacing = 0x2d;
+    }
+    gaStashOptionsTable[nCount++] = gaEscMenuOptionsTable[4];
+    gStashOptionsHeader.nItemCount = nCount;
     gpEscMenuItemCount = &gStashOptionsHeader;
     gpEscMenuCurrentTable = gaStashOptionsTable;
 }
 
 static bool StashDrawOptionLine(const D2EscMenuItemStrc* pItem, int nBottomY, DRAWMODE eDrawMode) {
-    if (gpEscMenuCurrentTable != gaStashOptionsTable || pItem != &gaStashOptionsTable[4]) {
+    if (gpEscMenuCurrentTable != gaStashOptionsTable) {
+        return false;
+    }
+    const bool bStash = pItem == &gaStashOptionsTable[4];
+    const bool bCharms = g_nCharmsOptionIndex >= 0 && pItem == &gaStashOptionsTable[g_nCharmsOptionIndex];
+    if (!bStash && !bCharms) {
         return false;
     }
     constexpr int kFont42 = 3, kFont16 = 1, kLower = 6, kWhite = 0, kGold = 4, kGrey = 5;
     const bool bEnabled = eDrawMode == DRAW_SOLID;
     const int nColor = bEnabled ? kWhite : kGrey;
     uint16_t wszLeft[32], wszRight[16];
-    char szLeft[] = "BIGGER STASH";
+    char szLeftStash[] = "BIGGER STASH";
+    char szLeftCharms[] = "CHARMS BUTTON";
     char szRightOn[] = "ON", szRightOff[] = "OFF";
-    D2Lang::toUnicode(wszLeft, szLeft, 32);
+    D2Lang::toUnicode(wszLeft, bCharms ? szLeftCharms : szLeftStash, 32);
     D2Lang::toUnicode(wszRight, bEnabled && pItem->nImageIndex ? szRightOn : szRightOff, 16);
     const int nLastFont = D2Win::Src::D2WinFont::SetAndReturnLastFont(kFont42);
     D2Win::Src::D2WinFont::D2WinFontDrawText(wszLeft, ui::ScreenSizeX / 2 - 0xe6, nBottomY + kLower, nColor, 0);
     const int nRightW = D2Win::Src::D2WinFont::DrawText0(wszRight);
     D2Win::Src::D2WinFont::D2WinFontDrawText(wszRight, ui::ScreenSizeX / 2 + 0xe6 - nRightW, nBottomY + kLower, nColor, 0);
-    if (!bEnabled || s_bStashShowOffNote) {
+    if (bStash && (!bEnabled || s_bStashShowOffNote)) {
         char szSub[96];
         snprintf(szSub, sizeof(szSub), "%s",
                  !bEnabled ? StashTabs::WhyNotHere()

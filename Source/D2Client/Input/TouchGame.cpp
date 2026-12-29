@@ -13,6 +13,7 @@
 #include "Source/D2Client/Input/ControlsGame.h"
 #include "Source/D2Client/Input/PagePlaces.h"
 #include "Source/D2Client/UI/Editbox/EditBoxWrapper.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Hireables.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/QuickMove.h"
@@ -235,6 +236,40 @@ void StepStashTap() {
     }
 }
 
+void StepExtraPagesTap() {
+    if (IsOverlayOpen()) {
+        return;
+    }
+    float fX, fY;
+    if (!Pad::GetTouchTap(&fX, &fY, false)) {
+        return;
+    }
+    UI::ExtraPages::Target aTargets[UI::ExtraPages::kMaxTargets];
+    const int nTargets = UI::ExtraPages::ListTargets(aTargets, UI::ExtraPages::kMaxTargets);
+    Pad::PadRect aSmall[UI::ExtraPages::kMaxTargets];
+    int nSmall = 0;
+    for (int i = 0; i < nTargets; i++) {
+        if (PointInPadRect(fX, fY, aTargets[i].rc)) {
+            return;
+        }
+        if (aTargets[i].eKind != UI::ExtraPages::kTargetSquares && aTargets[i].eKind != UI::ExtraPages::kTargetBonusList) {
+            aSmall[nSmall++] = aTargets[i].rc;
+        }
+    }
+    const int iPick = Pad::PickTouchTarget(aSmall, nSmall, fX, fY, kStashTapSlop);
+    if (iPick >= 0) {
+        const Pad::PadRect& rc = aSmall[iPick];
+        const float fToX = fX < static_cast<float>(rc.nLeft) ? static_cast<float>(rc.nLeft) + 0.5f
+                           : fX >= static_cast<float>(rc.nRight) ? static_cast<float>(rc.nRight) - 0.5f
+                                                                 : fX;
+        const float fToY = fY < static_cast<float>(rc.nTop) ? static_cast<float>(rc.nTop) + 0.5f
+                           : fY >= static_cast<float>(rc.nBottom) ? static_cast<float>(rc.nBottom) - 0.5f
+                                                                  : fY;
+        Pad::GetTouchTap(&fX, &fY, true);
+        Pad::ClickAt(Pad::kPointerLeft, fToX, fToY);
+    }
+}
+
 }  // namespace
 
 static void ListTradeButtons(Pad::TouchView* pView) {
@@ -269,8 +304,9 @@ void PublishTouch(bool bPlaying) {
 #else
         const uint64_t nWifiBox = 0;
 #endif
-        tView.bMove = (UI::StashTabs::IsShown() || UI::QuickMove::IsOffered()) && !nWifiBox;
-        tView.bMoveOn = UI::StashTabs::IsMoveOn() || UI::QuickMove::IsOn();
+        const bool bCharmsGrid = UI::ExtraPages::IsShown() && UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageGrid;
+        tView.bMove = (UI::StashTabs::IsShown() || UI::QuickMove::IsOffered() || bCharmsGrid) && !nWifiBox;
+        tView.bMoveOn = UI::StashTabs::IsMoveOn() || UI::QuickMove::IsOn() || UI::ExtraPages::IsMoveOn();
         if (!tView.bCarrying && GetContext() == Pad::kContextGame) {
             tView.rcUse = BeltRect();
         }
@@ -309,6 +345,23 @@ void StepTouch(Pad::Intent* pIntent, bool bPlaying, uint64_t nNowMs) {
             UI::StashTabs::SetMove(false);
         }
         StepStashTap();
+    }
+    if (bPlaying && UI::ExtraPages::IsShown()) {
+        if (bMoveTapped && UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageGrid) {
+            UI::ExtraPages::SetMove(!UI::ExtraPages::IsMoveOn());
+        }
+        if (pIntent->eDevice != Pad::kDeviceTouch || Pad::IsDown(*pIntent, Pad::kCmdMenuShift)) {
+            UI::ExtraPages::SetMove(false);
+        }
+        float fPtrX = 0.0f, fPtrY = 0.0f;
+        Pad::GetPointer(&fPtrX, &fPtrY);
+        UI::ExtraPages::HandleTouchDrag(Pad::IsTouchPointerDown(), static_cast<int>(fPtrX), static_cast<int>(fPtrY));
+        StepExtraPagesTap();
+    } else {
+        UI::ExtraPages::HandleTouchDrag(false, 0, 0);
+        if (bPlaying && UI::ExtraPages::IsButtonShown()) {
+            StepExtraPagesTap();
+        }
     }
     UI::QuickMove::Step(bPlaying);
     if (bPlaying && UI::QuickMove::IsOffered()) {
@@ -409,6 +462,40 @@ void StepCongratz(uint32_t nTurn, bool bOver) {
     Pad::ReadIntent(Pad::kContextMenu, nNowMs, &tIntent);
     if ((!bTooSoon && (tIntent.nPressed & kCongratzCloses)) || TakeCongratzTap()) {
         Pad::TapKey(Pad::kKeyEscape);
+    }
+}
+
+void StepExtraPagesTap() {
+    if (IsOverlayOpen()) {
+        return;
+    }
+    float fX, fY;
+    if (!Pad::GetTouchTap(&fX, &fY, false)) {
+        return;
+    }
+    UI::ExtraPages::Target aTargets[UI::ExtraPages::kMaxTargets];
+    const int nTargets = UI::ExtraPages::ListTargets(aTargets, UI::ExtraPages::kMaxTargets);
+    Pad::PadRect aSmall[UI::ExtraPages::kMaxTargets];
+    int nSmall = 0;
+    for (int i = 0; i < nTargets; i++) {
+        if (PointInPadRect(fX, fY, aTargets[i].rc)) {
+            return;
+        }
+        if (aTargets[i].eKind != UI::ExtraPages::kTargetSquares && aTargets[i].eKind != UI::ExtraPages::kTargetBonusList) {
+            aSmall[nSmall++] = aTargets[i].rc;
+        }
+    }
+    const int iPick = Pad::PickTouchTarget(aSmall, nSmall, fX, fY, kStashTapSlop);
+    if (iPick >= 0) {
+        const Pad::PadRect& rc = aSmall[iPick];
+        const float fToX = fX < static_cast<float>(rc.nLeft) ? static_cast<float>(rc.nLeft) + 0.5f
+                           : fX >= static_cast<float>(rc.nRight) ? static_cast<float>(rc.nRight) - 0.5f
+                                                                 : fX;
+        const float fToY = fY < static_cast<float>(rc.nTop) ? static_cast<float>(rc.nTop) + 0.5f
+                           : fY >= static_cast<float>(rc.nBottom) ? static_cast<float>(rc.nBottom) - 0.5f
+                                                                  : fY;
+        Pad::GetTouchTap(&fX, &fY, true);
+        Pad::ClickAt(Pad::kPointerLeft, fToX, fToY);
     }
 }
 

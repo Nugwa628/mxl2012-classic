@@ -9,6 +9,7 @@
 #include "Source/D2Client/Engine/Cursor.h"
 #include "Source/D2Client/Input/PagePlaces.h"
 #include "Source/D2Client/UI/Dialog.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/QuickMove.h"
@@ -151,14 +152,16 @@ bool IsBoxOverPanels() {
 #endif
 }
 
-// At 640x480 there is no room above the panels, and the stash fills them: the only strip without a text or an item is under them.
+// At 640x480 there is no room above the panels, and the stash/charms fill them: the only strip without a text or an item is under them.
 bool IsRowUnderPanels() {
-    return !IsBoxOverPanels() && UI::StashTabs::IsShown() && UI::Inv::ScreenSizeY + UI::Inv::gnPanelOffsetY - 480 < kRowAbovePanel;
+    return !IsBoxOverPanels() && (UI::StashTabs::IsShown() || UI::ExtraPages::IsShown()) &&
+           UI::Inv::ScreenSizeY + UI::Inv::gnPanelOffsetY - 480 < kRowAbovePanel;
 }
 
 void ListRow(HintList* pList, const RowHint* pRow, int nRow) {
     const bool bStash = UI::StashTabs::IsShown();
-    int nGap = !bStash && pRow[nRow - 1].eCommand == Pad::kCmdMenuNextTab ? kLongRowGap : kRowGap;
+    const bool bCharms = UI::ExtraPages::IsShown();
+    int nGap = !bStash && !bCharms && pRow[nRow - 1].eCommand == Pad::kCmdMenuNextTab ? kLongRowGap : kRowGap;
     const bool bUnder = IsRowUnderPanels();
     const float fSize = bUnder ? kUnderPanelsSize : 1.0f;
     const int nScreenX = static_cast<int>(static_cast<float>(UI::ui::ScreenSizeX) / fSize);  // the row is laid out at full size
@@ -171,13 +174,16 @@ void ListRow(HintList* pList, const RowHint* pRow, int nRow) {
     };
     int nWidth = Measure(nGap);
     const int nRoom = bUnder ? nScreenX * 7 / 10 : nScreenX - 16;  // under the panels: from globe to globe
-    while (bStash && nWidth > nRoom && nGap > 6) {
+    while ((bStash || bCharms) && nWidth > nRoom && nGap > 6) {
         nGap -= 2;
         nWidth = Measure(nGap);
     }
     int nX = (nScreenX - nWidth) / 2, nY = UI::Inv::ScreenSizeY - kRowAboveBottom;
     if (const uint32_t nBorder = IsBoxOverPanels() ? 0 : UI::Path::DrawGetTypeOfBorder()) {  // 1: a panel on the right, 2: on the left, 3: on both
-        if (nBorder != 3 || !UI::StashTabs::IsShown()) {
+        if (bCharms && nBorder == 3 && !bUnder) {
+            nX = UI::Inv::gnPanelOffsetX + 160 - nWidth / 2;
+            nX = nX < 8 ? 8 : nX + nWidth > nScreenX - 16 ? nScreenX - 16 - nWidth : nX;
+        } else if (nBorder != 3 || !bStash) {
             nX += nBorder & 1 ? 160 : -160;
             nX = nX + nWidth > nScreenX - 16 ? nScreenX - 16 - nWidth : nX;
         }
@@ -251,6 +257,32 @@ void ListStashHints(HintList* pList) {
     ListRow(pList, aRow, nRow);
 }
 
+void ListExtraPagesHints(HintList* pList) {
+    using namespace UI::ExtraPages;
+    RowHint aRow[8];
+    int nRow = 0;
+    Target tTarget;
+    const bool bTarget = ExtraPagesTargetAtPointer(&tTarget);
+    const bool bHolds = Cursor::GetCursorItem() != nullptr;
+    if (bHolds) {
+        aRow[nRow++] = {Pad::kCmdMenuSelect, "Place"};
+    } else if (bTarget && (tTarget.eKind == kTargetPageGrid || tTarget.eKind == kTargetPageStats || tTarget.eKind == kTargetListMode ||
+                           tTarget.eKind == kTargetClose || tTarget.eKind == kTargetButton)) {
+        aRow[nRow++] = {Pad::kCmdMenuSelect, "Press"};
+    } else if (bTarget && tTarget.eKind == kTargetBonusList) {
+        aRow[nRow++] = {Pad::kCmdMenuPrevTab, ""};
+        aRow[nRow++] = {Pad::kCmdMenuNextTab, "Page"};
+    } else if (CurrentPage() == kPageGrid) {
+        aRow[nRow++] = {Pad::kCmdMenuSelect, "Pick up"};
+        aRow[nRow++] = {Pad::kCmdMenuShift, "Move"};
+    } else {
+        aRow[nRow++] = {Pad::kCmdMenuSelect, "Pick up"};
+        aRow[nRow++] = {Pad::kCmdMenuUse, "Use"};
+    }
+    aRow[nRow++] = {bHolds ? Pad::kCmdMenuClose : Pad::kCmdMenuBack, "Close"};
+    ListRow(pList, aRow, nRow);
+}
+
 // The row with what kCmdMenuSecond does for the mercenary before the way out.
 void ListMercenaryRow(HintList* pList, const RowHint* pRow, int nRow) {
     const MercenaryKey eKey = HasCommandBound(Pad::kCmdMenuSecond) ? MercenaryKeyOffered() : kMercenaryNone;
@@ -317,6 +349,10 @@ void ListMenuHints(HintList* pList) {
     }
     if (bAlone && UI::StashTabs::IsShown()) {
         ListStashHints(pList);
+        return;
+    }
+    if (bAlone && UI::ExtraPages::IsShown()) {
+        ListExtraPagesHints(pList);
         return;
     }
     const bool bChest = IsOpen(UI_STASH) || IsOpen(UI_CUBE);

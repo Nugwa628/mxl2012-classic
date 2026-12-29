@@ -78,9 +78,6 @@ bool IsHeld() {
     return Dialog::GetDialogCounter() != 0;
 }
 
-// The page is only seen beside the inventory. The panel's IsShown() takes this place once there is one.
-bool IsSeen() { return ui::GetUIFlag(UI_INVENTORY) != 0; }
-
 bool MayMove() { return IsPlaying() && IsReady() && !IsHeld(); }
 
 bool Cannot() {
@@ -273,7 +270,7 @@ void StepHop() {
     D2UnitStrc* pItem = UNIT::CUnit::UnitGetFromId(s_nHopItem, UNIT_ITEM);
     const bool bMay = pItem && MayMove();
     D2UnitStrc* pHand = bMay ? HandItem() : nullptr;
-    switch (s_tHop.Step(bMay, IsSeen(), bMay ? WhereLies(pItem) : Rules::kElsewhere, pHand && pHand != pItem, Tick(), LagTicks())) {
+    switch (s_tHop.Step(bMay, IsShown(), bMay ? WhereLies(pItem) : Rules::kElsewhere, pHand && pHand != pItem, Tick(), LagTicks())) {
         case Rules::kHopSendMove:
             // The place was free when it was chosen, and may be another item's by now.
             if (WhatFits(pItem, s_tHopTo.nX, s_tHopTo.nY) != kPlaceFree) {

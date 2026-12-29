@@ -5474,6 +5474,12 @@ void __fastcall UnregisterHandlersForPanel(eD2UIvars ePanel) {
       Chat::ShutdownEmpty();
       if (!Draw::GFX_bShowUIFlag.NpcShop && !Draw::GFX_bShowUIFlag.TradePrompt && !Draw::GFX_bShowUIFlag.StashMenu && !Draw::GFX_bShowUIFlag.CubeMenu && !Draw::GFX_bShowUIFlag.SteegStone && !Draw::GFX_bShowUIFlag.GuildVault && !Draw::GFX_bShowUIFlag._x1D && !Draw::GFX_bShowUIFlag._x1E && !Draw::GFX_bShowUIFlag._x20) {
         CmdTbl::ToggleKeyConfigMode(1, 1);
+#if D2_BACKEND_POSIX
+        if (Draw::GFX_bShowUIFlag.Inventory) {
+          _Message::UnregisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), s_aExtraPagesInit, 2);
+          _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), s_aExtraPagesInit, 2);
+        }
+#endif
       }
       if (Draw::GFX_bShowUIFlag.Automap) {
         _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), gaUIFlagInitTable, 5);

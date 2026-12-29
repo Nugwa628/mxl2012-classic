@@ -13,6 +13,7 @@
 #include "Source/D2Client/Input/PanelLogic.h"
 #include "Source/D2Client/Input/PanelPages.h"
 #include "Source/D2Client/UI/Dialog.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Hireables.h"
 #include "Source/D2Client/UI/Inv.data.h"
 #include "Source/D2Client/UI/Inv.h"
@@ -85,6 +86,8 @@ uint64_t s_nFollowUntilMs;  // the pointer goes along with the D-pad's choice in
 int s_nFollowSteps;         // and for so many frames, however long they take
 bool s_bStashShown;
 uint64_t s_nStashKey;
+bool s_bExtraShown;
+uint64_t s_nExtraKey;
 
 constexpr uint64_t kFollowMs = 200;
 constexpr int kFollowSteps = 3;
@@ -130,7 +133,7 @@ uint64_t ScreenKey(bool bTabs) {
                                pDialog ? (uint64_t)(uint32_t)pDialog->nSubCounter : 0,
                                pDialog ? (uint64_t)(uintptr_t)pDialog->aStringData[0].fpOnClick : 0,
                                (uint64_t)UI::Text::IsScrollingTextActive(), (uint64_t)(uintptr_t)pPage, PageKey(bTabs),
-                               bTabs ? ShopKey() : 0, bTabs ? StashKey() : 0, (uint64_t)UI::ui::gnPlayerCashDisplay};
+                               bTabs ? ShopKey() : 0, bTabs ? StashKey() : 0, bTabs ? UI::ExtraPages::PanelKey() : 0, (uint64_t)UI::ui::gnPlayerCashDisplay};
     for (const uint64_t nMore : anMore) {
         nKey = (nKey ^ nMore) * 1099511628211u;
     }
@@ -279,6 +282,99 @@ void AddInventory(PanelList* pList, D2UnitStrc* pPlayer, D2UnitStrc* pHand) {
             Add(pList, {nRight - 0xed, nBottom - 0x57, nRight - 0xd8, nBottom - 0x44}, Pad::kSnapButton, 0);  // sIsMouseOverGoldButton
         }
         Add(pList, {nRight - 0x12e, nBottom - 0x60, nRight - 0x10d, nBottom - 0x3f}, Pad::kSnapButton, 1);  // IsMouseOverCloseButton
+    }
+}
+
+constexpr int kExtraButtonBase = 200;
+constexpr int kExtraBonusListId = 220;
+
+void AddCharmGrid(PanelList* pList, const UI::ExtraPages::Target& tTarget, D2UnitStrc* pPlayer, D2UnitStrc* pHand) {
+    if (!pPlayer || !pPlayer->pInventory || tTarget.nColumns <= 0 || tTarget.nRows <= 0) {
+        return;
+    }
+    const int nCellW = (tTarget.rc.nRight - tTarget.rc.nLeft) / tTarget.nColumns;
+    const int nCellH = (tTarget.rc.nBottom - tTarget.rc.nTop) / tTarget.nRows;
+    if (nCellW <= 0 || nCellH <= 0) {
+        return;
+    }
+    const GridShape tGrid = {tTarget.rc.nLeft, tTarget.rc.nTop, nCellW, nCellH, tTarget.nColumns, tTarget.nRows};
+    const int iStart = pList->nItems;
+    GridItem aItems[kMaxGridItems];
+    int anUnits[kMaxGridItems];
+    int nItems = 0;
+    for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pPlayer->pInventory); pNode && nItems < kMaxGridItems;
+         pNode = D2Common::INVENTORY::Inventory::GetNextItem(pNode)) {
+        D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetCarriedItem(pNode);
+        if (!pItem) {
+            break;
+        }
+        if (D2Common::INVENTORY::Inventory::ItemGetItemDataD2InventoryGridType(pNode) != kInInventoryGrid ||
+            static_cast<int>(D2Common::ITEMS::Items::GetContainingInventoryPage(pItem)) != UI::ExtraPages::kPage) {
+            continue;
+        }
+        const int nCol = D2Common::Units::GetXPosFromDynamicPathUnit(pItem);
+        const int nRow = D2Common::Units::GetYPosFromDynamicPathUnit(pItem);
+        int nW = 1, nH = 1;
+        ItemSize(pItem, &nW, &nH);
+        if (nCol < 0 || nRow < 0 || nCol + nW > tGrid.nCols || nRow + nH > tGrid.nRows) {
+            continue;  // items outside the 10x6 charm area are never snap targets
+        }
+        anUnits[nItems] = UnitGetId(pItem);
+        aItems[nItems++] = {nCol, nRow, nW, nH};
+    }
+    if (pHand) {
+        int nW = 1, nH = 1;
+        ItemSize(pHand, &nW, &nH);
+        pList->nItems += ListGridPlaces(tGrid, nW, nH, pList->aItems + iStart, Pad::kMaxSnapItems - iStart);
+        for (int i = iStart; i < pList->nItems; i++) {
+            s_anListed[i] = -1;
+        }
+        const int nFree = FindFreePlace(tGrid, aItems, nItems, nW, nH);
+        for (int i = iStart; i < pList->nItems && pList->iFirst < 0 && nFree >= 0; i++) {
+            pList->iFirst = pList->aItems[i].nId == nFree ? i : -1;
+        }
+        return;
+    }
+    pList->nItems += ListGrid(tGrid, aItems, nItems, pList->aItems + iStart, Pad::kMaxSnapItems - iStart);
+    for (int i = iStart; i < pList->nItems; i++) {
+        s_anListed[i] = i < iStart + nItems ? anUnits[i - iStart] : -1;
+    }
+    if (pList->iFirst < 0) {
+        int iFirst = -1;
+        for (int i = iStart; i < iStart + nItems && i < pList->nItems; i++) {
+            iFirst = iFirst < 0 || pList->aItems[i].nId < pList->aItems[iFirst].nId ? i : iFirst;
+        }
+        pList->iFirst = iFirst;
+    }
+}
+
+void AddExtraPages(PanelList* pList, D2UnitStrc* pPlayer, D2UnitStrc* pHand) {
+    if (!UI::ExtraPages::IsShown() && !UI::ExtraPages::IsButtonShown()) {
+        return;
+    }
+    UI::ExtraPages::Target aTargets[UI::ExtraPages::kMaxTargets];
+    const int nTargets = UI::ExtraPages::ListTargets(aTargets, UI::ExtraPages::kMaxTargets);
+    for (int i = 0; i < nTargets; i++) {
+        const UI::ExtraPages::Target& t = aTargets[i];
+        switch (t.eKind) {
+            case UI::ExtraPages::kTargetSquares:
+                AddCharmGrid(pList, t, pPlayer, pHand);
+                break;
+            case UI::ExtraPages::kTargetBonusList:
+                if (!pHand) {
+                    Add(pList, t.rc, Pad::kSnapOther, kExtraBonusListId);
+                }
+                break;
+            case UI::ExtraPages::kTargetPageGrid:
+            case UI::ExtraPages::kTargetPageStats:
+            case UI::ExtraPages::kTargetListMode:
+            case UI::ExtraPages::kTargetClose:
+            case UI::ExtraPages::kTargetButton:
+                if (!pHand) {
+                    Add(pList, t.rc, Pad::kSnapButton, kExtraButtonBase + static_cast<int>(t.eKind));
+                }
+                break;
+        }
     }
 }
 
@@ -449,6 +545,18 @@ void AddRows(PanelList* pList, const ::ListBoxImplementation& tBox) {
 
 // From the last row that shows, down scrolls while there are more, and up from the first one: the pointer stays and has the next row under it.
 void ScrollRows(Pad::Intent* pIntent, const PanelList& tList) {
+    if (UI::ExtraPages::IsShown() && UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageBonuses) {
+        float fX, fY;
+        Pad::GetPointer(&fX, &fY);
+        const int iUnder = Pad::SnapItemAt(tList.aItems, tList.nItems, fX, fY);
+        if (iUnder >= 0 && tList.aItems[iUnder].eGroup == Pad::kSnapOther && tList.aItems[iUnder].nId == kExtraBonusListId) {
+            if (Pad::IsPressed(*pIntent, Pad::kCmdMenuDown) && UI::ExtraPages::ScrollBonuses(1)) {
+                pIntent->nPressed &= ~Pad::CommandBit(Pad::kCmdMenuDown);
+            } else if (Pad::IsPressed(*pIntent, Pad::kCmdMenuUp) && UI::ExtraPages::ScrollBonuses(-1)) {
+                pIntent->nPressed &= ~Pad::CommandBit(Pad::kCmdMenuUp);
+            }
+        }
+    }
     const D2NpcMenuStateStrc& tNpc = UI::npcmenu::gNpcMenuState;
     if (!tNpc.pMercListBox || UI::Dialog::GetActualDialog() != tNpc.pMercListDialog) {
         return;
@@ -526,6 +634,7 @@ void ListPanels(PanelList* pList) {
     pList->nItems = nBelt;
     NoteItems(*pList, 0, pPlayer);
     AddInventory(pList, pPlayer, pHand);
+    AddExtraPages(pList, pPlayer, pHand);
     if (UI::ui::GetUIFlag(UI_STASH)) {
         AddStash(pList, pPlayer, pHand);
     }
@@ -964,7 +1073,7 @@ bool IsOnMercenary(bool* pbGives) {
 }
 
 MercenaryKey MercenaryKeyOffered() {
-    if (IsDeadOrDying() || IsTextOnTop() || UI::ui::GetUIFlag(UI_ESCMENU) || UI::StashTabs::IsShown()) {
+    if (IsDeadOrDying() || IsTextOnTop() || UI::ui::GetUIFlag(UI_ESCMENU) || UI::StashTabs::IsShown() || UI::ExtraPages::IsShown()) {
         return kMercenaryNone;
     }
     if (UI::ui::GetUIFlag(UI_MERCINV)) {
@@ -1007,6 +1116,22 @@ bool StashStackAtPointer(uint16_t* pnItem) {
     return t.eKind >= UI::StashTabs::kTargetTakeOne && t.eKind <= UI::StashTabs::kTargetToCube && UI::StashTabs::ChosenStack(pnItem);
 }
 
+bool ExtraPagesTargetAtPointer(UI::ExtraPages::Target* ptTarget) {
+    float fX, fY;
+    Pad::GetPointer(&fX, &fY);
+    const int nX = static_cast<int>(fX), nY = static_cast<int>(fY);
+    UI::ExtraPages::Target aTargets[UI::ExtraPages::kMaxTargets];
+    const int nTargets = UI::ExtraPages::ListTargets(aTargets, UI::ExtraPages::kMaxTargets);
+    for (int i = 0; i < nTargets; i++) {
+        const Pad::PadRect& rc = aTargets[i].rc;
+        if (nX >= rc.nLeft && nX < rc.nRight && nY >= rc.nTop && nY < rc.nBottom) {
+            *ptTarget = aTargets[i];
+            return true;
+        }
+    }
+    return false;
+}
+
 void LeavePanels() {
     s_tGuard = {};
     s_tLift = {};
@@ -1020,6 +1145,8 @@ void LeavePanels() {
     s_bEscStart = false;
     s_bStashShown = false;
     s_nStashKey = 0;
+    s_bExtraShown = false;
+    s_nExtraKey = 0;
     LeavePages();
 }
 
@@ -1027,8 +1154,10 @@ void GuardPanels(Pad::Intent* pIntent, uint64_t nNowMs) {
     const bool bInBox = UI::Dialog::GetDialogCounter() || IsItemInBox();
     const bool bStash = UI::StashTabs::IsShown();
     const uint64_t nStashKey = StashKey();
-    const bool bTabChanged = !bInBox && !s_bInBox && bStash && s_bStashShown && nStashKey != s_nStashKey &&
-                             s_tPlace.nOpen == OpenScreens();
+    const bool bExtra = UI::ExtraPages::IsShown();
+    const uint64_t nExtraKey = UI::ExtraPages::PanelKey();
+    const bool bTabChanged = !bInBox && !s_bInBox && s_tPlace.nOpen == OpenScreens() &&
+                             ((bStash && s_bStashShown && nStashKey != s_nStashKey) || (bExtra && s_bExtraShown && nExtraKey != s_nExtraKey));
     if (StepGuard(&s_tGuard, ScreenKey(), IsSpendingBox(), nNowMs, pIntent)) {
         s_tLift = {};
         s_nFollowUntilMs = 0;
@@ -1053,13 +1182,15 @@ void GuardPanels(Pad::Intent* pIntent, uint64_t nNowMs) {
             }
         }
     }
-    if ((bStash || UI::QuickMove::IsOffered()) && nNowMs < s_tGuard.nHoldUntilMs) {
+    if ((bStash || bExtra || UI::QuickMove::IsOffered()) && nNowMs < s_tGuard.nHoldUntilMs) {
         pIntent->nPressed &= ~Pad::CommandBit(Pad::kCmdMenuShift);
         pIntent->nSecondPressed &= ~(Pad::CommandBit(Pad::kCmdMenuShift) | Pad::CommandBit(Pad::kCmdMenuUse));
     }
     s_bInBox = bInBox;
     s_bStashShown = bStash;
     s_nStashKey = nStashKey;
+    s_bExtraShown = bExtra;
+    s_nExtraKey = nExtraKey;
     if (!bInBox) {
         s_tPlace.nOpen = OpenScreens();
         Pad::GetPointer(&s_tPlace.fX, &s_tPlace.fY);
@@ -1104,9 +1235,11 @@ void StepPanels(const Pad::Intent& tIntent, uint64_t nNowMs) {
     constexpr uint64_t kPresses = Pad::CommandBit(Pad::kCmdMenuSelect) | Pad::CommandBit(Pad::kCmdMenuUse) | Pad::CommandBit(Pad::kCmdMenuBack) |
                                   Pad::CommandBit(Pad::kCmdMenuClose);
     const bool bStashPad = UI::StashTabs::IsShown() && tIntent.eDevice == Pad::kDevicePad && !IsTextOnTop();
+    const bool bCharmsPad = UI::ExtraPages::IsShown() && UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageGrid &&
+                            tIntent.eDevice == Pad::kDevicePad && !IsTextOnTop();
     const bool bQuickPad = UI::QuickMove::IsOffered() && tIntent.eDevice == Pad::kDevicePad && !IsTextOnTop();
-    const bool bMovePressed = (bStashPad || bQuickPad) && Pad::IsPressed(tStep, Pad::kCmdMenuShift);
-    if (bStashPad || bQuickPad) {
+    const bool bMovePressed = (bStashPad || bQuickPad || bCharmsPad) && Pad::IsPressed(tStep, Pad::kCmdMenuShift);
+    if (bStashPad || bQuickPad || bCharmsPad) {
         tStep.nPressed &= ~Pad::CommandBit(Pad::kCmdMenuShift);
         Pad::SetKey(Pad::kKeyShift, false);
     }
@@ -1122,6 +1255,11 @@ void StepPanels(const Pad::Intent& tIntent, uint64_t nNowMs) {
         float fX, fY;
         Pad::GetPointer(&fX, &fY);
         UI::QuickMove::MoveAt(static_cast<int>(fX), static_cast<int>(fY));
+    }
+    if (bCharmsPad && bMovePressed && !bBusy) {
+        float fX, fY;
+        Pad::GetPointer(&fX, &fY);
+        UI::ExtraPages::MoveAt(static_cast<int>(fX), static_cast<int>(fY));
     }
     if (bStashPad && !bBusy) {
         uint16_t nStack = 0;
@@ -1160,7 +1298,7 @@ void StepPanels(const Pad::Intent& tIntent, uint64_t nNowMs) {
         Pad::StepMenu(tPress, tView, nNowMs);
     }
     if (!bWaits && tIntent.eDevice == Pad::kDevicePad && Pad::IsPressed(tIntent, Pad::kCmdMenuSellDrop) && !(tIntent.nPressed & kPresses) &&
-        !UI::StashTabs::IsShown()) {
+        !UI::StashTabs::IsShown() && !UI::ExtraPages::IsShown()) {
         StepSellDrop(tList, nNowMs);
     }
     if (!bWaits && tIntent.eDevice == Pad::kDevicePad && Pad::IsPressed(tIntent, Pad::kCmdMenuSecond) &&

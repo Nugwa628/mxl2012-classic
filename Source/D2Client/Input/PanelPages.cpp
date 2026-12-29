@@ -9,6 +9,7 @@
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/UI/Dialog.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Inv.data.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/QuestLog.h"
@@ -267,6 +268,29 @@ void StepRing(int nStep) {
     const int iCurrent = CurrentInRing();
     if (iCurrent < 0) {
         return;
+    }
+    // In a realm game with page 6, LB/RB also step through charm grid and charm stats beside the inventory.
+    if (UI::ExtraPages::IsReady()) {
+        const eD2UIvars eCur = kRing[iCurrent];
+        if (eCur == UI_INVENTORY) {
+            if (UI::ExtraPages::IsShown()) {
+                if (UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageGrid && nStep > 0) {
+                    UI::ExtraPages::SetPage(UI::ExtraPages::kPageBonuses);
+                    return;
+                }
+                if (UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageBonuses && nStep < 0) {
+                    UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);
+                    return;
+                }
+            } else if (nStep > 0) {
+                UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);
+                UI::ExtraPages::SetOpen(true);
+                return;
+            }
+        } else if (eCur == UI_SKILLTREE && nStep < 0) {
+            UI::ExtraPages::SetPage(UI::ExtraPages::kPageBonuses);
+            UI::ExtraPages::SetOpen(true);
+        }
     }
     const int nPanels = RingPanels(), iNext = (iCurrent + nStep + nPanels) % nPanels;
     SetRingPanel(kRing[iNext], true);
