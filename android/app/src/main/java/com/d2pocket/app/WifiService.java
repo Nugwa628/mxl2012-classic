@@ -50,9 +50,9 @@ public class WifiService extends Service {
     private static final int WAITING = 4;
     private static final int ENDING = 5;
 
-    private static final String TAG = "D2Pocket";
-    private static final String CHANNEL = "wifi";
-    private static final String ACTION_END = "com.d2pocket.app.END_WIFI_GAME";
+    private static final String TAG = BuildConfig.APP_NAME;
+    private static final String CHANNEL = BuildConfig.APPLICATION_ID + ".wifi";
+    private static final String ACTION_END = BuildConfig.APPLICATION_ID + ".END_WIFI_GAME";
     private static final int NOTIFICATION = 1;
     /** The longest a gate takes to end a game. It counts its times itself; what follows only helps where it no longer does. */
     private static final int ENDING_MS = 25000;
@@ -300,13 +300,13 @@ public class WifiService extends Service {
         if (sAwake == null) {
             WifiManager wifi = sContext.getSystemService(WifiManager.class);
             if (wifi != null) {  // null on a device without Wi-Fi
-                sMulticast = wifi.createMulticastLock("D2Pocket:search");
+                sMulticast = wifi.createMulticastLock(BuildConfig.APP_NAME + ":search");
                 sMulticast.setReferenceCounted(false);
-                sQuick = wifi.createWifiLock(quickMode(), "D2Pocket:game");
+                sQuick = wifi.createWifiLock(quickMode(), BuildConfig.APP_NAME + ":game");
                 sQuick.setReferenceCounted(false);
             }
             sAwake = sContext.getSystemService(PowerManager.class)
-                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "D2Pocket:waiting");
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, BuildConfig.APP_NAME + ":waiting");
             sAwake.setReferenceCounted(false);
         }
         if (sMulticast != null) {

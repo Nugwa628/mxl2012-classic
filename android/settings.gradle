@@ -1,2 +1,4 @@
-rootProject.name = "D2Pocket"
+def identity = new Properties()
+file("app-identity.properties").withInputStream { identity.load(it) }
+rootProject.name = identity.getProperty("app.displayName").trim()
 include ':app'

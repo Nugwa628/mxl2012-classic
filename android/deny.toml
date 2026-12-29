@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Licence and supply-chain policy for the Rust staticlib linked into mxl2012-pocket.
+# Run with:
+#   cargo deny --manifest-path <rust-crate>/Cargo.toml --locked check --config android/deny.toml licenses bans sources
+
+[graph]
+targets = [
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+[licenses]
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+    "0BSD",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+
+# Our own AGPL-3.0-or-later workspace and realm crates only; never a third-party copyleft crate.
+exceptions = [
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-bits" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-gs" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-items" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-mpq" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-realm" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-save" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-tables" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-bnet" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-compat" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-mod" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-realm-tls" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-transport" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-tickets" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-link" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2-xplay-client" },
+    { allow = ["AGPL-3.0-or-later"], crate = "d2_xplay_client" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bnet-crypt-vm" },
+]
+
+[licenses.private]
+ignore = false
+
+[bans]
+wildcards = "deny"
+allow-wildcard-paths = true
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

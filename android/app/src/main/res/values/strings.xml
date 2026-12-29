@@ -1,6 +1,4 @@
 <resources>
-    <string name="app_name">D2Pocket</string>
-
     <string name="shortcut_files">Files and characters</string>
 
     <string name="setup_address">Address</string>
@@ -50,7 +48,7 @@
     <string name="folder_go_on">Go on</string>
 
     <string name="folder_own_title">Choose another folder</string>
-    <string name="folder_own_text">These files are already in D2Pocket.</string>
+    <string name="folder_own_text">These files are already in %1$s.</string>
 
     <string name="folder_looking_title">Looking for the files…</string>
     <string name="folder_slow">This folder is slow to answer.</string>
@@ -71,13 +69,13 @@
     <string name="folder_bring">Bring over</string>
     <string name="folder_bringing_title">Bringing your characters over…</string>
     <string name="folder_replace_title">%1$s is already on this phone</string>
-    <string name="folder_replace_text">Replace it? The old one is kept inside D2Pocket, where a file manager or a cable can’t get to it. If you may want it back, download it to a PC first, in Files and Characters.</string>
+    <string name="folder_replace_text">Replace it? The old one is kept inside %1$s, where a file manager or a cable can’t get to it. If you may want it back, download it to a PC first, in Files and Characters.</string>
     <string name="folder_replace">Replace</string>
     <string name="folder_keep">Keep the phone’s</string>
 
     <string name="folder_done_title">Characters</string>
     <string name="folder_added">%1$s was added.</string>
-    <string name="folder_replaced">%1$s was replaced. The old one is kept inside D2Pocket, where a file manager or a cable can’t get to it.</string>
+    <string name="folder_replaced">%1$s was replaced. The old one is kept inside %2$s, where a file manager or a cable can’t get to it.</string>
     <string name="folder_skipped">%1$s was skipped. The one on your phone stays.</string>
     <string name="folder_refused">%1$s is damaged or not a Diablo II character, so it was refused.</string>
     <string name="folder_too_large">%1$s: the files are too large for a character.</string>
@@ -155,11 +153,11 @@
     </plurals>
     <string name="move_to_open">Open %1$s once too.</string>
     <string name="move_keep_app_title">Keep the separate Median XL app for now</string>
-    <string name="move_replace_title">%1$s is already in D2Pocket</string>
-    <string name="move_replace_text">Replace it? The old one is kept inside D2Pocket, where a file manager or a cable can’t get to it. If you may want it back, download it to a PC first, in Files and Characters.</string>
-    <string name="move_keep">Keep D2Pocket’s</string>
-    <string name="move_replaced">%1$s was replaced. The old one is kept inside D2Pocket, where a file manager or a cable can’t get to it.</string>
-    <string name="move_skipped">%1$s was skipped. The one in D2Pocket stays.</string>
+    <string name="move_replace_title">%1$s is already in %2$s</string>
+    <string name="move_replace_text">Replace it? The old one is kept inside %1$s, where a file manager or a cable can’t get to it. If you may want it back, download it to a PC first, in Files and Characters.</string>
+    <string name="move_keep">Keep %1$s’s</string>
+    <string name="move_replaced">%1$s was replaced. The old one is kept inside %2$s, where a file manager or a cable can’t get to it.</string>
+    <string name="move_skipped">%1$s was skipped. The one in %2$s stays.</string>
     <string name="move_all_opened">Press Check old app before you remove the separate Median XL app.</string>
     <string name="move_check_again">This check is no longer up to date. Press Check old app again.</string>
     <string name="move_then_check">Open each of them once here, then press Check old app.</string>
@@ -170,7 +168,7 @@
     <string name="move_other_patch">The other app plays a different version of this mod.</string>
     <string name="move_no_characters">There are no characters in the separate Median XL app.</string>
     <string name="move_saved_there">In the separate Median XL app: saved %1$s, %2$s</string>
-    <string name="move_saved_here">In D2Pocket: saved %1$s, %2$s</string>
+    <string name="move_saved_here">In %3$s: saved %1$s, %2$s</string>
     <string name="move_map_left">The map of %1$s did not come over. It can be explored again.</string>
     <string name="move_already_here">%1$s is already here.</string>
     <string name="move_refused">%1$s is damaged or can’t be opened by this mod, so it was refused.</string>
@@ -182,7 +180,7 @@
     </plurals>
     <string name="move_map_lost">The map of %1$s did not come over; it is lost with that app.</string>
     <string name="move_not_opened">%1$s was not opened here yet.</string>
-    <string name="move_kept_back">%1$s: you kept D2Pocket’s.</string>
+    <string name="move_kept_back">%1$s: you kept %2$s’s.</string>
     <string name="move_was_refused">%1$s did not come over.</string>
     <string name="move_not_here">%1$s is no longer here.</string>
     <string name="move_another">%1$s: another one of that name is here.</string>
@@ -190,4 +188,15 @@
     <string name="move_unreadable">%1$s: the one here can’t be opened.</string>
     <string name="move_played_there">%1$s was played on in the separate app.</string>
     <string name="move_new">%1$s was not brought over yet.</string>
+
+    <string name="about_button">About</string>
+    <string name="about_title">About %1$s</string>
+    <string name="about_version">Version %1$s (build %2$d)</string>
+    <string name="about_app_id">Application ID: %1$s</string>
+    <string name="about_license_summary">Free software under GNU AGPL-3.0-or-later. Preserves MIT notices of D2Pocket and Redivivus, third-party C/C++ libraries, and linked Rust crates. Matching Corresponding Source is offered at no charge under AGPLv3 Sections 6 and 13.</string>
+    <string name="about_data_note">%1$s installs beside D2Pocket with its own private data folder. No Blizzard or Median XL game files are included; players supply their own legally owned files.</string>
+    <string name="about_source_offer">Source offer</string>
+    <string name="about_license">AGPL-3.0 licence</string>
+    <string name="about_notices">Notices</string>
+    <string name="about_unreadable">Could not read %1$s.</string>
 </resources>

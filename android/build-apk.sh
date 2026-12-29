@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,28 +15,23 @@ ABIS=("arm64-v8a" "x86_64")
 
 usage() {
     cat <<'EOF'
-Usage: build-apk.sh [--release] [--apk-only] [-h|--help]
+Usage: build-apk.sh [--apk-only] [-h|--help]
 
-Build native Android libraries (arm64-v8a, x86_64), stage jniLibs, and assemble the debug APK.
+Build native Android libraries (arm64-v8a, x86_64), stage jniLibs, and assemble the debug APK
+(signed with the debug key only).
 D2_MBEDTLS_DIR names the folder android/get-mbedtls.sh made; without it, the APK has no Wi-Fi play.
 
 Options:
-  --release     Assemble the release APK instead, signed with the key D2POCKET_SIGNING names (see app/build.gradle)
   --apk-only    Skip native CMake build and jniLibs staging; run Gradle only
   -h, --help    Show this help message and exit
 EOF
 }
 
 APK_ONLY=0
-VARIANT=debug
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --apk-only)
             APK_ONLY=1
-            shift
-            ;;
-        --release)
-            VARIANT=release
             shift
             ;;
         -h|--help)
@@ -71,6 +67,8 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
         )
     fi
 
+    JOBS="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
+
     for ABI in "${ABIS[@]}"; do
         BUILD_DIR="${REPO_ROOT}/build-android-${ABI}"
         SDL3_PREFIX="${ANDROID_SDK_ROOT}/sdl3-install/${ABI}"
@@ -97,7 +95,7 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
             ${CCACHE_ARGS[@]+"${CCACHE_ARGS[@]}"}
 
         # d2_modern is EXCLUDE_FROM_ALL and outputs libmain.so.
-        cmake --build "${BUILD_DIR}" --target d2_modern -j"$(nproc)"
+        cmake --build "${BUILD_DIR}" --target d2_modern -j"${JOBS}"
 
         if [[ ! -f "${BUILD_DIR}/libmain.so" ]]; then
             echo "Error: built native library not found for ${ABI}: ${BUILD_DIR}/libmain.so" >&2
@@ -111,13 +109,9 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
     done
 fi
 
-(cd "${SCRIPT_DIR}" && export ANDROID_HOME="${ANDROID_SDK_ROOT}" ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" && ./gradlew "assemble${VARIANT^}")
+(cd "${SCRIPT_DIR}" && export ANDROID_HOME="${ANDROID_SDK_ROOT}" ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" && ./gradlew --no-daemon assembleDebug)
 
-APK_NAME="app-${VARIANT}.apk"
-if [[ "${VARIANT}" == release && -z "${D2POCKET_SIGNING:-}" ]]; then
-    APK_NAME="app-release-unsigned.apk"
-fi
-APK_PATH="${SCRIPT_DIR}/app/build/outputs/apk/${VARIANT}/${APK_NAME}"
+APK_PATH="${SCRIPT_DIR}/app/build/outputs/apk/debug/app-debug.apk"
 if [[ ! -f "${APK_PATH}" ]]; then
     echo "Error: expected APK not found: ${APK_PATH}" >&2
     exit 1

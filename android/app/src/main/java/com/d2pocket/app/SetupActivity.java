@@ -48,11 +48,12 @@ import java.util.regex.Pattern;
  */
 public class SetupActivity extends Activity {
     /** The page to open with. The launcher's shortcut has none: it is for the files. */
-    static final String EXTRA_PAGE = "com.d2pocket.app.PAGE";
+    static final String EXTRA_PAGE = BuildConfig.APPLICATION_ID + ".PAGE";
     static final String PAGE_ANY = "any";  // what it shows already, or what is needed first
     static final String PAGE_FILES = "files";
     static final String PAGE_CHOOSE = "choose";
     static final String PAGE_MODS = "mods";
+    static final String PAGE_ABOUT = "about";
 
     private static final int BACKGROUND = 0xFF0D0A08;
     static final int CARD = 0xFF1A130D;
@@ -75,8 +76,8 @@ public class SetupActivity extends Activity {
     private static final int SCROLL_HEIGHT = 130;  // and the words at least this under a title that stays
     private static final Pattern FILE_NAME = Pattern.compile("\\w+\\.mpq", Pattern.CASE_INSENSITIVE);
 
-    /** STATUS shows the server's state and STOP_COPYING lies over it; in FOLDER the server is stopped. */
-    private enum Page { STATUS, STOP_COPYING, FOLDER, MODS }
+    /** STATUS shows the server's state and STOP_COPYING lies over it; in FOLDER and ABOUT the server is paused/hidden. */
+    private enum Page { STATUS, STOP_COPYING, FOLDER, MODS, ABOUT }
 
     /** What the controller's focus can be on. draw gets whether it is, and whether to show the ring. */
     private static final class Item {
@@ -109,10 +110,12 @@ public class SetupActivity extends Activity {
 
     private final FolderPages mFolder = new FolderPages(this);
     private final ModPages mMods = new ModPages(this);
+    private final AboutPage mAbout = new AboutPage(this);
     private String mOpen;     // a page of the intent, until the lock is there
     private boolean mMod;     // the server's task: a mod
     private boolean mAsking;  // the server has yet to take that task from here; else it can change on the PC
     private Page mPage = Page.STATUS;
+    private Page mBeforeAbout = Page.STATUS;
     private PhoneSetup.Status mStatus;
     private boolean mVisible;
     private boolean mInUse;  // and not another app beside it
@@ -149,6 +152,9 @@ public class SetupActivity extends Activity {
         Page page = savedInstanceState == null ? null : stored(Page.class, savedInstanceState, "page");
         if (page != null && mMods.restore(savedInstanceState)) {
             mPage = page;
+            Page before = stored(Page.class, savedInstanceState, "beforeAbout");
+            mBeforeAbout = before != null && before != Page.ABOUT ? before : Page.STATUS;
+            mAbout.restore(savedInstanceState);
             mMod = savedInstanceState.getBoolean("mod");
         } else {
             mOpen = getIntent().getStringExtra(EXTRA_PAGE);
@@ -193,8 +199,10 @@ public class SetupActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString("page", (mPage == Page.STOP_COPYING ? Page.STATUS : mPage).name());
+        outState.putString("beforeAbout", mBeforeAbout.name());
         outState.putBoolean("mod", mMod);
         mMods.save(outState);
+        mAbout.save(outState);
     }
 
     @Override
@@ -381,6 +389,14 @@ public class SetupActivity extends Activity {
                 openServer(false);
                 return;
             }
+            if (open.equals(PAGE_ABOUT)) {
+                openAbout();
+                return;
+            }
+        }
+        if (mPage == Page.ABOUT) {
+            mAbout.show();
+            return;
         }
         if (mPage == Page.MODS) {
             if (mMods.isWithoutServer()) {
@@ -612,6 +628,22 @@ public class SetupActivity extends Activity {
         enter();
     }
 
+    /** Opens the About, licence and AGPL source offer page; Back returns to the screen that opened it. */
+    void openAbout() {
+        if (mPage != Page.ABOUT) {
+            mBeforeAbout = mPage == Page.STOP_COPYING ? Page.STATUS : mPage;
+        }
+        mAbout.reset();
+        mPage = Page.ABOUT;
+        mHandler.removeCallbacks(mPoll);
+        mAbout.show();
+    }
+
+    void closeAbout() {
+        mPage = mBeforeAbout == Page.ABOUT ? Page.STATUS : mBeforeAbout;
+        enter();
+    }
+
     /** Where to save a zip of this name; ModPages.backUpTo comes after it. */
     boolean pickBackup(String name) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -646,7 +678,9 @@ public class SetupActivity extends Activity {
         if (sWorking) {
             return;
         }
-        if (mPage == Page.FOLDER) {
+        if (mPage == Page.ABOUT) {
+            mAbout.goBack();
+        } else if (mPage == Page.FOLDER) {
             mFolder.goBack();
         } else if (mPage == Page.MODS) {
             mMods.goBack();
@@ -668,7 +702,7 @@ public class SetupActivity extends Activity {
     /** Draws the page anew though its words are the same. */
     private void showAgain() {
         mShown = "";
-        if (mPage == Page.FOLDER || mPage == Page.MODS || mStatus != null || PhoneSetup.isStopping() || sWorking) {
+        if (mPage == Page.ABOUT || mPage == Page.FOLDER || mPage == Page.MODS || mStatus != null || PhoneSetup.isStopping() || sWorking) {
             showStatus();
         } else {
             showGameIsOpen();
@@ -690,6 +724,10 @@ public class SetupActivity extends Activity {
             if (begin(getString(R.string.setup_one_moment))) {
                 end();
             }
+            return;
+        }
+        if (mPage == Page.ABOUT) {
+            mAbout.show();
             return;
         }
         if (mPage == Page.FOLDER) {
@@ -757,6 +795,7 @@ public class SetupActivity extends Activity {
         if (mMod) {
             addModButtons();
         } else {
+            addAbout();
             addFromPhone();
             if (mStatus.haveAll) {
                 addPlay();
@@ -804,8 +843,11 @@ public class SetupActivity extends Activity {
         }
         if (mMod) {
             addModButtons();
-        } else if (!state.equals(PhoneSetup.READY)) {
-            addFromPhone();
+        } else {
+            addAbout();
+            if (!state.equals(PhoneSetup.READY)) {
+                addFromPhone();
+            }
         }
         if (!mMod && (state.equals(PhoneSetup.READY) || (state.equals(PhoneSetup.NO_NETWORK) && mStatus.haveAll))) {
             addPlay();
@@ -1029,6 +1071,10 @@ public class SetupActivity extends Activity {
     private void addModButtons() {
         addButton(R.string.setup_back, false, mMods::leaveAdd);
         addButton(R.string.mods_from_phone, false, () -> mMods.open(ModPages.Page.PICK));
+    }
+
+    private void addAbout() {
+        addButton(R.string.about_button, false, this::openAbout);
     }
 
     private void addFromPhone() {

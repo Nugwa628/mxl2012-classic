@@ -41,7 +41,7 @@ final class AppSupport {
         try {
             Os.setenv(key, dir.getAbsolutePath(), true);
         } catch (ErrnoException e) {
-            Log.w("D2Pocket", "Failed to set " + key, e);
+            Log.w(BuildConfig.APP_NAME, "Failed to set " + key, e);
         }
     }
 
@@ -74,7 +74,7 @@ final class AppSupport {
         try (FileOutputStream out = new FileOutputStream(fresh)) {
             out.write(text.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            Log.w("D2Pocket", "Failed to write start.next", e);
+            Log.w(BuildConfig.APP_NAME, "Failed to write start.next", e);
             return false;
         }
         return fresh.renameTo(file);
@@ -94,7 +94,7 @@ final class AppSupport {
             long age = SystemClock.elapsedRealtime() - Long.parseLong(lines[1]);
             return age >= 0 && age <= START_NEXT_MS ? lines[0] : null;
         } catch (IOException | NumberFormatException e) {
-            Log.w("D2Pocket", "Failed to read start.next", e);
+            Log.w(BuildConfig.APP_NAME, "Failed to read start.next", e);
             return null;
         }
     }
@@ -104,7 +104,7 @@ final class AppSupport {
         String choice = readStartNext(context);
         File file = startNext(context);
         if (file.exists() && !file.delete()) {
-            Log.w("D2Pocket", "Failed to delete start.next");
+            Log.w(BuildConfig.APP_NAME, "Failed to delete start.next");
             return null;
         }
         return choice;

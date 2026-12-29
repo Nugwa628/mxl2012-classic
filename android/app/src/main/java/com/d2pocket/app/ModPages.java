@@ -438,6 +438,7 @@ final class ModPages {
             row.addView(new Space(mScreen), params);
         }
         mScreen.addNote(mScreen.getString(R.string.mods_choose_note));
+        mScreen.addButton(R.string.about_button, false, mScreen::openAbout);
         mScreen.addButton(R.string.mods_title, false, () -> go(Page.MODS));
         mScreen.end(focus);
     }
@@ -801,7 +802,7 @@ final class ModPages {
         }
         List<String> lines = new ArrayList<>();
         for (CharacterMove.Done one : move.done) {
-            lines.add(mScreen.getString(wordsFor(one), one.name));
+            lines.add(mScreen.getString(wordsFor(one), one.name, mScreen.getString(R.string.app_name)));
             if (one.how.equals(PhoneSetup.MOVE_WITHOUT_MAP)) {
                 lines.add(mScreen.getString(R.string.move_map_left, one.name));
             }
@@ -834,19 +835,19 @@ final class ModPages {
             return;
         }
         PhoneSetup.MoveCharacter one = move.asked();
-        String title = mScreen.getString(R.string.move_replace_title, one.name);
+        String title = mScreen.getString(R.string.move_replace_title, one.name, mScreen.getString(R.string.app_name));
         String dates = dateLine(R.string.move_saved_there, one.savedThere) + dateLine(R.string.move_saved_here, one.savedHere);
         String note = move.beforeReplace();
         if (!mScreen.begin(title, dates, note)) {
             return;
         }
-        mScreen.addText(mScreen.getString(R.string.move_replace_text));
+        mScreen.addText(mScreen.getString(R.string.move_replace_text, mScreen.getString(R.string.app_name)));
         if (!note.isEmpty()) {
             mScreen.addText(note);
         }
         mScreen.addDim(dates.trim());
         mScreen.addButton(R.string.folder_replace, false, () -> answer(true));
-        mScreen.addButton(R.string.move_keep, true, () -> answer(false));
+        mScreen.addButton(mScreen.getString(R.string.move_keep, mScreen.getString(R.string.app_name)), true, () -> answer(false));
         mScreen.end();
     }
 
@@ -856,7 +857,7 @@ final class ModPages {
         }
         Date date = new Date(seconds * 1000);
         return mScreen.getString(words, DateFormat.getMediumDateFormat(mScreen).format(date),
-                DateFormat.getTimeFormat(mScreen).format(date)) + "\n";
+                DateFormat.getTimeFormat(mScreen).format(date), mScreen.getString(R.string.app_name)) + "\n";
     }
 
     private void answer(boolean replace) {
@@ -902,7 +903,7 @@ final class ModPages {
                 maps.add(mScreen.getString(R.string.move_map_lost, one.name));
             }
             if (!one.state.equals("works")) {
-                lines.add(mScreen.getString(wordsFor(one.state), one.name));
+                lines.add(mScreen.getString(wordsFor(one.state), one.name, mScreen.getString(R.string.app_name)));
             }
             unopened |= one.state.equals("notopened");
         }
@@ -1086,13 +1087,13 @@ final class ModPages {
             saved = written != null && written.problem == null
                     && Arrays.equals(new long[] {written.size, written.crc}, readBack(resolver, file));
         } catch (IOException | RuntimeException e) {  // a provider throws what it likes
-            Log.w("D2Pocket", "Failed to write the backup", e);
+            Log.w(BuildConfig.APP_NAME, "Failed to write the backup", e);
         }
         if (opened && !saved) {
             try {
                 DocumentsContract.deleteDocument(resolver, file);  // half a zip must not pass for a backup
             } catch (IOException | RuntimeException e) {
-                Log.w("D2Pocket", "Failed to delete the broken backup", e);
+                Log.w(BuildConfig.APP_NAME, "Failed to delete the broken backup", e);
             }
         }
         if (written == null) {

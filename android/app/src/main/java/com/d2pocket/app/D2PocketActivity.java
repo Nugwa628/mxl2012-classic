@@ -46,7 +46,7 @@ public class D2PocketActivity extends SDLActivity {
 
     /**
      * The game's command line. The in-game view is 16:9; the boolean extra "nowide" keeps it 4:3:
-     * adb shell am start -n com.d2pocket.app/.D2PocketActivity --ez nowide true
+     * adb shell am start -n <applicationId>/com.d2pocket.app.D2PocketActivity --ez nowide true
      */
     @Override
     protected String[] getArguments() {

@@ -189,7 +189,7 @@ final class CharacterMove {
         PhoneSetup.folderEnd();
         ComponentName app = findApp(context);
         if (app == null || !isFrom(context, zip, app.getPackageName())) {
-            Log.w("D2Pocket", "The characters are not from the separate app");
+            Log.w(BuildConfig.APP_NAME, "The characters are not from the separate app");
             return PhoneSetup.MOVE_BROKEN;
         }
         String result;
@@ -202,7 +202,7 @@ final class CharacterMove {
             }
             result = PhoneSetup.moveRead(dataDir, sharedDir, game, app.getPackageName(), in.getFd());
         } catch (IOException | RuntimeException e) {  // a provider throws what it likes, and with the address in it
-            Log.w("D2Pocket", "Failed to read the characters: " + e.getClass().getSimpleName());
+            Log.w(BuildConfig.APP_NAME, "Failed to read the characters: " + e.getClass().getSimpleName());
             return PhoneSetup.MOVE_BROKEN;
         }
         if (result.equals(PhoneSetup.MOVE_OK)) {

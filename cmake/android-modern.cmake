@@ -8,6 +8,8 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # disable it so decompiled string/memory operations do not abort under __BIONIC_FORTIFY.
 add_compile_options(-fsigned-char -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0)
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/Source/D2Headers/D2Arch.h>")
+# App display name and applicationId from the single source of truth (android/app-identity.properties).
+include("${CMAKE_SOURCE_DIR}/android/app-identity.cmake")
 # Wi-Fi play, with d2_mbedtls, if D2_MBEDTLS_DIR is given.
 include("${CMAKE_SOURCE_DIR}/cmake/mbedtls/mbedtls.cmake")
 

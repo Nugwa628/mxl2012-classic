@@ -60,7 +60,7 @@ JNIEnv* Env() {
         return pEnv;
     }
     if (g_tJava.pVm->AttachCurrentThread(&pEnv, nullptr) != JNI_OK) {
-        __android_log_print(ANDROID_LOG_ERROR, "D2Pocket", "Wi-Fi: this thread could not call Android");
+        __android_log_print(ANDROID_LOG_ERROR, D2_APP_NAME, "Wi-Fi: this thread could not call Android");
         return nullptr;
     }
     thread_local Attached s_tAttached;
@@ -220,17 +220,17 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* pVm, void*) {
 }
 
 JNIEXPORT void JNICALL Java_com_d2pocket_app_WifiService_nativeNoteNetwork(JNIEnv*, jclass) {
-    __android_log_print(ANDROID_LOG_INFO, "D2Pocket", "Wi-Fi: the network changed");
+    __android_log_print(ANDROID_LOG_INFO, D2_APP_NAME, "Wi-Fi: the network changed");
     NoteNetwork();
 }
 
 JNIEXPORT void JNICALL Java_com_d2pocket_app_WifiService_nativeNoteEndGame(JNIEnv*, jclass) {
-    __android_log_print(ANDROID_LOG_INFO, "D2Pocket", "Wi-Fi game: asked to end");
+    __android_log_print(ANDROID_LOG_INFO, D2_APP_NAME, "Wi-Fi game: asked to end");
     NoteEndGame();
 }
 
 JNIEXPORT void JNICALL Java_com_d2pocket_app_WifiService_nativeCloseGame(JNIEnv*, jclass) {
-    __android_log_print(ANDROID_LOG_INFO, "D2Pocket", "Wi-Fi game: the app was closed");
+    __android_log_print(ANDROID_LOG_INFO, D2_APP_NAME, "Wi-Fi game: the app was closed");
     TheHost().Close(Event::Ended);
 }
 
@@ -248,11 +248,11 @@ JNIEXPORT void JNICALL Java_com_d2pocket_app_WifiTest_nativeHold(JNIEnv*, jclass
         }
         const bool bNeedAsking = Device::NotificationsNeedAsking();
         const bool bMayNotify = eNeed == Device::Need::Hosting && Device::AskNotifications();
-        __android_log_print(ANDROID_LOG_INFO, "D2Pocket", "WifiTest: need %d, needs asking %d, may notify %d", nNeed, bNeedAsking, bMayNotify);
+        __android_log_print(ANDROID_LOG_INFO, D2_APP_NAME, "WifiTest: need %d, needs asking %d, may notify %d", nNeed, bNeedAsking, bMayNotify);
         for (const Interface& t : Device::Interfaces()) {
             const int nSocket = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
             const bool bBound = Device::Bind(nSocket, t);
-            __android_log_print(ANDROID_LOG_INFO, "D2Pocket", "WifiTest: %s %08x/%08x hotspot %d network %llu bound %d", t.sName.c_str(), t.nAddress,
+            __android_log_print(ANDROID_LOG_INFO, D2_APP_NAME, "WifiTest: %s %08x/%08x hotspot %d network %llu bound %d", t.sName.c_str(), t.nAddress,
                                 t.nMask, t.bHotspot, static_cast<unsigned long long>(t.nNetwork), bBound);
             close(nSocket);
         }

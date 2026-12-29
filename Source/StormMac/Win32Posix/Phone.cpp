@@ -265,7 +265,7 @@ void Open(Page ePage) {
         pEnv->ExceptionClear();
     }
     if (!nMethod) {
-        __android_log_print(ANDROID_LOG_ERROR, "D2Pocket", "D2PocketActivity.openLibrary was not found");
+        __android_log_print(ANDROID_LOG_ERROR, D2_APP_NAME, "D2PocketActivity.openLibrary was not found");
     }
     if (pClass) {
         pEnv->DeleteLocalRef(pClass);

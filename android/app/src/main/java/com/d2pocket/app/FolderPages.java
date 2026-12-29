@@ -179,7 +179,7 @@ final class FolderPages {
         if (!begin(R.string.folder_own_title)) {
             return;
         }
-        mScreen.addText(mScreen.getString(R.string.folder_own_text));
+        mScreen.addText(mScreen.getString(R.string.folder_own_text, mScreen.getString(R.string.app_name)));
         mScreen.addButton(R.string.setup_back, false, this::drop);
         mScreen.addButton(R.string.folder_choose_another, true, job.isMod() ? this::pickMod : this::pick);
         mScreen.end();
@@ -320,7 +320,7 @@ final class FolderPages {
         if (!mScreen.begin(title, job.beforeReplace())) {
             return;
         }
-        mScreen.addText(mScreen.getString(R.string.folder_replace_text));
+        mScreen.addText(mScreen.getString(R.string.folder_replace_text, mScreen.getString(R.string.app_name)));
         if (!job.beforeReplace().isEmpty()) {
             mScreen.addText(job.beforeReplace());
         }
@@ -337,7 +337,8 @@ final class FolderPages {
     private void showDone(FolderJob job, PhoneSetup.FolderStatus status) {
         List<String> lines = new ArrayList<>();
         for (int i = 0; i < job.doneNames().size(); i++) {
-            lines.add(mScreen.getString(wordsFor(job.outcomes().get(i)), job.doneNames().get(i)));
+            lines.add(mScreen.getString(wordsFor(job.outcomes().get(i)), job.doneNames().get(i),
+                    mScreen.getString(R.string.app_name)));
         }
         if (lines.isEmpty() && status.haveAll) {
             lines.add(mScreen.getString(R.string.setup_all_here_text));

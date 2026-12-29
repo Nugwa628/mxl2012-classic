@@ -12,7 +12,7 @@ import android.util.Log;
 
 /** Ends the game's old process and starts the game again: only then are its files free. */
 public class RestartActivity extends Activity {
-    static final String EXTRA_PID = "com.d2pocket.app.PID";
+    static final String EXTRA_PID = BuildConfig.APPLICATION_ID + ".PID";
 
     private static final int WAIT_MS = 3000;
     private static final int STEP_MS = 20;
@@ -27,7 +27,7 @@ public class RestartActivity extends Activity {
             Process.killProcess(pid);
         }
         if (!waitForEnd(pid)) {
-            Log.w("D2Pocket", "The game's old process has not ended");
+            Log.w(BuildConfig.APP_NAME, "The game's old process has not ended");
         }
         startActivity(game);
         finish();

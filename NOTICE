@@ -1,0 +1,114 @@
+# Notices
+
+mxl2012-pocket is licensed as a whole under the GNU Affero General Public License,
+version 3 or (at your option) any later version (`AGPL-3.0-or-later`; see `LICENSE`).
+It incorporates code from the projects below; their copyright and permission notices
+are preserved here as their licenses require.
+
+## D2Pocket (MIT License)
+
+mxl2012-pocket is forked from D2Pocket (v0.4.1, commit `61d39fc70`,
+https://github.com/Nugwa628/d2pocket).
+
+```text
+MIT License
+
+Copyright (c) 2026 D2Pocket contributors (Nugwa628)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Redivivus (MIT License)
+
+D2Pocket and mxl2012-pocket build on Redivivus (https://github.com/jaenster/redivivus).
+
+```text
+MIT License
+
+Copyright (c) 2026 the Redivivus contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## SDL 3 (zlib License)
+
+Windowing, input, and audio on Android and desktop use Simple DirectMedia Layer 3
+(https://libsdl.org), licensed under the zlib License.
+
+## Mbed TLS (Apache-2.0)
+
+Local Wi-Fi multiplayer encryption uses Mbed TLS, Copyright The Mbed TLS Contributors,
+used under the Apache License, Version 2.0. The full Apache-2.0 license text is also
+embedded in the binary when Wi-Fi play is enabled.
+
+## Vendored C/C++ Libraries (`3rdparty/`)
+
+Vendored third-party code under `3rdparty/` retains its own licenses:
+- `3rdparty/zlib/` — zlib License (Jean-loup Gailly and Mark Adler)
+- `3rdparty/blast/` — zlib License (Mark Adler)
+- `3rdparty/zstd/` — BSD-3-Clause / GPL-2.0 dual license (Meta Platforms, Inc.)
+- `3rdparty/libbacktrace/` — BSD-3-Clause (Free Software Foundation, Inc.)
+- `3rdparty/stb/` — MIT / Public Domain (Sean Barrett)
+- `3rdparty/doctest/` — MIT License (Viktor Kirilov)
+- `3rdparty/MoreFiles/` — Apple MoreFiles sample code license
+- `3rdparty/crashy/` — Redivivus crash reporting helper
+
+## Realm Protocol & Translator Crates (`d2-proto`, `d2_xplay_client`)
+
+The linked Rust realm transport and translator library is licensed under
+`AGPL-3.0-or-later`. Upstream protocol reference notices preserved from `d2-proto`:
+
+- **D2MOO** (MIT License, Copyright (c) 2020-2025 The Phrozen Keep community)
+- **blacha/diablo2** (MIT License, Copyright (c) 2021 Blayne Chard)
+- **bncs.py** (MIT License, Copyright (c) 2018 Davnit)
+- **pefile** (MIT License, Copyright (c) 2004-2024 Ero Carrera)
+- **libd2** (MIT License, Copyright (c) 2026 jaenster)
+- **d2-dedicated-server / realmd** (MIT License, Copyright (c) 2026 jaenster)
+- **d2s-rs** (MIT License, Copyright (c) 2026 ResurrectedTrader)
+- **D2Gamma** (MIT License, Copyright (c) 2026 Nugwa)
+- **zlib blast** (zlib License, Copyright (C) 2003, 2012, 2013 Mark Adler)
+
+## Third-Party Rust Crates
+
+<!-- BEGIN RUST CRATE NOTICES -->
+(Pending Rust realm crate lockfile; populated by `android/gen-rust-notices.py`.)
+<!-- END RUST CRATE NOTICES -->
+
+## Trademarks & Game Data
+
+Diablo, Diablo II, Lord of Destruction, Diablo II: Resurrected, and Blizzard
+Entertainment are trademarks of Blizzard Entertainment, Inc. No game data or
+mod data is included in this repository or in any built package. This project
+is not affiliated with or endorsed by Blizzard Entertainment.
