@@ -7,6 +7,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -33,7 +34,10 @@
 #include "Source/D2Launch/D2Launch.globals.h"
 #include "Source/D2Launch/Launcher.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
+#include "Source/D2Launch/Src/CharSel.h"
+#include "Source/D2Launch/Src/MainMenus.h"
 #include "Source/D2Launch/Src/RealmScreens.h"
+#include "Source/D2Launch/Src/RealmWords.h"
 #include "Source/D2Launch/D2Launch.h"
 #include "Source/D2Multi/D2Multi.globals.h"
 #include "Source/D2Multi/D2Multi.h"
@@ -49,6 +53,7 @@
 #include "Source/D2Net/Src/RealmGame.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Win/D2WinEditBox.h"
+#include "Source/D2Win/Src/D2WinMain.h"
 #include "Source/Fog/Fog.h"
 #include "Source/Fog/Src/Safesock.h"
 #include "Source/globals/globals.h"
@@ -79,6 +84,12 @@ std::mutex g_tSent;
 std::map<std::pair<int, int>, std::string> g_aCells;  // the texts of the ladder, by row and column
 std::vector<std::pair<int32_t, Bytes>> g_aSent;  // what went to xp_send, with its channel
 std::function<void()> g_fnPump;  // what happens while a window waits
+std::vector<std::string> g_aShown;  // every text given to a box
+std::vector<uint16_t> g_aEngineTexts;  // the engine's own texts that were asked for
+std::atomic<int> g_nEndAt{0};  // at which question for REALM's connection it is closed
+std::atomic<int> g_nRefuseLogon{0}, g_nNoRealms{0};  // how many answers 0x3E become a refusal, how many 0x40 an empty list
+bool g_bRunPumps, g_bLoopLeft;  // windows wait as the engine's loop does, not only in g_fnPump
+int g_nEndless, g_nTitles, g_nExpansion = -1;  // waits without an end; ways to the title; -1: as it is
 int g_nShownText;  // the length of the text last given to a text box
 long g_nCutNames;  // how often there were more names than fit in their line
 char g_szFolder[] = "/tmp/realm-hooks-XXXXXX";
@@ -996,37 +1007,284 @@ void Leaving() {
     BnSend::Disconnect();
 }
 
-// CREATE or JOIN pressed in the frame in which REALM ended: nothing goes to BNET's own games, and nothing waits for them.
-void PressAtTheEnd() {
+// The words that are on the screen since the list was last emptied.
+bool Shown(const std::string& sWords) {
+    for (const std::string& t : g_aShown) if (t.find(sWords) != t.npos) return true;
+    return false;
+}
+
+std::string AllShown() {
+    std::string s;
+    for (const std::string& t : g_aShown) s += (s.empty() ? "" : " | ") + t;
+    return s;
+}
+
+bool AskedFor(uint16_t nText) { return std::find(g_aEngineTexts.begin(), g_aEngineTexts.end(), nText) != g_aEngineTexts.end(); }
+
+void ForgetShown() {
+    g_aShown.clear();
+    g_aEngineTexts.clear();
+    std::lock_guard<std::mutex> tLock(g_tSent);
+    g_aSent.clear();
+}
+
+D2IniConfigStrc g_tIni;
+
+void MenusUp() {
+    g_tIni = {};
+    strcpy(g_tIni.szCharacterRealm, "Stub");
+    strcpy(g_tIni.szNAME, "Stubby");
+    g_tIni.pBNetClientCallbacks = Bnclient::GetCallbacks();
+    D2Launch::MainMenus::D2IniData_launcher = &g_tIni;
+    D2Launch::Launcher::gpBNetCallbacks = g_tIni.pBNetClientCallbacks;
+    D2Launch::MainMenus::OogCurrentCharSelectionMode = CHAR_SELECTION_BNET;
+    D2Multi::OOGUtilities::D2IniData_multiplayer = &g_tIni;
+}
+
+// The whole lobby with both connections and a hero, and fn in its loop.
+void InLobby(const char* szScript, const std::function<void()>& fn) {
+    MenusUp();
+    SignIn(szScript);
+    OpenRealm();
+    Mcp::SetCharLogonSuccess(0);
+    Mcp::SendCharLogonThunk((char*)"Stubby");
+    Check(Pump([] { return Mcp::GetCharLogonSuccess(); }), "a hero for the lobby");
+    int nPumps = 0;
+    g_fnPump = [&] {
+        if (nPumps++) return;
+        g_bRunPumps = true;
+        fn();
+        g_bRunPumps = false;
+    };
+    D2Multi::ChatDlg::RunChatLobbyScreen(&g_tIni);
+    g_fnPump = nullptr;
+    Check(nPumps > 0, "the lobby ran");
+    Mcp::FreeMCP();
+    BnSend::Disconnect();
+}
+
+// One frame of the lobby after the other, until fn.
+bool Frames(const std::function<bool()>& fn, int nMs = 3000) {
+    return Until([&] { return D2Multi::OOGUtilities::JoinOrCreateGame(0), fn(); }, nMs);
+}
+
+// fnBefore: what happens between the opened dialog and the press.
+int PressCreate(const std::function<void()>& fnBefore = [] {}) {
     namespace Oog = D2Multi::OOGUtilities;
-    static D2IniConfigStrc tIni{};
-    static D2ControlStrc tSeen{};
-    static D2WinEditBox tName{}, tOther{};
-    tSeen.dwState = 1;
-    for (D2WinEditBox* p : {&tName, &tOther}) p->sControl.neD2FormType = FORM_EditBox;
-    memcpy(tName.wszText, u"walk", sizeof(u"walk"));
-    tIni.pBNetClientCallbacks = Bnclient::GetCallbacks();
-    Oog::D2IniData_multiplayer = &tIni;
-    pNetworkUnknown = tIni.pBNetClientCallbacks;
-    Oog::gUIGameListCreateButton = Oog::gpCtlGameListStatus = &tSeen;
-    Oog::gpOogGameNameEditControl = Oog::gpOogGamePasswordEditControl = &tName;
-    Oog::gUIGameListGameNameEditBox = Oog::gUIGameListGamePasswordEditBox = Oog::gpCtlGameListTop = &tOther;
+    Oog::OpenCreateGameDialog();
+    Oog::gUIGameListCreateButton->dwState |= 1;
+    memcpy(Oog::gpOogGameNameEditControl->wszText, u"walk", sizeof(u"walk"));
+    memcpy(Oog::gUIGameListMaxPlayersEditBox->wszText, u"4", sizeof(u"4"));
+    ForgetShown();
+    fnBefore();
+    return Oog::MCPPrepareGameCreatePacket(nullptr);
+}
+
+int PressJoin(const std::function<void()>& fnBefore = [] {}) {
+    namespace Oog = D2Multi::OOGUtilities;
+    Oog::UIMenuJoinGame();
+    Oog::gpCtlGameListStatus->dwState |= 1;
+    memcpy(Oog::gpOogGamePasswordEditControl->wszText, u"walk", sizeof(u"walk"));
+    ForgetShown();
+    fnBefore();
+    return Oog::ProcessGameListEntry(nullptr);
+}
+
+// CREATE or JOIN pressed as REALM ends, before each question for it and before the press: nothing goes to BNET's own games, nothing
+// waits for them, and the lobby says why.
+void PressAtTheEnd() {
+    for (const bool bCreate : {true, false}) {
+        bool bEnded = true;
+        int n = 0;
+        for (; bEnded && n < 20; ++n) {
+            const std::string sWhat = std::string(bCreate ? "CREATE" : "JOIN") + ", the end " + (n ? "at question " + std::to_string(n) : "before it");
+            InLobby("delay=1", [&] {
+                g_nEndless = 0;
+                DWORD nStart = 0;
+                auto Before = [&] {
+                    if (!n) {
+                        Give(XP_CHANNEL_REALM, RealmFrame(0x0e, Out().Fill(5)));
+                        Check(Pump([] { return !Mcp::HasPeerName(); }), "REALM has ended");
+                    }
+                    g_nEndAt = n;
+                    nStart = GetTickCount();
+                };
+                Same(bCreate ? PressCreate(Before) : PressJoin(Before), 1, sWhat + ": the press is taken");
+                bEnded = !n || g_nEndAt == 0;
+                g_nEndAt = 0;
+                Same(g_nEndless, 0, sWhat + ": no wait without an end");
+                Check(GetTickCount() - nStart < 1500, sWhat + ": at once");
+                for (uint16_t nText : {0x1411, 0x1412, 0x1413, 0x2b0c}) Check(!AskedFor(nText), sWhat + ": the engine's text " + std::to_string(nText));
+                {
+                    bool bWished = false;
+                    std::lock_guard<std::mutex> tLock(g_tSent);
+                    for (auto& [nChannel, a] : g_aSent) {
+                        bWished |= nChannel == XP_CHANNEL_REALM && !a.empty() && (a[0] == 0x03 || a[0] == 0x04);
+                        Check(nChannel != XP_CHANNEL_BNET || a.size() < 2 || (a[1] != 0x1c && a[1] != 0x09), sWhat + ": no game of BNET's own");
+                        if (nChannel == XP_CHANNEL_REALM && !a.empty() && a[0] == 0x03) Check(a.size() > 9 && a[7] == 1 && a[9] == 4, sWhat + ": a whole wish");
+                    }
+                    Check(bWished || !AskedFor(0x147b), sWhat + ": please wait, for nothing");
+                }
+                Check(BnRealm::IsRunning(), sWhat + ": BNET goes on");
+                if (bEnded) Check(Frames([] { return Shown("choose your character again"); }), sWhat + ": the lobby says why, not " + AllShown());
+            });
+        }
+        Check(n > 2 && n < 20, std::string(bCreate ? "CREATE" : "JOIN") + ": every question had its turn");
+    }
+}
+
+// What the realm refuses, in the words of the box; and a join that nobody answers.
+void RefusedInTheLobby() {
+    using D2Launch::Src::RealmWords::RefusalWords;
+    InLobby("delay=1 mcp03=31", [] {
+        Same(PressCreate(), 1, "CREATE");
+        Check(Frames([] { return Shown("A game with that name already exists."); }), "CREATE refused: " + AllShown());
+    });
+    InLobby("delay=1 mcp04=43", [] {
+        Same(PressJoin(), 1, "JOIN");
+        Check(Frames([] { return Shown("That game is full."); }), "JOIN refused: " + AllShown());
+    });
+    InLobby("delay=1", [] {
+        ForgetShown();
+        D2Multi::OOGUtilities::gpChatFormList = 2;
+        gdwGameJoinRequestTick = GetTickCount() - 30001;
+        D2Multi::OOGUtilities::JoinOrCreateGame(0);
+        Check(Shown(RefusalWords(2)), "no answer to JOIN: " + AllShown());
+        Check(!AskedFor(0x1415), "and not the engine's text too");
+    });
+}
+
+void LoseRealm() {
+    SignIn("delay=1 drop_realm=200:LOST");
+    OpenRealm();
+    Check(Pump([] { return !Mcp::HasPeerName(); }), "REALM is lost");
+    Same(McpRealm::EndReason(), XP_REASON_LOST, "for its reason");
+}
+
+// The end of one session is not the reason of the next one's trouble.
+void OldReasons() {
+    namespace Menus = D2Launch::MainMenus;
+    namespace Screens = D2Launch::Src::RealmScreens;
+    namespace Words = D2Launch::Src::RealmWords;
+    MenusUp();
+    g_bRunPumps = true;
+    const std::string sNotLetIn = Words::RefusalWords(0x100), sNoRealms = Words::RefusalWords(0x101), sNotTaken = Words::RefusalWords(0x7a00);
+    Check(sNotLetIn != sNotTaken && sNoRealms != sNotTaken && sNotLetIn != sNoRealms, "words of their own");
+
+    LoseRealm();
+    SignIn();
+    g_nRefuseLogon = 1;
+    Same(Menus::ConnectToRealm((uint8_t*)"Stub", 1), 2, "the logon is refused");
+    const std::string sFirst = Screens::TroubleWords(Mcp::GetD2GSJoinResult());
+    Check(sFirst == sNotLetIn, "after a refused logon: " + sFirst);
+
+    LoseRealm();
+    SignIn();
+    for (const int nExpansion : {1, 0}) {
+        const std::string sWhat = nExpansion ? "no realm, Expansion" : "no realm, Classic";
+        SignIn();
+        g_nExpansion = nExpansion;
+        g_nNoRealms = 1;
+        g_nTitles = 0;
+        ForgetShown();
+        if (nExpansion) D2Launch::CharSel::InitRealmSelection();
+        else D2Launch::CharSel::UIMenuCharacterSelectAllGameTypes();
+        Same(g_nTitles, 1, sWhat + ": to the title");
+        Check(Shown(sNoRealms), sWhat + ": " + AllShown());
+        Check(!BnSend::IsSocketConnected(), sWhat + ": BNET is closed");
+    }
+    g_nExpansion = -1;
+
+    // The way back from a game.
+    LoseRealm();
+    g_nRefuseLogon = 1;
+    D2Multi::ChatDlg::RunChatLobbyScreen(&g_tIni);
+    ForgetShown();
+    Screens::LeaveToTitle();
+    Check(Shown(sNotLetIn), "after a game: " + AllShown());
+
+    LoseRealm();
+    Check(Mcp::GetD2GSJoinResult() != 0, "and a result");
+    D2Launch::Src::RealmBackend::SetEngineLink({nullptr, D2Launch::Launcher::DisconnectFromBnet});
+    Check(D2Launch::Src::RealmBackend::ActiveBackend().OpenSession(), "the menus' session");
+    Screens::EndSession();
+    Same(McpRealm::EndReason(), XP_REASON_NONE, "no reason behind the session");
+    Same(Mcp::GetD2GSJoinResult(), 0, "and no result");
+}
+
+// REALM is gone between its answer to the logon and the question for the characters.
+void EndsBeforeTheList() {
+    MenusUp();
+    SignIn("delay=1 drop_realm=200:LOST");
+    OpenRealm();
+    Check(Until([] { return Info(XP_CHANNEL_REALM).state == XP_STATE_ENDED; }), "REALM has ended");
+    Same(McpRealm::EndReason(), XP_REASON_NONE, "and nobody has read it");
+    Same(Mcp::SendCharList2(), 0, "the list can't be asked for");
+    Same(McpRealm::EndReason(), XP_REASON_LOST, "the reason is known at once");
+    const std::string s = D2Launch::Src::RealmScreens::TroubleWords(Mcp::GetD2GSJoinResult());
+    Check(s == D2Launch::Src::RealmScreens::EndWords(XP_REASON_LOST, 0), "and said: " + s);
+}
+
+// BNET is gone, REALM is open and silent: no window waits on, and the reason is said once, at the title.
+void WaitsWithoutBnet() {
+    namespace Menus = D2Launch::MainMenus;
+    MenusUp();
     SignIn();
     OpenRealm();
-    Give(XP_CHANNEL_REALM, RealmFrame(0x0e, Out().Fill(5)));
-    Check(Pump([] { return !Mcp::HasPeerName(); }), "REALM has ended");
-    Check(BnRealm::IsRunning(), "BNET goes on");
-    auto Press = [](const char* sz, uint8_t nId, const std::function<int()>& fn) {
-        { std::lock_guard tLock(g_tSent); g_aSent.clear(); }
-        const DWORD nStart = GetTickCount();
-        Same(fn(), 1, std::string(sz) + ": the press is taken");
-        Check(GetTickCount() - nStart < 1000, std::string(sz) + ": at once");
-        std::lock_guard tLock(g_tSent);
-        for (auto& [nChannel, a] : g_aSent) Check(nChannel != XP_CHANNEL_BNET || a.size() < 2 || a[1] != nId, std::string(sz) + ": no game of BNET's own");
-    };
-    Press("JOIN", 0x09, [] { return Oog::ProcessGameListEntry(nullptr); });
-    Press("CREATE", 0x1c, [] { return Oog::MCPPrepareGameCreatePacket(nullptr); });
-    Check(!tIni.szGAMENAME[0] && !tIni.eArenaFlags, "nothing is kept of the press");
+    pNetworkUnknown = g_tIni.pBNetClientCallbacks;
+    g_anRecv[XP_CHANNEL_BNET] = XP_E_ENDED;  // the scripted one ends REALM with it
+    Check(Until([] { return !BnSend::IsSocketConnected(); }), "BNET is lost");
+    Mcp::SetD2GSJoinResult(0);
+    g_bRunPumps = true;
+    const std::pair<const char*, int (*)(int)> aPumps[] = {
+        {"a game to open", D2Multi::OOGUtilities::PollMCPJoinD2GSPump}, {"the hero after a game", D2Multi::OOGUtilities::PollMCPCharLogonPump},
+        {"a new hero", Menus::PollMCPConnectionPump}, {"the chosen hero", Menus::PollMCPCharLogonPump},
+        {"a hero to delete", Menus::PollMCPJoinGamePump}, {"a hero to convert", Menus::PollMCPCreateGamePump}};
+    for (auto [sz, pfn] : aPumps) {
+        g_nEndless = 0;
+        D2Win::Src::D2WinMain::MessagePump(pfn);
+        Same(g_nEndless, 0, std::string("the wait for ") + sz);
+        Check(Mcp::HasPeerName(), "REALM is still open");
+    }
+    static D2CharSelStrc tHero{};
+    strcpy(tHero.szCharname, "Stubby");
+    Same(Menus::UpgradeCharacterToExpansion(&tHero, (uint8_t*)"Stub"), 0, "nothing was converted");
+    g_nTitles = 0;
+    ForgetShown();
+    Menus::ShowRealmTrouble(0x145b, Menus::FormsFreeList);
+    Same(g_nTitles, 1, "to the title");
+    Same(g_aShown.size(), 1, "with one box: " + AllShown());
+    Check(Shown(D2Launch::Src::RealmScreens::EndWords(XP_REASON_CLOSED, 0)), "that says why: " + AllShown());
+}
+
+// A save of class 7, chosen by the menus themselves (no message) and by a button.
+void WarlockChosen() {
+    namespace CS = D2Launch::CharSel;
+    MenusUp();
+    D2Net::SRC::RealmLink::SetActive(false);
+    D2Launch::MainMenus::OogCurrentCharSelectionMode = CHAR_SELECTION_SP;
+    g_nExpansion = 1;
+    CS::UIMenuCharacterSelectAllGameTypes();
+    static D2CharSelStrc tHero{};
+    strcpy(tHero.szCharname, "Hexer");
+    tHero.ePlayerClassID = (decltype(tHero.ePlayerClassID))7;
+    CS::D2CharSelStrcFirst = &tHero;
+    static D2WinButton tButton{};
+    tButton.sControl.neD2FormType = FORM_Button;
+    D2ControlMsg tMsg{};
+    tMsg.pControl = &tButton.sControl;
+    for (const bool bRealm : {false, true}) {
+        D2Net::SRC::RealmLink::SetActive(bRealm);
+        for (D2ControlMsg* p : {(D2ControlMsg*)nullptr, &tMsg}) {
+            const std::string sWhat = std::string(bRealm ? "on the realm" : "offline") + (p ? ", with a button" : ", without a message");
+            ForgetShown();
+            tButton.nClickAnimState = 1;
+            Same(CS::SelectCharHandler(p), 1, sWhat);
+            Check(Shown("Hexer"), sWhat + ": the box: " + AllShown());
+            Same(tButton.nClickAnimState, bRealm && p ? 0 : 1, sWhat + ": the button");
+        }
+    }
+    D2Net::SRC::RealmLink::SetActive(false);
 }
 
 void GameCache() {
@@ -1637,6 +1895,14 @@ int32_t __real_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_
 int32_t __wrap_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) noexcept {
     if (const int32_t nResult = g_anRecv[nChannel & 7].exchange(XP_OK)) return nResult;
     const int32_t nResult = __real_xp_recv(nChannel, p, nCapacity, pn, nMs);
+    if (nResult == XP_OK && nChannel == XP_CHANNEL_BNET && *pn >= 12) {
+        std::atomic<int>* pnLeft = p[1] == 0x3e ? &g_nRefuseLogon : p[1] == 0x40 ? &g_nNoRealms : nullptr;
+        if (pnLeft && *pnLeft > 0) {
+            --*pnLeft;
+            memset(p + 4, 0, 8);
+            p[2] = 12, p[3] = 0, *pn = 12;
+        }
+    }
     if (nResult == XP_OK && nChannel == XP_CHANNEL_BNET && g_nOpenAfterNext) g_bCounting = true;
     if (nResult == XP_OK) g_anOtherOpening[nChannel & 7] += g_anOpenWithNext[nChannel & 7].exchange(0);
     return nResult;
@@ -1663,6 +1929,35 @@ int32_t __wrap_xp_close_channel(int32_t nChannel) noexcept {
     }
     return __real_xp_close_channel(nChannel);
 }
+int32_t __real__ZN11D2MCPClient10McpConnect11HasPeerNameEv();
+int32_t __wrap__ZN11D2MCPClient10McpConnect11HasPeerNameEv() {
+    if (g_nEndAt > 0 && !--g_nEndAt) __real_xp_close_channel(XP_CHANNEL_REALM);
+    return __real__ZN11D2MCPClient10McpConnect11HasPeerNameEv();
+}
+BOOL __real__ZN3Fog20D2CheckExpansionGameEv();
+BOOL __wrap__ZN3Fog20D2CheckExpansionGameEv() { return g_nExpansion < 0 ? __real__ZN3Fog20D2CheckExpansionGameEv() : g_nExpansion; }
+BOOL __real__ZN5D2Win3Src9D2WinMain20ClearMessageLoopFlagEv();
+BOOL __wrap__ZN5D2Win3Src9D2WinMain20ClearMessageLoopFlagEv() {
+    g_bLoopLeft = true;
+    return __real__ZN5D2Win3Src9D2WinMain20ClearMessageLoopFlagEv();
+}
+static void Show(const uint16_t* wsz) {
+    std::string s;
+    for (; wsz && *wsz; ++wsz) s += (char)*wsz;
+    g_aShown.push_back(s);
+}
+void __wrap__ZN8D2Launch9MainMenus11ShowTextBoxEPKcPFvvE(const char* sz, void (*)()) { g_aShown.push_back(sz); }
+void __wrap__ZN8D2Launch9MainMenus14UIMenuMainMenuEv() {
+    ++g_nTitles;
+    D2Launch::Launcher::DisconnectFromBnet();
+}
+BOOL __wrap__ZN5D2Win3Src9D2WinMain17SetFocusedControlEP13D2ControlStrc(D2ControlStrc*) { return 1; }
+void __wrap__ZN5D2Win3Src12D2WinTextBox25SetScrollbarLinkedTextBoxEP12D2WinTextBoxS3_(D2WinTextBox*, D2WinTextBox*) {}
+void __wrap__ZN5D2Win3Src12D2WinTextBox21SetScrollbarCallbackBEP12D2WinTextBoxPFvP16D2UIMouseMsgStrcE(D2WinTextBox*, void*) {}
+void __wrap__ZN5D2Win3Src12D2WinTextBox21SetTextFromAnsiSimpleEP12D2WinTextBoxPc(D2WinTextBox*, char*) {}
+int __wrap__ZN5D2Win3Src9D2WinFont9DrawText0EPt(uint16_t*) { return 0; }
+void __wrap__ZN5D2Win3Src6D2Comp16SetAnimationModeEP17D2CharSelCompStrci(D2CharSelCompStrc*, int32_t) {}
+void __wrap__ZN8D2Launch9MainMenus17SetPaletteForDrawEPcS1_(char*, char*) {}
 int32_t __real__ZN3Fog3Src10D2QSSocket7MCPSendEP14D2QSSocketStrcPct(void*, char*, uint16_t);
 int32_t __wrap__ZN3Fog3Src10D2QSSocket7MCPSendEP14D2QSSocketStrcPct(void* pSocket, char* pBytes, uint16_t nSize) {
     ++g_nSocketSends;
@@ -1698,7 +1993,7 @@ void __wrap__ZN5D2Win3Src9D2WinMain16SetControlActiveEP13D2ControlStrci(D2Contro
     if (p) __real__ZN5D2Win3Src9D2WinMain16SetControlActiveEP13D2ControlStrci(p, bActive);
 }
 void __wrap__ZN5D2Win3Src6D2Comp25SetSelectionAndAuraImagesEP3DC6S3_(DC6*, DC6*) {}
-void __wrap__ZN5D2Win3Src10D2WinImage8SetTextWEP12D2WinTextBoxPt(D2WinTextBox*, uint16_t*) {}
+void __wrap__ZN5D2Win3Src10D2WinImage8SetTextWEP12D2WinTextBoxPt(D2WinTextBox*, uint16_t* wsz) { Show(wsz); }
 BOOL __wrap__ZN5D2Win3Src12D2WinTextBox13ClearAllLinesEP12D2WinTextBox(D2WinTextBox*) { return 1; }
 void __wrap__ZN5D2Win3Src12D2WinTextBox8AddLinesEP12D2WinTextBoxPtiib(D2WinTextBox*, uint16_t*, int32_t, int32_t, bool) {}
 void __wrap__ZN5D2Win3Src12D2WinTextBox12ScrollToLineEP12D2WinTextBoxi(D2WinTextBox*, int32_t) {}
@@ -1709,11 +2004,17 @@ void __wrap__ZN5D2Win3Src12D2WinTextBox16SetLineCellTextAEP12D2WinTextBoxPcii(D2
 void __wrap__ZN5D2Win3Src12D2WinTextBox22SetLineCellTextWDirectEP12D2WinTextBoxPtii(D2WinTextBox*, uint16_t*, int32_t, int32_t) {}
 BOOL __wrap__ZN5D2Win3Src12D2WinTextBox7SetTextEP12D2WinTextBoxPtibi(D2WinTextBox*, uint16_t* wsz, int32_t, bool, int) {
     for (g_nShownText = 0; wsz[g_nShownText]; ++g_nShownText) {}
+    Show(wsz);
     return 1;
 }
 void __wrap__ZN5D2Win3Src12D2WinTextBox15SetTextFromAnsiEP12D2WinTextBoxPci(D2WinTextBox*, char*, int32_t) {}
-void __wrap__ZN5D2Win3Src9D2WinMain11MessagePumpEPFiiE(int (*)(int)) {
-    if (g_fnPump) g_fnPump();
+void __wrap__ZN5D2Win3Src9D2WinMain11MessagePumpEPFiiE(int (*pfn)(int)) {
+    if (g_bRunPumps) {
+        g_bLoopLeft = false;
+        if (!Until([&] { return pfn(0), g_bLoopLeft; }, 2000)) ++g_nEndless;
+    } else if (g_fnPump) {
+        g_fnPump();
+    }
 }
 DC6* __wrap__ZN5D2Win3Src12D2WinArchive12ImageLoadDC6EPci(char*, BOOL) { return nullptr; }
 int __wrap__ZN6D2Lang8StrTable8strtable17TablesLoadStringsEP17D2PoolManagerStrcPci(D2PoolManagerStrc*, char*, int32_t) { return 1; }
@@ -1726,7 +2027,8 @@ int __wrap_socket(int, int, int) { return Refused(); }
 int __wrap_connect(int, const void*, uint32_t) { return Refused(); }
 ssize_t __wrap_sendto(int, const void*, size_t, int, const void*, uint32_t) { return Refused(); }
 int __wrap_getaddrinfo(const char*, const char*, const void*, void**) { return Refused(), -2; }
-uint16_t* __wrap__ZN6D2Lang8StrTable8strtable15GetLocaleStringEt(uint16_t) {
+uint16_t* __wrap__ZN6D2Lang8StrTable8strtable15GetLocaleStringEt(uint16_t nText) {
+    g_aEngineTexts.push_back(nText);
     static uint16_t wsz[] = {'b', 'a', 'd', 0};
     return wsz;
 }
@@ -1770,6 +2072,11 @@ int main(int argc, char** argv) {
         Case("another opening of BNET", OthersOpening);
         Case("leaving the lobby", Leaving);
         Case("a press as REALM ends", PressAtTheEnd);
+        Case("refused in the lobby", RefusedInTheLobby);
+        Case("reasons of an old session", OldReasons);
+        Case("REALM ends before the list", EndsBeforeTheList);
+        Case("waits without BNET", WaitsWithoutBnet);
+        Case("a Warlock chosen", WarlockChosen);
         Case("a thousand games", GameCache);
         Case("a full table of news", NewsTable);
         Case("no network", NoNetwork);

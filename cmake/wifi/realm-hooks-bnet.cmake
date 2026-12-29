@@ -40,6 +40,18 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN7D2Sound3Src11D2SoundFast15SetMusicEnabledEi
         -Wl,--wrap=_ZN5D2Win3Src9D2WinMain16SetControlActiveEP13D2ControlStrci
         -Wl,--wrap=_ZN3Fog3Src10D2QSSocket7MCPSendEP14D2QSSocketStrcPct
+        -Wl,--wrap=_ZN11D2MCPClient10McpConnect11HasPeerNameEv
+        -Wl,--wrap=_ZN3Fog20D2CheckExpansionGameEv
+        -Wl,--wrap=_ZN5D2Win3Src9D2WinMain20ClearMessageLoopFlagEv
+        -Wl,--wrap=_ZN8D2Launch9MainMenus11ShowTextBoxEPKcPFvvE
+        -Wl,--wrap=_ZN8D2Launch9MainMenus14UIMenuMainMenuEv
+        -Wl,--wrap=_ZN8D2Launch9MainMenus17SetPaletteForDrawEPcS1_
+        -Wl,--wrap=_ZN5D2Win3Src9D2WinFont9DrawText0EPt
+        -Wl,--wrap=_ZN5D2Win3Src6D2Comp16SetAnimationModeEP17D2CharSelCompStrci
+        -Wl,--wrap=_ZN5D2Win3Src9D2WinMain17SetFocusedControlEP13D2ControlStrc
+        -Wl,--wrap=_ZN5D2Win3Src12D2WinTextBox25SetScrollbarLinkedTextBoxEP12D2WinTextBoxS3_
+        -Wl,--wrap=_ZN5D2Win3Src12D2WinTextBox21SetScrollbarCallbackBEP12D2WinTextBoxPFvP16D2UIMouseMsgStrcE
+        -Wl,--wrap=_ZN5D2Win3Src12D2WinTextBox21SetTextFromAnsiSimpleEP12D2WinTextBoxPc
         -Wl,--wrap=socket -Wl,--wrap=connect -Wl,--wrap=sendto -Wl,--wrap=getaddrinfo -Wl,--wrap=gethostbyname)
     set_target_properties(d2_realm_hooks_bnet_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
     d2_add_test(d2_realm_hooks_bnet_test d2_realm_hooks_bnet_test)
