@@ -42,6 +42,7 @@
 // RealmJoinCoreDriver.cpp
 namespace RealmJoinCore {
 extern std::atomic<uint32_t> g_anGameSent[256];
+extern std::atomic<bool> g_bTried0x6c;
 extern std::atomic<uint32_t> g_anGameRecv[256];
 extern std::atomic<bool> g_bPartnerOk, g_bSelfOk;
 extern std::atomic<uint32_t> g_nTradeOpened;
@@ -291,7 +292,7 @@ std::string State() {
     return "," + Flag("in_game", bIn) + "," + Member("act", nAct) + "," + Member("area", nArea) + (bIn ? "," + World() : "") + ",\"trade\":{" +
            Member("state", Trade::g_nTradeWindowState) + "," + Flag("partner_ok", g_bPartnerOk) + "," + Flag("self_ok", g_bSelfOk) + "},\"counters\":{\"sent_ops\":" +
            Ops(g_anGameSent) + ",\"recv_ops\":" + Ops(g_anGameRecv) + "," + Flag("saw_0xb3", g_anGameRecv[0xb3] != 0) + "," +
-           Flag("saw_0x2b", g_anGameRecv[0x2b] != 0) + "," + Flag("saw_0x6c", g_anGameSent[0x6c] != 0) + "," + Member("has_player_pages", xp_has_player_pages()) + "," +
+           Flag("saw_0x2b", g_anGameRecv[0x2b] != 0) + "," + Flag("saw_0x6c", g_bTried0x6c) + "," + Member("has_player_pages", xp_has_player_pages()) + "," +
            Member("end_reason", tEnd.nReason) + "," + Member("end_detail", tEnd.nDetail) + "}";
 }
 
@@ -340,6 +341,10 @@ Result Cast(Job& j) {
     }
     D2UnitStrc* pTarget = bUnit ? Client::UNIT::CUnit::UnitGetFromId(j.Arg(3), (eD2UnitType)j.Arg(2)) : nullptr;
     if (bUnit && !pTarget && j.nPhase < 2) {
+        if (j.bPressed) {
+            PadSkill(bLeft, PAD_UP, nullptr, 0, 0, FALSE, FALSE);
+            j.bPressed = false;
+        }
         return Bad("there is no such unit");
     }
     const Point tTo = pTarget ? PlaceOf(pTarget) : Point{j.Arg(2), j.Arg(3)};
