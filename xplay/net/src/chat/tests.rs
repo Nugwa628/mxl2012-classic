@@ -6,34 +6,12 @@ use std::thread;
 
 use d2_bnet::bncs_client as client;
 use d2_bnet::bncs_server as server;
-use d2_bnet::device_auth::SignedInAs;
 use d2_bnet::frame::bncs_frame;
 use d2_bnet::hash::password_proof;
 use d2_bnet::wire::Body;
-use xplay_core::abi::{PRINCIPAL_INVITED, SIGN_IN_INVITE};
-use xplay_core::login::{SavedLogin, Secret, Slot};
 
 use super::*;
-use crate::testing::{Gate, Memory, SERVER_TOKEN, Server, limit};
-use crate::{Gateway, SignIn};
-
-/// A signed-in player at a gateway that then runs `play`.
-fn signed_in<T: Send + 'static>(play: impl FnOnce(Gate) -> T + Send + 'static) -> (Gateway, thread::JoinHandle<T>) {
-    let server = Server::start();
-    let device_key = Secret::new(vec![1; 32]);
-    let store = Memory::with(
-        Slot::Current,
-        SavedLogin { account: "a".into(), principal: PRINCIPAL_INVITED, method: SIGN_IN_INVITE, device_key },
-    );
-    let gate = server.serve(|next| {
-        let mut gate = next();
-        gate.greet();
-        gate.device();
-        gate.let_in(SignedInAs::InvitedClassic, "a");
-        play(gate)
-    });
-    (Gateway::sign_in(&server.realm(), SignIn::Saved, &*store, &Stop::new(), limit()).unwrap(), gate)
-}
+use crate::testing::{Gate, SERVER_TOKEN, limit, signed_in};
 
 fn frame(id: u8, body: &impl Body) -> Vec<u8> {
     bncs_frame(id, &body.to_body().unwrap()).unwrap()

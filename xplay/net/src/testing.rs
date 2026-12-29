@@ -18,10 +18,10 @@ use d2_bnet::hash::{CLASSIC_VERSION, modern_check_revision};
 use d2_bnet::wire::{Body, CBytes};
 use d2_bnet::{bncs_client as client, bncs_server as server};
 use d2_transport::quic::{ALPN_GATEWAY, Identity, QuicConn, QuicEndpoint, QuicListener, QuicStream, ServerEndpointConfig};
-use xplay_core::abi::Reason;
-use xplay_core::login::{LoginStore, SavedLogin, Slot};
+use xplay_core::abi::{PRINCIPAL_INVITED, Reason, SIGN_IN_INVITE};
+use xplay_core::login::{LoginStore, SavedLogin, Secret, Slot};
 
-use crate::{Realm, Trust, lock};
+use crate::{Gateway, Realm, SignIn, Stop, Trust, lock};
 
 const PORTS: std::ops::Range<u16> = 24000..25000;
 
@@ -271,6 +271,24 @@ impl LoginStore for Memory {
         lock(&self.slots).remove(&slot);
         Ok(())
     }
+}
+
+/// A signed-in player at a gateway that then runs `play`.
+pub fn signed_in<T: Send + 'static>(play: impl FnOnce(Gate) -> T + Send + 'static) -> (Gateway, JoinHandle<T>) {
+    let server = Server::start();
+    let device_key = Secret::new(vec![1; 32]);
+    let store = Memory::with(
+        Slot::Current,
+        SavedLogin { account: "a".into(), principal: PRINCIPAL_INVITED, method: SIGN_IN_INVITE, device_key },
+    );
+    let gate = server.serve(|next| {
+        let mut gate = next();
+        gate.greet();
+        gate.device();
+        gate.let_in(SignedInAs::InvitedClassic, "a");
+        play(gate)
+    });
+    (Gateway::sign_in(&server.realm(), SignIn::Saved, &*store, &Stop::new(), limit()).unwrap(), gate)
 }
 
 /// A folder for this user only, removed at the end.

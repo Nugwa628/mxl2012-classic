@@ -9,11 +9,12 @@ use d2_bnet::frame::{PROTOCOL_BNCS, bncs_frame};
 use d2_bnet::hash::{CLASSIC_VERSION, modern_check_revision, password_hash, password_proof};
 use d2_bnet::wire::Body;
 use d2_tickets::DeviceKey;
+use d2_transport::quic::QuicConn;
 use xplay_core::abi::{PRINCIPAL_INVITED, PRINCIPAL_OWNER, Reason};
 use xplay_core::login::{OwnerProof, ProofBinding, ProofPurpose, Secret};
 
 use crate::chat::{ChatReader, Tokens};
-use crate::frames::{Call, Writer, halves};
+use crate::frames::{Call, Kind, Writer, halves};
 use crate::{Dialer, Ended, Realm};
 
 const LOGON: u8 = 0x3a;
@@ -32,6 +33,7 @@ pub(crate) enum Verdict {
 
 pub(crate) struct Session {
     pub dialer: Dialer,
+    pub conn: QuicConn,
     pub tokens: Tokens,
     pub reader: ChatReader,
     pub writer: Writer,
@@ -90,11 +92,12 @@ impl Session {
             Err(stopped) => stopped,
             Ok(()) => Ended::new(Reason::NoAnswer, "the gateway takes no stream"),
         })?;
-        let (frames, writer) = halves(conn, stream)?;
+        let (frames, writer) = halves(Kind::Chat, conn.clone(), stream)?;
         let mut token = [0; 4];
         getrandom::fill(&mut token).map_err(|_| Ended::new(Reason::Internal, "the system gives no random numbers"))?;
         let mut session = Self {
             dialer,
+            conn,
             tokens: Tokens { client: u32::from_le_bytes(token), server: 0 },
             reader: ChatReader::new(frames, writer.clone()),
             writer,

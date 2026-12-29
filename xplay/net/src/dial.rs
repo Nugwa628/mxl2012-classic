@@ -48,6 +48,26 @@ fn unless_offline(to: &[SocketAddr], ended: Ended) -> Ended {
     if to.iter().any(|to| has_route(*to)) { ended } else { Ended::new(Reason::NoNetwork, ended.what) }
 }
 
+/// What `work` gives, or `None` at the deadline. After that, and after a stop, its thread runs on until `work` ends.
+pub(crate) fn wait_beside<T: Send + 'static>(
+    name: &str,
+    stop: &Stop,
+    until: Instant,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<Option<T>, Ended> {
+    let (done, results) = mpsc::channel();
+    let _wake = stop.on_stop({
+        let done = done.clone();
+        move || drop(done.send(None))
+    })?;
+    beside(name, done, work)?;
+    match results.recv_timeout(left(until)) {
+        Ok(Some(result)) => Ok(Some(result)),
+        Ok(None) => Err(Ended::stopped()),
+        Err(_) => Ok(None),
+    }
+}
+
 /// The addresses of `host`, a name or an address. The system's own lookup can't be ended: after a stop or the deadline its
 /// thread stays until the system gives up, and holds nothing but the name.
 pub fn lookup(host: &str, port: u16, stop: &Stop, until: Instant) -> Result<Vec<SocketAddr>, Ended> {
@@ -55,23 +75,16 @@ pub fn lookup(host: &str, port: u16, stop: &Stop, until: Instant) -> Result<Vec<
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok(vec![canonical_addr(SocketAddr::new(ip, port))]);
     }
-    let (done, results) = mpsc::channel();
-    let _wake = stop.on_stop({
-        let done = done.clone();
-        move || drop(done.send(None))
-    })?;
     let name = host.to_owned();
-    beside("xplay-lookup", done, move || resolve_host_port(&name, port))?;
-    match results.recv_timeout(left(until)) {
-        Ok(Some(Ok(found))) => Ok(found),
-        Ok(None) => Err(Ended::stopped()),
-        Ok(Some(Err(_))) => {
+    match wait_beside("xplay-lookup", stop, until, move || resolve_host_port(&name, port))? {
+        Some(Ok(found)) => Ok(found),
+        Some(Err(_)) => {
             // Addresses for documentation: any that is not in a near network does.
             let far =
                 [SocketAddr::from(([192, 0, 2, 1], 9)), SocketAddr::from((Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1), 9))];
             Err(unless_offline(&far, Ended::new(Reason::NoAddress, "looking up the server's name")))
         }
-        Err(_) => Err(Ended::new(Reason::NoAnswer, "looking up the server's name took too long")),
+        None => Err(Ended::new(Reason::NoAnswer, "looking up the server's name took too long")),
     }
 }
 

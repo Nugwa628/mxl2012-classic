@@ -19,11 +19,13 @@ use d2_bnet::device_auth::{
     DeviceRefusal, DeviceRequest, InviteCode, LinkCode, MAX_ACCOUNT_LEN, MAX_DEVICE_LABEL_LEN, MAX_INVITED_ACCOUNT_LEN,
 };
 use d2_tickets::DeviceKey;
+use d2_transport::quic::QuicConn;
 use xplay_core::abi::{PRINCIPAL_INVITED, PRINCIPAL_OWNER, Reason, SIGN_IN_INVITE, SIGN_IN_LINK_CODE, SIGN_IN_OWNER_FILE};
 use xplay_core::login::{LoginStore, OwnerProof, SavedLogin, Secret, Slot};
 
 use crate::chat::{ChatReader, ChatWriter};
 use crate::frames::Call;
+use crate::realm_stream::{self, Endpoint, Joined, RealmReader, RealmWriter};
 use crate::session::{Session, Verdict, refused};
 use crate::{Dialer, Ended, Realm, Stop};
 
@@ -70,6 +72,20 @@ pub struct Player {
     pub seat: SeatKey,
     /// The game's connection uses it too: the game server has to see the address that the gateway saw.
     pub dialer: Dialer,
+    conn: QuicConn,
+    joined: Joined,
+}
+
+impl Player {
+    /// Opens the stream for characters and games.
+    pub fn open_realm(&self, stop: &Stop, until: Instant) -> Result<(RealmReader, RealmWriter), Ended> {
+        realm_stream::open(&self.conn, &self.joined, Call { stop, until })
+    }
+
+    /// The game of the last good join, once: a ticket is good for one connection.
+    pub fn take_endpoint(&self) -> Option<Endpoint> {
+        self.joined.take()
+    }
 }
 
 enum Code {
@@ -262,8 +278,12 @@ impl Gateway {
     }
 
     fn with(session: Session, seat: SeatKey, account: String, principal: u32, method: u32) -> Self {
-        let Session { dialer, tokens, reader, writer, .. } = session;
-        Self { reader, writer: ChatWriter::new(writer, tokens), player: Player { account, principal, method, seat, dialer } }
+        let Session { dialer, conn, tokens, reader, writer, .. } = session;
+        Self {
+            reader,
+            writer: ChatWriter::new(writer, tokens),
+            player: Player { account, principal, method, seat, dialer, conn, joined: Joined::default() },
+        }
     }
 }
 
