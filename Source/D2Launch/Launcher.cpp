@@ -6,6 +6,8 @@
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2Launch/Src/CharSel.h"
 #include "Source/D2Launch/Src/MainMenus.h"
+#include "Source/D2Launch/Src/RealmScreens.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2MCPClient/D2MCPClient.h"
 #include "Source/D2Multi/Src/ChatDlg.h"
 #include "Source/D2Win/D2Win.h"
@@ -429,6 +431,10 @@ uint32_t __stdcall ConnectToBattleNet() {
     D2OogErrorDataStrc sOogErrorPrepatchFail;
     D2OogErrorDataStrc sOogError;
     if (!gpBNetCallbacks) {
+      return 0;
+    }
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      Src::RealmScreens::LeaveToTitle();
       return 0;
     }
     if (gnBNetConnectInProgress) {

@@ -33,6 +33,7 @@ struct AuthResult {
 // The engine's side of a session. It is set from outside, so that this file does without the engine.
 struct EngineLink {
     bool (*pfnTakeOver)(const char* szAccount) = nullptr;  // once BNET is open; from then on nobody else receives from it
+    void (*pfnLetGo)() = nullptr;                          // the engine's connections, before the library closes
 };
 void SetEngineLink(const EngineLink& tLink);
 

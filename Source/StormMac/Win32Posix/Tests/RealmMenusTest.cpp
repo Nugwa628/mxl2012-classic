@@ -562,6 +562,8 @@ struct State {
 };
 static State g;
 
+static void (*pfnClosed)() = [] {};
+
 static uint32_t XP_CALL AbiVersion(void) { return XP_ABI_VERSION; }
 static const char* XP_CALL BuildInfo(void) { return "stub-test-1"; }
 static int32_t XP_CALL Open(const xp_config* pCfg) {
@@ -576,6 +578,7 @@ static int32_t XP_CALL Close(void) {
     g.nBnetState = XP_STATE_CLOSED;
     g.nGameState = XP_STATE_CLOSED;
     g.nCloseCalls++;
+    pfnClosed();
     return XP_OK;
 }
 static int32_t XP_CALL SignIn(const xp_sign_in_request* pReq) {
@@ -639,6 +642,12 @@ static int32_t XP_CALL CloseChannel(int32_t nCh) {
 }  // namespace MockXp
 
 // The engine's side of a session, recorded.
+static std::string gsEnds;  // l: the engine lets go, c: the library closes; a capital with the flag still on
+
+static void NoteEnd(char c) { gsEnds += D2Net::SRC::RealmLink::IsActive() ? static_cast<char>(c - 'a' + 'A') : c; }
+
+static void LetGo() { NoteEnd('l'); }
+
 static struct {
     int nCalls = 0;
     bool bRefuse = false;
@@ -664,6 +673,8 @@ static void TestXplayCAbiBackendAndSizes() {
     tApi.sign_out = MockXp::SignOut;
     tApi.get_channel = MockXp::GetChannel;
     tApi.close_channel = MockXp::CloseChannel;
+
+    MockXp::pfnClosed = [] { NoteEnd('c'); };
 
     RB::XplayConfig tCfg;
     tCfg.sDataDir = "/tmp";
@@ -702,7 +713,7 @@ static void TestXplayCAbiBackendAndSizes() {
     MockXp::g.nBnetState = XP_STATE_OPEN;
     const RB::AuthResult tNoEngine = tXp.Poll();
     Check(tNoEngine.bDone && !tNoEngine.bEngineTookOver && tNoEngine.nXpReason == XP_REASON_INTERNAL, "without the engine no sign-in is good");
-    RB::SetEngineLink({TakeOver});
+    RB::SetEngineLink({TakeOver, LetGo});
     gtTaken.bRefuse = true;
     tXp.StartLinkCode(aBytes.data(), aBytes.size(), "Phone");
     MockXp::g.nBnetState = XP_STATE_OPEN;
@@ -765,8 +776,12 @@ static void TestXplayCAbiBackendAndSizes() {
 
     tXp.SignOut();
     Check(MockXp::g.nSignOutCalls == 1 && !tXp.HasSavedLogin(), "SignOut clears saved login");
+    gsEnds.clear();
     tXp.CloseSession();
     Check(MockXp::g.nCloseCalls == 1 && !D2Net::SRC::RealmLink::IsActive(), "CloseSession clears RealmLink");
+    Check(gsEnds == "LC", "first the engine lets go, then the library closes, then the flag goes", gsEnds);
+    tXp.CloseSession();
+    Check(gsEnds == "LC", "a second end does nothing", gsEnds);
 
     // Verify centered box geometry fits cleanly inside ALL resolutions (640x480, 800x600, 1068x600, 1300x600)
     const struct { int nW; int nH; } aSizes[] = {{640, 480}, {800, 600}, {1068, 600}, {1300, 600}};

@@ -3,6 +3,9 @@
 // invite code, owner file, error screens, Licences & Source viewer, and realm character select guard helper.
 #pragma once
 
+#include <cstdint>
+#include <string>
+
 #if D2_BACKEND_POSIX
 struct D2ControlStrc;
 struct FORMS_PredefinedFormStrc;
@@ -18,6 +21,14 @@ namespace D2Launch::Src::RealmScreens {
 
 // Opens the Online Realm sign-in chooser from the title menu.
 void OpenRealm();
+
+// Ends the realm's session: first the engine's connections, then the library, then the flag. Nothing without the realm.
+// MainMenus::UIMenuMainMenu calls it, so every way to the title does.
+void EndSession();
+
+// Back to the title from the engine's screens. When a connection was lost, the player reads why.
+void LeaveToTitle();
+std::string EndWords(int32_t nXpReason, uint32_t nDetail);
 
 // Opens the scrollable Licenses & Source viewer directly, returning to the title menu on Back.
 void OpenLicencesFromTitle();

@@ -235,7 +235,9 @@ XplayBackend::XplayBackend(XpApi tApi, XplayConfig tConfig)
     : m_tApi(tApi), m_tConfig(std::move(tConfig)) {}
 
 XplayBackend::~XplayBackend() {
-    CloseSession();
+    if (m_bOpen && m_tApi.close) {
+        m_tApi.close();  // at the program's end the engine has let go
+    }
 }
 
 std::string XplayBackend::EncodeCrockford(const uint8_t* pBytes, size_t nLen) {
@@ -299,6 +301,9 @@ bool XplayBackend::OpenSession() {
 void XplayBackend::CloseSession() {
     m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
+    if (m_bOpen && gtEngineLink.pfnLetGo) {
+        gtEngineLink.pfnLetGo();
+    }
     if (m_bOpen && m_tApi.close) {
         m_tApi.close();
     }

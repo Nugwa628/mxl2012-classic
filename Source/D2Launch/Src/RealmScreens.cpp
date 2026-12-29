@@ -31,7 +31,9 @@
 #if D2_WIFI_PLAY
 #include "Source/D2Launch/Src/WifiScreens.h"
 #endif
+#include "Source/D2MCPClient/Src/McpRealm.h"
 #include "Source/D2Multi/Src/ChatDlg.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Sound/D2Sound.h"
 #include "Source/D2Win/D2Win.h"
 #include "Source/D2Win/D2WinEditBox.h"
@@ -721,7 +723,6 @@ Part* AddNext(const std::string& sName, std::function<void()> fnPress) {
 void ReturnToTitle() {
     WipeSecrets();
     DismissSoftKeyboard();
-    RB::ActiveBackend().CloseSession();
     gScreen.bOpen = false;
     gForm.bWaiting = false;
     gForm.bWaitScreenShown = false;
@@ -1621,9 +1622,40 @@ void OpenRealm() {
     gForm.bWaitScreenShown = false;
     gForm.nXpReason = XP_REASON_NONE;
     gForm.nXpDetail = 0;
-    RB::SetEngineLink({TakeOver});
+    RB::SetEngineLink({TakeOver, Launcher::DisconnectFromBnet});
     RB::ActiveBackend().OpenSession();
     ShowChooseMethod();
+}
+
+void EndSession() {
+    if (D2Net::SRC::RealmLink::IsActive()) {
+        RB::ActiveBackend().CloseSession();
+    }
+}
+
+void LeaveToTitle() {
+#if D2_BACKEND_POSIX
+    int32_t nReason = XP_REASON_NONE;
+    uint32_t nDetail = 0;
+    if (!Launcher::gpBNetCallbacks->pfnIsSocketConnected()) {
+        nReason = Bnclient::BnRealm::EndReason(&nDetail);
+        if (nReason == XP_REASON_NONE) {
+            nReason = D2MCPClient::McpRealm::EndReason(&nDetail);
+        }
+        if (nReason == XP_REASON_NONE) {
+            nReason = XP_REASON_CLOSED;
+        }
+    }
+    MainMenus::UIMenuMainMenu();
+    if (nReason != XP_REASON_NONE) {
+        MainMenus::ShowTextBox(EndWords(nReason, nDetail).c_str());
+    }
+#endif
+}
+
+std::string EndWords(int32_t nXpReason, uint32_t nDetail) {
+    const RW::Message tMsg = RW::ErrorWordsFromXpReason(nXpReason, nDetail, CurrentPlatform());
+    return tMsg.sTitle + ". " + (tMsg.aParagraphs.empty() ? "" : tMsg.aParagraphs[0]);
 }
 
 void OpenLicencesFromTitle() {
