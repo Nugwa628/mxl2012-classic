@@ -7,6 +7,7 @@
 #include "Source/Bnclient/Cache.h"
 #include "Source/Bnclient/Debug.h"
 #include "Source/D2Hell/D2Hell.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/Fog/Fog.h"
 #include "Source/Bnclient/Bnclient.globals.h"
 #include "Source/D2Headers/d2_platform.h"
@@ -935,6 +936,9 @@ void __fastcall InitiateFileDownload(int32_t pDownloadCtx, uint32_t dwDownloadFl
     DWORD nCachedSize;
     char cNameChar;
     char* szBufferInput = szText1;
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      return;
+    }
     if (!(szText1 && *szText1 != '\0')) {
       return;
     }
@@ -1144,6 +1148,11 @@ uintptr_t __fastcall InitiatePatchDownload(BYTE * pPatchList, uint32_t nSize) {
     uint32_t* pCacheData;
     DWORD dwCachedSize;
     uint8_t byUnused;
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      ResetState(0x65);
+      return 0;
+    }
+
     BOOL bCacheHit = Fog::Src::Safesock::StartUp();
     if (!bCacheHit) {
       return 0;

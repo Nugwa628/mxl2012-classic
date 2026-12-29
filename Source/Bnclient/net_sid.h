@@ -166,6 +166,8 @@ int __stdcall InitProtocolState();
 BOOL __fastcall WaitForPacketId(uint8_t nPacketId);
 BOOL __fastcall GetRequiredAnswer(uint8_t nPacketId);
 void __fastcall ResetRequireResponse(uint8_t nPacketId);
+// The realm's: nobody waits for this answer any more.
+void SetAnswered(uint8_t nPacketId);
 uint32_t __fastcall GetPacketResponseFlag(uint8_t nPacketId);
 int __fastcall SetPacketResponseFlag(uint8_t byPacketId, int nValue);
 BOOL __fastcall IncomingReturn(char * pBytes, uint32_t nSize);

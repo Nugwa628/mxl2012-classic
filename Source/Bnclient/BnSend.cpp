@@ -4,6 +4,7 @@
 #include "Source/Bnclient/BNGatewayAccess.h"
 #include "Source/Bnclient/BnDownload.h"
 #include "Source/Bnclient/BnMessQueue.h"
+#include "Source/Bnclient/BnRealm.h"
 #include "Source/Bnclient/Bnet.h"
 #include "Source/Bnclient/Cache.h"
 #include "Source/Bnclient/Debug.h"
@@ -338,6 +339,11 @@ char * __fastcall SendGetChannelList(int32_t bIsExpansionChar) {
     _net_sid::ResetRequireResponse(0xb);
     Send(0xb, (char*)&dwChannelFlags, 4);
     _net_sid::WaitForPacketId(0xb);
+    if (D2Net::SRC::RealmLink::IsActive() && !g_pBNetChannelListData) {
+      static char szNoChannels[1];
+      return szNoChannels;
+    }
+
     return g_pBNetChannelListData;
 }
 
@@ -617,7 +623,10 @@ void __fastcall StoreUserProfileData(uint8_t * pbProfileData, uint32_t nDataSize
     }
 
     gpBNetWriteUserData = 0;
-    gpBNetWriteUserData = D2_ALLOC_AT(nDataSize + sizeof(uint32_t), ".\\BnSend.cpp", 0x3bb);
+    // MCPConnectCreateThread copies 0x148 bytes, whatever came.
+    const uint32_t nRoom = D2_MAX(nDataSize, 0x148u) + (uint32_t)sizeof(uint32_t);
+    gpBNetWriteUserData = D2_ALLOC_AT(nRoom, ".\\BnSend.cpp", 0x3bb);
+    memset(gpBNetWriteUserData, 0, nRoom);
     // A 4-byte length header ahead of the data (size_t was 8 bytes on a 64-bit target).
     *(uint32_t*)gpBNetWriteUserData = nDataSize;
     memcpy((void*)((char*)gpBNetWriteUserData + 4), pbProfileData, nDataSize);
@@ -1296,6 +1305,7 @@ int __stdcall SendLeaveChatThunk() {
 
 // 1.14d mac: 00050cee
 BOOL __stdcall Disconnect() {
+    BnRealm::Stop();
     FreeChannelListData();
     FreeGameListData();
     Cache::FreeAll();
@@ -1350,7 +1360,23 @@ BOOL __stdcall Disconnect() {
     return 1;
 }
 
+void BeginRealmSession() {
+    FreeChannelListData();
+    FreeGameListData();
+    FreeRealmQueryData();
+    FreeUserProfileData();
+    ClearAll();
+    InterlockedExchange(&gbBnetDisconnectRequested, 0);
+    _net_sid::InitProtocolState();
+    g_nBNetConnectionState = 4;
+    g_nBNetThreadInitFlag = 0;
+}
+
 int __fastcall SendTextLine(char * szText) {
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      return 0;
+    }
+
     char cValue;
     D2NetDataStrc* pNetData = (D2NetDataStrc*)InterlockedCompareExchangePointer((PVOID*)&g_pBNetSocketData, 0, 0); // steer-ok: winbase.h InterlockedCompareExchangePointer
     int nLen = (int)strlen(szText);
@@ -1361,6 +1387,10 @@ int __fastcall SendTextLine(char * szText) {
 
 // 1.14d mac: 00051110
 int32_t __fastcall Send(uint8_t nPacketId, char * pBytes, uint32_t nSizeNoHeader) {
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      return BnRealm::Send(nPacketId, pBytes, nSizeNoHeader);
+    }
+
     int32_t nBytesSent;
     uint32_t nAllocaGuard;
     char chHeader[4];
@@ -1562,6 +1592,10 @@ BOOL __stdcall IsSocketConnected() {
     _net_sid::GetState(nSIDState);
     BOOL nReadyFlag = _net_sid::GetReadyFlag();
     if (!nReadyFlag && !nSIDState[0]) {
+      if (D2Net::SRC::RealmLink::IsActive()) {
+        return BnRealm::IsRunning();
+      }
+
       D2NetDataStrc* pSocketData = (D2NetDataStrc*)InterlockedCompareExchangePointer((PVOID*)&g_pBNetSocketData, 0, 0); // steer-ok: winbase.h InterlockedCompareExchangePointer
       if (pSocketData) {
         return 1;
@@ -1805,6 +1839,10 @@ int __stdcall BattleConnectFastest() {
 HANDLE __fastcall ConnectingToBattleNet() {
     HANDLE hThread;
     DWORD dwThreadId;
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      return (HANDLE)0x0;
+    }
+
     Bnet::WriteLine("Connecting to Battle.net...");
     D2NetDataStrc* pSocketData = (D2NetDataStrc*)InterlockedCompareExchangePointer((PVOID*)&g_pBNetSocketData, 0, 0); // steer-ok: winbase.h InterlockedCompareExchangePointer
     if (pSocketData) {
@@ -1835,6 +1873,7 @@ HANDLE __fastcall ConnectingToBattleNet() {
 
 // 1.14d mac: 0005c2ca
 int __fastcall SendNewsInfo(pfnNewsEntryCallback pfnMotdCallback, pfnVoidNoArgCallback pfnNewsCallback) {
+    BnRealm::Hold tHold;
     g_pfnNewsChannelCallback = 1;
     g_pfnMotdCallback = pfnMotdCallback;
     g_pfnNewsCallback = pfnNewsCallback;

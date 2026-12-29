@@ -135,6 +135,10 @@ void __fastcall XSHA1(struct D2XSHA1Strc* pOutput, char* szInput, uint32_t nInpu
 BOOL __stdcall SetReadyFlag() { return TRUE; }
 }  // namespace Bnclient::_net_sid
 
+namespace Bnclient::BnRealm {
+int32_t Send(uint8_t, const char*, uint32_t) { return -1; }
+}  // namespace Bnclient::BnRealm
+
 namespace Storm::Source::SSTR {
 uint32_t __stdcall SStrCopy(char* szDst, char* szSrc, int32_t nMax) {
     if (!szDst || !szSrc || nMax <= 0) {

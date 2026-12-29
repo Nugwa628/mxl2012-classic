@@ -287,6 +287,8 @@ BOOL __fastcall WaitForChangePasswordResponse(uint32_t * pOutResponseCount);
 int __fastcall EnterChatAndJoinChannel(char * szUsername, char * szStatstring, char * szAccountName, char * szChannelName, uint32_t dwFlags);
 int __stdcall SendLeaveChatThunk();
 BOOL __stdcall Disconnect();
+// The realm's: the state as after a logon, before its reader starts.
+void BeginRealmSession();
 int __fastcall SendTextLine(char * szText);
 int32_t __fastcall Send(uint8_t nPacketId, char * pBytes, uint32_t nSizeNoHeader);
 void __fastcall EnqueueMessage(char * szText);

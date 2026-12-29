@@ -29,6 +29,8 @@ namespace Bnclient {
 
 // Function declarations
 void __stdcall ShutdownThunk();
+// Whether Init has set up the queue's lock.
+bool IsQueueReady();
 // Module-private: no other module references these
 #if !defined(D2_MODULE_LIBRARIES) || defined(D2_MODULE_Bnclient)
 // Initializes Battle.net message queue. Resets global queue pointers (nLobbyChatCurrentMessage, nLobbyChatQueueMessages), connection state flag, and critical section for thread-safe queue access.
