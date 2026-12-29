@@ -18,12 +18,16 @@ constexpr uint32_t kFailed = 2;                                        // D2GSJo
 constexpr uint32_t kGameName = 31, kGameText = 32, kInfoText = 31;     // D2McpGameInfoStrc
 constexpr uint32_t kPlayers = 16, kPlayerName = 15, kHeadWord = 0xff, kLeastLooks = 33;
 constexpr uint32_t kLooksClass = 13, kClasses = 8;                     // from 1, the Warlock is the last
-constexpr uint32_t kLadderRoom = 28680;                                // gMCPGameListBuffer
+constexpr uint32_t kLadderRoom = 28672;                                // gMCPGameListBuffer, whose last 8 bytes hold the client's module handle
+constexpr uint32_t kLadderHead = 8, kGroupHead = 12, kEntryHead = 12, kLadderClasses = 7;
+constexpr uint32_t kLastRank = 2000, kGroupEntries = 0x100, kLadderName = 0x10;  // ReceiveLadderData's own
 constexpr uint32_t kListDone = 0xfffffffe, kNoGame = 0xffffffff;
 
 std::atomic<bool> g_bBegun{false}, g_bStop{false}, g_bReady{false}, g_bLastPoll{false}, g_bUnsent{false};
 std::atomic<int32_t> g_nReason{XP_REASON_NONE};
 std::atomic<uint32_t> g_nDetail{0};
+uint8_t g_aLadder[kLadderHead + kLadderRoom];  // main thread: the ladder's parts, behind the head of its first one
+uint32_t g_nLadder;
 
 int32_t State(xp_channel_info* pInfo) {
     *pInfo = {};
@@ -123,7 +127,47 @@ bool CheckGameInfo(uint8_t* pFrame, uint32_t* pnSize, Frame& t) {
 bool CheckLadder(Frame& t) {
     t.Skip(1);
     const uint32_t nTotal = t.Number(2), nPart = t.Number(2), nOffset = t.Number(2);
-    return t.Good() && nTotal <= kLadderRoom && nPart <= t.Left() && nOffset + nPart <= nTotal;
+    return t.Good() && (!nTotal || nTotal >= kGroupHead) && nTotal <= kLadderRoom && nPart <= t.Left() && nOffset + nPart <= nTotal;
+}
+
+// Whether ChatDlg's HandleChatListClick can show the whole list. "Not on the ladder" opens a box, so it stands alone.
+bool LadderReadable(uint8_t* pList, uint32_t nSize) {
+    Frame t(pList, nSize);
+    while (t.Left() >= kGroupHead) {
+        const bool bFirst = t.At() == pList;
+        const uint32_t nRank = t.Number(4), nEntries = t.Number(4), nName = t.Number(4);
+        if (nRank > kLastRank || nEntries > kGroupEntries || nName > kLadderName) return false;
+        if (!nEntries) return bFirst && t.Left() < kGroupHead;
+        for (uint32_t i = 0; i < nEntries; ++i) {
+            const uint8_t* pEntry = t.At();
+            if (!t.Skip(kEntryHead + nName) || (pEntry[8] & 0xf) >= kLadderClasses || !memchr(pEntry + kEntryHead, 0, nName)) return false;
+        }
+    }
+    return true;
+}
+
+// The engine gets a ladder in one piece, after its last part. False: the parts do not follow each other or the list is broken.
+bool TakeLadder(uint8_t* pFrame, uint32_t nSize) {
+    Frame t(pFrame + 2, nSize - 2);
+    const uint32_t nTotal = t.Number(2), nPart = t.Number(2), nOffset = t.Number(2);
+    if (!nTotal) {
+        g_nLadder = 0;
+        McpConnect::HandleIncomingPacket((char*)pFrame, nSize);
+        return true;
+    }
+    if (!nOffset) {
+        memcpy(g_aLadder, pFrame, kLadderHead);
+        g_nLadder = 0;
+    }
+    if (nOffset != g_nLadder || memcmp(g_aLadder, pFrame, 4)) return false;
+    memcpy(g_aLadder + kLadderHead + nOffset, t.At(), nPart);
+    g_nLadder += nPart;
+    if (g_nLadder < nTotal) return true;
+    g_nLadder = 0;
+    if (!LadderReadable(g_aLadder + kLadderHead, nTotal)) return false;
+    memcpy(g_aLadder + 4, g_aLadder + 2, 2);
+    McpConnect::HandleIncomingPacket((char*)g_aLadder, kLadderHead + nTotal);
+    return true;
 }
 
 // A lost connection answers what the lobby still waits for, so its windows close with the engine's own message.
@@ -188,6 +232,7 @@ void Begin() {
     g_bLastPoll = false;
     g_bReady = false;
     g_bUnsent = false;
+    g_nLadder = 0;
     g_bStop = false;
     g_bBegun = true;
 }
@@ -260,7 +305,12 @@ bool ReadOne() {
     if (nResult == XP_OK) {
         switch (CheckFrame(aFrame, &nSize)) {
         case Verdict::Use:
-            McpConnect::HandleIncomingPacket((char*)aFrame, nSize);
+            if (aFrame[0] != 0x11) {
+                McpConnect::HandleIncomingPacket((char*)aFrame, nSize);
+            } else if (!TakeLadder(aFrame, nSize)) {
+                EndBroken(aFrame[0]);
+                break;
+            }
             return true;
         case Verdict::Drop:
             return true;

@@ -17,6 +17,7 @@
 #include "Source/D2Multi/Src/ComCallback.data.h"
 #include "Source/D2Multi/OOG.h"
 #include "Source/D2Multi/OOGUtilities.data.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Win/D2WinEditBox.h"
 #include "Source/D2Win/D2WinImageEx.h"
 #include "Source/D2Win/D2WinScrollbar.h"
@@ -269,6 +270,10 @@ uint32_t __fastcall CheckCharacterLevel(uint8_t * pszLevelChars) {
 // 1.14d mac: 002d7ca6
 void __fastcall AddGameToCache(D2McpGameInfoStrc * pGameInfo) {
     int nCount = nGameListDifficultyFilter;
+    if (D2Net::SRC::RealmLink::IsActive() && nCount >= (int)_countof(gbLanGameListEntryNamePadding2)) {
+      return;
+    }
+
     for (int nIndex = 0; nIndex < nCount; nIndex++) {
       if (gbLanGameListEntryNamePadding2[nIndex].nJoinId == (uint16_t)pGameInfo->dwGameId) {
         return;

@@ -23,7 +23,8 @@ namespace {
 constexpr uint32_t kHead = 4, kReadWaitMs = 100;
 constexpr uint32_t kEventRoom = 0x120, kEventHead = 24;                 // BnMessQueue's buffer; the numbers of 0x0F
 constexpr uint32_t kUserName = 49, kChannelName = 31, kListedChannel = 255;  // D2ChannelUserStrc, D2IniConfigStrc
-constexpr uint32_t kNewsText = 0x3ff, kNewsEntries = 0x100, kNewsCount = 127;  // D2BnNewsEntryStrc; the handler's count is a signed char
+constexpr uint32_t kNewsText = 0x3ff, kNewsEntries = 0xff, kNewsCount = 127;  // D2BnNewsEntryStrc, whose table halts when full; the handler's count is a signed char
+constexpr uint32_t kEventText = 255, kWhisperSent = 4;                 // the buffer of Ignorelist::CheckAccountNameIgnored
 constexpr uint32_t kRealmName = 23;                                    // D2IniConfigStrc; without a name the engine leaves the realm
 constexpr uint32_t kRealms = 0x1ff, kProfileTexts = 64;
 constexpr uint32_t kRealmHead = 0x48, kRealmRoom = 0x148;               // D2MCPClient's gMCPConnectionState
@@ -104,9 +105,9 @@ Verdict CheckEvent(uint8_t* pBody, uint32_t* pnBody) {
     uint8_t* szText = t.At();
     uint32_t nText = t.Text();
     if (!t.Good()) return Verdict::Broken;
-    if (nName > kUserName) return Verdict::Drop;
+    if (nName > kUserName || (nEvent == kWhisperSent && !nName)) return Verdict::Drop;  // without a name ComCallback reads a null pointer
     if ((nEvent == 1 || nEvent == 2 || nEvent == 9) && !StatsReadable(szText, nText)) nText = 4;
-    nText = Fitting(szText, nText, nEvent == 7 ? kChannelName : kEventRoom - kEventHead - (nName + 1) - 1);
+    nText = Fitting(szText, nText, nEvent == 7 ? kChannelName : std::min(kEventText, kEventRoom - kEventHead - (nName + 1) - 1));
     szText[nText] = 0;
     *pnBody = kEventHead + nName + 1 + nText + 1;
     return Verdict::Use;

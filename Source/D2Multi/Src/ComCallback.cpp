@@ -17,6 +17,7 @@
 #include "Source/D2Multi/Src/ChatDlg.data.h"
 #include "Source/D2Multi/Src/ComCallback.data.h"
 #include "Source/D2Multi/OOG.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Win/D2WinEditBox.h"
 
 // The clamps use the Windows SDK min/max macros, as windef.h defines them for VC8.
@@ -449,6 +450,25 @@ static BOOL IsMaleClass(int nClass) {
     return 1;
 }
 
+// The realm's accounts are longer than the 48 bytes here, the 18 of the name list and the 16 of the profile window take. szUsername keeps the whole name.
+static bool sShowNameOnRealm(D2ChannelUserStrc * pUser) {
+    if (!D2Net::SRC::RealmLink::IsActive()) {
+      return false;
+    }
+
+    size_t nLength = strlen(pUser->szUsername);
+    if (nLength > 15) {
+      nLength = 15;
+      while (nLength && ((uint8_t)pUser->szUsername[nLength] & 0xc0) == 0x80) {
+        nLength--;
+      }
+    }
+
+    memset(pUser->szFormattedName, 0, sizeof(pUser->szFormattedName));
+    memcpy(pUser->szFormattedName, pUser->szUsername, nLength);
+    return true;
+}
+
 // Parses BNet channel user data blob into D2ChannelUserStrc. Reads product tag (D2DV/D2XP/STAR/etc.) from pbRawData, extracts char class, experience, quest flags, merc data. Returns nCharClassId for the character portrait.
 // 1.14d mac: 002d6e7c
 static uint8_t sCreateChannelUser(uint8_t * pbRawData, uint32_t nStatusFlags, D2ChannelUserStrc * pUser) {
@@ -499,6 +519,9 @@ static uint8_t sCreateChannelUser(uint8_t * pbRawData, uint32_t nStatusFlags, D2
             }
 
             pUser->nSortRank = 0x554e4b4e; // 'UNKN'
+            if (sShowNameOnRealm(pUser)) {
+              break;
+            }
             // The name is copied through a pointer delta, not strcpy: VC8 expands the strcpy
             // intrinsic with the delta as dst - src, the original has (pUser - src) + 0x36.
             char* pszSrc = pUser->szUsername;
@@ -621,6 +644,9 @@ static uint8_t sCreateChannelUser(uint8_t * pbRawData, uint32_t nStatusFlags, D2
           if (bIsCharacter) {
             pUser->nSortRank = 0x554e4b4e; // 'UNKN'
             byPortraitId = 7;
+            if (sShowNameOnRealm(pUser)) {
+              break;
+            }
             char* pszSrc = pUser->szUsername;
             intptr_t nCopyDelta = pUser->szFormattedName - pszSrc;
             char cCopied;
