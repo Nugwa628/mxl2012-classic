@@ -10,6 +10,11 @@ publish.workspace = true
 
 [dependencies]
 xplay-core.workspace = true
+d2-gs = { path = "../../../d2-proto/crates/d2-gs" }
+d2-tables = { path = "../../../d2-proto/crates/d2-tables" }
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std", "bit-set"] }
 
 [lints]
 workspace = true
