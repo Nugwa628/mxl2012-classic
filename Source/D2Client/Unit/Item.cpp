@@ -602,6 +602,7 @@ static void sRecalcAllEquippedItemsEBX(D2UnitStrc * pUnit) {
     int nRounds = 11;
     sSettleCharms(pUnit);
 SettleAgain:
+    bool bCharmWent = false;  // with a worn item: one looked at before it may have needed that charm
 #endif
     for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pInventory); pNode; pNode = D2Common::INVENTORY::Inventory::GetNextItem(pNode)) {
 #if D2_BACKEND_POSIX
@@ -638,7 +639,7 @@ SettleAgain:
       sRemoveItemFromBodyAndRecalc(pUnit, pItem, nComponent);
       bChanged = TRUE;
 #if D2_BACKEND_POSIX
-      sSettleCharms(pUnit);
+      bCharmWent |= sSettleCharms(pUnit);
 #endif
     }
 
@@ -680,7 +681,7 @@ SettleAgain:
       }
     }
 #if D2_BACKEND_POSIX
-    if (sSettleCharms(pUnit) && nRounds--) {
+    if ((sSettleCharms(pUnit) || bCharmWent) && nRounds--) {
       goto SettleAgain;
     }
 #endif

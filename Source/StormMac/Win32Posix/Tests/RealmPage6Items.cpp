@@ -25,8 +25,8 @@ void Need(int nClass, int nStrength) { ItemTbls::ItemsGetSize()->pItems[nClass].
 void Recalc() { D2Client::UNIT::RecalcAllEquippedItemsECX(g_pPlayer); }
 
 // An item on the body, by no message: it gives nothing until the next look at all worn items, as one whose needs were not met.
-D2UnitStrc* Wear(uint32_t nGuid, int nStrength, int nBody = BODYLOC_TORSO) {
-    g_aThings[nGuid] = {kArmour, 0, 0, 0, 8, 6, nStrength};
+D2UnitStrc* Wear(uint32_t nGuid, int nStrength, int nBody = BODYLOC_TORSO, int nClass = kArmour) {
+    g_aThings[nGuid] = {nClass, 0, 0, 0, 8, 6, nStrength};
     Put(nGuid, 0, 8, 6);
     D2UnitStrc* p = Unit(nGuid);
     Inv::RemoveItem(g_pPlayer->pInventory, p);
@@ -291,6 +291,22 @@ int ItemCasesOfThePage() {
         Need(kSmall, 66);
         Recalc();
         Check(IsOnPlayer(200) && !IsOnPlayer(101), "a charm's strength counts for a charm");
+    });
+    Realm("a charm that goes with one worn item takes the one before it along", [] {
+        Need(kTall, 60);
+        Charm(100, kTall, 20, 0);
+        Wear(200, 0, BODYLOC_HEAD, kWide);
+        auto* pItems = ItemTbls::ItemsGetSize()->pItems;
+        pItems[kWide].wType = pItems[kArmour].wType;  // from here on a second thing to wear, with a need of its own
+        Wear(201, 15);
+        Recalc();
+        Check(IsOnPlayer(100) && IsOnPlayer(200) && IsOnPlayer(201), "not all count");
+        // The second one is too heavy now, its strength held the charm, and the charm's the first one.
+        Need(kWide, 80);
+        Need(kArmour, 90);
+        Recalc();
+        Check(!IsOnPlayer(201) && !IsOnPlayer(100), "the second one or the charm stays");
+        Check(!IsOnPlayer(200), "the first one stays without its strength");
     });
     Realm("sets help a charm, skills don't, and formulas take only what counts", [] {
         const auto Bonus = [](eD2UnitType eOwner, int nStat, int nValue) {
