@@ -126,9 +126,19 @@ impl Line {
     }
 
     fn end_on(&self, stop: &Stop) -> Result<OnStop, Ended> {
-        let twin = self.twin()?;
+        // Without the dialer: its end takes a moment, and the thread that stops may not wait.
+        let wake = match self.kind {
+            Kind::Chat => {
+                let conn = self.conn.clone();
+                stop.on_stop(move || conn.close(0, b""))
+            }
+            Kind::Realm => {
+                let stream = self.stream.try_clone().map_err(|_| Ended::new(Reason::Internal, "sharing a stream"))?;
+                stop.on_stop(move || drop(stream.shutdown(Shutdown::Both)))
+            }
+        };
         // A stop between two calls found nothing to end.
-        stop.on_stop(move || twin.end()).inspect_err(|_| self.end())
+        wake.inspect_err(|_| self.end())
     }
 
     /// Why nothing more comes or goes. `finished`: the other side has said all it had to say.
@@ -319,7 +329,27 @@ pub(crate) fn halves(kind: Kind, conn: QuicConn, stream: QuicStream, dialer: Dia
 mod tests {
     use std::thread;
 
+    use d2_transport::ServerTrust;
+    use d2_transport::quic::ALPN_GATEWAY;
+
     use super::*;
+    use crate::testing::{Server, limit, soon};
+
+    #[test]
+    fn a_thread_that_stops_does_not_end_the_socket() {
+        let server = Server::start();
+        let trust = ServerTrust::Pinned { fingerprint: server.fingerprint() };
+        for kind in [Kind::Chat, Kind::Realm] {
+            let (dialer, stop) = (Dialer::new().unwrap(), Stop::new());
+            let conn = dialer.dial(&[server.addr()], ALPN_GATEWAY, &trust, &stop, limit()).unwrap();
+            let stream = open_stream(&conn, Call { stop: &stop, until: limit() }).unwrap();
+            let socket = Arc::downgrade(dialer.endpoint());
+            let both = halves(kind, conn, stream, dialer).unwrap();
+            let _wake = both.0.line.end_on(&stop).unwrap();
+            drop(both);
+            assert!(soon(|| socket.strong_count() == 0), "the stop's own call holds the socket");
+        }
+    }
 
     #[test]
     fn a_slow_taker_does_not_stretch_a_write() {

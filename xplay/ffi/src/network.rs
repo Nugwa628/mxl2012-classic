@@ -193,17 +193,19 @@ impl Network {
 impl client::Realm for Network {
     fn sign_in(&self, how: SignIn, store: Arc<dyn LoginStore>) -> Dial<(Login, Line)> {
         let (realm, state) = (Arc::clone(&self.realm), Arc::clone(&self.state));
-        let (last, turn) = {
+        let (old, last, turn) = {
             let mut state = lock(&state);
             state.turn += 1;
-            if let Some(player) = state.player.take() {
-                state.last = Arc::downgrade(&player);
+            let player = state.player.take();
+            if let Some(player) = &player {
+                state.last = Arc::downgrade(player);
             }
             // Another player's game is not theirs.
-            state.join = None;
-            (state.last.clone(), state.turn)
+            ((player, state.join.take()), state.last.clone(), state.turn)
         };
         Box::new(move |stop, until| {
+            // Here and not above: the end of a socket takes a moment.
+            drop(old);
             let how = request(how)?;
             wait_for_the_last(&last, stop)?;
             let Gateway { reader, writer, player } = Gateway::sign_in(&realm, how, &*store, stop, until)?;

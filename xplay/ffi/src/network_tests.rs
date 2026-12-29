@@ -256,6 +256,42 @@ fn a_sign_in_that_ends_late_changes_nothing() {
     gate.join().unwrap();
 }
 
+/// The end of a socket takes a moment, and the engine's thread, which signs in, may not wait.
+#[test]
+fn the_last_player_s_socket_ends_on_the_connecting_thread() {
+    use crate::client::Realm as _;
+    let server = Server::start();
+    let gate = server.serve(|next| {
+        let mut gate = next();
+        let_in(&mut gate);
+        gate.gone();
+    });
+    let realm = net::Realm::new(&server.addr().to_string(), None, Trust::Fingerprint(server.fingerprint())).unwrap();
+    let network = Network::new(realm, translate::world, Arc::default());
+    let (_, line) = network.sign_in(SignIn::Saved, Arc::new(Saved))(&Stop::new(), Instant::now() + LONG).ok().unwrap();
+    let (seat, dialer) = lock(&network.state).player.as_ref().map(|player| (player.seat.clone(), player.dialer.clone())).unwrap();
+    drop(line);
+    gate.join().unwrap();
+    let endpoint = Endpoint {
+        candidates: Vec::new(),
+        certificate: [0; 32],
+        reach: d2_transport::JoinReach::Direct,
+        ticket: Secret::new(Vec::new()),
+        token: 0,
+        hash: 0,
+        hero: net::Hero { name: "Hero".into(), class: 3 },
+    };
+    let socket = Arc::downgrade(dialer.endpoint());
+    lock(&network.state).join = Some(Join { endpoint, seat, dialer });
+    let next = network.sign_in(SignIn::Saved, Arc::new(Saved));
+    assert!(lock(&network.state).join.is_none());
+    assert_eq!(socket.strong_count(), 1);
+    let stop = Stop::new();
+    stop.stop();
+    assert!(next(&stop, Instant::now() + LONG).is_err_and(|ended| ended.is_stopped()));
+    assert_eq!(socket.strong_count(), 0);
+}
+
 struct Saved;
 
 impl LoginStore for Saved {
