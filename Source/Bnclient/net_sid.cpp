@@ -279,8 +279,8 @@ int __stdcall InitProtocolState() {
 
 // 1.14d mac: 00051396
 BOOL __fastcall WaitForPacketId(uint8_t nPacketId) {
-    // Android asks to close an app whose main thread stands still for longer.
-    DWORD dwLimit = D2Net::SRC::RealmLink::IsActive() ? 5000 : 45000;
+    // Android asks to close an app whose main thread stands still for 5 seconds.
+    DWORD dwLimit = D2Net::SRC::RealmLink::IsActive() ? 4000 : 45000;
     DWORD dwStartTick = GetTickCount();
     int bReceivedResponse = GetSharedFlag((uint32_t*)&NET_SID_INCOMING_CLIENT_PacketRequireAnswer[nPacketId]);
     while (true) {
