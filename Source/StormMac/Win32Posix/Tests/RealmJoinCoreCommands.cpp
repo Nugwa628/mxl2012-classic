@@ -441,7 +441,8 @@ Result PickUp(Job& j) {
         if (!pItem) {
             return Bad("no such item is on the ground near");
         }
-        if (PressOn(pItem)) {
+        // A dropped item is not targetable until its drop animation lands in Ground mode (Item.cpp:834,928).
+        if (Units::CheckFlags(pItem, UNITFLAG_TARGETABLE) && PressOn(pItem)) {
             j.Next();
         }
     }
