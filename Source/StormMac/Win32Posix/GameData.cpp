@@ -517,6 +517,10 @@ bool LocateOriginals() {
                         "Place that folder next to Diablo II.app, put the .mpq files in "
                         "~/Library/Application Support/" D2_APP_NAME ", or choose the folder the "
                         "next time the game starts."
+#elif defined(_WIN32)
+                        "Place that folder next to the program, put the .mpq files in "
+                        "%LOCALAPPDATA%\\" D2_APP_NAME ", or choose the folder the "
+                        "next time the game starts."
 #else
                         "Place that folder next to the diablo2 program, put the .mpq files in "
                         "~/.local/share/" D2_APP_NAME ", or choose the folder the "
