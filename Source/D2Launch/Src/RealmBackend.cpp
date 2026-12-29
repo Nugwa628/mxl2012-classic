@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The menus' side of the realm library, and a fake one for tests.
 #include "Source/D2Net/Src/RealmLink.h"
+#include "Source/D2Net/Src/RealmLog.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "xplay/include/d2_xplay_client.h"
 
@@ -336,6 +337,7 @@ void XplayBackend::CloseSession() {
     }
     if (m_bOpen && m_tApi.close) {
         m_tApi.close();
+        D2Net::SRC::RealmLog::Flush();
     }
     m_bOpen = false;
 #if D2_BACKEND_POSIX

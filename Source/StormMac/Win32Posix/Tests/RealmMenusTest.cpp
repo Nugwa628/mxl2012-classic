@@ -1122,6 +1122,7 @@ static void TestRealXplayStubLibrary() {
 
     tXp.CloseSession();
     Check(!D2Net::SRC::RealmLink::IsActive(), "real stub CloseSession clears RealmLink");
+    Check(DrainXpLogs().empty(), "CloseSession writes the library's last lines to the log");
     RB::SetEngineLink({});
     xp_stub_script(nullptr);
     ::unlink(sOwnerPath.c_str());
