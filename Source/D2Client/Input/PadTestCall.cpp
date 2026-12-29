@@ -2217,7 +2217,7 @@ Result StepPageGive(Run& r) {
 }
 
 // page6click X Y [no]: what a click on that square does; no: it must not work. page6quick CODE [page] [no]: the first of that code in the bag, or on the
-// page, to the other side. page6take [no]: the first one outside the gold part, to the bag.
+// page, to the other side.
 Result StepPageMove(Run& r) {
     const bool bNo = strlen(r.szStep) > 3 && !strcmp(r.szStep + strlen(r.szStep) - 3, " no");
     bool bSent = false;
@@ -2225,8 +2225,6 @@ Result StepPageMove(Run& r) {
         int nX = -1, nY = -1;
         sscanf(r.szStep, "%*s %d %d", &nX, &nY);
         bSent = Pages::ClickSquare(nX, nY);
-    } else if (!strcmp(r.szVerb, "page6take")) {
-        bSent = Pages::TakeHidden();
     } else {
         char szWant[8] = "", szCode[8];
         sscanf(r.szStep, "%*s %4s", szWant);
@@ -2267,7 +2265,7 @@ Result StepPageHas(Run& r) {
             CodeOf(pHand, szServerHand);
         }
     }
-    const bool bGood = tClient.nAll == nAll && tClient.nHidden == nHidden && Pages::CountHidden() == nHidden && tTheirs.nAll == nAll && tTheirs.nHidden == nHidden &&
+    const bool bGood = tClient.nAll == nAll && tClient.nHidden == nHidden && tTheirs.nAll == nAll && tTheirs.nHidden == nHidden &&
                        !strcmp(szHand, szWant) && !strcmp(szServerHand, szWant);
     if ((bGood && !Pages::IsUnderWay() && r.nTicks > 5) || r.nTicks > 300) {
         Log("page 6 has %d items, %d of them hidden, \"%s\" on the pointer; the server %d, %d and \"%s\"", tClient.nAll, tClient.nHidden, szHand, tTheirs.nAll,
@@ -3051,7 +3049,7 @@ constexpr StepEntry kSteps[] = {
     {"cursor", StepCursor}, {"waypoints", StepWaypoints}, {"near", StepNear}, {"later", StepLater}, {"when", StepWhen}, {"owns", StepOwns},
     {"quest", StepQuest}, {"savelimits", StepSaveLimits},
     {"page6", StepPage}, {"page6give", StepPageGive}, {"page6fill", StepPageGive}, {"page6hide", StepPageGive},
-    {"page6click", StepPageMove}, {"page6quick", StepPageMove}, {"page6take", StepPageMove}, {"page6has", StepPageHas},
+    {"page6click", StepPageMove}, {"page6quick", StepPageMove}, {"page6has", StepPageHas},
     {"walk", StepWalk}, {"run", StepRun},       {"replace", StepReplace}, {"wall", StepWall},     {"goto", StepGoto},
     {"left", StepLeft}, {"right", StepRight},   {"swing", StepSwing},     {"drop", StepDrop},     {"pickup", StepPickup},
     {"npc", StepNpc},   {"object", StepObject}, {"cancel", StepCancel},   {"press", StepPress},   {"wait", StepWait},

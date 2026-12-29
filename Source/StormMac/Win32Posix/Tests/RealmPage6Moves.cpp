@@ -65,6 +65,11 @@ struct Server {
         }
         return 0;
     }
+    // Such an item stays where it is: no command may name it.
+    static bool IsOutside(uint32_t nGuid) {
+        const auto it = g_aThings.find(nGuid);
+        return it != g_aThings.end() && it->second.nPage == 6 && (it->second.nX + it->second.Width() > 10 || it->second.nY + it->second.Height() > 6);
+    }
     static bool IsGood(const Thing& t, int nPage, int nX, int nY) {
         const bool bCharm = t.nClass != kArmour, bIn = nX + t.Width() <= 10 && nY + t.Height() <= 6, bOut = nX >= 10 || nY >= 6;
         return nPage == 0 || (nPage == 6 && (bIn ? bCharm : bOut));
@@ -82,6 +87,7 @@ struct Server {
     }
     void Got(const uint8_t* p, int n) {
         aGot.emplace_back(p, p + n);
+        Check(!IsOutside(U32(p + (p[0] == 0xec ? 11 : 1))) && (p[0] != 0x1f || !IsOutside(U32(p + 5))), "a command names an item outside the gold part");
         const bool bNo = Chance(nRefusePercent), bSilent = Chance(nSilentPercent);
         if (p[0] == 0xec) {
             Check(n == 18 && p[1] == 6 && !p[2] && p[3] == 13 && !p[4] && p[5] == 2 && !p[6], "not a Move");
@@ -260,11 +266,10 @@ void AnyPlay(Server& t, unsigned nSeed, int nTrouble) {
             const auto it = std::next(g_aThings.begin(), R((int)g_aThings.size()));
             const size_t nWas = t.aGot.size();
             bool bSent = false;
-            switch (R(12)) {
+            switch (R(11)) {
                 case 0: bSent = Pages::ClickSquare(R(12) - 1, R(8) - 1); break;
                 case 1: bSent = Pages::QuickMove(Unit(it->first)); break;
-                case 2: bSent = Pages::TakeHidden(); break;
-                case 3: {
+                case 2: {
                     // The player's own click in the bag, as the original sends it.
                     D2UnitStrc* pHand = Inv::INVENTORYGetHandItem(g_pPlayer->pInventory);
                     const uint32_t nHand = pHand ? pHand->nUnitGUID : 0;
@@ -425,27 +430,102 @@ int CasesOfTheMoves() {
         Holds(104, kArmour);
         Check(Pages::WhatFits(Unit(104), 5, 3) == Pages::kPlaceNo && !Pages::ClickSquare(5, 3) && t.aGot.empty(), "mail fits");
     });
-    Play("items outside the gold part are counted and come to the bag", true, [](Server& t) {
-        Has(100, kSmall, 6, 12, 2);
-        Check(!Pages::CountHidden(), "counted before the page is there");
-        Accept();
-        Has(101, kArmour, 6, 10, 0);
-        Has(102, kTall, 6, 0, 7);
-        Has(103, kSmall, 6, 4, 4);
-        Check(Pages::CountHidden() == 3, "not three");
-        Check(!Pages::ClickSquare(12, 2) && !Pages::ClickSquare(10, 0) && t.aGot.empty(), "a click reaches them");
-        for (uint32_t n : {101u, 100u, 102u}) {
-            Check(Pages::TakeHidden(), "not sent");
-            Pass(t, 3);
-            Check(g_aThings[n].nPage == 0, "another one came first");
-            AtRest("one less");
-        }
-        Check(!Pages::CountHidden() && !Pages::TakeHidden() && IsAt(103, 6, 4, 4), "one too many");
-        Put(100, 6, 15, 15);
-        Check(Pages::QuickMove(Unit(100)), "no quick move from there");
-        Pass(t, 3);
-        Check(!Pages::CountHidden(), "still there");
-    });
+    for (const char* szHow : {"moves and swaps", "a full bag", "a refused move", "a silent server", "another act", "a new connection"}) {
+        Play((std::string("items outside the gold part stay where they are: ") + szHow).c_str(), true, [&](Server& t) {
+            const std::string sHow = szHow;
+            Accept();
+            // Beside it, below it, over its edges, and in the last corner.
+            const struct { uint32_t n; int nClass, nX, nY; } aOut[] = {{100, kSmall, 12, 2}, {101, kArmour, 10, 0}, {102, kTall, 0, 7}, {103, kWide, 9, 3}, {104, kTall, 4, 5}, {105, kSmall, 15, 15}};
+            for (const auto& i : aOut) {
+                Has(i.n, i.nClass, 6, i.nX, i.nY);
+            }
+            const auto Stay = [&](const char* szAfter) {
+                for (const auto& i : aOut) {
+                    Check(IsAt(i.n, 6, i.nX, i.nY) && !Pages::IsCounting(Unit(i.n)), std::string(szAfter) + ": one has moved, or counts");
+                }
+                AtRest(szAfter);  // the client's squares, and the bonuses without theirs
+            };
+            const auto Reach = [&](const char* szAfter) {
+                const size_t nWas = t.aGot.size();
+                for (const auto& i : aOut) {
+                    Check(!Pages::QuickMove(Unit(i.n)), std::string(szAfter) + ": a quick move takes one");
+                    const Thing& tIt = g_aThings[i.n];
+                    for (int k = 0; k < tIt.Width() * tIt.Height(); k++) {
+                        Check(!Pages::ClickSquare(i.nX + k % tIt.Width(), i.nY + k / tIt.Width()), std::string(szAfter) + ": a click takes one");
+                    }
+                }
+                Check(t.aGot.size() == nWas, std::string(szAfter) + ": something was sent");
+                Stay(szAfter);
+            };
+            Reach("at first");
+            Has(110, kSmall, 6, 0, 0);
+            Has(111, kSmall, 0, 0, 0);
+            if (sHow == "moves and swaps") {
+                Check(Pages::QuickMove(Unit(111)) && Pages::QuickMove(Unit(110)), "not sent");
+                Pass(t, 5);
+                Check(IsAt(111, 6, 1, 0) && g_aThings[110].nPage == 0, "not moved");
+                Stay("two moves");
+                Lift(110);
+                Reach("with one on the pointer");  // nor does it swap with those over the edges
+                Check(Pages::ClickSquare(1, 0), "no swap");
+                Pass(t, 5);
+                Check(IsAt(110, 6, 1, 0) && IsAt(111, -1, 0, 0), "not swapped");
+                Stay("a swap");
+                // Every square of the gold part: what is given out never lies on them.
+                Put(111, 0, 0, 0);
+                int nOn = 0;
+                for (uint32_t n = 200; n < 260; n++) {
+                    Has(n, kSmall, 0, 5, 5);
+                    Pages::QuickMove(Unit(n));
+                    Pass(t, 5);
+                    nOn += g_aThings[n].nPage == 6;
+                    if (g_aThings[n].nPage == 0) {
+                        Lift(n, ITEMFLAG_REMOVED);
+                    }
+                }
+                Check(nOn == 57, "not every free square is used: " + std::to_string(nOn));  // 60 without 110 and the two over the edges
+                Stay("a full page");
+            } else if (sHow == "a full bag") {
+                FillBag(200);
+                Reach("a full bag");
+                Check(!Pages::QuickMove(Unit(110)) && t.aGot.empty(), "something was sent");
+                Stay("a full bag");
+            } else if (sHow == "a refused move" || sHow == "a silent server") {
+                (sHow == "a refused move" ? t.nRefusePercent : t.nSilentPercent) = 100;
+                Check(Pages::QuickMove(Unit(111)) && Pages::ClickSquare(0, 0), "not sent");
+                Pass(t, 60);
+                Check(IsAt(111, 0, 0, 0) && IsAt(110, 6, 0, 0), "moved after all");
+                Reach("after it");
+            } else if (sHow == "another act") {
+                // The game leaves the player for a while, in the middle of a move.
+                Check(Pages::ClickSquare(0, 0), "not lifted");
+                for (int i = 0; i < 5; i++) {
+                    g_nTick++;
+                    Pages::Step(false);
+                }
+                Pass(t, 60);
+                Reach("in the other act");
+            } else {
+                // Everything goes and is told anew: a new player, the page, and the items in another order.
+                const auto aThings = g_aThings;
+                D2Client::UI::QuickMove::NewGame();
+                g_aThings.clear();
+                std::fill_n(CUnit::ServerSideUnitHashTables[UNIT_ITEM], 128, nullptr);
+                MakeWorld(true);
+                Check(!Pages::IsReady(), "ready before the welcome");
+                Accept();
+                g_aThings = aThings;
+                for (auto it = aThings.rbegin(); it != aThings.rend(); ++it) {
+                    Put(it->first, it->second.nPage, it->second.nX, it->second.nY);
+                }
+                Reach("after the welcome");
+                Check(Pages::QuickMove(Unit(111)), "not sent");
+                Pass(t, 5);
+                Check(IsAt(111, 6, 1, 0), "not moved");
+                Stay("a move after it");
+            }
+        });
+    }
     Play("a full bag: only what needs no place in it", true, [](Server& t) {
         Accept();
         Has(100, kSmall, 6, 0, 0);
@@ -453,7 +533,7 @@ int CasesOfTheMoves() {
         Holds(102, kSmall);
         FillBag(200);
         const int nWas = g_nCannot;
-        Check(!Pages::ClickSquare(5, 5) && !Pages::QuickMove(Unit(100)) && !Pages::TakeHidden() && t.aGot.empty() && g_nCannot == nWas + 3, "something was sent, or no sound");
+        Check(!Pages::ClickSquare(5, 5) && !Pages::QuickMove(Unit(100)) && !Pages::QuickMove(Unit(101)) && t.aGot.empty() && g_nCannot == nWas + 3, "something was sent, or no sound");
         AtRest("full");
         Check(Pages::ClickSquare(0, 0), "no swap");
         Pass(t, 5);

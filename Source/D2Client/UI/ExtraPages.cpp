@@ -102,6 +102,13 @@ bool LiesOn(D2UnitStrc* pItem, int nPage) {
 
 Rules::Square PlaceOf(D2UnitStrc* pItem) { return {D2Common::Units::GetXPosFromDynamicPathUnit(pItem), D2Common::Units::GetYPosFromDynamicPathUnit(pItem)}; }
 
+// Wholly in the gold part. Whatever else lies on page 6 stays where it is: it takes its squares, and no command names it.
+bool IsInside(D2UnitStrc* pItem) {
+    const Rules::Square tAt = PlaceOf(pItem);
+    const Size t = SizeOf(pItem);
+    return CharmPage::IsInCharmPart(tAt.nX, tAt.nY, t.nWidth, t.nHeight);
+}
+
 Rules::Spot SpotOf(D2UnitStrc* pItem) {
     if (!pItem || Inventory::ItemGetItemDataD2InventoryGridType(pItem) != INVENTORY_GRID_TYPE_INVENTORY) {
         return {};
@@ -194,7 +201,7 @@ D2UnitStrc* ItemOn(int nColumn, int nRow) {
     EachOn(kPage, [&](D2UnitStrc* p) {
         const Rules::Square tAt = PlaceOf(p);
         const Size t = SizeOf(p);
-        if (nColumn >= tAt.nX && nColumn < tAt.nX + t.nWidth && nRow >= tAt.nY && nRow < tAt.nY + t.nHeight) {
+        if (IsInside(p) && nColumn >= tAt.nX && nColumn < tAt.nX + t.nWidth && nRow >= tAt.nY && nRow < tAt.nY + t.nHeight) {
             pFound = p;
         }
     });
@@ -388,7 +395,7 @@ Place WhatFits(D2UnitStrc* pItem, int nColumn, int nRow) {
     }
     D2UnitStrc* pUnder = nullptr;
     const int nUnder = CountUnder(pItem, nColumn, nRow, &pUnder);
-    return !nUnder ? kPlaceFree : nUnder == 1 && !IsWaiting(pUnder) ? kPlaceSwap : kPlaceNo;
+    return !nUnder ? kPlaceFree : nUnder == 1 && IsInside(pUnder) && !IsWaiting(pUnder) ? kPlaceSwap : kPlaceNo;
 }
 
 bool ClickSquare(int nColumn, int nRow) {
@@ -413,44 +420,9 @@ bool QuickMove(D2UnitStrc* pItem) {
         return Cannot();
     }
     if (LiesOn(pItem, kPage)) {
-        return Move(pItem, kMoveBag);
+        return IsInside(pItem) ? Move(pItem, kMoveBag) : Cannot();
     }
     return LiesOn(pItem, kMoveBag) && IsCharm(pItem) ? Move(pItem, kPage) : Cannot();
-}
-
-namespace {
-template <class Fn>
-void EachHidden(Fn fn) {
-    EachOn(kPage, [&](D2UnitStrc* p) {
-        const Rules::Square tAt = PlaceOf(p);
-        const Size t = SizeOf(p);
-        if (!CharmPage::IsInCharmPart(tAt.nX, tAt.nY, t.nWidth, t.nHeight)) {
-            fn(p, tAt);
-        }
-    });
-}
-}  // namespace
-
-int CountHidden() {
-    int nHidden = 0;
-    if (IsPlaying() && IsReady()) {
-        EachHidden([&](D2UnitStrc*, Rules::Square) { nHidden++; });
-    }
-    return nHidden;
-}
-
-bool TakeHidden() {
-    D2UnitStrc* pFirst = nullptr;
-    int nFirst = 0;
-    if (IsPlaying() && IsReady()) {
-        EachHidden([&](D2UnitStrc* p, Rules::Square t) {
-            if (!IsWaiting(p) && (!pFirst || t.nY * kColumns + t.nX < nFirst)) {
-                pFirst = p;
-                nFirst = t.nY * kColumns + t.nX;
-            }
-        });
-    }
-    return pFirst && QuickMove(pFirst);
 }
 
 bool IsCounting(D2UnitStrc* pItem) {

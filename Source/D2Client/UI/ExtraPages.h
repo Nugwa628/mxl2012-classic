@@ -1,7 +1,7 @@
 // The realm's own page of the player's inventory, page 6: players see its gold part, 10x6 squares for charms only. Ours, not reconstructed.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The server keeps 16x16 squares. What lies past the gold part is only counted here and comes back to the bag; nothing is ever put there.
+// The server keeps 16x16 squares. What lies past the gold part stays there, as in D2R: players don't see it, and no command names it or puts it there.
 // The server owns the page. A move is asked for with 0xEC and is done when the item's own messages say so; nothing here changes the inventory.
 //   ExtraPages.Rules.h    the messages' bytes, the moves under way, what fits where. No game header.
 //   ExtraPages.cpp        the messages and the moves.
@@ -52,9 +52,6 @@ Place WhatFits(D2UnitStrc* pItem, int nColumn, int nRow);
 bool ClickSquare(int nColumn, int nRow);
 // To the other side, the bag or the gold part, where there is room for it. False as above.
 bool QuickMove(D2UnitStrc* pItem);
-// The server puts items outside the gold part when the bag is full, and players don't see them there. How many, and the first one to the bag.
-int CountHidden();
-bool TakeHidden();
 // This charm's bonuses are in the player's numbers now: its needs are met, it lies in the bag or the gold part, and it is the one copy that counts.
 bool IsCounting(D2UnitStrc* pItem);
 struct BonusLine {
