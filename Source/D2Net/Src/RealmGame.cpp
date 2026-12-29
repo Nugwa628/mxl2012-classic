@@ -26,6 +26,7 @@ constexpr int kMostAtOnce = 64;
 constexpr uint32_t kWaitMs = 100;
 constexpr auto kLookAgain = std::chrono::milliseconds(10);
 constexpr uint8_t kStart = 0xaf, kModMessage = 0xec, kFirstUnknown = 0xb5, kOwnStash = 0x2b, kSaveFile = 0xb3, kLeave = 0x69;
+constexpr uint32_t kMostItem = 252;  // of 0x9C and 0x9D
 constexpr uint32_t kChatTexts = 10, kRosterTexts = 34;  // where the two texts of 0x26 and 0x5B begin
 
 std::mutex s_tLock;
@@ -154,6 +155,9 @@ const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted) {
     }
     if (nId >= kFirstUnknown || nId == kOwnStash || nId == kSaveFile) {
         return "realm.id";
+    }
+    if ((nId == 0x9c || nId == 0x9d) && nBytes > kMostItem) {
+        return "realm.length";
     }
     if ((nId == 0x26 && !HasTwoTexts(pBytes, nBytes, kChatTexts)) || (nId == 0x5b && !HasTwoTexts(pBytes, nBytes, kRosterTexts))) {
         return "realm.text";

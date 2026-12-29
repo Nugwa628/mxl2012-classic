@@ -269,7 +269,8 @@ void TestRules() {
     Check(nFixed > 100, "the table has its fixed sizes");
     for (const Variable& t : kVariable) {
         const std::string sId = "variable " + std::to_string(t.nId);
-        const size_t nMost = t.nWide == 1 ? 255 : 512;
+        const bool bItem = t.nId == 0x9c || t.nId == 0x9d;
+        const size_t nMost = bItem ? 252 : t.nWide == 1 ? 255 : 512;
         for (size_t n = t.nLeast; n <= nMost; n++) {
             Bytes tFrame = Sized(t.nId, t.nAt, t.nWide, n);
             Check(Rule(tFrame).empty(), sId + " with its size");
@@ -277,6 +278,9 @@ void TestRules() {
             Check(Rule(tFrame) == (n == 512 ? "realm.size" : "realm.length"), sId + " with a byte more");
             tFrame.resize(n - 1);
             Check(!Rule(tFrame).empty(), sId + " with a byte less");
+        }
+        for (size_t n = 253; bItem && n <= 255; n++) {
+            Check(Rule(Sized(t.nId, t.nAt, t.nWide, n)) == "realm.length", sId + " beyond 252 bytes");
         }
         for (size_t n = 1; n < t.nLeast; n++) {
             Bytes tFrame(n, 0);
