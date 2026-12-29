@@ -196,11 +196,19 @@ static void HideScreenCursor() {
     }
 }
 
+static uint32_t s_nScreenButtons;
+
+static bool DropScreenButton(Uint8 nButton) {
+    const uint32_t nBit = 1u << (nButton & 31);
+    const bool bHad = (s_nScreenButtons & nBit) != 0;
+    s_nScreenButtons &= ~nBit;
+    return bHad;
+}
+
 // The Controls and remapping screens keep the mouse and the keyboard from the game while one is open, and Esc closes it. A release goes
 // where its press went, so the game neither misses one nor gets one whose press it did not see.
 static bool ScreenTakes(const SDL_Event& tEvent) {
     static bool s_abKeys[SDL_SCANCODE_COUNT];  // pressed on the screen
-    static uint32_t s_nButtons;
     static bool s_bControlsPress;  // the left button went down on the Controls screen, not on the remapping one
     static SDL_FPoint s_tPress;    // and where
     static bool s_bText;  // the last key pressed was the screen's: so is what it types, until it is let go
@@ -212,7 +220,7 @@ static bool ScreenTakes(const SDL_Event& tEvent) {
     switch (tEvent.type) {
     case SDL_EVENT_WINDOW_FOCUS_LOST:  // what is let go elsewhere never arrives
         SDL_zeroa(s_abKeys);
-        s_nButtons = 0;
+        s_nScreenButtons = 0;
         s_bText = false;
         s_bCursor = false;  // getting the focus back hides it: the next motion shows it
         return false;
@@ -242,10 +250,10 @@ static bool ScreenTakes(const SDL_Event& tEvent) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: {
         const uint32_t nBit = 1u << (tEvent.button.button & 31);
-        const bool bTaken = tEvent.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? bOpen : (s_nButtons & nBit) != 0;
-        s_nButtons &= ~nBit;
+        const bool bTaken = tEvent.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? bOpen : (s_nScreenButtons & nBit) != 0;
+        s_nScreenButtons &= ~nBit;
         if (tEvent.type == SDL_EVENT_MOUSE_BUTTON_DOWN && bOpen) {
-            s_nButtons |= nBit;
+            s_nScreenButtons |= nBit;
             if (tEvent.button.button == SDL_BUTTON_LEFT) {
                 s_bControlsPress = bControls;
                 s_tPress = {tEvent.button.x, tEvent.button.y};
@@ -383,6 +391,47 @@ static bool IsPadStandIn(const SDL_Event& tEvent) {
 static bool s_bRenderReset;
 static bool s_bDesktopFingerDown;
 static SDL_FingerID s_nDesktopFingerId;
+static bool s_bDesktopFingerScreen;
+static bool s_bDesktopFingerLeftHalf;
+
+// Mirrors PadPointer::CancelButton so a focus loss or canceled touch stops walking without clicking.
+static void CancelDesktopFinger(HWND hFocusWnd = nullptr) {
+    if (!s_bDesktopFingerDown) {
+        return;
+    }
+    s_bDesktopFingerDown = false;
+    const bool bScreenHad = DropScreenButton(SDL_BUTTON_LEFT);
+    const bool bWasScreen = s_bDesktopFingerScreen;
+    s_bDesktopFingerScreen = false;
+    if (bScreenHad || bWasScreen) {
+        return;
+    }
+    HWND hWnd = hFocusWnd ? hFocusWnd : MainWindow();
+    const Wnd* pWnd = WndFromHandle(hWnd);
+    if (!pWnd) {
+        SetAsyncKey(kVkLButton, false);
+        G().abKeyState[kVkLButton] &= (BYTE)~0x80;
+        return;
+    }
+    POINT ptOrigin;
+    ClientOrigin(pWnd, &ptOrigin);
+    const int nCurX = (int)(G().ptCursor.x - ptOrigin.x);
+    const int nCurY = (int)(G().ptCursor.y - ptOrigin.y);
+    const int nOutX = pWnd->nClientWidth / 2 + (s_bDesktopFingerLeftHalf ? -1 : 1);
+    const Wnd* pCapture = G().hCapture ? WndFromHandle(G().hCapture) : nullptr;
+    const Wnd* pTarget = pCapture ? pCapture : pWnd;
+    POINT ptTargetOrigin;
+    ClientOrigin(pTarget, &ptTargetOrigin);
+    const auto PostAt = [&](UINT uMsg, WPARAM wParam, int nX, int nY) {
+        Post(HandleFromWnd(pTarget), uMsg, wParam,
+             MAKELPARAM(nX + ptOrigin.x - ptTargetOrigin.x, nY + ptOrigin.y - ptTargetOrigin.y));
+    };
+    PostAt(kWmMouseMove, MouseKeyFlags(), nOutX, 0);
+    SetAsyncKey(kVkLButton, false);
+    G().abKeyState[kVkLButton] &= (BYTE)~0x80;
+    PostAt(kWmLButtonUp, MouseKeyFlags() | Pad::kOwnReleaseFlag | Pad::kOwnCancelFlag, nOutX, 0);
+    PostAt(kWmMouseMove, MouseKeyFlags(), nCurX, nCurY);
+}
 
 static void OnDesktopFinger(const SDL_TouchFingerEvent& tFinger) {
     SDL_Window* pWindow = tFinger.windowID ? SDL_GetWindowFromID(tFinger.windowID) : nullptr;
@@ -410,6 +459,15 @@ static void OnDesktopFinger(const SDL_TouchFingerEvent& tFinger) {
         }
         s_bDesktopFingerDown = true;
         s_nDesktopFingerId = tFinger.fingerID;
+        HWND hWnd = WndFromSdlId(nWindowId);
+        const Wnd* pWnd = WndFromHandle(hWnd ? hWnd : MainWindow());
+        if (pWnd) {
+            int nClientX = 0, nClientY = 0;
+            SdlToClient(pWnd, fX, fY, &nClientX, &nClientY);
+            s_bDesktopFingerLeftHalf = nClientX < pWnd->nClientWidth / 2;
+        } else {
+            s_bDesktopFingerLeftHalf = tFinger.x < 0.5f;
+        }
         TranslateSdlEvent(tMove);
         SDL_Event tDown = {};
         tDown.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -420,17 +478,24 @@ static void OnDesktopFinger(const SDL_TouchFingerEvent& tFinger) {
         tDown.button.x = fX;
         tDown.button.y = fY;
         TranslateSdlEvent(tDown);
+        s_bDesktopFingerScreen = (s_nScreenButtons & (1u << SDL_BUTTON_LEFT)) != 0;
     } else if (tFinger.type == SDL_EVENT_FINGER_MOTION) {
         if (!s_bDesktopFingerDown || tFinger.fingerID != s_nDesktopFingerId) {
             return;
         }
         tMove.motion.state = SDL_BUTTON_LMASK;
         TranslateSdlEvent(tMove);
+    } else if (tFinger.type == SDL_EVENT_FINGER_CANCELED) {
+        if (!s_bDesktopFingerDown || tFinger.fingerID != s_nDesktopFingerId) {
+            return;
+        }
+        CancelDesktopFinger(WndFromSdlId(nWindowId));
     } else {
         if (!s_bDesktopFingerDown || tFinger.fingerID != s_nDesktopFingerId) {
             return;
         }
         s_bDesktopFingerDown = false;
+        s_bDesktopFingerScreen = false;
         tMove.motion.state = SDL_BUTTON_LMASK;
         TranslateSdlEvent(tMove);
         SDL_Event tUp = {};
@@ -563,7 +628,7 @@ void TranslateSdlEvent(const SDL_Event& tEvent) {
         Pad::ResetPad();
         Pad::ResetTouch();
         Pad::ReleasePointer();
-        s_bDesktopFingerDown = false;
+        CancelDesktopFinger(hWnd);
         ResetKeys();
         break;
     case SDL_EVENT_WINDOW_RESIZED:

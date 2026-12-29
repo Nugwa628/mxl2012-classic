@@ -31,6 +31,7 @@ void Check(bool bOk, const char* szWhat, int nLine) {
 
 struct MouseLog {
     UINT uMsg;
+    WPARAM wParam;
     int nX;
     int nY;
 };
@@ -52,7 +53,7 @@ LRESULT TestWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     const int nX = (short)LOWORD(lParam);
     const int nY = (short)HIWORD(lParam);
     if ((uMsg == kWmMouseMove || uMsg == kWmLButtonDown || uMsg == kWmLButtonUp) && g_nLog < 128) {
-        g_aLog[g_nLog++] = {uMsg, nX, nY};
+        g_aLog[g_nLog++] = {uMsg, wParam, nX, nY};
     }
     if (uMsg == kWmMouseMove) {
         g_nMoveX = nX;
@@ -229,6 +230,71 @@ int main() {
     CHECK(ActiveDevice() == kDeviceMouse);
     CHECK(g_nWorldDowns == 2 && g_nWorldUps == 2);
     CHECK(g_nMoveX == 600 && g_nMoveY == 450);
+
+    // Focus lost while desktop finger is down sends cancel release with kOwnCancelFlag and does not click.
+    g_nLog = 0;
+    PushFinger(SDL_EVENT_FINGER_DOWN, pWin, 14, 280.0f / 800.0f, 180.0f / 600.0f);
+    Drain();
+    CHECK(g_nWorldDowns == 3 && g_nWorldUps == 2);
+    {
+        SDL_Event tFocus = {};
+        tFocus.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+        tFocus.window.windowID = SDL_GetWindowID(pWin);
+        SDL_PushEvent(&tFocus);
+    }
+    Drain();
+    CHECK(g_nWorldUps == 3);
+    CHECK(g_nMenuClicks == 1);
+    {
+        bool bSawCancelUp = false;
+        for (int i = 0; i < g_nLog; ++i) {
+            if (g_aLog[i].uMsg == kWmLButtonUp && (g_aLog[i].wParam & kOwnCancelFlag) != 0 && g_aLog[i].nY == 0) {
+                bSawCancelUp = true;
+            }
+        }
+        CHECK(bSawCancelUp);
+    }
+    CHECK((GetKeyState(kVkLButton) & 0x8000) == 0);
+
+    // SDL_EVENT_FINGER_CANCELED in game/menu sends cancel release with kOwnCancelFlag and does not click.
+    g_nLog = 0;
+    PushFinger(SDL_EVENT_FINGER_DOWN, pWin, 15, 280.0f / 800.0f, 180.0f / 600.0f);
+    PushFinger(SDL_EVENT_FINGER_CANCELED, pWin, 15, 280.0f / 800.0f, 180.0f / 600.0f);
+    Drain();
+    CHECK(g_nWorldDowns == 4 && g_nWorldUps == 4);
+    CHECK(g_nMenuClicks == 1);
+    {
+        bool bSawCancelUp = false;
+        for (int i = 0; i < g_nLog; ++i) {
+            if (g_aLog[i].uMsg == kWmLButtonUp && (g_aLog[i].wParam & kOwnCancelFlag) != 0 && g_aLog[i].nY == 0) {
+                bSawCancelUp = true;
+            }
+        }
+        CHECK(bSawCancelUp);
+    }
+
+    // SDL_EVENT_FINGER_CANCELED over RemapScreen drops the ScreenTakes press without clicking Done or posting to the game.
+    OpenRemapScreen();
+    CHECK(IsRemapScreenOpen());
+    PushFinger(SDL_EVENT_FINGER_DOWN, pWin, 16, 720.0f / 800.0f, 55.0f / 600.0f);
+    PushFinger(SDL_EVENT_FINGER_CANCELED, pWin, 16, 720.0f / 800.0f, 55.0f / 600.0f);
+    Drain();
+    CHECK(IsRemapScreenOpen());
+    CHECK(g_nWorldDowns == 4 && g_nWorldUps == 4);
+    {
+        SDL_Event tUp = {};
+        tUp.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        tUp.button.windowID = SDL_GetWindowID(pWin);
+        tUp.button.button = SDL_BUTTON_LEFT;
+        tUp.button.down = false;
+        tUp.button.clicks = 1;
+        tUp.button.x = 720.0f;
+        tUp.button.y = 55.0f;
+        SDL_PushEvent(&tUp);
+    }
+    Drain();
+    CHECK(IsRemapScreenOpen());
+    CloseRemapScreen();
 
     SDL_DestroyRenderer(pRen);
     DestroyWindow(hWnd);
