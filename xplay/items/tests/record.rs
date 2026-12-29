@@ -4,11 +4,13 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use common::*;
 use d2_items::layout::item as oracle;
 use d2_tables::{BaseColumns, SaveTables, StatColumns};
 use proptest::prelude::*;
-use xplay_core::maps::Table;
+use xplay_core::maps::{MapBundle, Table};
 use xplay_items::codec::{Body, Form, Item, Lists, Stat, flag, read_save, read_wire, write_save, write_wire};
 use xplay_items::tables::{View, item_flag};
 use xplay_items::{Error, Event, LegacyTables, Side, TableError, TableSizes, convert, maps};
@@ -485,6 +487,20 @@ fn an_unidentified_item_keeps_its_hidden_socket_count() {
     let (out, events) = shown(&item);
     assert_eq!(out.full().unwrap().hidden_sockets, Some(4));
     assert_eq!(events, []);
+}
+
+/// The map says that native stat 183 is legacy 182; as many rows as before, but 183 is one of the native-only stats here.
+#[test]
+fn another_id_map_with_as_many_rows_is_refused() {
+    let mut text = include_str!("../../core/maps/median.map").to_owned();
+    for (from, to) in [("= 0 0 183\n", "= 0 0 182\n= 183 182 1\n"), ("! 183 5\n", "! 182 1\n! 184 4\n")] {
+        let at = text.find("table itemstatcost").unwrap();
+        let at = at + text[at..].find(from).unwrap();
+        text.replace_range(at..at + from.len(), to);
+    }
+    let maps = Arc::new(MapBundle::parse(&text).unwrap());
+    let tables = LegacyTables::from_rows(maps, &stat_rows(), &item_rows(), &[], SIZES).unwrap();
+    assert_eq!(tables.check_realm(), Err(TableError::NotTheRealmsTables("the id maps")));
 }
 
 #[test]
