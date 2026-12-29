@@ -326,6 +326,17 @@ void RequestSoftKeyboard(const Box& tBox) {
     }
 }
 
+// Before the controls are freed: nothing may point to them afterwards.
+void ForgetScreen() {
+    if (!gScreen.bOpen) {
+        return;
+    }
+    DismissSoftKeyboard();
+    const int64_t nDeaf = gScreen.nDeafUntilMs;
+    gScreen = Screen{};
+    gScreen.nDeafUntilMs = nDeaf;
+}
+
 void WipeSecrets() {
     gForm.tLinkCode.Clear();
     gForm.tInviteCode.Clear();
@@ -722,8 +733,7 @@ Part* AddNext(const std::string& sName, std::function<void()> fnPress) {
 
 void ReturnToTitle() {
     WipeSecrets();
-    DismissSoftKeyboard();
-    gScreen.bOpen = false;
+    ForgetScreen();
     gForm.bWaiting = false;
     gForm.bWaitScreenShown = false;
     MainMenus::UIMenuMainMenu();
@@ -1428,6 +1438,9 @@ void ShowOwnerFile() {
 bool TakeOver(const char* szAccount) {
 #if D2_BACKEND_POSIX
     D2IniConfigStrc* pIni = MainMenus::D2IniData_launcher;
+    if (!pIni) {
+        return false;
+    }
     Launcher::InitNetworkLobbyQueue(pIni);
     std::snprintf(pIni->szLastBnetAccount, sizeof(pIni->szLastBnetAccount), "%s", szAccount);
     return Bnclient::BnRealm::SignedIn();
@@ -1440,8 +1453,7 @@ bool TakeOver(const char* szAccount) {
 // As the engine's own login goes on.
 void ShowEngineCharacters() {
     WipeSecrets();
-    DismissSoftKeyboard();
-    gScreen.bOpen = false;
+    ForgetScreen();
     MainMenus::OogCurrentCharSelectionMode = CHAR_SELECTION_BNET;
     D2Sound::Src::D2SoundFast::FadeOutAllSoundEffects();
     MainMenus::FormsFreeLists();
@@ -1628,6 +1640,7 @@ void OpenRealm() {
 }
 
 void EndSession() {
+    ForgetScreen();
     if (D2Net::SRC::RealmLink::IsActive()) {
         RB::ActiveBackend().CloseSession();
     }
