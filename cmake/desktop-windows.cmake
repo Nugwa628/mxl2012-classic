@@ -56,7 +56,7 @@ d2_modern_game_setup(d2_uni_objs)
 file(GLOB _layer CONFIGURE_DEPENDS LIST_DIRECTORIES false "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/*.cpp")
 list(FILTER _layer EXCLUDE REGEX "/Kernel[^/]*\\.cpp$")
 list(FILTER _layer EXCLUDE REGEX "/(Sockets|SocketsBsd|PhoneSetupJni|PhoneSetupServer|PhoneSetupServerMods|Wifi[^/]*)\\.cpp$")
-foreach(_unit Paths Registry Windows)
+foreach(_unit Paths Registry Profile Crt Windows)
     if(EXISTS "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Kernel${_unit}.cpp")
         list(APPEND _layer "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Kernel${_unit}.cpp")
     endif()
@@ -90,6 +90,7 @@ add_executable(d2_modern WIN32 EXCLUDE_FROM_ALL "${CMAKE_BINARY_DIR}/windows.rc"
     $<TARGET_OBJECTS:d2_win32posix> $<TARGET_OBJECTS:d2_modern_link_deps>
     $<$<BOOL:${REDIVIVUS_OPENGL}>:$<TARGET_OBJECTS:d2_modern_opengl_objs>>)
 set_target_properties(d2_modern PROPERTIES OUTPUT_NAME "${D2_APP_NAME}")
+target_link_options(d2_modern PRIVATE "LINKER:--subsystem,windows")  # zig does not read CMake's -mwindows: a console window would open
 target_link_libraries(d2_modern PRIVATE SDL3::SDL3 opengl32 glu32 ws2_32 user32 gdi32 imm32 shell32 ole32 advapi32 version winmm psapi
     bcrypt crypt32 wintrust Threads::Threads)
 add_custom_command(TARGET d2_modern POST_BUILD

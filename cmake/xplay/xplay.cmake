@@ -52,6 +52,14 @@ elseif(D2_XPLAY STREQUAL "rust")
     # C and assembler inside the crates (ring) take the compiler that builds the game.
     string(REPLACE "-" "_" _cc_key "${D2_XPLAY_RUST_TARGET}")
     set(_env "CARGO_TARGET_DIR=${_target_dir}")
+    # No folder of the building computer in the library (panic messages name their source file).
+    if(DEFINED ENV{CARGO_HOME})
+        set(_cargo_home "$ENV{CARGO_HOME}")
+    else()
+        set(_cargo_home "$ENV{HOME}/.cargo")
+    endif()
+    get_filename_component(_beside "${CMAKE_SOURCE_DIR}/.." REALPATH)
+    list(APPEND _env "RUSTFLAGS=--remap-path-prefix=${_cargo_home}=cargo --remap-path-prefix=${_beside}=.")
     if(ANDROID)
         list(APPEND _env "CC_${_cc_key}=${CMAKE_C_COMPILER}" "AR_${_cc_key}=${CMAKE_AR}"
             "CFLAGS_${_cc_key}=--target=${CMAKE_C_COMPILER_TARGET}")
