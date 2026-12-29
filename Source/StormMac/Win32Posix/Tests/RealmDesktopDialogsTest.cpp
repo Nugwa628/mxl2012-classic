@@ -167,6 +167,7 @@ void TestWaiting() {
     DesktopDialogs::g_tSystem.pfnShowDialog = CancelledDialog;
     sPath.clear();
     CHECK(!DesktopDialogs::PickFile("q", &sPath));
+    CHECK(g_nDialogs == 2);  // it was really shown: the one before has let go
     CHECK(sPath.empty());
 
     // No dialog without a display: false, and at once.
