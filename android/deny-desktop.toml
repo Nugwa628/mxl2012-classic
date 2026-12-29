@@ -45,6 +45,7 @@ exceptions = [
     { allow = ["AGPL-3.0-or-later"], crate = "d2-tickets" },
     { allow = ["AGPL-3.0-or-later"], crate = "d2-transport" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-core" },
+    { allow = ["AGPL-3.0-or-later"], crate = "xplay-items" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-fakes" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-world" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-net" },
