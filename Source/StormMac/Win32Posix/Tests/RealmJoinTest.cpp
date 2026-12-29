@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -16,6 +17,7 @@
 #include "Source/D2Client/Input/PadTestScript.h"
 #include "Source/D2Client/Input/PadTestState.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
+#include "Source/D2MCPClient/Src/RealmLogon.h"
 
 // RealmBackend.cpp asks for it; the game's own is in KernelPaths.cpp.
 namespace Win32Posix {
@@ -223,6 +225,66 @@ void CheckState(const std::string& sDir) {
     Check(!Test::WriteAtomically(sDir + "/none/state.json", "x"), "a folder that is not there fails");
 }
 
+// The tries of a realm logon, on a clock of their own.
+void CheckLogonTries() {
+    namespace Realm = D2MCPClient::McpRealm;
+    static uint32_t aTicket[0x60 / 4] = {0x58, 1, 0};
+    struct Run {
+        std::vector<uint32_t*> aAnswers;  // the last one stays
+        int nGoesOnFor = 1000;            // pauses until Cancel or the end of BNET
+        uint32_t nAskMs = 0;
+        int nAsked = 0, nPauses = 0;
+        uint32_t nNow = 0xfffffff0u;      // the clock turns over on the way
+        uint32_t* pGot = nullptr;
+        void Go() {
+            pGot = Realm::RetryLogon(
+                [&] {
+                    nNow += nAskMs;
+                    return aAnswers[std::min<size_t>(nAsked++, aAnswers.size() - 1)];
+                },
+                [&](uint32_t nMs) { return nNow += nMs, nPauses++ < nGoesOnFor; }, [&] { return nNow; });
+        }
+    };
+    uint32_t aUnavailable[] = {8, 1, 0x80000001}, aFailed[] = {8, 1, 0x80000002}, aZero[] = {8, 1, 0}, aOther[] = {8, 1, 0x80000003};
+    uint32_t aLonger[] = {12, 1, 0x80000001, 0}, aShorter[] = {4, 1, 0x80000001};
+    const uint32_t nStart = 0xfffffff0u;
+    {
+        Run t{{aUnavailable, aUnavailable, aTicket}};
+        t.Go();
+        Check(t.pGot == aTicket && t.nAsked == 3 && t.nPauses == 2, "UNAVAILABLE twice, then the ticket");
+        Check(t.nNow - nStart == 200, "100 ms between the tries");
+    }
+    for (uint32_t* p : {aTicket, aFailed, aZero, aOther, aLonger, aShorter, (uint32_t*)nullptr}) {
+        Run t{{p, aTicket}};
+        t.Go();
+        Check(t.pGot == p && t.nAsked == 1 && !t.nPauses, "any other answer is final");
+    }
+    {
+        Run t{{aUnavailable, aFailed, aTicket}};
+        t.Go();
+        Check(t.pGot == aFailed && t.nAsked == 2, "FAILED behind UNAVAILABLE is final");
+    }
+    {
+        Run t{{aUnavailable, nullptr, aTicket}};
+        t.Go();
+        Check(!t.pGot && t.nAsked == 2, "no answer behind UNAVAILABLE is final");
+    }
+    for (int nPauses : {0, 1, 4}) {
+        Run t{{aUnavailable}, nPauses};
+        t.Go();
+        Check(t.pGot == aUnavailable && t.nAsked == nPauses + 1, "nothing is asked after Cancel or without BNET");
+    }
+    {
+        Run t{{aUnavailable}};
+        t.Go();
+        Check(t.pGot == aUnavailable && t.nAsked == 26 && t.nNow - nStart == 2500, "25 more tries in 2.5 seconds");
+        Run tSlow{{aUnavailable}};
+        tSlow.nAskMs = 400;
+        tSlow.Go();
+        Check(tSlow.nAsked == 6 && tSlow.nNow - nStart <= 400 + 2500 + 400, "slow answers count too");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -238,6 +300,7 @@ int main() {
     CheckStepFile(sDir);
     CheckVerbs();
     CheckState(sDir);
+    CheckLogonTries();
     for (const char* sz : {"/steps", "/state.json"}) {
         unlink((sDir + sz).c_str());
     }

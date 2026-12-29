@@ -4836,6 +4836,10 @@ int __stdcall JoinOrCreateGame(DWORD dwUnused) {
     return 1;
 }
 
+static BOOL __stdcall sIsRestoreCancelled() {
+    return gnMCPConnectionRestoreResult != 0;
+}
+
 // Attempts to restore MCP connection: displays connection message, creates thread if peer data exists, sends CharLogon packet. Returns 1 on success, 0 on failure.
 // 1.14d mac: 002d09d1
 uint32_t __stdcall RestoreMCPConnection() {
@@ -4859,7 +4863,7 @@ uint32_t __stdcall RestoreMCPConnection() {
     gnMCPConnectionRestoreResult = nResult;
     uint16_t* pwszMessage = D2Lang::StrTable::strtable::GetLocaleString(0x147b);
     ChatDlg::UIMenuPrintSmallTitleOnCenterScreen(pwszMessage, OOG::PrintCallbackSetFlag);
-    uint32_t* pPeerData = (uint32_t*)pNetworkUnknown->pfnSendLogonRealmEx(D2IniData_multiplayer->szCharacterRealm, "password");
+    uint32_t* pPeerData = D2MCPClient::McpRealm::LogonRealm(pNetworkUnknown, D2IniData_multiplayer->szCharacterRealm, sIsRestoreCancelled);
     if (D2Net::SRC::RealmLink::IsActive()) {
       D2MCPClient::McpRealm::Forget();
       D2MCPClient::McpConnect::SetD2GSJoinResult(!pPeerData ? 2 : *pPeerData > 8 ? 0 : D2Launch::Src::RealmWords::kNotLetIn);

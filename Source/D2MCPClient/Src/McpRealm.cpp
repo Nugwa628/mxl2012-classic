@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Source/D2MCPClient/Src/McpRealm.h"
 
+#include "Source/D2Client/D2IniConfigStrc.h"
+
 #if D2_BACKEND_POSIX
 
 #include <atomic>
@@ -8,6 +10,9 @@
 
 #include "Source/D2MCPClient/Src/McpConnect.data.h"
 #include "Source/D2MCPClient/Src/McpConnect.h"
+#include "Source/D2MCPClient/Src/RealmLogon.h"
+#include "Source/D2Win/Src/D2WinMain.h"
+#include "Source/StormMac/Win32Posix/Win32PosixUser.h"
 #include "xplay/include/d2_xplay_client.h"
 
 namespace D2MCPClient::McpRealm {
@@ -202,7 +207,46 @@ void FailWhatWaits() {
     McpConnect::D2GSRequestId = nMcpPacketSequence;
 }
 
+// The pause between two logons, main thread.
+D2BNetClientCallbacksStrc* g_pPauseBnet;
+pfnLogonCancelled g_pfnPauseCancelled;
+DWORD g_nPauseStart, g_nPauseMs;
+bool g_bPauseOver;
+
+bool StillWanted() {
+    return g_pPauseBnet->pfnIsSocketConnected() && !(g_pfnPauseCancelled && g_pfnPauseCancelled()) && !Win32Posix_QuitPending();
+}
+
+int __stdcall PausePump(int) {
+    g_bPauseOver = GetTickCount() - g_nPauseStart >= g_nPauseMs;
+    if (g_bPauseOver || !StillWanted()) D2Win::Src::D2WinMain::ClearMessageLoopFlag();
+    return 1;
+}
+
+// Without a window the caller is a frame of the menu's own loop, where no other loop may run. A loop left before its time: the program ends.
+bool Pause(uint32_t nMs) {
+    if (!StillWanted()) return false;
+    if (g_pfnPauseCancelled) {
+        g_nPauseStart = GetTickCount();
+        g_nPauseMs = nMs;
+        g_bPauseOver = false;
+        D2Win::Src::D2WinMain::MessagePump(PausePump);
+        if (!g_bPauseOver) return false;
+    } else {
+        Sleep(nMs);
+    }
+    return StillWanted();
+}
+
 }  // namespace
+
+uint32_t* LogonRealm(D2BNetClientCallbacksStrc* pBnet, char* szRealm, pfnLogonCancelled pfnCancelled) {
+    auto Ask = [&] { return (uint32_t*)pBnet->pfnSendLogonRealmEx(szRealm, (char*)"password"); };
+    if (!D2Net::SRC::RealmLink::IsActive()) return Ask();
+    g_pPauseBnet = pBnet;
+    g_pfnPauseCancelled = pfnCancelled;
+    return RetryLogon(Ask, Pause, [] { return (uint32_t)GetTickCount(); });
+}
 
 int32_t EndReason(uint32_t* pnDetail) {
     if (pnDetail) *pnDetail = g_nDetail;
@@ -370,6 +414,16 @@ int32_t Send(const char* pFrame, uint32_t nSize) {
     // Create and join: their windows wait for an answer.
     if (nResult != XP_OK && (pFrame[0] == 0x03 || pFrame[0] == 0x04)) g_bUnsent = true;
     return nResult == XP_OK ? (int32_t)nSize : nResult;
+}
+
+}  // namespace D2MCPClient::McpRealm
+
+#else
+
+namespace D2MCPClient::McpRealm {
+
+uint32_t* LogonRealm(D2BNetClientCallbacksStrc* pBnet, char* szRealm, pfnLogonCancelled) {
+    return (uint32_t*)pBnet->pfnSendLogonRealmEx(szRealm, (char*)"password");
 }
 
 }  // namespace D2MCPClient::McpRealm

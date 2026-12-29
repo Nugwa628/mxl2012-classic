@@ -6667,7 +6667,11 @@ uint32_t __fastcall ConnectToRealm(uint8_t * pszRealmName, int32_t bSilent) {
       return 0;
     }
 
-    pnLogonResult = Launcher::gpBNetCallbacks ? (int*)Launcher::gpBNetCallbacks->pfnSendLogonRealmEx((char*)pszRealmName, "password") : 0;
+    pnLogonResult = Launcher::gpBNetCallbacks ? (int*)D2MCPClient::McpRealm::LogonRealm(Launcher::gpBNetCallbacks, (char*)pszRealmName, bSilent ? nullptr : GetGlobalValue2) : 0;
+    if (bRealm && !bSilent && gnMainMenuConnectFlag && pnLogonResult && *pnLogonResult == 8) {
+      FormsFreeList();
+      return 1;
+    }
     if (bRealm && (!pnLogonResult || *pnLogonResult == 8)) {
       D2MCPClient::McpConnect::SetD2GSJoinResult(pnLogonResult ? Src::RealmWords::kNotLetIn : 2);
     }

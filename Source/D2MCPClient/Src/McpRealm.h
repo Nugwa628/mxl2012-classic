@@ -7,7 +7,13 @@
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2Net/Src/RealmLink.h"
 
+struct D2BNetClientCallbacksStrc;
+
 namespace D2MCPClient::McpRealm {
+
+using pfnLogonCancelled = BOOL(__stdcall*)();
+// Main thread: SID_LOGONREALMEX and its answer; without the realm it is asked once. pfnCancelled: of the window that waits, or null without one.
+uint32_t* LogonRealm(D2BNetClientCallbacksStrc* pBnet, char* szRealm, pfnLogonCancelled pfnCancelled);
 
 #if D2_BACKEND_POSIX
 
