@@ -6640,8 +6640,12 @@ uint32_t __fastcall ConnectToRealm(uint8_t * pszRealmName, int32_t bSilent) {
         nCmp = strcmp((char*)pbName, pszIniValue);
         if (!nCmp) {
           nHasPeer = D2MCPClient::McpConnect::HasPeerName();
-          // On the realm a connection that has refused something isn't used again.
-          if (nHasPeer && !(bRealm && D2MCPClient::McpConnect::GetD2GSJoinResult())) {
+          // On the realm a connection that has refused something isn't used again. 0x32 and 0x33 end a list and refuse nothing.
+          const int32_t nLastResult = bRealm ? D2MCPClient::McpConnect::GetD2GSJoinResult() : 0;
+          if (nHasPeer && (!nLastResult || nLastResult == 0x32 || nLastResult == 0x33)) {
+            if (nLastResult) {
+              D2MCPClient::McpConnect::SetD2GSJoinResult(0);
+            }
             return 0;
           }
         }
