@@ -238,7 +238,7 @@ static bool ScreenTakes(const SDL_Event& tEvent) {
             return bWasTaken;
         }
         if (tKey.repeat) {
-            if (bOpen && !bControls) {
+            if (bOpen && !bControls && !Pad::HasTouch()) {
                 KeyRemapScreen(tKey);
             }
             s_bText = bOpen || bWasTaken;
@@ -248,6 +248,10 @@ static bool ScreenTakes(const SDL_Event& tEvent) {
         if (bControls) {
             if (tKey.key == SDLK_ESCAPE || tKey.key == SDLK_AC_BACK) {
                 Pad::LeaveControlsScreen();
+            }
+        } else if (bOpen && Pad::HasTouch()) {  // there a keyboard only leaves it
+            if (tKey.key == SDLK_ESCAPE || tKey.key == SDLK_AC_BACK) {
+                Pad::CloseRemapScreen();
             }
         } else if (bOpen) {
             KeyRemapScreen(tKey);
@@ -292,6 +296,8 @@ static bool s_bBackQuits;
 static int s_nBackQuitsTurns;  // without a message, since it was said
 static bool s_bPressAlone;     // Back's press is queued and no release follows it
 constexpr uint64_t kHoldBackMs = 5000;
+static bool s_bKeepClose;
+static bool s_bKeptClose;
 // At launch and at a game's end no end is set, as closing a game can take longer than that. The first loop to run more than
 // kBackQuitsTurns idle turns without the front end sets one.
 constexpr uint64_t kNoHoldBackEnd = UINT64_MAX;
@@ -576,6 +582,9 @@ void TranslateSdlEvent(const SDL_Event& tEvent) {
         return;
     case SDL_EVENT_QUIT: {
         // Cmd-Q, the Dock's Quit, a logout: the main window is asked to close.
+        if (KeepsClose()) {
+            return;
+        }
         HWND hMain = MainWindow();
         if (hMain) {
             Post(hMain, kWmClose, 0, 0);
@@ -596,7 +605,9 @@ void TranslateSdlEvent(const SDL_Event& tEvent) {
     }
     switch (tEvent.type) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-        Post(hWnd, kWmClose, 0, 0);
+        if (!KeepsClose()) {
+            Post(hWnd, kWmClose, 0, 0);
+        }
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         if (!g.bAppActive) {
@@ -844,6 +855,27 @@ BOOL PeekMessageA(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax
     return FALSE;
 }
 
+// The engine loads and ends a game in loops of their own, where nobody takes WM_CLOSE: the window would go and the program stay.
+// On desktop a close waits there until somebody can act on it.
+bool KeepsClose() {
+    s_bKeptClose = s_bKeptClose || s_bKeepClose;
+    return s_bKeepClose;
+}
+
+void Win32Posix_KeepClose(bool bKeep) {
+#if defined(__ANDROID__)
+    (void)bKeep;
+#else
+    s_bKeepClose = bKeep;
+    if (!bKeep && s_bKeptClose) {
+        s_bKeptClose = false;
+        if (HWND hMain = MainWindow()) {
+            PostMessageA(hMain, kWmClose, 0, 0);
+        }
+    }
+#endif
+}
+
 // TakeMessage hands out a posted WM_QUIT whatever the filter, as Windows does, so one peek
 // for WM_CLOSE sees both.
 bool Win32Posix_TakeRenderReset(void) {
@@ -854,7 +886,7 @@ bool Win32Posix_TakeRenderReset(void) {
 
 BOOL Win32Posix_QuitPending(void) {
     MSG tMsg;
-    return PeekMessageA(&tMsg, nullptr, kWmClose, kWmClose, PM_NOREMOVE);
+    return s_bKeptClose || PeekMessageA(&tMsg, nullptr, kWmClose, kWmClose, PM_NOREMOVE);
 }
 
 // Waits for a message: FALSE for WM_QUIT, TRUE for anything else.

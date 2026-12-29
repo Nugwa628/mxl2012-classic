@@ -1311,7 +1311,7 @@ LRESULT DefWindowProcA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam) {
     case kWmSysCommand:
         switch (wParam & 0xFFF0) {
         case kScClose:
-            return CallProc(hWnd, kWmClose, 0, 0);
+            return KeepsClose() ? 0 : CallProc(hWnd, kWmClose, 0, 0);
         case kScMinimize:
             ShowWindow(hWnd, 6);
             return 0;

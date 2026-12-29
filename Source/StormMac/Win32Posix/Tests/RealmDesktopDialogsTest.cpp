@@ -193,6 +193,26 @@ void TestWaiting() {
     CHECK(g_nDialogs == 2);  // and after it there is one again
 }
 
+// While a game loads nobody can act on a close: it waits, and comes once.
+void TestKeptClose() {
+    SDL_Event t = {};
+    t.type = SDL_EVENT_QUIT;
+    TakeAll();
+    Win32Posix_KeepClose(true);
+    SDL_PushEvent(&t);
+    SDL_PushEvent(&t);
+    CHECK(TakeAll().nClose == 0);
+    PostMessageA(MainWindow(), 0x0112, 0xF060, 0);  // Alt+F4 as the game sees it
+    CHECK(TakeAll().nClose == 0);
+    CHECK(Win32Posix_QuitPending());
+    Win32Posix_KeepClose(false);
+    CHECK(TakeAll().nClose == 1);
+    CHECK(!Win32Posix_QuitPending());
+    Win32Posix_KeepClose(true);
+    Win32Posix_KeepClose(false);
+    CHECK(TakeAll().nClose == 0);
+}
+
 std::string g_sUrl;
 int g_nUrls;
 bool TakeUrl(const char* szUrl) {
@@ -232,6 +252,29 @@ void TestPages(const fs::path& tRoot) {
     CHECK(InstallDir() == sInstall && ModMpqDir() == sModMpq && ModId() == sId);
     unsetenv("D2_PICK_FOLDERS");
 
+    // MODS never takes the characters away unasked: the same folder keeps them, a new one is asked about, one played before has its own.
+    const auto Pick = [&](const fs::path& tFolder, const char* szSame) {
+        std::string sSay;
+        setenv("D2_PICK_SAME_MOD", szSame, 1);
+        const bool bKept = DesktopDialogs::KeepModForNextStart(tFolder.string(), &sSay);
+        unsetenv("D2_PICK_SAME_MOD");
+        CHECK(bKept != sSay.empty());
+        const std::string s = Read(tIni);
+        const size_t n = s.find("ModId=") + 6;
+        return bKept ? s.substr(n, s.find_first_of("\r\n", n) - n) : std::string();
+    };
+    const fs::path tNewer = tRoot / "Median Newer";
+    fs::create_directories(tNewer);
+    Write(tNewer / "Patch_D2.mpq", TestArchive::Make(3000, 4));
+    Write(tIni, "[Paths]\nModDir=" + fs::canonical(tMod).string() + "\nModId=kept-id\n");
+    CHECK(Pick(tMod, "new") == "kept-id");
+    const std::string sKept = Read(tIni);
+    CHECK(Pick(tNewer, "").empty() && Read(tIni) == sKept);
+    CHECK(Pick(tNewer, "same") == "kept-id");
+    Write(tIni, sKept);
+    CHECK(Pick(tNewer, "new") == "median-newer");
+    CHECK(Pick(tMod, "new") == "kept-id");
+
     std::string sPath;
     setenv("D2_PICK_FILES", "/x/one||/x/two", 1);
     CHECK(DesktopDialogs::PickFile("q", &sPath) && sPath == "/x/one");
@@ -266,6 +309,7 @@ int main() {
 
     TestFileUrl();
     TestWaiting();
+    TestKeptClose();
     TestPages(tRoot);
 
     // First-start folder picker uses DesktopDialogs (no zenity-breaking accept label; safe late answer on quit).

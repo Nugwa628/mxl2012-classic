@@ -370,7 +370,9 @@ void OnSdlFinger(const SDL_TouchFingerEvent& tFinger);  // down, motion, up and 
 
 // ---- Overlay.cpp, RemapScreen.cpp ---- (drawn in window pixels, from DrawOverlay)
 void DrawRemapScreen(SDL_Renderer* pRenderer);
-void KeyRemapScreen(const SDL_KeyboardEvent& tKey);
+void KeyRemapScreen(const SDL_KeyboardEvent& tKey);  // without touch only: there the keyboard can be all there is
+// Win32Posix_KeepClose: true when a close has to wait; it is noted.
+bool KeepsClose();
 void DrawButtonLabel(SDL_Renderer* pRenderer, const Pad::ButtonLabel& tLabel, float fX, float fY, float fHeight);  // its centre
 // fX,fY is the text's left middle; returns its width.
 float DrawOverlayText(SDL_Renderer* pRenderer, const char* szText, float fX, float fY, float fHeight, SDL_FColor tColor);

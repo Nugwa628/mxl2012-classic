@@ -564,6 +564,17 @@ static void CheckRemapRules() {
         TapPad(tPad, SDL_GAMEPAD_BUTTON_DPAD_DOWN, eCommand - (bMenu ? Pad::kFirstMenuCommand : 0));
     };
 
+    Begin("remap: Back in the question before a reset leaves the screen");
+    OpenAt(tSaved, Pad::kFirstMenuCommand);
+    TapPad(tPad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 2);  // to the options, whose last row is the reset
+    TapPad(tPad, SDL_GAMEPAD_BUTTON_DPAD_UP, 2);
+    TapPad(tPad, SDL_GAMEPAD_BUTTON_SOUTH);
+    Check(Pad::IsRemapScreenOpen(), "the question is open");
+    PushKey(SDL_SCANCODE_AC_BACK, SDLK_AC_BACK, true, false);
+    PushKey(SDL_SCANCODE_AC_BACK, SDLK_AC_BACK, false, false);
+    Drain();
+    Check(!Pad::IsRemapScreenOpen(), "Back leaves");
+
     Begin("remap: the Escape command stays within reach");
     Pad::Settings tLayered = tDefault;
     tLayered.aaBindings[Pad::kCmdEscape][0] = {Pad::kPadMenu, Pad::kLayerSecond};
@@ -810,6 +821,18 @@ static void CheckRemapDevices() {
     Check(!Pad::IsRemapScreenOpen(), "it does");
     Key(SDL_SCANCODE_AC_BACK, SDLK_AC_BACK, false);
     Check(Input() == 0, "and is not the game's Escape too");
+
+    Begin("remap: with touch a keyboard only leaves it");
+    Pad::OpenRemapScreen();
+    Drain();
+    const Pad::Settings tBefore = Pad::GetSettings();
+    for (const auto& t : {std::make_pair(SDL_SCANCODE_TAB, SDLK_TAB), std::make_pair(SDL_SCANCODE_TAB, SDLK_TAB),
+                          std::make_pair(SDL_SCANCODE_RETURN, SDLK_RETURN)}) {
+        Key(t.first, t.second, true);
+        Key(t.first, t.second, false);
+    }
+    Check(Pad::GetSettings().bLabelToggle == tBefore.bLabelToggle, "Tab and Enter change nothing");
+    Pad::CloseRemapScreen();
 
     Begin("remap: losing focus forgets what was pressed on it");
     Pad::OpenRemapScreen();
