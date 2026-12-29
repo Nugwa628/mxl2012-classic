@@ -21,7 +21,7 @@ const NOW: [u8; 2] = [0x65, 0x01];
 const GONE: u16 = 357;
 const UNKNOWN: u16 = 1111;
 /// Skills that only D2R has, and what stands in for them: a summoning, a bolt, a swing.
-const STAND_INS: [(u16, u16); 3] = [(373, 401), (395, 533), (391, 0)];
+const STAND_INS: [(u16, u16); 7] = [(373, 401), (395, 533), (391, 0), (392, 242), (381, 685), (375, 429), (422, 239)];
 
 fn game_with(skill: usize, row: SkillRow) -> Game {
     let maps = Arc::new(MapBundle::median().unwrap());
@@ -243,7 +243,7 @@ fn a_missile_gets_its_1_14d_number() {
     let mut game = Game::playing();
     assert_eq!(game.server(&missile(5)), [missile(5)]);
     assert_eq!(game.server(&missile(742)), [missile(684)]);
-    assert_eq!(game.server(&missile(699)), [missile(250)], "a sigil stands there as a totem");
+    assert_eq!(game.server(&missile(699)), [missile(620)], "a sigil is a glow on the ground");
     assert_eq!(game.server(&missile(2727)), NONE);
     assert_eq!(game.skipped(true, 0x73), 1);
 }
