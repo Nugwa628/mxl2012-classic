@@ -33,26 +33,32 @@ constexpr int kCharmRows = 6;
 bool IsReady();
 // A whole 0xEC message. One that is broken or unknown is left out.
 void HandleMessage(const uint8_t* pBytes, int nBytes);
-// Every frame.
+// Every frame, and with each new game. UI::QuickMove calls both: nobody else has to.
 void Step(bool bPlaying);
-// A new connection, and the end of one.
 void Reset();
 
 enum Place : uint8_t {
-    kPlaceNo,    // outside, not a charm in the gold part, half in it, or on two items
+    kPlaceNo,    // not wholly in the gold part, no charm, or on two items
     kPlaceFree,
     kPlaceSwap,  // on one item, which comes to the pointer
 };
 // What the server would say to pItem with its first square there. Only a guess for the colour: the server decides.
 Place WhatFits(D2UnitStrc* pItem, int nColumn, int nRow);
-// A click on a square of the page: lifts the item there, or puts down the one on the pointer. False: nothing was sent, and the game's sound for it was played.
+// A click on a square of the gold part: lifts the item there, or puts down the one on the pointer with its first square there. False: nothing was sent,
+// and the game's sound tells when it can't be done. Outside the gold part and on an empty square nothing happens.
 bool ClickSquare(int nColumn, int nRow);
-// To the other side, the bag or this page, where there is room for it. False as above.
+// To the other side, the bag or the gold part, where there is room for it. False as above.
 bool QuickMove(D2UnitStrc* pItem);
+// The server puts items outside the gold part when the bag is full, and players don't see them there. How many, and the first one to the bag.
+int CountHidden();
+bool TakeHidden();
 // The pointer is a move's own: nothing the player presses may use it.
 bool IsUnderWay();
 // No other command may go out for this item.
 bool IsWaiting(D2UnitStrc* pItem);
+// For the test steps alone (Input/PadTestCall.cpp): plays the page's server in a game that has none, and gets what is sent to it. Null: no more.
+using TestServer = void (*)(const uint8_t* pBytes, int nBytes);
+void SetTestServer(TestServer pfn);
 
 // ---- the panel (ExtraPages.Panel.cpp) ----
 

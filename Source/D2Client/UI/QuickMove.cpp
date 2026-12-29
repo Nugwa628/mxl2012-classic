@@ -10,6 +10,7 @@
 #include "Source/D2Client/Sound/Sound.h"
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/UI/Dialog.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Inv.data.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/MoveRules.h"
@@ -169,12 +170,12 @@ void SetOn(bool bOn) { s_bOn = bOn && IsOffered(); }
 
 bool TakesClicks() { return IsOffered() && (s_bOn || (GetAsyncKeyState(kKeyCtrl) & 0x8000)); }
 
-bool IsUnderWay() { return !s_tGate.IsIdle() && IsPlaying() && s_tGate.HoldsHand(HandNow()); }
+bool IsUnderWay() { return ExtraPages::IsUnderWay() || (!s_tGate.IsIdle() && IsPlaying() && s_tGate.HoldsHand(HandNow())); }
 
-bool IsPending() { return !s_tGate.IsIdle() && IsPlaying(); }
+bool IsPending() { return ExtraPages::IsUnderWay() || (!s_tGate.IsIdle() && IsPlaying()); }
 
 bool IsWaiting(D2UnitStrc* pItem) {
-    return !s_tGate.IsIdle() && pItem && UnitGetType(pItem) == UNIT_ITEM && static_cast<int>(UnitGetId(pItem)) == s_nItem;
+    return ExtraPages::IsWaiting(pItem) || (!s_tGate.IsIdle() && pItem && UnitGetType(pItem) == UNIT_ITEM && static_cast<int>(UnitGetId(pItem)) == s_nItem);
 }
 
 void Move(D2UnitStrc* pItem) {
@@ -227,6 +228,7 @@ bool MoveAt(int nX, int nY) {
 }
 
 void Step(bool bPlaying) {
+    ExtraPages::Step(bPlaying);
     const bool bCan = bPlaying && IsPlaying();
     if (!bCan || !IsOffered()) {
         s_bOn = false;
@@ -248,7 +250,10 @@ void PingSent() { s_tPings.Sent(); }
 
 void PingAnswered() { s_tPings.Answered(); }
 
-void NewGame() { s_tPings.Reset(); }
+void NewGame() {
+    s_tPings.Reset();
+    ExtraPages::Reset();
+}
 
 }  // namespace D2Client::UI::QuickMove
 

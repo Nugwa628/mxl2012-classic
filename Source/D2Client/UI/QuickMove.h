@@ -16,6 +16,7 @@ bool IsOn();
 void SetOn(bool bOn);
 // Whether a click on an item moves it now: the button is on, or Ctrl is held.
 bool TakesClicks();
+// These three hold for the moves of the charm page (ExtraPages.h) too.
 // The hand is the move's: nothing the player presses may use it. Also once the item of a lift that took too long is there.
 bool IsUnderWay();
 // Not answered yet: the server may have the item in its hand while the player's is still empty. What takes whatever is there has to wait.

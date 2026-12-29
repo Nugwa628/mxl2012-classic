@@ -1,6 +1,13 @@
+# d2_realm_page6_rules_test: the page's messages, pace and moves as rules alone.
+add_executable(d2_realm_page6_rules_test EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/RealmPage6Rules.cpp")
+d2_win32posix_setup(d2_realm_page6_rules_test)
+d2_add_test(d2_realm_page6_rules_test d2_realm_page6_rules_test)
+
 # The realm's page 6 in the made-up world of d2_server_messages_test, no game files:
 #   d2_realm_page6_messages_test  what a realm's server can send.
 #   d2_realm_page6_items_test     the page's squares and the bonuses of its charms.
+#   d2_realm_page6_moves_test     the moves to and from it, with a server that is slow or says no.
 # They have to hold without Wi-Fi play too, whose two functions the tests then bring themselves.
 if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND NOT CMAKE_HOST_WIN32)
     function(_realm_page6_test _name _file)
@@ -35,4 +42,12 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client2UI10ExtraPages13HandleMessageEPKhi)
     _realm_page6_test(d2_realm_page6_items_test RealmPage6Items
         -Wl,--wrap=_ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates)
+    _realm_page6_test(d2_realm_page6_moves_test RealmPage6Moves
+        -Wl,--wrap=_ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates
+        -Wl,--wrap=_ZN8D2Client4GAME4Game13GetEntryIndexEv
+        -Wl,--wrap=_ZN8D2Client4GAME3Msg27NET_D2GS_CLIENT_Send_ExternEPhi
+        -Wl,--wrap=_ZN8D2Client4GAME3Msg11D2GSSendIntEhi
+        -Wl,--wrap=_ZN8D2Client4GAME3Msg20D2GSSendIntIntIntIntEhiiii
+        -Wl,--wrap=_ZN8D2Client4UNIT7UnitSnd15PlayPlayerSoundEP10D2UnitStrct
+        -Wl,--wrap=_ZN8D2Client4UNIT18SoundGetIdFromUnitEP10D2UnitStrc)
 endif()
