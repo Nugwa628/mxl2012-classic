@@ -136,11 +136,11 @@ int32_t XP_CALL xp_send(int32_t, const uint8_t* p, uint32_t n) noexcept {
 }
 int32_t XP_CALL xp_recv(int32_t, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) noexcept {
     std::unique_lock<std::mutex> t(s_tLib.tLock);
-    s_tLib.nCalls++, s_tLib.nInRecv++;
+    s_tLib.nCalls++, s_tLib.nInRecv += nMs != 0;
     *pn = 0;
     const auto Ready = [] { return !s_tLib.aIn.empty() || s_tLib.nState != XP_STATE_OPEN || s_tLib.nRecvResult != XP_OK; };
     s_tLib.tWake.wait_for(t, std::chrono::milliseconds(nMs), Ready);
-    s_tLib.nInRecv--;
+    s_tLib.nInRecv -= nMs != 0;
     if (!s_tLib.aIn.empty()) {
         *pn = (uint32_t)s_tLib.aIn.front().size();
         if (*pn > nCapacity) return XP_E_SPACE;
@@ -190,7 +190,7 @@ Bytes NextSystem() { return Next(Client::ExtractPacketSizeFrom0xAE); }
 
 bool AllRead() {
     std::lock_guard<std::mutex> t(s_tLib.tLock);
-    return s_tLib.aIn.empty() && s_tLib.nInRecv;  // the reader waits again, so what it took is queued
+    return s_tLib.aIn.empty() && s_tLib.nInRecv;  // the reader waits for the next lot, so what it took is queued
 }
 
 double Shutdown() {
