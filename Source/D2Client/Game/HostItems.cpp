@@ -21,10 +21,13 @@ namespace {
 namespace Tbls = D2Common::DATATBLS::ItemTbls;
 
 constexpr int kItemModes = 7;
-constexpr int kLastPage = 5;  // the shared stash
+constexpr int kSharedStash = 5;  // a phone's own, which no realm knows
+constexpr int kCharmPage = 6;    // a realm's own
 constexpr int kClasses = 7;
 constexpr int kSkillTabs = 3;
 constexpr int kLongestName = 100;  // letters; the description keeps 256 for both lines
+
+bool IsPage(int nPage) { return nPage < kSharedStash || nPage == (IsRealm() ? kCharmPage : kSharedStash); }
 
 const D2DataTableTxtStrc& Tables() { return *D2Common::ITEMS::Items::sgptDataTable; }
 
@@ -59,7 +62,7 @@ public:
             m_i.nY = (int)m_b.Read(4);
             m_i.nPage = (int)m_b.Read(3) - 1;
         }
-        if (m_i.nMode >= kItemModes || m_i.nPage > kLastPage) {
+        if (m_i.nMode >= kItemModes || !IsPage(m_i.nPage)) {
             return "item.place";
         }
         const bool bEar = (m_i.nFlags & ITEMFLAG_BODYPART) != 0;

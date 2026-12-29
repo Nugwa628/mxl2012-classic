@@ -240,9 +240,6 @@
 #include "Source/D2Headers/D2UnitAccess.h"
 #include "Source/D2Headers/D2PacketIds.h"
 #include "Source/D2Client/Game/HostMessages.h"
-#if D2_WIFI_PLAY
-#include "Source/StormMac/Win32Posix/WifiPlay.h"
-#endif
 #if D2_BACKEND_POSIX
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/StormMac/Win32Posix/Phone.h"
@@ -1684,7 +1681,7 @@ void __fastcall SCmdUnitChangeIDPos(D2UnitStrc * pUnit, D2SCmdUnitChangeIDPosStr
 // The server's 0x65 (Duriel's leap) lies outside the client's table of path types; 0 leaves the unit the type it has.
 static uint32_t ClientPathType(uint8_t nPathType) {
 #if D2_WIFI_PLAY
-    if (nPathType >= 17 && Win32Posix::Wifi::Now() != Win32Posix::Wifi::Role::None) {
+    if (nPathType >= 17 && HostMessages::HasForeignHost()) {
       return 0;
     }
 #endif
@@ -3720,6 +3717,21 @@ void __fastcall D2GSPacketHandleTo0xAF(char * pBytes, uint32_t nSize) {
     while (nRemaining > 0) {
       const uint8_t nPacketId = *pPacket;
       int nPacketSize;
+#if D2_WIFI_PLAY
+      // Not one of the game's own: the table of sizes ends before it.
+      if (nPacketId == HostMessages::kModMessage && HostMessages::IsRealm()) {
+        nPacketSize = HostMessages::HandleModMessage((const uint8_t*)pPacket, nRemaining);
+        if (!nPacketSize) {
+          return;
+        }
+
+        gnTotalPacketBytesProcessed += nPacketSize;
+        nRemaining -= nPacketSize;
+        pPacket += nPacketSize;
+        gbyLastProcessedPacketId = nPacketId;
+        continue;
+      }
+#endif
       if (!D2Net::Game::Server::GetIncomingPacketSizeFromTableAndVariableSize(pPacket, nSize, &nPacketSize)) {
         return;
       }

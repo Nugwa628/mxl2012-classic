@@ -178,9 +178,6 @@
 #include "Source/D2Game/Skills/SkillAss.h"
 #include "Source/D2Headers/D2UnitAccess.h"
 
-#if D2_WIFI_PLAY
-#include "Source/StormMac/Win32Posix/WifiPlay.h"
-#endif
 
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
 
@@ -816,7 +813,7 @@ void __fastcall SetAnimModeAndPlace(D2UnitStrc * pUnit, D2RoomStrc * pRoom, int3
 // 1.14d mac: 00100c95
 void __fastcall FreeItemUnit(D2UnitStrc * pUnit) {
 #if D2_WIFI_PLAY
-    if (Win32Posix::Wifi::Now() != Win32Posix::Wifi::Role::None && Cursor::GetCursorItem() == pUnit) {
+    if (GAME::HostMessages::HasForeignHost() && Cursor::GetCursorItem() == pUnit) {
       Cursor::ItemSetItemOnHand(nullptr);
     }
 #endif
@@ -1160,7 +1157,7 @@ void __fastcall HandleItemFlagEditPacket(D2SCmdItemSetFlagStrc * pbPacket) {
 // The hand holds one item: another put there would leave the first pointing to an inventory that forgot it.
 static void sSetHandItem(D2InventoryStrc * pInventory, D2UnitStrc * pItem) {
 #if D2_WIFI_PLAY
-    if (Win32Posix::Wifi::Now() != Win32Posix::Wifi::Role::None && pInventory && pItem) {
+    if (GAME::HostMessages::HasForeignHost() && pInventory && pItem) {
       D2UnitStrc* pOld = D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pInventory);
       if (pOld != pItem) {
         D2Common::INVENTORY::Inventory::RemoveItemFromInventory(pItem);
@@ -1465,7 +1462,7 @@ static inline void __stdcall sDropItemToGroundWithMode(D2UnitStrc * pUnit, uint1
 
 #if D2_WIFI_PLAY
     // The item gives back its cells by its place, so before it gets another.
-    if (Win32Posix::Wifi::Now() != Win32Posix::Wifi::Role::None && pUnit->pUnitData.pUnitDataItem && pUnit->pUnitData.pUnitDataItem->sInvNode.eInventoryGrid) {
+    if (GAME::HostMessages::HasForeignHost() && pUnit->pUnitData.pUnitDataItem && pUnit->pUnitData.pUnitDataItem->sInvNode.eInventoryGrid) {
       D2Common::INVENTORY::Inventory::RemoveItemFromInventory(pUnit);
     }
 #endif
@@ -2378,7 +2375,7 @@ void __fastcall D2GSHandleItemAddQuantity(uint8_t * pPacket) {
 #endif
     D2Common::ITEMS::Items::LoadFromSaveData(pItem, pPacket + 8, nItemDataSize, 0, nullptr, 0x60, &nLoadResult);
 #if D2_WIFI_PLAY
-    if (Win32Posix::Wifi::Now() != Win32Posix::Wifi::Role::None && pItem && pItem->pUnitData.pUnitDataItem && pItem->pUnitData.pUnitDataItem->sInvNode.eInventoryGrid) {
+    if (GAME::HostMessages::HasForeignHost() && pItem && pItem->pUnitData.pUnitDataItem && pItem->pUnitData.pUnitDataItem->sInvNode.eInventoryGrid) {
       D2Common::Units::SetXForStaticUnit(pItem, nOldX);
       D2Common::Units::SetYForStaticUnit(pItem, nOldY);
     }

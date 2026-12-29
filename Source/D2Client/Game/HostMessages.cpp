@@ -1,8 +1,9 @@
-// What a Wi-Fi game takes from its host (HostMessages.h). Refused is only what the original would halt on, or index or follow outside its tables.
+// What a Wi-Fi game takes from its host, and a realm game from its server (HostMessages.h). Refused is only what the original would halt on, or index or follow outside its tables.
 #include "Source/D2Client/Game/HostMessages.h"
 
 #if D2_WIFI_PLAY
 
+#include <cstdio>
 #include <cstring>
 
 #include "Source/D2CMP/D2CMP.h"
@@ -10,6 +11,7 @@
 #include "Source/D2Client/Engine/Cursor.data.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/UI/Dialog.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Text.h"
 #include "Source/D2Client/UI/npcmenu.data.h"
 #include "Source/D2Client/Unit/CUnit.h"
@@ -27,6 +29,8 @@
 #include "Source/D2Common/Skills/Skills.h"
 #include "Source/D2Common/Stats/StatsEx.h"
 #include "Source/D2Common/Units/Units.h"
+#include "Source/D2Net/Src/Client.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/Fog/Src/ErrorManager.h"
 #include "Source/StormMac/Win32Posix/Win32PosixKernel.h"
 #include "Source/StormMac/Win32Posix/WifiPlay.h"
@@ -35,7 +39,9 @@ namespace D2Client::GAME::HostMessages {
 
 namespace {
 
+#if D2_WIFI_PLAY
 namespace Wifi = Win32Posix::Wifi;
+#endif
 
 constexpr int kUnitTypes = 6;
 constexpr int kDifficulties = 3;
@@ -63,9 +69,12 @@ constexpr int kSkillCharges = 4;          // aFlagBytes[0]: 0xA3 holds the numbe
 constexpr int kMostUnitsInOneChain = 512;  // of 128 for each type; the server itself never has a tenth of it
 constexpr int kMostListed = 4096;          // pets, bodies and players: no list of the client's has an end of its own
 
+constexpr int kModHead = 5;        // of 0xEC
+constexpr int kModMostBytes = 224;  // behind it
+
 struct Halt {};
 
-bool s_bStopped;
+const char* s_szFault;
 int s_nPets, s_nBodies, s_nPlayers;
 thread_local bool t_bArmed, t_bInStep;
 thread_local int t_nHeld;
@@ -611,39 +620,77 @@ private:
     void (*m_pfn)(int32_t);
 };
 
+// Game.cpp leaves the game with its own message once the client is no longer connected.
+void EndRealmConnection(const char* szRule) {
+    fprintf(stderr, "Realm: the connection ends: %s\n", szRule);
+    D2Net::SRC::Client::SetConnected(0);
+}
+
 }  // namespace
 
+bool IsRealm() { return D2Net::SRC::RealmLink::IsActive(); }
+
+bool HasForeignHost() {
+#if D2_WIFI_PLAY
+    if (Wifi::Now() != Wifi::Role::None) {
+        return true;
+    }
+#endif
+    return IsRealm();
+}
+
 bool Fault(const char* szRule) {
-    if (Wifi::Now() == Wifi::Role::None) {
+    if (!HasForeignHost()) {
         return false;
     }
-    if (!s_bStopped) {
-        s_bStopped = true;
-        Wifi::ClientFault(szRule);
+    if (!s_szFault) {
+        s_szFault = szRule;
+#if D2_WIFI_PLAY
+        if (!IsRealm()) {
+            Wifi::ClientFault(szRule);
+            return true;
+        }
+#endif
+        EndRealmConnection(szRule);
     }
     return true;
 }
 
-bool Stopped() { return s_bStopped; }
+bool Stopped() { return s_szFault; }
+
+const char* StoppedBy() { return s_szFault; }
 
 void Reset() {
-    s_bStopped = false;
+    s_szFault = nullptr;
     s_nPets = s_nBodies = s_nPlayers = 0;
 }
 
 bool Accepts(const uint8_t* pBytes) {
-    if (Wifi::Now() == Wifi::Role::None) {
+    if (!HasForeignHost()) {
         return true;
     }
-    if (s_bStopped) {
+    if (s_szFault) {
         return false;
     }
     const char* szRule = Wrong(pBytes);
     return !szRule || !Fault(szRule);
 }
 
+int HandleModMessage(const uint8_t* pBytes, int nBytes) {
+    if (s_szFault) {
+        return 0;
+    }
+    int nSize = nBytes >= kModHead ? kModHead + U16(pBytes + 3) : 0;
+    if (!nSize || nSize > nBytes || nSize > kModHead + kModMostBytes) {
+        Fault("scmd.mod_size");
+        return 0;
+    }
+    Handle([](void* pMessage, void* pSize) { UI::ExtraPages::HandleMessage((const uint8_t*)pMessage, *(int*)pSize); }, const_cast<uint8_t*>(pBytes), &nSize);
+    return s_szFault ? 0 : nSize;
+}
+
 bool ComesAfterKept(const uint8_t* pBytes) {
-    const D2UnitStrc* pPlayer = Wifi::Now() == Wifi::Role::None ? nullptr : UNIT::Player::GetPlayerUnitUI();
+    const D2UnitStrc* pPlayer = !HasForeignHost() ? nullptr : UNIT::Player::GetPlayerUnitUI();
     if (!pPlayer) {
         return false;
     }
@@ -661,7 +708,7 @@ bool ComesAfterKept(const uint8_t* pBytes) {
 }
 
 void Handle(void (*pfn)(void*, void*), void* pFirst, void* pSecond) {
-    if (t_bArmed || Wifi::Now() == Wifi::Role::None) {
+    if (t_bArmed || !HasForeignHost()) {
         pfn(pFirst, pSecond);
         return;
     }
@@ -679,11 +726,11 @@ void Handle(void (*pfn)(void*, void*), void* pFirst, void* pSecond) {
 }
 
 void StepWorld(void(__stdcall* pfnStep)()) {
-    if (Wifi::Now() == Wifi::Role::None) {
+    if (!HasForeignHost()) {
         pfnStep();
         return;
     }
-    if (s_bStopped) {
+    if (s_szFault) {
         return;
     }
     if (!UNIT::Player::GetPlayerUnitUI()) {
