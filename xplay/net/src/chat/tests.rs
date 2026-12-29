@@ -11,7 +11,8 @@ use d2_bnet::hash::password_proof;
 use d2_bnet::wire::Body;
 
 use super::*;
-use crate::testing::{Gate, SERVER_TOKEN, limit, signed_in};
+use crate::Gateway;
+use crate::testing::{Gate, SERVER_TOKEN, fill, limit, signed_in, soon};
 
 fn frame(id: u8, body: &impl Body) -> Vec<u8> {
     bncs_frame(id, &body.to_body().unwrap()).unwrap()
@@ -108,7 +109,15 @@ fn the_realm_logon_gets_our_token_and_proof() {
 fn how_a_connection_ends() {
     use d2_transport::quic::LISTENER_BUSY_ERROR_CODE;
     type End = (fn(&mut Gate), Reason, u32);
-    let ends: [End; 4] = [
+    let ends: [End; 5] = [
+        (
+            |gate| {
+                gate.stream.write_all(&realm_list()[..6]).unwrap();
+                gate.finish()
+            },
+            Reason::Lost,
+            0,
+        ),
         (|gate| gate.finish(), Reason::Closed, 0),
         (|gate| gate.conn.close(7, b""), Reason::Closed, 7),
         (|gate| gate.conn.close(LISTENER_BUSY_ERROR_CODE, b""), Reason::Unavailable, 0),
@@ -168,6 +177,60 @@ fn a_stop_between_two_calls_ends_the_connection_too() {
     stop.stop();
     assert!(gateway.reader.read(&mut Vec::new(), &stop, limit()).unwrap_err().is_stopped());
     gate.join().unwrap();
+}
+
+#[test]
+fn a_ping_does_not_wait_for_a_send_that_hangs() {
+    let (go_on, waits) = mpsc::channel::<()>();
+    let (Gateway { mut reader, writer, player }, gate) = signed_in(move |mut gate| {
+        waits.recv().unwrap();
+        gate.send(0x25, &server::Ping { cookie: 5 });
+        gate.stream.write_all(&realm_list()).unwrap();
+        waits.recv().unwrap();
+        let (mut chats, mut pings) = (0, Vec::new());
+        while pings.last() != Some(&9) {
+            match gate.read().unwrap() {
+                (0x0e, body) => chats += usize::from(body == [b'a'; 8000]),
+                (0x25, body) => {
+                    pings.push(client::Ping::from_body(&body).unwrap().cookie);
+                    gate.stream.write_all(&realm_list()).unwrap();
+                }
+                other => panic!("{:#04x}", other.0),
+            }
+        }
+        (chats, pings)
+    });
+    // The halves keep the connection open by themselves.
+    drop(player);
+    let (chat, stop, mut frame) = (bncs_frame(0x0e, &[b'a'; 8000]).unwrap(), Stop::new(), Vec::new());
+    let sent = fill(&writer.writer, &chat);
+    go_on.send(()).unwrap();
+    let sender = thread::spawn({
+        let (writer, stop) = (writer.writer.clone(), stop.clone());
+        move || writer.send(&chat, Call { stop: &stop, until: limit() })
+    });
+    assert!(soon(|| writer.writer.is_taken()));
+    loop {
+        let started = Instant::now();
+        let got = reader.read(&mut frame, &stop, started + Duration::from_millis(50)).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(3), "took {:?} of 50 ms", started.elapsed());
+        if got {
+            break;
+        }
+    }
+    assert_eq!(frame, realm_list());
+    assert!(!reader.pong.is_empty());
+    go_on.send(()).unwrap();
+    // The gateway says this after the answer to its ping.
+    assert_eq!(reader.read(&mut frame, &stop, limit()), Ok(true));
+    sender.join().unwrap().unwrap();
+    let last = frame_of_ping(9);
+    writer.writer.send(&last, Call { stop: &stop, until: limit() }).unwrap();
+    assert_eq!(gate.join().unwrap(), (sent + 1, vec![5, 9]));
+}
+
+fn frame_of_ping(cookie: u32) -> Vec<u8> {
+    frame(0x25, &client::Ping { cookie })
 }
 
 #[test]

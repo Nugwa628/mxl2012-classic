@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::fs;
+use std::net::UdpSocket;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,7 +12,7 @@ use std::time::{Duration, Instant};
 use d2_tickets::{DeviceKey, Principal};
 use d2_transport::JoinReach;
 use xplay_core::login::Secret;
-use xplay_fakes::{FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, Relay, close, device_grant};
+use xplay_fakes::{FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, Relay, close, device_grant, on_free_port};
 use xplay_net::{Dialer, Endpoint, Game, Hero, SeatKey, Stop};
 
 fn count(of: &str) -> usize {
@@ -28,6 +29,8 @@ enum End {
     Dead,
     /// To a server that doesn't knock back.
     Knocked,
+    /// By its second address, while the first one stays silent.
+    Second,
 }
 
 fn try_one(end: End) {
@@ -43,8 +46,10 @@ fn try_one(end: End) {
     let relay = Relay::start(node.addr(), Link::default());
     let key = Arc::new(DeviceKey::generate().unwrap());
     let ticket = node.ticket("Tester", device_grant(Principal::InvitedClassic, key.public()));
+    let nobody = (end == End::Second).then(|| on_free_port(UdpSocket::bind));
+    let silent = nobody.iter().map(|socket| socket.local_addr().unwrap());
     let endpoint = Endpoint {
-        candidates: vec![relay.addr()],
+        candidates: silent.chain([relay.addr()]).collect(),
         certificate: node.fingerprint(),
         reach: if end == End::Knocked { JoinReach::Punch } else { JoinReach::Direct },
         ticket: Secret::new(ticket),
@@ -79,7 +84,7 @@ fn try_one(end: End) {
 
 #[test]
 fn nothing_stays_behind() {
-    let ends = [End::Refused, End::Dropped, End::Stopped, End::LeftWell, End::Dead, End::Knocked];
+    let ends = [End::Refused, End::Dropped, End::Stopped, End::LeftWell, End::Dead, End::Knocked, End::Second];
     let before = (count("task"), count("fd"));
     for end in ends {
         try_one(end);

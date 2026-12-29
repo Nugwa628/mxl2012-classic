@@ -3,13 +3,14 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
 use d2_transport::quic::{LISTENER_BUSY_ERROR_CODE, MCP_BUSY_ERROR_CODE, QuicConn, QuicStream};
 use xplay_core::abi::{MAX_BNET_FRAME, MAX_REALM_FRAME, Reason};
+use xplay_core::login::Secret;
 
-use crate::{Ended, OnStop, Stop, lock};
+use crate::{Dialer, Ended, OnStop, Stop, lock};
 
 /// The transport takes no wait of zero, and what has already come should still be read at the deadline.
 pub(crate) const LEAST_WAIT: Duration = Duration::from_millis(1);
@@ -39,12 +40,59 @@ pub(crate) struct Line {
     kind: Kind,
     conn: QuicConn,
     stream: QuicStream,
+    /// The connection ends with the last of these.
+    dialer: Dialer,
+}
+
+/// Why a connection that has ended did so.
+pub(crate) fn gone(conn: &QuicConn) -> Ended {
+    match conn.close_code() {
+        Some(LISTENER_BUSY_ERROR_CODE) => Ended::new(Reason::Unavailable, "the server is full"),
+        Some(code) => Ended::new(Reason::Closed, "the server closed the connection").with_detail(code),
+        None => Ended::new(Reason::Lost, "the connection is lost"),
+    }
+}
+
+pub(crate) fn busy() -> Ended {
+    Ended::new(Reason::Unavailable, "the gateway still holds the last realm stream").with_detail(MCP_BUSY_ERROR_CODE)
+}
+
+pub(crate) fn is_busy(ended: &Ended) -> bool {
+    ended.reason == Reason::Unavailable && ended.detail == MCP_BUSY_ERROR_CODE
+}
+
+/// Empties a buffer that held a secret, also behind its end.
+pub(crate) fn wipe(buffer: &mut Vec<u8>) {
+    let mut bytes = std::mem::take(buffer);
+    bytes.resize(bytes.capacity(), 0);
+    drop(Secret::new(bytes));
+}
+
+/// Writes until the deadline, but tries once in any case. Gives what did not go out.
+fn write_until(
+    mut bytes: &[u8],
+    until: Instant,
+    mut write: impl FnMut(&[u8], Duration) -> io::Result<usize>,
+) -> io::Result<&[u8]> {
+    let mut left = until.saturating_duration_since(Instant::now()).max(LEAST_WAIT);
+    while !bytes.is_empty() && !left.is_zero() {
+        match write(bytes, left) {
+            Ok(count) => bytes = bytes.get(count..).unwrap_or_default(),
+            Err(error) => match error.kind() {
+                ErrorKind::Interrupted => {}
+                ErrorKind::TimedOut | ErrorKind::WouldBlock => break,
+                _ => return Err(error),
+            },
+        }
+        left = until.saturating_duration_since(Instant::now());
+    }
+    Ok(bytes)
 }
 
 impl Line {
     fn twin(&self) -> Result<Self, Ended> {
         let stream = self.stream.try_clone().map_err(|_| Ended::new(Reason::Internal, "sharing a stream"))?;
-        Ok(Self { kind: self.kind, conn: self.conn.clone(), stream })
+        Ok(Self { kind: self.kind, conn: self.conn.clone(), stream, dialer: self.dialer.clone() })
     }
 
     /// Never waits.
@@ -62,23 +110,35 @@ impl Line {
         stop.on_stop(move || twin.end()).inspect_err(|_| self.end())
     }
 
-    /// Why nothing more comes or goes. `None` for a stream that the other side has finished.
-    fn over(&self, stop: &Stop, error: Option<&io::Error>) -> Ended {
+    /// Why nothing more comes or goes. `finished`: the other side has said all it had to say.
+    fn over(&self, stop: &Stop, finished: bool) -> Ended {
         if stop.is_stopped() {
             return Ended::stopped();
         }
-        if self.stream.peer_error_code() == Some(MCP_BUSY_ERROR_CODE.into()) {
-            return Ended::new(Reason::Unavailable, "the gateway still holds the last realm stream")
-                .with_detail(MCP_BUSY_ERROR_CODE);
+        let code = self.stream.peer_error_code();
+        if code == Some(MCP_BUSY_ERROR_CODE.into()) {
+            return busy();
         }
-        match self.conn.close_code() {
-            Some(LISTENER_BUSY_ERROR_CODE) => Ended::new(Reason::Unavailable, "the server is full"),
-            Some(code) => Ended::new(Reason::Closed, "the server closed the connection").with_detail(code),
-            None if error.is_none() || self.stream.peer_error_code().is_some() => {
-                Ended::new(Reason::Closed, "the server closed the stream")
-            }
-            None => Ended::new(Reason::Lost, "the connection is lost"),
+        if self.conn.close_code().is_none() && (finished || code.is_some()) {
+            let code = code.map_or(0, |code| u32::try_from(code).unwrap_or(u32::MAX));
+            return Ended::new(Reason::Closed, "the server closed the stream").with_detail(code);
         }
+        gone(&self.conn)
+    }
+
+    fn write<'a>(&mut self, bytes: &'a [u8], call: Call<'_>) -> Result<&'a [u8], Ended> {
+        let stream = &mut self.stream;
+        let left = write_until(bytes, call.until, |bytes, wait| {
+            stream.set_write_timeout(Some(wait))?;
+            stream.write(bytes)
+        });
+        left.map_err(|_| self.give_up(call.stop))
+    }
+
+    fn give_up(&self, stop: &Stop) -> Ended {
+        let ended = self.over(stop, false);
+        self.end();
+        ended
     }
 }
 
@@ -115,7 +175,20 @@ pub(crate) struct Reader {
     have: usize,
 }
 
+/// It may hold a part of a ticket.
+impl Drop for Reader {
+    fn drop(&mut self) {
+        wipe(&mut self.part);
+    }
+}
+
 impl Reader {
+    /// An end in the middle of a frame is no good one.
+    fn over(&self, stop: &Stop, finished: bool) -> Ended {
+        let ended = self.line.over(stop, finished);
+        if ended.reason == Reason::Closed && self.have > 0 { Ended { reason: Reason::Lost, ..ended } } else { ended }
+    }
+
     /// Puts the next frame into `frame` and is true, or false at the deadline; what came of a frame by then waits for the next call.
     pub fn next(&mut self, frame: &mut Vec<u8>, call: Call<'_>) -> Result<bool, Ended> {
         let _wake = self.line.end_on(call.stop)?;
@@ -138,12 +211,12 @@ impl Reader {
             let read =
                 self.line.stream.set_read_timeout(Some(call.left().max(LEAST_WAIT))).and_then(|()| self.line.stream.read(room));
             match read {
-                Ok(0) => return Err(self.line.over(call.stop, None)),
+                Ok(0) => return Err(self.over(call.stop, true)),
                 Ok(count) => self.have += count,
                 Err(error) => match error.kind() {
                     ErrorKind::TimedOut | ErrorKind::WouldBlock => return Ok(false),
                     ErrorKind::Interrupted => {}
-                    _ => return Err(self.line.over(call.stop, Some(&error))),
+                    _ => return Err(self.over(call.stop, false)),
                 },
             }
         }
@@ -152,38 +225,92 @@ impl Reader {
 
 /// Clones write to the same stream, one whole frame after the other.
 #[derive(Clone)]
-pub(crate) struct Writer(Arc<Mutex<Line>>);
+pub(crate) struct Writer(Arc<Mutex<Out>>);
+
+pub(crate) struct Out {
+    line: Line,
+    /// The end of a frame that [`Writer::offer`] could not write. It goes out before anything else.
+    tail: Vec<u8>,
+}
+
+impl Out {
+    /// True when no old tail is left.
+    fn write_tail(&mut self, call: Call<'_>) -> Result<bool, Ended> {
+        let left = self.line.write(&self.tail, call)?.len();
+        self.tail.drain(..self.tail.len() - left);
+        Ok(self.tail.is_empty())
+    }
+}
 
 impl Writer {
-    pub fn replace(&self, by: &Self) -> Result<(), Ended> {
-        let twin = lock(&by.0).twin()?;
-        *lock(&self.0) = twin;
-        Ok(())
+    /// A frame that can't go out until the deadline ends the line, because half of it may be gone.
+    pub fn send(&self, frame: &[u8], call: Call<'_>) -> Result<(), Ended> {
+        let mut out = lock(&self.0);
+        let _wake = out.line.end_on(call.stop)?;
+        if out.write_tail(call)? && out.line.write(frame, call)?.is_empty() {
+            return Ok(());
+        }
+        Err(out.line.give_up(call.stop))
     }
 
-    /// A frame that can't go out until the deadline ends the line, because half of it may be gone.
-    pub fn send(&self, mut frame: &[u8], call: Call<'_>) -> Result<(), Ended> {
-        let mut line = lock(&self.0);
-        let _wake = line.end_on(call.stop)?;
-        while !frame.is_empty() {
-            let wrote = line.stream.set_write_timeout(Some(call.left().max(LEAST_WAIT))).and_then(|()| line.stream.write(frame));
-            match wrote {
-                Ok(count) => frame = frame.get(count..).unwrap_or_default(),
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) => {
-                    let ended = line.over(call.stop, Some(&error));
-                    line.end();
-                    return Err(ended);
-                }
-            }
+    #[cfg(test)]
+    pub fn is_taken(&self) -> bool {
+        self.0.try_lock().is_err()
+    }
+
+    /// Sends the frame if that needs no wait, neither for the server nor for another thread, and empties it then.
+    /// True when nothing is left to send.
+    pub fn offer(&self, frame: &mut Vec<u8>, stop: &Stop) -> Result<bool, Ended> {
+        let mut out = match self.0.try_lock() {
+            Ok(out) => out,
+            Err(TryLockError::Poisoned(out)) => out.into_inner(),
+            Err(TryLockError::WouldBlock) => return Ok(false),
+        };
+        if frame.is_empty() && out.tail.is_empty() {
+            return Ok(true);
         }
-        Ok(())
+        let _wake = out.line.end_on(stop)?;
+        let call = Call { stop, until: Instant::now() };
+        if !out.write_tail(call)? {
+            return Ok(false);
+        }
+        let left = out.line.write(frame, call)?.to_vec();
+        if left.len() < frame.len() {
+            frame.clear();
+            out.tail = left;
+        }
+        Ok(frame.is_empty() && out.tail.is_empty())
     }
 }
 
 /// The two halves of a stream, for two threads.
-pub(crate) fn halves(kind: Kind, conn: QuicConn, stream: QuicStream) -> Result<(Reader, Writer), Ended> {
-    let line = Line { kind, conn, stream };
-    let twin = line.twin()?;
-    Ok((Reader { line, part: Vec::new(), have: 0 }, Writer(Arc::new(Mutex::new(twin)))))
+pub(crate) fn halves(kind: Kind, conn: QuicConn, stream: QuicStream, dialer: Dialer) -> Result<(Reader, Writer), Ended> {
+    let line = Line { kind, conn, stream, dialer };
+    let out = Out { line: line.twin()?, tail: Vec::new() };
+    Ok((Reader { line, part: Vec::new(), have: 0 }, Writer(Arc::new(Mutex::new(out)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+
+    use super::*;
+
+    #[test]
+    fn a_slow_taker_does_not_stretch_a_write() {
+        let started = Instant::now();
+        let left = write_until(&[0; 1000], started + Duration::from_millis(50), |_, _| {
+            thread::sleep(Duration::from_millis(10));
+            Ok(1)
+        });
+        assert!((900..1000).contains(&left.unwrap().len()));
+        let mut tries = 0;
+        let mut take = |_: &[u8], wait: Duration| {
+            tries += 1;
+            assert!(!wait.is_zero());
+            Ok(1)
+        };
+        assert_eq!(write_until(&[0; 3], started, &mut take).unwrap().len(), 2, "once also after the deadline");
+        assert_eq!(tries, 1);
+    }
 }

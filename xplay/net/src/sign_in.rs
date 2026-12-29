@@ -79,7 +79,7 @@ pub struct Player {
 impl Player {
     /// Opens the stream for characters and games.
     pub fn open_realm(&self, stop: &Stop, until: Instant) -> Result<(RealmReader, RealmWriter), Ended> {
-        realm_stream::open(&self.conn, &self.joined, Call { stop, until })
+        realm_stream::open(&self.conn, &self.dialer, &self.joined, Call { stop, until })
     }
 
     /// The game of the last good join, once: a ticket is good for one connection.
@@ -264,10 +264,14 @@ impl Gateway {
             }
             SignIn::Owner { account, password, proof } => {
                 name(&account, MAX_ACCOUNT_LEN)?;
+                // The password's message has one byte for each character.
+                if account.chars().any(|c| u32::from(c) > 0xff) {
+                    return Err(Ended::new(Reason::InvalidName, "no account has such a name"));
+                }
                 let password = std::str::from_utf8(password.expose())
                     .map_err(|_| Ended::new(Reason::BadPassword, "the password is no text"))?;
                 let mut session = keys.announced()?;
-                session.owner_login(&account, password, &*proof, call)?;
+                session.owner_login(&account, password, &proof, call)?;
                 Ok(Self::with(session, SeatKey::Owner(proof), account, PRINCIPAL_OWNER, SIGN_IN_OWNER_FILE))
             }
         }

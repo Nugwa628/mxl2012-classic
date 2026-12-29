@@ -16,7 +16,8 @@ const REALM_LOGON: u8 = 0x3e;
 
 /// A ping with the last cookie so soon is our own answer coming back: the gateway answers every ping too.
 const ECHO: Duration = Duration::from_secs(5);
-const PONG_TIME: Duration = Duration::from_secs(5);
+/// How soon an answer that could not go out is tried again.
+const PONG_PAUSE: Duration = Duration::from_millis(50);
 
 /// The numbers of 0x50 and 0x51 that later proofs are made from.
 #[derive(Clone, Copy)]
@@ -30,11 +31,13 @@ pub struct ChatReader {
     frames: Reader,
     writer: Writer,
     last_ping: Option<([u8; 4], Instant)>,
+    /// The answer to a ping, until it is sent.
+    pong: Vec<u8>,
 }
 
 impl ChatReader {
     pub(crate) fn new(frames: Reader, writer: Writer) -> Self {
-        Self { frames, writer, last_ping: None }
+        Self { frames, writer, last_ping: None, pong: Vec::new() }
     }
 
     /// The next frame for the engine, `FF id size body`; false at the deadline.
@@ -53,26 +56,31 @@ impl ChatReader {
 
     /// As [`Reader::next`], without the frames that only keep the connection open.
     pub(crate) fn next(&mut self, frame: &mut Vec<u8>, call: Call<'_>) -> Result<bool, Ended> {
-        while self.frames.next(frame, call)? {
-            match frame.as_slice() {
-                [_, NULL, ..] => {}
-                &[_, PING, _, _, a, b, c, d] => self.answer([a, b, c, d], frame, call)?,
-                _ => return Ok(true),
+        loop {
+            let owes = !self.writer.offer(&mut self.pong, call.stop)?;
+            let until = if owes { call.until.min(Instant::now() + PONG_PAUSE) } else { call.until };
+            if self.frames.next(frame, Call { until, ..call })? {
+                match frame.as_slice() {
+                    [_, NULL, ..] => {}
+                    &[_, PING, _, _, a, b, c, d] => self.answer([a, b, c, d], frame),
+                    _ => return Ok(true),
+                }
+            } else if !owes {
+                return Ok(false);
             }
             if call.left().is_zero() {
-                break;
+                return Ok(false);
             }
         }
-        Ok(false)
     }
 
-    fn answer(&mut self, cookie: [u8; 4], ping: &[u8], call: Call<'_>) -> Result<(), Ended> {
+    /// Leaves the answer to the next turn: a send that hangs must not hold up the reader.
+    fn answer(&mut self, cookie: [u8; 4], ping: &[u8]) {
         let now = Instant::now();
-        if self.last_ping.is_some_and(|(last, at)| last == cookie && now.duration_since(at) < ECHO) {
-            return Ok(());
+        if self.last_ping.is_none_or(|(last, at)| last != cookie || now.duration_since(at) >= ECHO) {
+            self.last_ping = Some((cookie, now));
+            self.pong = ping.to_vec();
         }
-        self.last_ping = Some((cookie, now));
-        self.writer.send(ping, Call { until: now + PONG_TIME, ..call })
     }
 }
 

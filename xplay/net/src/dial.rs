@@ -103,26 +103,39 @@ fn dial_failed(error: &io::Error) -> Ended {
 }
 
 /// The UDP socket that all connections of one sign-in share, so that a game server sees the address that the gateway saw.
+/// With the last clone every connection and every running dial of it ends, so each connection keeps one.
 #[derive(Clone, Debug)]
-pub struct Dialer(Arc<QuicEndpoint>);
+pub struct Dialer(Arc<Socket>);
+
+#[derive(Debug)]
+struct Socket(Arc<QuicEndpoint>);
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        // A dial that nobody waits for holds the endpoint too.
+        self.0.close();
+    }
+}
 
 impl Dialer {
     pub fn new() -> Result<Self, Ended> {
         let endpoint = QuicEndpoint::client_default();
-        endpoint.map(Self).map_err(|error| Ended::new(Reason::NoNetwork, format!("opening a UDP socket: {}", error.kind())))
+        endpoint
+            .map(|endpoint| Self(Arc::new(Socket(endpoint))))
+            .map_err(|error| Ended::new(Reason::NoNetwork, format!("opening a UDP socket: {}", error.kind())))
     }
 
     pub fn endpoint(&self) -> &Arc<QuicEndpoint> {
-        &self.0
+        &self.0.0
     }
 
     /// Ends every connection and every running dial of this socket at once.
     pub fn close(&self) {
-        self.0.close();
+        self.0.0.close();
     }
 
     /// Connects to the first of the addresses that answers with the right certificate. A wrong certificate at any of them ends it.
-    /// After a stop or the deadline the attempts that still run end by themselves at the deadline, or with [`Self::close`].
+    /// The attempts that still run then end by themselves at the deadline, or with the last clone.
     pub fn dial(
         &self,
         to: &[SocketAddr],
@@ -144,7 +157,7 @@ impl Dialer {
                 return Err(unless_offline(to, Ended::new(Reason::NoAnswer, "the server does not answer")));
             }
             if let Some(addr) = next.next() {
-                let (endpoint, trust) = (Arc::clone(&self.0), trust.clone());
+                let (endpoint, trust) = (Arc::clone(self.endpoint()), trust.clone());
                 beside("xplay-dial", stop, done.clone(), move || {
                     endpoint.connect_timeout(addr, alpn, &trust, None, left(until))
                 })?;
@@ -242,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn stop_ends_a_dial_at_once_and_close_ends_its_thread() {
+    fn stop_ends_a_dial_at_once_and_the_last_clone_ends_its_thread() {
         let silent = Silent::start();
         let (dialer, stop) = (Dialer::new().unwrap(), Stop::new());
         let running = thread::spawn({
@@ -253,8 +266,9 @@ mod tests {
         stop.stop();
         assert!(soon(|| running.is_finished()));
         assert!(running.join().unwrap().is_stopped());
-        dialer.close();
-        assert!(soon(|| Arc::strong_count(dialer.endpoint()) == 1), "a dial still holds the socket");
+        let socket = Arc::downgrade(dialer.endpoint());
+        drop(dialer);
+        assert!(soon(|| socket.strong_count() == 0), "a dial still holds the socket");
     }
 
     #[test]

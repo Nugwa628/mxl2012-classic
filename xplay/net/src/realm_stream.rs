@@ -11,14 +11,13 @@ use d2_bnet::statstring::parse_character;
 use d2_bnet::wire::Body;
 use d2_bnet::{mcp_client as client, mcp_server as server};
 use d2_transport::JoinReach;
-use d2_transport::quic::{MCP_BUSY_ERROR_CODE, QuicConn};
+use d2_transport::quic::QuicConn;
 use xplay_core::abi::{Channel, Reason};
 use xplay_core::login::Secret;
 
 use crate::check::{Pass, engine_frame, realm_frame};
-use crate::dial::wait_beside;
-use crate::frames::{Call, Kind, OWN_MESSAGES, Reader, Writer, halves};
-use crate::{Ended, Stop, lock};
+use crate::frames::{Call, Kind, LEAST_WAIT, OWN_MESSAGES, Reader, Writer, busy, gone, halves, is_busy, wipe};
+use crate::{Dialer, Ended, Stop, lock};
 
 const CREATE: u8 = 0x02;
 const JOIN: u8 = 0x04;
@@ -35,8 +34,8 @@ const GAME_ADDRESS: [u8; 4] = [198, 18, 0, 1];
 /// The gateway frees the place of the last realm stream a moment after its end, and closes everything after 16 tries in vain.
 const BUSY_TRIES: u32 = 15;
 const BUSY_PAUSE: Duration = Duration::from_millis(200);
-/// How long another try may take when the reader's own deadline is nearer.
-const BUSY_LIMIT: Duration = Duration::from_secs(5);
+/// How often a wait for another stream looks for a stop.
+const STOP_LOOK: Duration = Duration::from_millis(50);
 /// The engine sends one short frame before the first answer.
 const MAX_OPENING: usize = 1024;
 
@@ -86,50 +85,70 @@ struct Book {
     chooses: Option<Hero>,
     /// The request id of the last join, until its answer.
     joins: Option<u16>,
-    endpoint: Option<server::JoinGameEndpoint>,
+    /// Its ticket stands beside it.
+    endpoint: Option<(server::JoinGameEndpoint, Secret)>,
     hero: Option<Hero>,
 }
 
 struct Shared {
     conn: QuicConn,
-    writer: Writer,
+    dialer: Dialer,
+    out: Mutex<Out>,
     book: Mutex<Book>,
-    /// What went out before the first answer, to say it again on another stream; none after it, or when it was too long.
-    opening: Mutex<Option<Vec<u8>>>,
     joined: Joined,
+}
+
+/// Never locked while something goes over the network.
+struct Out {
+    writer: Writer,
+    /// What went out before the first answer, to say it again on another stream; none after it, or when it was too long.
+    said: Option<Vec<u8>>,
+    /// The reader opens another stream, and sends there what is said until then.
+    reopening: bool,
 }
 
 pub struct RealmReader {
     frames: Reader,
     shared: Arc<Shared>,
+    /// How often the gateway had no place.
     busy: u32,
+    /// When to open another stream, after one that got no place.
+    again: Option<Instant>,
 }
 
 pub struct RealmWriter(Arc<Shared>);
 
-fn connect(conn: &QuicConn, call: Call<'_>) -> Result<(Reader, Writer), Ended> {
-    let (twin, left) = (conn.clone(), call.left());
-    let opened = wait_beside("xplay-realm", call.stop, call.until, move || twin.open_bi_timeout(left))?;
-    let stream = match opened {
-        Some(Ok(stream)) => stream,
-        _ if conn.is_closed() => return Err(Ended::new(Reason::Closed, "the connection to the gateway is closed")),
-        _ => return Err(Ended::new(Reason::NoAnswer, "the gateway takes no other stream")),
+fn connect(conn: &QuicConn, dialer: &Dialer, call: Call<'_>) -> Result<(Reader, Writer), Ended> {
+    // Not on a thread of its own: a stream that opens when nobody waits any more would take the place and say nothing.
+    let stream = loop {
+        call.stop.check()?;
+        match conn.open_bi_timeout(call.left().clamp(LEAST_WAIT, STOP_LOOK)) {
+            Ok(stream) => break stream,
+            Err(_) if conn.is_closed() => return Err(gone(conn)),
+            Err(_) if call.left().is_zero() => return Err(Ended::new(Reason::NoAnswer, "the gateway takes no other stream")),
+            Err(_) => {}
+        }
     };
-    let (reader, writer) = halves(Kind::Realm, conn.clone(), stream)?;
+    let (reader, writer) = halves(Kind::Realm, conn.clone(), stream, dialer.clone())?;
     writer.send(&[PROTOCOL_BNCS], call)?;
     Ok((reader, writer))
 }
 
-pub(crate) fn open(conn: &QuicConn, joined: &Joined, call: Call<'_>) -> Result<(RealmReader, RealmWriter), Ended> {
-    let (frames, writer) = connect(conn, call)?;
+pub(crate) fn open(
+    conn: &QuicConn,
+    dialer: &Dialer,
+    joined: &Joined,
+    call: Call<'_>,
+) -> Result<(RealmReader, RealmWriter), Ended> {
+    let (frames, writer) = connect(conn, dialer, call)?;
     let shared = Arc::new(Shared {
         conn: conn.clone(),
-        writer,
+        dialer: dialer.clone(),
+        out: Mutex::new(Out { writer, said: Some(Vec::new()), reopening: false }),
         book: Mutex::default(),
-        opening: Mutex::new(Some(Vec::new())),
         joined: joined.clone(),
     });
-    Ok((RealmReader { frames, shared: Arc::clone(&shared), busy: 0 }, RealmWriter(shared)))
+    Ok((RealmReader { frames, shared: Arc::clone(&shared), busy: 0, again: None }, RealmWriter(shared)))
 }
 
 impl RealmReader {
@@ -139,9 +158,13 @@ impl RealmReader {
         while self.next(frame, call)? {
             // The size is for the stream only.
             frame.drain(..2);
-            self.shared.note(frame)?;
+            let noted = self.shared.note(frame);
             // `realm_frame` takes the gateway's own messages for the engine's, which are shorter.
             let own = frame.first().is_some_and(|&id| id >= OWN_MESSAGES);
+            if own {
+                wipe(frame);
+            }
+            noted?;
             match if own { Ok(Pass::Drop) } else { realm_frame(frame) } {
                 Ok(Pass::Hand) => return Ok(true),
                 Ok(Pass::Drop) if call.left().is_zero() => break,
@@ -154,27 +177,54 @@ impl RealmReader {
 
     fn next(&mut self, frame: &mut Vec<u8>, call: Call<'_>) -> Result<bool, Ended> {
         loop {
-            match self.frames.next(frame, call) {
-                Ok(true) => {
-                    *lock(&self.shared.opening) = None;
+            let got = match self.again {
+                Some(due) => self.reopen(due, call),
+                None => self.frames.next(frame, call),
+            };
+            match got {
+                Err(ended) if (is_busy(&ended) || ended.reason == Reason::NoAnswer) && self.tries_again() => {}
+                Ok(true) if self.again.take().is_some() => {}
+                Ok(false) => return Ok(false),
+                end => {
+                    lock(&self.shared.out).said = None;
+                    return end;
+                }
+            }
+        }
+    }
+
+    /// Plans another stream, unless there were too many or what was said can't be said again.
+    fn tries_again(&mut self) -> bool {
+        let mut out = lock(&self.shared.out);
+        if out.said.is_none() || self.busy == BUSY_TRIES {
+            return false;
+        }
+        out.reopening = true;
+        self.busy += 1;
+        self.again = Some(Instant::now() + BUSY_PAUSE);
+        true
+    }
+
+    /// Opens another stream when `due` has come and says everything again. False at the deadline.
+    fn reopen(&mut self, due: Instant, call: Call<'_>) -> Result<bool, Ended> {
+        call.stop.pause(due.min(call.until).saturating_duration_since(Instant::now()))?;
+        if Instant::now() < due {
+            return Ok(false);
+        }
+        let (frames, writer) = connect(&self.shared.conn, &self.shared.dialer, call)?;
+        let mut sent = 0;
+        loop {
+            let more = {
+                let mut out = lock(&self.shared.out);
+                let more = out.said.as_ref().ok_or_else(busy)?.get(sent..).unwrap_or_default().to_vec();
+                if more.is_empty() {
+                    (out.writer, out.reopening, self.frames) = (writer, false, frames);
                     return Ok(true);
                 }
-                Err(ended) if ended.detail == MCP_BUSY_ERROR_CODE && self.busy < BUSY_TRIES => {
-                    self.busy += 1;
-                    call.stop.pause(BUSY_PAUSE)?;
-                    let opening = lock(&self.shared.opening);
-                    let Some(said) = opening.as_deref() else { return Err(ended) };
-                    let again = Call { until: call.until.max(Instant::now() + BUSY_LIMIT), ..call };
-                    let (frames, writer) = connect(&self.shared.conn, again)?;
-                    writer.send(said, again)?;
-                    self.shared.writer.replace(&writer)?;
-                    self.frames = frames;
-                    if call.left().is_zero() {
-                        return Ok(false);
-                    }
-                }
-                other => return other,
-            }
+                more
+            };
+            writer.send(&more, call)?;
+            sent += more.len();
         }
     }
 }
@@ -208,9 +258,10 @@ impl Shared {
                 book.hero = book.chooses.take().filter(|_| answer.result == server::result::OK);
             }
             ENDPOINT => {
-                let endpoint: server::JoinGameEndpoint = parse(body)?;
+                let mut endpoint: server::JoinGameEndpoint = parse(body)?;
+                let ticket = Secret::new(std::mem::take(&mut endpoint.ticket));
                 if book.joins == Some(endpoint.request_id) {
-                    book.endpoint = Some(endpoint);
+                    book.endpoint = Some((endpoint, ticket));
                 }
             }
             JOIN => {
@@ -226,12 +277,12 @@ impl Shared {
                 if let Some(address) = body.get_mut(6..10) {
                     address.copy_from_slice(&GAME_ADDRESS);
                 }
-                let (Some(endpoint), Some(hero)) = (endpoint, book.hero.clone()) else { return Ok(()) };
+                let (Some((endpoint, ticket)), Some(hero)) = (endpoint, book.hero.clone()) else { return Ok(()) };
                 self.joined.put(Some(Endpoint {
                     candidates: endpoint.candidates,
                     certificate: endpoint.node_cert_sha256,
                     reach: endpoint.reach,
-                    ticket: Secret::new(endpoint.ticket),
+                    ticket,
                     token: answer.game_token,
                     hash: answer.game_hash,
                     hero,
@@ -270,18 +321,22 @@ impl RealmWriter {
         }
         let frame = d2_bnet::frame::mcp_frame(*id, body).map_err(|_| internal("a realm message that is too long"))?;
         let call = Call { stop, until };
-        let mut opening = lock(&self.0.opening);
-        let Some(said) = opening.as_mut() else {
-            drop(opening);
-            return self.0.writer.send(&frame, call).map(|()| None);
+        let (writer, kept) = {
+            let mut out = lock(&self.0.out);
+            if let Some(said) = &mut out.said {
+                said.extend_from_slice(&frame);
+            }
+            out.said.take_if(|said| said.len() > MAX_OPENING);
+            let kept = out.said.is_some();
+            if out.reopening {
+                // Nobody sends what is too long to be kept.
+                return if kept { Ok(None) } else { Err(busy()) };
+            }
+            (out.writer.clone(), kept)
         };
-        said.extend_from_slice(&frame);
-        if said.len() > MAX_OPENING {
-            *opening = None;
-        }
-        match self.0.writer.send(&frame, call) {
+        match writer.send(&frame, call) {
             // The reader finds the same and says it again on another stream.
-            Err(ended) if ended.detail == MCP_BUSY_ERROR_CODE && opening.is_some() => Ok(None),
+            Err(ended) if kept && is_busy(&ended) => Ok(None),
             sent => sent.map(|()| None),
         }
     }

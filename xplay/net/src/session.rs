@@ -1,9 +1,11 @@
 //! The connection to the gateway until somebody is signed in.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use d2_bnet::bncs_client::{AuthCheck, AuthInfo, LogonResponse2, RealmIdentityProof};
+use std::sync::Arc;
+
+use d2_bnet::bncs_client::{AuthCheck, AuthInfo, LogonResponse2, MAX_IDENTITY_PROOF_LEN, MAX_IDENTITY_TOKEN_LEN};
 use d2_bnet::bncs_server as server;
-use d2_bnet::bncs_server::RealmIdentityResult;
+use d2_bnet::bncs_server::{REALM_IDENTITY_KIND_PROOF, REALM_IDENTITY_PROOF_VERSION, RealmIdentityResult};
 use d2_bnet::device_auth::{DEVICE_AUTH_ID, DeviceRefusal, DeviceReply, DeviceRequest, FORM_SEAT_TICKETS_V2, SignedInAs};
 use d2_bnet::frame::{PROTOCOL_BNCS, bncs_frame};
 use d2_bnet::hash::{CLASSIC_VERSION, modern_check_revision, password_hash, password_proof};
@@ -11,9 +13,10 @@ use d2_bnet::wire::Body;
 use d2_tickets::DeviceKey;
 use d2_transport::quic::QuicConn;
 use xplay_core::abi::{PRINCIPAL_INVITED, PRINCIPAL_OWNER, Reason};
-use xplay_core::login::{OwnerProof, ProofBinding, ProofPurpose, Secret};
+use xplay_core::login::{OwnerProof, OwnerProofParts, ProofBinding, ProofPurpose, Secret};
 
 use crate::chat::{ChatReader, Tokens};
+use crate::dial::wait_beside;
 use crate::frames::{Call, Kind, Writer, halves};
 use crate::{Dialer, Ended, Realm};
 
@@ -76,6 +79,22 @@ fn garbled(what: &str) -> Ended {
     Ended::new(Reason::Protocol, format!("{what} makes no sense"))
 }
 
+/// The body of [`d2_bnet::bncs_client::RealmIdentityProof`], whose own writer would leave parts of the proof behind as it grows.
+fn identity(parts: &OwnerProofParts) -> Option<Vec<u8>> {
+    let (token, proof) = (parts.token.expose(), parts.proof.expose());
+    if token.len() > MAX_IDENTITY_TOKEN_LEN || proof.len() > MAX_IDENTITY_PROOF_LEN {
+        return None;
+    }
+    let mut body = Vec::with_capacity(2 + 2 + token.len() + parts.machine_hash.len() + 2 + proof.len());
+    body.extend_from_slice(&[REALM_IDENTITY_PROOF_VERSION, REALM_IDENTITY_KIND_PROOF]);
+    body.extend_from_slice(&u16::try_from(token.len()).ok()?.to_le_bytes());
+    body.extend_from_slice(token);
+    body.extend_from_slice(&parts.machine_hash);
+    body.extend_from_slice(&u16::try_from(proof.len()).ok()?.to_le_bytes());
+    body.extend_from_slice(proof);
+    Some(body)
+}
+
 impl Session {
     /// Connects and passes the version check.
     pub fn open(realm: &Realm, call: Call<'_>) -> Result<Self, Ended> {
@@ -92,7 +111,7 @@ impl Session {
             Err(stopped) => stopped,
             Ok(()) => Ended::new(Reason::NoAnswer, "the gateway takes no stream"),
         })?;
-        let (frames, writer) = halves(Kind::Chat, conn.clone(), stream)?;
+        let (frames, writer) = halves(Kind::Chat, conn.clone(), stream, dialer.clone())?;
         let mut token = [0; 4];
         getrandom::fill(&mut token).map_err(|_| Ended::new(Reason::Internal, "the system gives no random numbers"))?;
         let mut session = Self {
@@ -110,10 +129,21 @@ impl Session {
 
     fn send(&self, id: u8, body: &impl Body, call: Call<'_>) -> Result<(), Ended> {
         let internal = |_| Ended::new(Reason::Internal, format!("making message {id:#04x}"));
-        // It can hold a code or a proof.
-        let body = Secret::new(body.to_body().map_err(internal)?);
-        let frame = Secret::new(bncs_frame(id, body.expose()).map_err(internal)?);
-        self.writer.send(frame.expose(), call)
+        // It can hold a code.
+        self.send_body(id, &Secret::new(body.to_body().map_err(internal)?), call)
+    }
+
+    fn send_body(&self, id: u8, body: &Secret, call: Call<'_>) -> Result<(), Ended> {
+        let internal = |_| Ended::new(Reason::Internal, format!("making message {id:#04x}"));
+        self.send_bytes(&Secret::new(bncs_frame(id, body.expose()).map_err(internal)?), call)
+    }
+
+    /// Until somebody is signed in, a gateway that takes nothing is one that doesn't answer.
+    fn send_bytes(&self, bytes: &Secret, call: Call<'_>) -> Result<(), Ended> {
+        self.writer.send(bytes.expose(), call).map_err(|ended| match ended.reason {
+            Reason::Lost if call.left().is_zero() => Ended::new(Reason::NoAnswer, "the gateway takes nothing more"),
+            _ => ended,
+        })
     }
 
     fn receive<T: Body>(&mut self, id: u8, what: &str, call: Call<'_>) -> Result<T, Ended> {
@@ -128,7 +158,7 @@ impl Session {
     }
 
     fn check_version(&mut self, call: Call<'_>) -> Result<(), Ended> {
-        self.writer.send(&[PROTOCOL_BNCS], call)?;
+        self.send_bytes(&Secret::new(vec![PROTOCOL_BNCS]), call)?;
         self.send(AUTH_INFO, &AuthInfo::classic_lod(), call)?;
         const CHALLENGE: &str = "the version challenge";
         let info: server::AuthInfo = self.receive(AUTH_INFO, CHALLENGE, call)?;
@@ -155,7 +185,10 @@ impl Session {
             Ok(DeviceReply::Announced { nonce, .. }) => self.nonce = Some(nonce),
             Ok(DeviceReply::Refused { reason, .. }) => return Err(refused(reason)),
             Ok(_) => return Err(garbled(WHAT)),
-            Err(ended) if ended.reason == Reason::Closed => return Err(Ended { reason: Reason::ClassicOff, ..ended }),
+            // Any other code, or an answer cut short, says something else.
+            Err(ended) if ended.reason == Reason::Closed && ended.detail == 0 => {
+                return Err(Ended { reason: Reason::ClassicOff, ..ended });
+            }
             Err(ended) => return Err(ended),
         }
         Ok(())
@@ -191,7 +224,13 @@ impl Session {
     }
 
     /// Password and proof of the game. A gateway that asks for no proof is not trusted with the login.
-    pub fn owner_login(&mut self, account: &str, password: &str, proof: &dyn OwnerProof, call: Call<'_>) -> Result<(), Ended> {
+    pub fn owner_login(
+        &mut self,
+        account: &str,
+        password: &str,
+        proof: &Arc<dyn OwnerProof>,
+        call: Call<'_>,
+    ) -> Result<(), Ended> {
         let Tokens { client, server } = self.tokens;
         let logon = LogonResponse2 {
             client_token: client,
@@ -211,7 +250,7 @@ impl Session {
         Err(Ended::new(reason, "the gateway refused the password").with_detail(detail))
     }
 
-    fn prove(&mut self, proof: &dyn OwnerProof, call: Call<'_>) -> Result<(), Ended> {
+    fn prove(&mut self, proof: &Arc<dyn OwnerProof>, call: Call<'_>) -> Result<(), Ended> {
         const CHALLENGE: &str = "the question for the owner's proof";
         const RESULT: &str = "the answer to the owner's proof";
         let server::RealmIdentityProof::Challenge { challenge } = self.receive(IDENTITY, CHALLENGE, call)? else {
@@ -219,15 +258,12 @@ impl Session {
         };
         let nonce = challenge.try_into().map_err(|_| garbled(CHALLENGE))?;
         let binding = ProofBinding { purpose: ProofPurpose::Gateway, nonce, exporter: self.exporter };
-        let parts = proof.prove(&binding).map_err(|reason| Ended::new(reason, "making the owner's proof"))?;
-        let message = RealmIdentityProof {
-            token: parts.token.expose().to_vec(),
-            machine_hash: parts.machine_hash,
-            proof: parts.proof.expose().to_vec(),
-        };
-        let sent = self.send(IDENTITY, &message, call);
-        drop((Secret::new(message.token), Secret::new(message.proof)));
-        sent?;
+        let proof = Arc::clone(proof);
+        let parts = wait_beside("xplay-proof", call.stop, call.until, move || proof.prove(&binding))?
+            .ok_or_else(|| Ended::new(Reason::Internal, "making the owner's proof took too long"))?
+            .map_err(|reason| Ended::new(reason, "making the owner's proof"))?;
+        let body = identity(&parts).ok_or_else(|| Ended::new(Reason::Internal, "an owner's proof that is too long"))?;
+        self.send_body(IDENTITY, &Secret::new(body), call)?;
         let server::RealmIdentityProof::Result { code } = self.receive(IDENTITY, RESULT, call)? else {
             return Err(garbled(RESULT));
         };

@@ -17,6 +17,7 @@ use xplay_core::login::{LoginStore, SavedLogin, Secret, Slot};
 use xplay_fakes::on_free_port;
 pub use xplay_fakes::{Gate, Lobby, SERVER_TOKEN, Server, choose_on_gateway, heroes};
 
+use crate::frames::Writer;
 use crate::{Gateway, Realm, SignIn, Stop, Trust, lock};
 
 /// A deadline that no good test reaches.
@@ -58,6 +59,20 @@ impl Silent {
     pub fn count_packets(&self) -> usize {
         self.0.set_nonblocking(true).unwrap();
         std::iter::from_fn(|| self.0.recv(&mut [0; 2048]).ok()).count()
+    }
+}
+
+/// Sends frames until the other side, which reads nothing, takes no more for half a second. Gives how many go out in the end.
+pub fn fill(writer: &Writer, frame: &[u8]) -> usize {
+    let mut sent = 0;
+    loop {
+        let (mut next, started) = (frame.to_vec(), Instant::now());
+        while !writer.offer(&mut next, &Stop::new()).unwrap() {
+            if started.elapsed() > Duration::from_millis(500) {
+                return sent + usize::from(next.is_empty());
+            }
+        }
+        sent += 1;
     }
 }
 

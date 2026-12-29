@@ -143,12 +143,15 @@ fn an_endpoint_belongs_to_the_last_join_only() {
 fn a_warlock_is_refused_here() {
     let (mut client, gate) = in_lobby(|lobby| {
         lobby.send(0x19, &heroes(&[("Hero", 3), ("Other", 7)]));
-        lobby.take::<client::CharLogon>(0x07)
+        let chosen = lobby.take::<client::CharLogon>(0x07);
+        lobby.send(0x07, &server::CharLogon { result: 0 });
+        chosen
     });
     let list = client.read();
     assert_eq!(list, frame(0x19, &heroes(&[("Hero", 3), ("Other", 7)])), "the menus show it");
     assert_eq!(client.send(0x07, &logon("oTHER")), Some(vec![7, 0x7a, 0, 0, 0]));
     assert_eq!(client.send(0x07, &logon("Hero")), None);
+    assert_eq!(client.read(), [7, 0, 0, 0, 0]);
     assert_eq!(gate_end(client, gate), logon("Hero"));
 }
 
@@ -211,24 +214,115 @@ fn a_place_that_is_still_taken_is_waited_for() {
         taken.recv_timeout(Duration::from_secs(20)).unwrap();
         drop(first);
         let mut second = Lobby::accept(&gate);
-        let startup = second.read().unwrap();
+        let (startup, next) = (second.read().unwrap(), second.read().unwrap());
         second.send(0x01, &server::Startup { result: 0 });
-        (startup, second.read().unwrap(), second.read())
+        (startup, next, second.read().unwrap(), second.read())
     });
     let stop = Stop::new();
     drop(gateway.player.open_realm(&stop, limit()).unwrap());
     let (mut reader, writer) = gateway.player.open_realm(&stop, limit()).unwrap();
     assert_eq!(writer.send(&[1, 2, 3], &stop, limit()), Ok(None));
     let mut frame = Vec::new();
-    while reader.busy == 0 {
-        assert_eq!(reader.read(&mut frame, &stop, Instant::now() + Duration::from_millis(100)), Ok(false));
+    let mut fastest = Duration::MAX;
+    while reader.busy < 4 {
+        let (busy, started) = (reader.busy, Instant::now());
+        assert_eq!(reader.read(&mut frame, &stop, started), Ok(false));
+        if reader.busy > busy {
+            fastest = fastest.min(started.elapsed());
+        }
     }
+    assert!(fastest < BUSY_PAUSE, "a refusal took {fastest:?} of a reader without time");
+    // Goes out with the next stream.
+    assert_eq!(writer.send(&[0x12], &stop, limit()), Ok(None));
     free.send(()).unwrap();
     assert_eq!(reader.read(&mut frame, &stop, limit()), Ok(true));
     assert_eq!(frame, [1, 0, 0, 0, 0]);
     assert_eq!(writer.send(&[0x12], &stop, limit()), Ok(None));
     drop((reader, writer));
-    assert_eq!(gate.join().unwrap(), ((1, vec![2, 3]), (0x12, vec![]), None));
+    assert_eq!(gate.join().unwrap(), ((1, vec![2, 3]), (0x12, vec![]), (0x12, vec![]), None));
+}
+
+/// A gateway that never lets go of the first realm stream, and a client that has met its refusal on another one.
+fn without_a_place() -> (RealmReader, RealmWriter, crate::Gateway, mpsc::Sender<()>, thread::JoinHandle<()>) {
+    let (free, taken) = mpsc::channel();
+    let (gateway, gate) = signed_in(move |gate| {
+        let mut first = Lobby::accept(&gate);
+        assert_eq!(first.read(), None);
+        first.0.shutdown(Shutdown::Both).unwrap();
+        assert!(taken.recv_timeout(Duration::from_secs(20)).is_err());
+    });
+    let stop = Stop::new();
+    drop(gateway.player.open_realm(&stop, limit()).unwrap());
+    let (mut reader, writer) = gateway.player.open_realm(&stop, limit()).unwrap();
+    while reader.busy == 0 {
+        assert_eq!(reader.read(&mut Vec::new(), &stop, Instant::now() + Duration::from_millis(20)), Ok(false));
+    }
+    (reader, writer, gateway, free, gate)
+}
+
+#[test]
+fn a_place_that_never_gets_free_ends_the_stream_before_the_gateway_ends_everything() {
+    let (mut reader, writer, mut gateway, free, gate) = without_a_place();
+    let ended = reader.read(&mut Vec::new(), &Stop::new(), limit()).unwrap_err();
+    assert_eq!((ended.reason, reader.busy), (Reason::Unavailable, BUSY_TRIES));
+    assert_eq!(writer.send(&[0x12], &Stop::new(), limit()).unwrap_err().reason, Reason::Unavailable);
+    assert_eq!(gateway.reader.read(&mut Vec::new(), &Stop::new(), Instant::now() + Duration::from_millis(20)), Ok(false));
+    drop(free);
+    gate.join().unwrap();
+}
+
+#[test]
+fn more_than_can_be_said_again_ends_a_stream_without_a_place() {
+    let (mut reader, writer, _gateway, free, gate) = without_a_place();
+    let sent = (0..MAX_OPENING).map(|_| writer.send(&[0x12], &Stop::new(), limit())).find(Result::is_err);
+    assert_eq!(sent.unwrap().unwrap_err().reason, Reason::Unavailable);
+    assert_eq!(reader.read(&mut Vec::new(), &Stop::new(), limit()).unwrap_err().reason, Reason::Unavailable);
+    drop(free);
+    gate.join().unwrap();
+}
+
+#[test]
+fn a_closed_connection_says_why_it_opens_no_stream() {
+    use d2_transport::quic::LISTENER_BUSY_ERROR_CODE;
+    for (code, reason, detail) in [(7, Reason::Closed, 7), (LISTENER_BUSY_ERROR_CODE, Reason::Unavailable, 0)] {
+        let (send, is_in) = mpsc::channel();
+        let (mut gateway, gate) = signed_in(move |gate| {
+            is_in.recv().unwrap();
+            gate.conn.close(code, b"");
+            gate
+        });
+        send.send(()).unwrap();
+        assert!(gateway.reader.read(&mut Vec::new(), &Stop::new(), limit()).is_err());
+        let ended = gateway.player.open_realm(&Stop::new(), limit()).err().unwrap();
+        assert_eq!((ended.reason, ended.detail), (reason, detail));
+        drop(gate.join().unwrap());
+    }
+}
+
+#[test]
+fn a_ticket_does_not_stay_in_the_engines_buffer() {
+    let (mut client, gate) = in_lobby(|lobby| lobby.send(0xe4, &endpoint(5, b"ticket")));
+    let mut frame = vec![1; 4096];
+    while client.reader.read(&mut frame, &Stop::new(), Instant::now() + Duration::from_millis(100)).unwrap()
+        || frame.len() == 4096
+    {}
+    assert_eq!(frame.capacity(), 0);
+    gate_end(client, gate);
+}
+
+#[test]
+fn the_realm_stream_lives_without_the_player() {
+    let (Client { mut reader, writer, gateway }, gate) = in_lobby(|lobby| {
+        assert_eq!(lobby.read(), Some((0x12, vec![])));
+        lobby.0.write_all(&mcp_frame(0x12, b"\0motd\0").unwrap()).unwrap();
+    });
+    // The connection ends with the chat.
+    let crate::Gateway { reader: _chat, player, .. } = gateway;
+    drop(player);
+    assert_eq!(writer.send(&[0x12], &Stop::new(), limit()), Ok(None));
+    assert_eq!(reader.read(&mut Vec::new(), &Stop::new(), limit()), Ok(true));
+    drop((reader, writer));
+    gate.join().unwrap();
 }
 
 #[test]

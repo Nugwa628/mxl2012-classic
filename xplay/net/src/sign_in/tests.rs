@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use d2_bnet::wire::{Body, CBytes};
 use xplay_core::login::{OwnerProofParts, ProofBinding, ProofPurpose};
 
 use super::*;
-use crate::testing::{Gate, Memory, SERVER_TOKEN, Server, limit, realm};
+use crate::testing::{Gate, Memory, SERVER_TOKEN, Server, fill, limit, realm};
 
 const INVITE: &str = "0123-4567-89ab-cdef";
 const LINK: &str = "0123 4567";
@@ -375,6 +375,10 @@ fn what_can_t_be_right_is_not_sent() {
             SignIn::Owner { account: "a".repeat(32), password: Secret::new(vec![b'a']), proof: Arc::new(Proof(None)) },
             Reason::InvalidName,
         ),
+        (
+            SignIn::Owner { account: "\u{3a9}mega".into(), password: Secret::new(vec![b'a']), proof: Arc::new(Proof(None)) },
+            Reason::InvalidName,
+        ),
     ] {
         assert_eq!(failed(&server, how, &store).reason, reason);
     }
@@ -411,6 +415,85 @@ fn the_owner_signs_in_with_password_and_proof() {
     assert!(matches!(gateway.player.seat, SeatKey::Owner(_)));
     gate.join().unwrap();
     assert!(store.get(Slot::Current).is_none() && store.get(Slot::Pending).is_none());
+}
+
+#[test]
+fn an_owner_may_have_a_name_in_latin_1() {
+    let (server, store) = (Server::start(), Memory::default());
+    let gate = server.serve(|next| {
+        let mut gate = next();
+        gate.greet();
+        let logon: client::LogonResponse2 = gate.take(0x3a);
+        gate.send(0x3a, &server::LogonResponse2 { status: 1, info: None });
+        logon.account
+    });
+    let how = SignIn::Owner { account: "Zo\u{eb}".into(), password: Secret::new(vec![b'a']), proof: Arc::new(Proof(None)) };
+    assert_eq!(failed(&server, how, &store).reason, Reason::BadPassword);
+    assert_eq!(gate.join().unwrap(), "Zo\u{eb}");
+}
+
+/// A proof that takes until the test lets it go.
+struct Slow(Mutex<(mpsc::Sender<()>, mpsc::Receiver<()>)>);
+
+impl OwnerProof for Slow {
+    fn prove(&self, _: &ProofBinding) -> Result<OwnerProofParts, Reason> {
+        let both = self.0.lock().unwrap();
+        both.0.send(()).unwrap();
+        let _ = both.1.recv_timeout(Duration::from_secs(20));
+        Err(Reason::OwnerFileBroken)
+    }
+}
+
+#[test]
+fn neither_a_stop_nor_the_deadline_waits_for_a_slow_proof() {
+    for stops in [true, false] {
+        let (server, stop) = (Server::start(), Stop::new());
+        let gate = server.serve(|next| {
+            let mut gate = next();
+            gate.greet();
+            password(&mut gate, 0, None);
+            challenge(&mut gate);
+            gate.gone();
+        });
+        let (started, starts) = mpsc::channel();
+        let (go_on, waits) = mpsc::channel();
+        let SignIn::Owner { account, password, .. } = owner(None) else { unreachable!() };
+        let how = SignIn::Owner { account, password, proof: Arc::new(Slow(Mutex::new((started, waits)))) };
+        let client = thread::spawn({
+            let (realm, stop) = (realm(&server), stop.clone());
+            let until = if stops { limit() } else { Instant::now() + Duration::from_secs(4) };
+            move || Gateway::sign_in(&realm, how, &Memory::default(), &stop, until).err().expect("signed in")
+        });
+        starts.recv_timeout(Duration::from_secs(20)).unwrap();
+        let started = Instant::now();
+        if stops {
+            stop.stop();
+        }
+        let ended = client.join().unwrap();
+        assert_eq!(ended.reason, if stops { Reason::None } else { Reason::Internal });
+        assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
+        gate.join().unwrap();
+        drop(go_on);
+    }
+}
+
+#[test]
+fn a_gateway_that_takes_nothing_does_not_answer() {
+    let (go_on, waits) = mpsc::channel::<()>();
+    let server = Server::start();
+    let gate = server.serve(move |next| {
+        let mut gate = next();
+        gate.info();
+        gate.check();
+        let _ = waits.recv();
+    });
+    let stop = Stop::new();
+    let mut session = Session::open(&realm(&server), Call { stop: &stop, until: limit() }).unwrap();
+    fill(&session.writer, &[0; 8000]);
+    let ended = session.announce(Call { stop: &stop, until: Instant::now() + Duration::from_millis(100) }).unwrap_err();
+    assert_eq!(ended.reason, Reason::NoAnswer);
+    drop(go_on);
+    gate.join().unwrap();
 }
 
 #[test]
@@ -483,6 +566,21 @@ fn what_the_gateway_says_to_a_proof() {
 fn a_gateway_that_takes_no_1_14d_client() {
     let server = Server::start();
     let gate = server.serve(|next| {
+        // Only a plain end says that.
+        let ends: [fn(&mut Gate); 2] = [
+            |gate| gate.conn.close(7, b""),
+            |gate| {
+                std::io::Write::write_all(&mut gate.stream, &[0xff, 0xe8]).unwrap();
+                gate.finish();
+            },
+        ];
+        for end in ends {
+            let mut gate = next();
+            gate.info();
+            gate.check();
+            gate.read();
+            end(&mut gate);
+        }
         let mut gate = next();
         gate.info();
         gate.check();
@@ -509,7 +607,10 @@ fn a_gateway_that_takes_no_1_14d_client() {
         gate.gone();
     });
     let off = Reason::ClassicOff;
-    for (reason, detail) in [(off, 0), (off, 0), (off, 1), (Reason::ClientTooOld, 0x101), (Reason::Protocol, 0)] {
+    let others = [(Reason::Closed, 7), (Reason::Lost, 0)];
+    for (reason, detail) in
+        others.into_iter().chain([(off, 0), (off, 0), (off, 1), (Reason::ClientTooOld, 0x101), (Reason::Protocol, 0)])
+    {
         let ended = failed(&server, owner(None), &Memory::default());
         assert_eq!((ended.reason, ended.detail), (reason, detail));
     }
@@ -582,7 +683,7 @@ fn in_phase(by_owner: bool, phase: usize, act: Act) {
     });
     let client = thread::spawn({
         let (realm, stop, store) = (realm(&server), stop.clone(), Arc::clone(&store));
-        let until = if act == Act::Silent { Instant::now() + Duration::from_secs(2) } else { limit() };
+        let until = if act == Act::Silent { Instant::now() + Duration::from_secs(4) } else { limit() };
         let how = if by_owner { owner(None) } else { invite("new") };
         move || Gateway::sign_in(&realm, how, &*store, &stop, until).err().expect("signed in")
     });
@@ -595,6 +696,8 @@ fn in_phase(by_owner: bool, phase: usize, act: Act) {
     let expected = match act {
         Act::Silent => Reason::NoAnswer,
         Act::Close if phase == 2 => Reason::ClassicOff,
+        // During the handshake QUIC says only that the connection has ended, not that the server closed it.
+        Act::Close if phase == 0 && ended.reason == Reason::Lost => Reason::Lost,
         Act::Close => Reason::Closed,
         Act::Stop => Reason::None,
     };
