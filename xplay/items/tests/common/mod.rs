@@ -96,7 +96,7 @@ pub fn item_rows() -> Vec<ItemRow> {
 
 /// The rows as `xp_set_tables` brings them.
 pub fn pack_stat(row: &StatRow) -> Vec<u8> {
-    let head = [21, 22, 1, row.encode, row.save_bits, row.save_param_bits, row.val_shift, 0];
+    let head = [21, 22, (row.id & 1) as u8, row.encode, row.save_bits, row.save_param_bits, row.val_shift, 0];
     head.into_iter().chain(row.save_add.to_le_bytes()).collect()
 }
 

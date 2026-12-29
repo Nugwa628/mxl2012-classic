@@ -91,6 +91,9 @@ mod tests {
             row[at] = bad;
             assert_eq!(stat(11, &row), None);
         }
+        let mut unsigned = row;
+        unsigned[2] = 0;
+        assert_eq!(stat(11, &unsigned), stat(11, &row));
 
         let mut row = [0; 40];
         row[..8].copy_from_slice(&[b'a', b'b', b'c', b' ', 0x34, 0x12, 9, 0]);
