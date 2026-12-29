@@ -6,6 +6,7 @@ mod common;
 use common::Game;
 use xplay_core::abi::Reason;
 use xplay_core::translate::ServerMessage;
+use xplay_world::World;
 
 #[test]
 fn a_message_without_a_length_ends_the_game_and_never_reaches_the_engine() {
@@ -24,6 +25,14 @@ fn what_1_14d_must_not_get_is_counted() {
         assert_eq!(game.server(&packet), Vec::<Vec<u8>>::new(), "0x{id:02X}");
         assert_eq!(game.skipped(true, id), 1, "0x{id:02X}");
     }
+}
+
+#[test]
+fn what_the_items_left_out_is_told_too() {
+    let mut game = Game::new();
+    assert_eq!(game.skipped(true, 0x9C), 0);
+    game.world = World::new(common::tables(), common::NoItems { silent: true, ..Default::default() }, common::JOIN);
+    assert_eq!(game.skipped(true, 0x9C), 1);
 }
 
 #[test]

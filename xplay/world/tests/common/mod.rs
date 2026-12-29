@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use d2_gs::unit_states::SendWidth;
 use xplay_core::maps::{MapBundle, Table};
-use xplay_core::translate::{Fault, ItemTranslator, Output, ServerMessage, Translator};
+use xplay_core::translate::{Fault, ItemTranslator, Output, ServerMessage, Skipped, Translator};
 use xplay_world::tables::{SkillRow, StatRow};
 use xplay_world::{EngineTables, Join, Tables, World};
 
@@ -69,6 +69,10 @@ impl ItemTranslator for NoItems {
         Ok(())
     }
     fn reset(&mut self) {}
+    fn skipped(&self) -> Vec<Skipped> {
+        let one = Skipped { from_server: true, id: 0x9C, why: "left out", count: 1 };
+        self.silent.then_some(one).into_iter().collect()
+    }
 }
 
 pub const OWN: u32 = 0x7EAD_0001;

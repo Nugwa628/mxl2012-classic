@@ -193,6 +193,7 @@ impl<I: ItemTranslator> Translator for World<I> {
     }
 
     fn skipped(&self) -> Vec<Skipped> {
-        self.counts.0.iter().map(|(&(from_server, id, why), &count)| Skipped { from_server, id, why, count }).collect()
+        let own = self.counts.0.iter().map(|(&(from_server, id, why), &count)| Skipped { from_server, id, why, count });
+        own.chain(self.items.skipped()).collect()
     }
 }
