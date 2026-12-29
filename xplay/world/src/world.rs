@@ -134,6 +134,7 @@ impl<I: ItemTranslator> World<I> {
             Rule::Refuse => cx.skip(id, "not allowed from a realm"),
             Rule::Stop => return Err(Fault::protocol("a server message without a length")),
         }
+        self.units.observe_server(p);
         if id == 0xB0 {
             self.units = Units::default();
             self.items.reset();

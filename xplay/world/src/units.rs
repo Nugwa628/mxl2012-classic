@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use crate::wire;
+
 pub const PLAYER: u8 = 0;
 pub const MONSTER: u8 = 1;
 pub const OBJECT: u8 = 2;
@@ -55,5 +57,12 @@ impl Units {
 
     pub fn left(&mut self, guid: u32) {
         self.players.remove(&guid);
+    }
+
+    /// Observes server messages across modules (e.g., 0x0B, 0x7A, 0x81, 0x9B).
+    pub fn observe_server(&mut self, p: &[u8]) {
+        if p.first() == Some(&0x0B) && wire::u8_at(p, 1) == Some(PLAYER) && self.own.is_none() {
+            self.own = wire::u32_at(p, 2);
+        }
     }
 }
