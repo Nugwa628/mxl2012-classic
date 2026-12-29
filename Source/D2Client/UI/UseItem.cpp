@@ -592,8 +592,8 @@ void __fastcall HandleHoradricCubePacket(uint8_t * pPacket) {
         D2InventoryStrc* pInventory = UNIT::Player::GetPlayerUnitUI()->pInventory;
         D2Common::INVENTORY::Inventory::SetCursorItem(pInventory, nullptr);
 #if D2_HOST_CHECKS
-        // Whatever the window's state, the pointer doesn't go on showing an item the hand no longer has.
-        if (GAME::HostMessages::HasForeignHost()) {
+        // Whatever the window's state, the pointer doesn't go on showing an item the hand no longer has. From 6 on it shows what a click will do: identify, repair, sell.
+        if (GAME::HostMessages::HasForeignHost() && Cursor::GetCursorItem() && Cursor::GetItemType() < 6) {
           Cursor::ItemSetItemOnHand(nullptr);
         }
 #endif

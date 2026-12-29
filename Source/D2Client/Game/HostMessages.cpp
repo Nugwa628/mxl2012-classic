@@ -10,6 +10,8 @@
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.data.h"
 #include "Source/D2Client/Game/Game.h"
+#include "Source/D2Client/Game/Roster.h"
+#include "Source/D2Client/Game/RosterPets.h"
 #include "Source/D2Client/UI/Dialog.h"
 #include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Text.h"
@@ -35,6 +37,7 @@
 #include "Source/Fog/Src/ErrorManager.h"
 #include "Source/StormMac/Win32Posix/Win32PosixKernel.h"
 #include "Source/StormMac/Win32Posix/WifiPlay.h"
+#include "xplay/include/d2_xplay_client.h"
 
 namespace D2Client::GAME::HostMessages {
 
@@ -68,10 +71,13 @@ constexpr int kPlayerModes = 20;
 constexpr int kSkillStartsForItems = 4;  // aFlagBytes[4]: an item's skill is cast like the unit's own
 constexpr int kSkillCharges = 4;          // aFlagBytes[0]: 0xA3 holds the number of charges, a row of the skill's own; else any number
 constexpr int kMostUnitsInOneChain = 512;  // of 128 for each type; the server itself never has a tenth of it
+constexpr int kHireling = 7;               // the kind of a pet
 constexpr int kMostListed = 4096;          // pets, bodies and players: no list of the client's has an end of its own
 
-constexpr int kModHead = 5;        // of 0xEC
-constexpr int kModMostBytes = 224;  // behind it
+constexpr int kMostItemBytes = 252;       // SCmdItemEx copies no more
+constexpr int kNameBytes = 16, kGuildTagBytes = 4, kGuildNameBytes = 27;  // D2RosterStrc, the last two without their end
+
+constexpr uint16_t kPagesWelcome = 101, kPagesMoveDone = 102, kPagesLayout = 103;
 
 struct Halt {};
 
@@ -99,6 +105,59 @@ bool IsSkill(int n) { return n < Tables().nTxtSkillsCount; }
 // A cast sets the skill's mode, and one that players don't have has no picture to load.
 bool Casts(const D2UnitStrc* pUnit, int nSkill) {
     return IsSkill(nSkill) && (!pUnit || pUnit->eUnitType != UNIT_PLAYER || (uint8_t)Tables().pTxtSkills[nSkill].anim < kPlayerModes);
+}
+
+bool Counts(int* pn, bool bMore) {
+    *pn += bMore ? 1 : *pn > 0 ? -1 : 0;
+    return *pn <= kMostListed;
+}
+
+// A message that states its own size has to hold what is read from it whatever stands there. That it isn't cut SCmd.cpp has seen to.
+const char* WrongSize(const uint8_t* p) {
+    bool bGood = true;
+    switch (p[0]) {
+        case 0x16:
+            bGood = U16(p + 1) >= 4 + 9 * p[3];
+            break;
+        case 0x3e:  // its five numbers at their shortest
+            bGood = p[1] >= 7;
+            break;
+        case 0x5b: {
+            const char* pTag = (const char*)p + 0x22;
+            const int nTexts = U16(p + 1) - 0x22;
+            const int nTag = nTexts > 0 ? (int)strnlen(pTag, nTexts) : 0;
+            const int nName = nTag + 1 < nTexts ? (int)strnlen(pTag + nTag + 1, nTexts - nTag - 1) : 0;
+            bGood = nTag + 1 + nName < nTexts && nTag <= kGuildTagBytes && nName <= kGuildNameBytes && memchr(p + 8, 0, kNameBytes);
+            break;
+        }
+        case 0x9c:
+            bGood = p[2] > 8 && p[2] <= kMostItemBytes;
+            break;
+        case 0x9d:  // its handler copies 257, more than a byte can say
+            bGood = p[2] > 0xd;
+            break;
+        case 0xa8:  // the end mark of its list alone takes two bytes; one that is missing further on SCmd.cpp finds
+            bGood = p[6] >= 10;
+            break;
+        case 0xaa:
+            bGood = p[6] >= 8;
+            break;
+        case 0xac:
+            bGood = p[12] >= 14;
+            break;
+    }
+    return bGood ? nullptr : "scmd.size";
+}
+
+// A pet that comes again only gets its entry anew, and the player's own hireling keeps it when it goes.
+bool CountsPet(int32_t nGuid, bool bMore) {
+    const D2RosterPetStrc* pPet = RosterPets::FindRosterPet(nGuid);
+    const D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
+    const bool bKept = pPet && pPet->nSkillID == kHireling && pPlayer && (uint32_t)pPet->nOwnerGUID == pPlayer->nUnitGUID;
+    if (bMore ? pPet != nullptr : !pPet || bKept) {
+        return true;
+    }
+    return Counts(&s_nPets, bMore);
 }
 
 // The experience of a level is looked up in every frame.
@@ -133,11 +192,6 @@ bool HasPlace(int nType, int32_t nGuid) {
         n++;
     }
     return n < kMostUnitsInOneChain;
-}
-
-bool Counts(int* pn, bool bMore) {
-    *pn += bMore ? 1 : *pn > 0 ? -1 : 0;
-    return *pn <= kMostListed;
 }
 
 // A new act frees the old one; an honest host has taken its units out of the rooms by then, the client's own may still stand there.
@@ -384,6 +438,9 @@ const char* Wrong(const uint8_t* p) {
     if (HasUnitType(nMessage) && (p[1] >= kUnitTypes || (p[1] == UNIT_WARP && nMessage != 0x0a))) {
         return "scmd.unit_type";
     }
+    if (const char* szWrong = WrongSize(p)) {
+        return szWrong;
+    }
     D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
     switch (nMessage) {
         case 0x01:  // sets the whole screen up anew; what is open would click into nothing
@@ -445,6 +502,9 @@ const char* Wrong(const uint8_t* p) {
             return p[1] == UNIT_OBJECT || UI::Text::GetOverheadGlobalPointer() ? nullptr : "scmd.text";
         case 0x28:
             return WrongNpc(p);
+        case 0x2b:  // the stash of Wi-Fi play
+        case 0xae:  // the watcher of the company's own servers
+            return IsRealm() ? "scmd.unused" : nullptr;
         case 0x3f: {
             const DC6* pPictures = Cursor::pCursorsDC6[6];
             const bool bEmptied = p[1] == 0xff && U16(p + 6) == 0xffff;
@@ -537,9 +597,9 @@ const char* Wrong(const uint8_t* p) {
         case 0x7e:
             return pPlayer && (nMessage != 0x7e || D2Common::Units::UnitGetRoom(pPlayer)) ? nullptr : "scmd.no_player";
         case 0x7a:
-            return Counts(&s_nPets, p[1] != 0) ? nullptr : "scmd.pets";
+            return CountsPet(I32(p + 9), p[1] != 0) ? nullptr : "scmd.pets";
         case 0x81:
-            return Counts(&s_nPets, true) ? nullptr : "scmd.pets";
+            return CountsPet(I32(p + 8), true) ? nullptr : "scmd.pets";
         case 0x7b:
             return p[1] < kHotkeys && (U16(p + 2) & 0xfff) != Tables().nTxtSkillsCount ? nullptr : "scmd.hotkey";
         case 0x89:
@@ -584,6 +644,8 @@ const char* Wrong(const uint8_t* p) {
             const D2UnitStrc* pUnit = UNIT::CUnit::UnitGetFromId(I32(p + 2), (eD2UnitType)p[1]);
             return pUnit && !Moves(pUnit) ? "scmd.unit_type" : nullptr;
         }
+        case 0xa6:  // a row of a table, which grows for a number past its end; neither our host nor a realm sends one
+            return !IsRealm() && p[1] == 0 && U16(p + 2) == 6 + sizeof(D2RunesTxt) && U16(p + 4) < D2Common::DATATBLS::ItemTbls::nTxtRunesSize.nSize ? nullptr : "scmd.unused";
         case 0xa7: case 0xa8: case 0xa9: case 0xaa:
             return WrongState(p);
         case 0xac:
@@ -682,9 +744,15 @@ int HandleModMessage(const uint8_t* pBytes, int nBytes) {
     if (s_szFault) {
         return 0;
     }
-    int nSize = nBytes >= kModHead ? kModHead + U16(pBytes + 3) : 0;
-    if (!nSize || nSize > nBytes || nSize > kModHead + kModMostBytes) {
+    int nSize = nBytes >= XP_PAGES_HEADER ? XP_PAGES_HEADER + U16(pBytes + 3) : 0;
+    if (nSize < XP_PAGES_HEADER + 2 || nSize > nBytes || nSize > XP_PAGES_HEADER + XP_PAGES_MAX_PAYLOAD) {
         Fault("scmd.mod_size");
+        return 0;
+    }
+    // The realm library hands on nothing else.
+    const uint16_t nId = U16(pBytes + XP_PAGES_HEADER);
+    if (U16(pBytes + 1) != XP_PAGES_CHANNEL || (nId != kPagesWelcome && nId != kPagesMoveDone && nId != kPagesLayout)) {
+        Fault("scmd.mod");
         return 0;
     }
     Handle([](void* pMessage, void* pSize) { UI::ExtraPages::HandleMessage((const uint8_t*)pMessage, *(int*)pSize); }, const_cast<uint8_t*>(pBytes), &nSize);

@@ -2800,7 +2800,7 @@ uint32_t __stdcall GameLoopFrame(uint32_t dwUnused) {
 
     // Client side packet receiving and processing.
     D2GSHandleAllNonVariableSizePackets();
-#if D2_WIFI_PLAY
+#if D2_HOST_CHECKS
     EndStoppedGame();
 #endif
     UI::Chat::ProcessBattleNetMessage();

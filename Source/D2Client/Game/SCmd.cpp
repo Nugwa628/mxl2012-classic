@@ -3732,9 +3732,20 @@ void __fastcall D2GSPacketHandleTo0xAF(char * pBytes, uint32_t nSize) {
         continue;
       }
 #endif
+#if D2_HOST_CHECKS
+      const bool bForeign = HostMessages::HasForeignHost();
+      if (!D2Net::Game::Server::GetIncomingPacketSizeFromTableAndVariableSize(pPacket, bForeign ? nRemaining : nSize, &nPacketSize)) {
+        return;
+      }
+      if (bForeign && (nPacketSize <= 0 || nPacketSize > (int)nRemaining)) {
+        HostMessages::Fault("scmd.size");
+        return;
+      }
+#else
       if (!D2Net::Game::Server::GetIncomingPacketSizeFromTableAndVariableSize(pPacket, nSize, &nPacketSize)) {
         return;
       }
+#endif
 
       const uint16_t nLength = (uint16_t)nPacketSize;
       if (nPacketId >= 0xaf) {

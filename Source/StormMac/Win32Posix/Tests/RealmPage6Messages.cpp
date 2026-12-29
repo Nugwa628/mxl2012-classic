@@ -4,6 +4,8 @@
 #include "Source/StormMac/Win32Posix/Tests/ServerMessagesTest.cpp"
 #undef main
 
+#include "Source/D2Client/Engine/Cursor.data.h"
+#include "Source/D2Client/Game/RosterPets.h"
 #include "Source/D2Net/Src/RealmLink.h"
 
 #if D2_REALM_TEST_NO_WIFI
@@ -44,10 +46,10 @@ void In(Where eWhere, const char* szName, const std::function<void()>& fn) {
 
 void Give(std::vector<uint8_t> a) { SCmd::D2GSPacketHandleTo0xAF((char*)a.data(), (uint32_t)a.size()); }
 
-std::vector<uint8_t> Mod(size_t nPayload, int nSays = -1) {
+std::vector<uint8_t> Mod(size_t nPayload, int nSays = -1, uint16_t nId = 101, uint16_t nChannel = 6) {
     const int n = nSays < 0 ? (int)nPayload : nSays;
-    std::vector<uint8_t> a = {0xec, 6, 0, (uint8_t)n, (uint8_t)(n >> 8)};
-    a.resize(a.size() + nPayload, 0x55);
+    std::vector<uint8_t> a = {0xec, (uint8_t)nChannel, (uint8_t)(nChannel >> 8), (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)nId, (uint8_t)(nId >> 8)};
+    a.resize(5 + nPayload, 0x55);
     return a;
 }
 
@@ -135,18 +137,18 @@ int RealmCases() {
     In(kRealm, "realm: page 6, and no shared stash", [] { Check(!*PageRule(6) && std::string(PageRule(5)) == "item.place", "wrong pages"); });
 
     In(kRealm, "realm: 0xEC reaches its mod whole, in its place among the others", [] {
-        std::vector<uint8_t> a = Mod(0), aLong = Mod(224), aStat = {0x00};
+        std::vector<uint8_t> a = Mod(2), aLong = Mod(224, -1, 103), aStat = {0x00};
         a.insert(a.end(), aStat.begin(), aStat.end());
         a.insert(a.end(), aLong.begin(), aLong.end());
         a.insert(a.end(), aStat.begin(), aStat.end());
         Give(a);
         Ends("");
-        Check(g_aModMessages.size() == 2 && g_aModMessages[0] == Mod(0) && g_aModMessages[1] == aLong, "other messages");
+        Check(g_aModMessages.size() == 2 && g_aModMessages[0] == Mod(2) && g_aModMessages[1] == aLong, "other messages");
     });
-    const auto Wrong = [](const char* szName, const std::vector<uint8_t>& a) {
+    const auto Wrong = [](const char* szName, const std::vector<uint8_t>& a, const char* szRule = "scmd.mod_size") {
         In(kRealm, szName, [&] {
             Give(a);
-            Ends("scmd.mod_size");
+            Ends(szRule);
             Check(g_aModMessages.empty(), "it is handed on");
         });
     };
@@ -158,6 +160,21 @@ int RealmCases() {
     Wrong("realm: 0xEC without its last byte", Mod(7, 8));
     Wrong("realm: 0xEC of 225 bytes", Mod(225));
     Wrong("realm: 0xEC that says 65535", Mod(300, 0xffff));
+    Wrong("realm: 0xEC with nothing in it", Mod(0));
+    Wrong("realm: 0xEC with half an id", Mod(1));
+    for (int nChannel : {0, 5, 7, 0x106, 65535}) {
+        Wrong("realm: 0xEC of another channel", Mod(14, -1, 102, (uint16_t)nChannel), "scmd.mod");
+    }
+    for (int nId : {0, 1, 2, 100, 104, 0x166, 0xffff}) {
+        Wrong("realm: 0xEC with an id that isn't the server's", Mod(14, -1, (uint16_t)nId), "scmd.mod");
+    }
+    In(kRealm, "realm: the three the server has", [] {
+        for (int nId : {101, 102, 103}) {
+            Give(Mod(14, -1, (uint16_t)nId));
+        }
+        Ends("");
+        Check(g_aModMessages.size() == 3, "one is left out");
+    });
     In(kRealm, "realm: a halt in the mod", [] {
         g_bModHalts = true;
         std::vector<uint8_t> a = Mod(4), aTwo = Mod(5);
@@ -176,6 +193,251 @@ int RealmCases() {
     return g_nFailures;
 }
 
+// What the rules say of one message, in a connection of its own.
+std::string RuleFor(const std::vector<uint8_t>& a) {
+    std::vector<uint8_t> aWhole = a;
+    aWhole.resize(600);
+    HostMessages::Reset();
+    const bool bGood = HostMessages::Accepts(aWhole.data());
+    const char* sz = HostMessages::StoppedBy();
+    Check(bGood == !sz, "the answer and the fault differ");
+    HostMessages::Reset();
+    return sz ? sz : "";
+}
+
+void Rules(const char* szWhat, const std::vector<uint8_t>& a, const char* szRule) {
+    const std::string s = RuleFor(a);
+    Check(s == szRule, std::string(szWhat) + ": expected '" + szRule + "', got '" + s + "'");
+}
+
+std::vector<uint8_t> Head(uint8_t nMessage, size_t nSize, std::initializer_list<std::pair<size_t, uint8_t>> aSet) {
+    std::vector<uint8_t> a(nSize);
+    a[0] = nMessage;
+    for (const auto& [nAt, n] : aSet) {
+        a[nAt] = n;
+    }
+    return a;
+}
+
+std::vector<uint8_t> Joined(const std::string& sName, const std::string& sTexts) {
+    std::vector<uint8_t> a = Head(0x5b, 0x22, {{3, 5}});
+    memcpy(&a[8], sName.data(), sName.size());
+    a.insert(a.end(), sTexts.begin(), sTexts.end());
+    a[1] = (uint8_t)a.size();
+    return a;
+}
+
+std::vector<uint8_t> RuneRecord(uint8_t nAction, size_t nSize, uint16_t nRecord) {
+    return Head(0xa6, nSize, {{1, nAction}, {2, (uint8_t)nSize}, {3, (uint8_t)(nSize >> 8)}, {4, (uint8_t)nRecord}, {5, (uint8_t)(nRecord >> 8)}});
+}
+
+// Bytes a message says it has, against what is read of it.
+void SizeCases(Where eWhere) {
+    const auto Named = [eWhere](const char* sz) {
+        static std::string s;
+        s = std::string(eWhere == kWifi ? "wi-fi: " : "realm: ") + sz;
+        return s.c_str();
+    };
+    In(eWhere, Named("0x16 with more units than bytes"), [] {
+        Rules("two", Head(0x16, 22, {{1, 22}, {3, 2}}), "");
+        Rules("what our host states", Head(0x16, 31, {{1, 31}, {3, 2}}), "");
+        Rules("one byte less", Head(0x16, 21, {{1, 21}, {3, 2}}), "scmd.size");
+        Rules("255 in 13", Head(0x16, 13, {{1, 13}, {3, 255}}), "scmd.size");
+    });
+    In(eWhere, Named("0x3E shorter than its numbers"), [] {
+        Rules("the shortest", Head(0x3e, 7, {{1, 7}}), "");
+        for (uint8_t n : {0, 1, 2, 6}) {
+            Rules("shorter", Head(0x3e, 7, {{1, n}}), "scmd.size");
+        }
+    });
+    In(eWhere, Named("0x9C and 0x9D without an item, and past the copy"), [] {
+        for (uint8_t n : {0, 1, 8}) {
+            Rules("0x9C", Head(0x9c, 20, {{2, n}}), "scmd.size");
+        }
+        for (uint8_t n : {0, 8, 13}) {
+            Rules("0x9D", Head(0x9d, 20, {{2, n}}), "scmd.size");
+        }
+        Rules("0x9C of 252", Head(0x9c, 252, {{2, 252}}), "scmd.no_player");
+        Rules("0x9C of 253", Head(0x9c, 253, {{2, 253}}), "scmd.size");
+        Rules("0x9D of 255", Head(0x9d, 255, {{2, 255}}), "scmd.no_player");
+    });
+    In(eWhere, Named("0xA8, 0xAA and 0xAC shorter than their heads"), [] {
+        Rules("0xA8", Head(0xa8, 10, {{1, UNIT_MONSTER}, {2, 99}, {6, 10}, {7, 1}}), "");
+        Rules("0xAA", Head(0xaa, 8, {{1, UNIT_MONSTER}, {2, 99}, {6, 8}}), "");
+        for (uint8_t n : {0, 7, 8, 9}) {
+            Rules("0xA8 short", Head(0xa8, 10, {{1, UNIT_MONSTER}, {2, 99}, {6, n}, {7, 1}}), "scmd.size");
+        }
+        for (uint8_t n : {0, 6, 7}) {
+            Rules("0xAA short", Head(0xaa, 8, {{1, UNIT_MONSTER}, {2, 99}, {6, n}}), "scmd.size");
+        }
+        Rules("0xAC", Head(0xac, 14, {{1, 0xff}, {2, 0xff}, {3, 0xff}, {4, 0xff}, {12, 14}}), "scmd.guid");
+        for (uint8_t n : {0, 12, 13}) {
+            Rules("0xAC short", Head(0xac, 14, {{12, n}}), "scmd.size");
+        }
+    });
+    In(eWhere, Named("0x5B with names that don't end"), [] {
+        D2Common::ITEMS::Items::sgptDataTable->nTxtCharStatsSize = 7;
+        const std::string s0(1, 0);
+        Rules("no guild", Joined("Hero", s0 + s0), "");
+        Rules("the longest", Joined(std::string(15, 'H'), "ABCD" + s0 + std::string(27, 'g') + s0), "");
+        Rules("a hero's name without end", Joined(std::string(16, 'H'), s0 + s0), "scmd.size");
+        Rules("nothing behind the head", Joined("Hero", ""), "scmd.size");
+        Rules("one text alone", Joined("Hero", s0), "scmd.size");
+        Rules("a tag without end", Joined("Hero", "ABC"), "scmd.size");
+        Rules("a guild without end", Joined("Hero", "ABC" + s0 + "guild"), "scmd.size");
+        Rules("a tag of five", Joined("Hero", "ABCDE" + s0 + s0), "scmd.size");
+        Rules("a guild of 28", Joined("Hero", s0 + std::string(28, 'g') + s0), "scmd.size");
+    });
+
+    // The dispatcher: every message lies whole in what came.
+    In(eWhere, Named("a message that says it has no bytes"), [] {
+        for (uint8_t nMessage : {0x3e, 0xa6}) {
+            Give({nMessage, 0, 0, 0, 0, 0, 0, 0});
+            Ends("scmd.size");
+            HostMessages::Reset();
+        }
+    });
+    In(eWhere, Named("a message that says it goes on past the packet"), [] {
+        Give(Head(0x16, 22, {{1, 23}, {3, 2}}));
+        Ends("scmd.size");
+        HostMessages::Reset();
+        std::vector<uint8_t> a = {0x00, 0x00}, aCut = Head(0x3e, 7, {{1, 8}});
+        a.insert(a.end(), aCut.begin(), aCut.end());
+        Give(a);
+        Ends("scmd.size");
+    });
+    In(eWhere, Named("a message whose size is cut off is not looked up behind the packet"), [] {
+        std::vector<uint8_t> a = {0x00, 0x9c, 4, 20, 0, 0, 0, 0};
+        SCmd::D2GSPacketHandleTo0xAF((char*)a.data(), 3);
+        Ends("");
+    });
+    In(eWhere, Named("a message of the table's size, cut"), [] {
+        Give({0x00, 0x7a, 1, 0, 0, 0, 5, 0});
+        Ends("scmd.size");
+        Check(!D2Client::GAME::RosterPets::FindRosterPet(0), "it is handled");
+    });
+    In(eWhere, Named("whole messages in one packet"), [] {
+        std::vector<uint8_t> a = {0x00}, aPet = Head(0x7a, 13, {{1, 1}, {9, 44}});
+        a.insert(a.end(), aPet.begin(), aPet.end());
+        a.push_back(0x00);
+        Give(a);
+        Ends("");
+        Check(D2Client::GAME::RosterPets::FindRosterPet(44), "it is left out");
+    });
+
+    // Of pets only the entries count.
+    const auto Hireling = [](int nGuid) { return Head(0x81, 20, {{1, 7}, {4, 77}, {8, (uint8_t)nGuid}, {9, (uint8_t)(nGuid >> 8)}}); };
+    const auto Pet = [](int nGuid, bool bCome) { return Head(0x7a, 13, {{1, bCome}, {2, 3}, {5, 77}, {9, (uint8_t)nGuid}, {10, (uint8_t)(nGuid >> 8)}}); };
+    In(eWhere, Named("the same hireling, told again and again"), [&] {
+        for (int i = 0; i < 5000; i++) {
+            Give(Hireling(300));
+        }
+        Ends("");
+    });
+    In(eWhere, Named("the player's own hireling dies and comes back"), [&] {
+        CUnit::pPlayerUnit = MakeMonster(77);
+        for (int nGuid = 1001; nGuid <= 5096; nGuid++) {  // away from the monster that stands here
+            Give(Hireling(nGuid));
+            Give(Pet(nGuid, false));
+            Give(Pet(nGuid, false));
+        }
+        Ends("");
+        Give(Hireling(6000));
+        Ends("scmd.pets");
+    });
+    In(eWhere, Named("pets that come and go"), [&] {
+        for (int i = 0; i < 5000; i++) {
+            Give(Pet(1 + i % 7, i / 7 % 2 == 0));
+        }
+        Ends("");
+        for (int nGuid = 1; nGuid <= 7; nGuid++) {
+            Give(Pet(nGuid, false));
+        }
+        for (int nGuid = 1; nGuid <= 4096; nGuid++) {
+            Give(Pet(nGuid, true));
+        }
+        for (int nGuid = 5000; nGuid < 5010; nGuid++) {
+            Give(Pet(nGuid, false));  // none of them is here
+        }
+        Ends("");
+        Give(Pet(4097, true));
+        Ends("scmd.pets");
+    });
+
+    In(eWhere, Named("the emptied hand, and what the pointer shows then"), [] {
+        namespace Cursor = D2Client::Cursor;
+        D2UnitStrc* pPlayer = MakeMonster(77);
+        pPlayer->eUnitType = UNIT_PLAYER;
+        pPlayer->pInventory = D2Common::INVENTORY::Inventory::CreatePlayerInventory(nullptr, pPlayer);
+        CUnit::pPlayerUnit = pPlayer;
+        const auto Empty = [] {
+            Give({0x58, 0, 0, 0, 0, 5, 0});
+            HostMessages::Reset();  // the window that closes after it needs the game's files
+        };
+        D2UnitStrc* pItem = MakeItem();
+        for (int nType : {2, 3, 4, 5}) {  // at rest, pressed or moving
+            Cursor::ItemSetItemOnHand(pItem);
+            Cursor::ItemTypeOnHand = nType;
+            Empty();
+            Check(!Cursor::GetCursorItem() && Cursor::GetItemType() == 1, "the item stays, type " + std::to_string(nType));
+        }
+        Cursor::SetCursorItem(pItem, 1);
+        Empty();
+        Check(Cursor::GetCursorItem() == pItem && Cursor::GetItemType() == 6, "the scroll that is about to identify is gone");
+        for (int bAlt : {0, 1}) {
+            Cursor::UISetCursorToSpecialIcon(1, bAlt);
+            const int nType = Cursor::GetItemType();
+            Empty();
+            Check(nType > 6 && Cursor::GetItemType() == nType, "repairing or selling is over");
+        }
+    });
+}
+
+int ReviewedCases() {
+    SizeCases(kWifi);
+    SizeCases(kRealm);
+    constexpr size_t kRow = 6 + sizeof(D2RunesTxt);
+    const auto Table = [] {
+        auto& t = D2Common::DATATBLS::ItemTbls::nTxtRunesSize;
+        t.nSize = 3;
+        t.pTable = Zeroed<D2RunesTxt>(3);
+    };
+    In(kWifi, "wi-fi: 0xA6 only for a row that is there, and whole", [&] {
+        Table();
+        std::vector<uint8_t> a = RuneRecord(0, kRow, 2);
+        a[6] = 0x5a;
+        Give(a);
+        Ends("");
+        Check(*(const uint8_t*)&D2Common::DATATBLS::ItemTbls::nTxtRunesSize.pTable[2] == 0x5a, "it is left out");
+        Rules("past the table", RuneRecord(0, kRow, 3), "scmd.unused");
+        Rules("the last number", RuneRecord(0, kRow, 0xffff), "scmd.unused");
+        Rules("another action", RuneRecord(1, kRow, 2), "scmd.unused");
+        Rules("the head alone", RuneRecord(0, 6, 2), "scmd.unused");
+        Rules("a byte less", RuneRecord(0, kRow - 1, 2), "scmd.unused");
+        Rules("a byte more", RuneRecord(0, kRow + 1, 2), "scmd.unused");
+    });
+    In(kRealm, "realm: no 0xA6, no stash of Wi-Fi play, no watcher", [&] {
+        Table();
+        Rules("0xA6", RuneRecord(0, kRow, 2), "scmd.unused");
+        Rules("0xA6 with another action", RuneRecord(1, 6, 0), "scmd.unused");
+        Rules("0x2B", Head(0x2b, 16, {}), "scmd.unused");
+        Rules("0xAE", Head(0xae, 8, {{1, 5}}), "scmd.unused");
+    });
+    In(kWifi, "wi-fi: its stash and the watcher as ever", [] {
+        Rules("0x2B", Head(0x2b, 16, {}), "");
+        Rules("0xAE", Head(0xae, 8, {{1, 5}}), "");
+    });
+    In(kOffline, "offline: none of it", [] {
+        for (const auto& a : {RuneRecord(0, 6, 0xffff), Head(0x9c, 20, {}), Head(0x2b, 16, {}), Head(0x16, 13, {{1, 13}, {3, 255}})}) {
+            Rules("a broken one", a, "");
+        }
+        std::vector<uint8_t> aPet = Head(0x7a, 13, {{1, 1}, {9, 44}});
+        SCmd::D2GSPacketHandleTo0xAF((char*)aPet.data(), 5);  // read past its end, as the original does
+        Check(!HostMessages::Stopped() && D2Client::GAME::RosterPets::FindRosterPet(44), "the original's way is gone");
+    });
+    return g_nFailures;
+}
+
 }  // namespace
 
 int main() {
@@ -183,7 +445,8 @@ int main() {
     Fog::Memory::SetPoolIdForMemoryManager(nullptr, 1);
     MakeTables();
     g_pMonster = MakeMonster(kGuid);
-    const int nFailures = RealmCases();
+    RealmCases();
+    const int nFailures = ReviewedCases();
     printf("%d failed\n", nFailures);
     fflush(nullptr);
     _exit(nFailures ? 1 : 0);
