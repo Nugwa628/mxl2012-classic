@@ -36,9 +36,58 @@ REALM_PATH_UPSTREAM_CASTS: frozenset[tuple[str, int]] = frozenset({
     ("Source/D2Multi/Src/ComCallback.cpp", 1013),
 })
 
-# Our own file's known draw callback matching D2WinMain's D2WinImage::Draw through D2ControlStrc* (line 477 on c230be5e2).
+# Our own file's known draw callback matching D2WinMain's D2WinImage::Draw through D2ControlStrc* (line 477 on de7c79800).
 OURS_KNOWN_CASTS: frozenset[tuple[str, int, str]] = frozenset({
     ("Source/D2Launch/Src/RealmScreens.cpp", 477, "D2Win::Src::D2WinImage::Draw(D2WinImage*)"),
+})
+
+# Exact nine audited upstream sites traced in the c230be5e2 rehearsal; valid ONLY while git blame says the line is old.
+AUDITED_OLD_SITES: frozenset[tuple[str, int, str]] = frozenset({
+    (
+        "Source/Bnclient/net_sid.cpp",
+        115,
+        "shift exponent 32 is too large for 32-bit type 'int'",
+    ),
+    (
+        "Source/D2CMP/Src/LRUCache.cpp",
+        229,
+        "call to function D2CMP::SpriteCacheLRURemoveCacheEntryCallback(D2LRUCacheNodeStrc*) through pointer to incorrect function type 'void (*)(void *)'",
+    ),
+    (
+        "Source/D2CMP/Src/SpriteCache.cpp",
+        1112,
+        "call to function D2CMP::SRC::SpriteCache::ReleaseHashEntry(D2GfxHashEntryStrc*) through pointer to incorrect function type 'void (*)(void *)'",
+    ),
+    (
+        "Source/D2Win/Src/D2Comp.cpp",
+        4124,
+        "index 255 out of bounds for type 'D2CompCharacterCompositeItemStrc[255]'",
+    ),
+    (
+        "Source/D2Win/Src/D2WinButton.cpp",
+        420,
+        "call to function D2Multi::OOGUtilities::MCPPrepareGameCreatePacket(D2ControlStrc*) through pointer to incorrect function type 'int (*)(D2ControlMsg *)'",
+    ),
+    (
+        "Source/D2Win/Src/D2WinEditBox.cpp",
+        922,
+        "call to function D2Multi::OOGUtilities::SendPasswordPacket(unsigned int, unsigned int, char*) through pointer to incorrect function type 'int (*)(D2WinEditBox *, int, char *)'",
+    ),
+    (
+        "Source/D2Win/Src/D2WinMain.cpp",
+        699,
+        "call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'",
+    ),
+    (
+        "Source/D2Win/Src/D2WinMain.cpp",
+        1353,
+        "call to function D2Multi::OOGUtilities::JoinOrCreateGame(unsigned int) through pointer to incorrect function type 'int (*)(int)'",
+    ),
+    (
+        "Source/StormMac/Win32Posix/KernelThreads.cpp",
+        73,
+        "call to function D2MCPClient::McpConnect::ThreadHandler() through pointer to incorrect function type 'unsigned int (*)(void *)'",
+    ),
 })
 
 REALM_TABLES_ERROR_RE = re.compile(r"(?:Realm: tables:|a game without all of the engine's tables)")
@@ -219,6 +268,7 @@ def classify_sanitizer_log(
     known: list[dict] = []
     known_realm_casts: list[dict] = []
     known_ours_casts: list[dict] = []
+    audited: list[dict] = []
     known_asan: list[dict] = []
     to_look_at: list[dict] = []
 
@@ -313,6 +363,9 @@ def classify_sanitizer_log(
             if (rel, lineno) in REALM_PATH_UPSTREAM_CASTS and in_base:
                 known_realm_casts.append(entry)
                 continue
+        if (rel, lineno, msg) in AUDITED_OLD_SITES and in_base:
+            audited.append(entry)
+            continue
         if not in_base and not seen_off:
             entry["reason"] = "new_line_and_not_seen_offline"
         elif not in_base:
@@ -329,11 +382,13 @@ def classify_sanitizer_log(
         "known_count": len(known),
         "known_realm_casts_count": len(known_realm_casts),
         "known_ours_casts_count": len(known_ours_casts),
+        "audited_count": len(audited),
         "known_asan_count": len(known_asan),
         "to_look_at_count": len(to_look_at),
         "known": known,
         "known_realm_casts": known_realm_casts,
         "known_ours_casts": known_ours_casts,
+        "audited": audited,
         "known_asan": known_asan,
         "to_look_at": to_look_at,
     }

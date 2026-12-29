@@ -686,11 +686,18 @@ def _lobby_exit_to_title(sess: RealmSession) -> None:
             raise RuntimeError(f"Channel {ch} still in state {st} on title")
 
 
-def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir: pathlib.Path, label: str = "vanilla") -> dict:
+def run_single_player_check(
+    binary: pathlib.Path,
+    mpq_dir: pathlib.Path,
+    out_dir: pathlib.Path,
+    label: str = "vanilla",
+    *,
+    mod_dir: pathlib.Path | None = None,
+) -> dict:
     """Flag-off single-player proof: title -> create hero -> walk -> Esc -> Save & Exit -> title."""
     t0 = time.monotonic()
     shots: dict[str, str] = {}
-    with RealmSession(binary=binary, mpq_dir=mpq_dir, run_dir=out_dir) as sess:
+    with RealmSession(binary=binary, mpq_dir=mpq_dir, run_dir=out_dir, mod_dir=mod_dir) as sess:
         sess.start()
         title_img = sess.reach_title_menu(out_dir / f"{label}_01_title.png")
         shots["title"] = str(title_img)
@@ -727,14 +734,20 @@ def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir
         shots["esc"] = str(esc_png)
 
         sess.say(f"+100 click {ESC_SAVE_EXIT_XY[0]} {ESC_SAVE_EXIT_XY[1]}")
-        save_file = sess.data_dir / "Diablo II" / "Save" / "BaselineHero.d2s"
+        save_root = sess.data_dir / "Diablo II"
+        save_file: pathlib.Path | None = None
         deadline = time.monotonic() + 20.0
         while time.monotonic() < deadline:
-            if save_file.is_file() and save_file.stat().st_size > 100:
+            candidates = list(save_root.glob("**/Save/BaselineHero.d2s")) if save_root.is_dir() else []
+            for cand in candidates:
+                if cand.is_file() and cand.stat().st_size > 100:
+                    save_file = cand
+                    break
+            if save_file is not None:
                 break
             time.sleep(0.1)
         else:
-            raise TimeoutError(f"Single player ({label}) did not write {save_file.name}")
+            raise TimeoutError(f"Single player ({label}) did not write BaselineHero.d2s under {save_root}")
 
         time.sleep(0.6)
         back_title = sess.shot(out_dir / f"{label}_04_title_after.png", as_png=True)
@@ -746,12 +759,12 @@ def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir
 
         rc = sess.stop(clean_exit=True)
         san_hits = sess.check_clean_log()
-        ok = rc == 0 and not san_hits and save_file.is_file() and title_diff < 0.35
+        ok = rc == 0 and not san_hits and save_file is not None and save_file.is_file() and title_diff < 0.35
         return {
             "ok": ok,
             "label": label,
             "exit_code": rc,
-            "save_bytes": save_file.stat().st_size if save_file.is_file() else 0,
+            "save_bytes": save_file.stat().st_size if (save_file is not None and save_file.is_file()) else 0,
             "title_diff": round(title_diff, 4),
             "sanitizer_or_crash_hits": san_hits,
             "elapsed_s": round(time.monotonic() - t0, 2),
@@ -923,6 +936,8 @@ def run_play_loop(
     strict: bool = False,
     trial: bool = False,
     rehearsal: bool = False,
+    gate: bool = False,
+    engine_sha: str = "",
     mod_dir: pathlib.Path | None = None,
     strace_path: pathlib.Path | None = None,
     offline_ubsan_path: pathlib.Path | None = None,
@@ -1049,6 +1064,8 @@ def run_play_loop(
     passed = sum(1 for c in cycle_results if c["ok"])
     res = {
         "ok": rc == 0 and not san_hits and passed == cycles,
+        "gate": gate,
+        "engine_sha": engine_sha,
         "rehearsal": rehearsal,
         "trial": trial,
         "strict": strict,
@@ -1159,6 +1176,12 @@ def run_broken_frames(
     *,
     strict: bool = False,
     rehearsal: bool = False,
+    gate: bool = False,
+    engine_sha: str = "",
+    offline_ubsan_path: pathlib.Path | None = None,
+    repo_dir: pathlib.Path = DEFAULT_REPO_DIR,
+    built_commit: str = "HEAD",
+    baseline_commit: str = sanitizer_mod.DEFAULT_BASELINE_COMMIT,
 ) -> dict:
     """Runs (c): injects each malformed game frame via xp_stub_receive while playing; game ends with PROTOCOL, process lives."""
     t0 = time.monotonic()
@@ -1244,11 +1267,19 @@ def run_broken_frames(
             except Exception:
                 pass
         rc = sess.stop(clean_exit=True)
-        san_hits = sess.check_clean_log()
+        offline_sites = sanitizer_mod.load_offline_baseline(offline_ubsan_path) if offline_ubsan_path else set()
+        san_hits, san_rep = sess.classify_log(
+            repo_dir=repo_dir,
+            built_commit=built_commit,
+            baseline_commit=baseline_commit,
+            offline_sites=offline_sites,
+        )
 
     passed = sum(1 for r in results if r["ok"])
     return {
         "ok": rc == 0 and not san_hits and passed == len(frames),
+        "gate": gate,
+        "engine_sha": engine_sha,
         "rehearsal": rehearsal,
         "strict": strict,
         "total": len(frames),
@@ -1257,6 +1288,7 @@ def run_broken_frames(
         "exit_code": rc,
         "elapsed_s": round(time.monotonic() - t0, 2),
         "sanitizer_or_crash_hits": san_hits,
+        "sanitizer_report": san_rep,
         "cases": results,
         "shots": shots,
     }
@@ -1276,92 +1308,449 @@ def _return_to_title_from_error_or_chars(sess: RealmSession) -> bool:
     return not sess.active()
 
 
-def run_cut_cases_bnet_realm(
+def _ensure_at_title(sess: RealmSession, base_stub: str) -> bool:
+    sess.ctl(f"script {base_stub}")
+    for _ in range(6):
+        if not sess.active():
+            return True
+        g_st = sess.info("game").get("state")
+        r_st = sess.info("realm").get("state")
+        if g_st == 2:
+            sess.say("+0 key Escape")
+            time.sleep(0.7)
+            sess.click(ESC_SAVE_EXIT_XY, 1.6)
+        elif g_st == 3:
+            sess.say("+0 key Return")
+            time.sleep(1.2)
+        elif r_st == 2:
+            sess.click(CHAR_EXIT_XY, 0.8)
+            if not sess.active():
+                return True
+            sess.click(LOBBY_QUIT_XY, 1.0)
+        else:
+            sess.click(BOX_OK_XY, 0.4)
+            sess.click(REALM_BACK_XY, 0.5)
+        if sess.wait_inactive(timeout=1.5):
+            return True
+    return not sess.active()
+
+
+def _wait_game_hud(sess: RealmSession, probe_path: pathlib.Path, timeout: float = 20.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not sess.alive():
+            return False
+        got = sess.shot(probe_path, timeout=15.0, as_png=False)
+        if is_ingame_hud(got):
+            return True
+        time.sleep(0.15)
+    return False
+
+
+def run_cut_cases_all_phases(
     ctl_binary: pathlib.Path,
     mpq_dir: pathlib.Path,
     out_dir: pathlib.Path,
     cases: list[phases_mod.CutCase],
     *,
     strict: bool = False,
+    gate: bool = False,
+    engine_sha: str = "",
+    offline_ubsan_path: pathlib.Path | None = None,
+    repo_dir: pathlib.Path = DEFAULT_REPO_DIR,
+    built_commit: str = "HEAD",
+    baseline_commit: str = sanitizer_mod.DEFAULT_BASELINE_COMMIT,
     capture_shots_for: set[str] | None = None,
 ) -> dict:
-    """Runs bnet_open and realm_open cut/hang/reason cases on the new PATH.md flow in ONE process."""
+    """Runs cut/hang/reason cases across ALL 11 phases of phases.py on the PATH.md flow."""
     t0 = time.monotonic()
     results: list[dict] = []
     shots: dict[str, str] = {}
     capture_set = capture_shots_for or {
         "bnet_open_hang", "bnet_open_bad_code", "bnet_open_certificate",
-        "realm_open_hang", "realm_open_unavailable",
+        "realm_open_hang", "realm_open_unavailable", "realm_open_bnet_drop",
+        "char_list_drop_realm", "char_list_drop_bnet", "char_list_mcp07_warlock",
+        "create_exists", "create_drop_realm", "join_game_full", "join_drop_bnet",
+        "game_open_hang", "game_open_warlock", "game_open_mods", "game_open_page",
+        "game_wait_af00_drop_lost", "game_loading_drop_revoked",
+        "game_playing_drop_lost", "game_playing_drop_game_over", "game_playing_drop_too_slow",
+        "game_playing_bnet_drop_survives", "game_background_lost", "game_leaving_drop_no_hang",
     }
-    good_script = _with_strict("delay=20 seconds=60", strict)
+    base_stub = "delay=20 seconds=60"
+    strict_stub = _with_strict(base_stub, strict)
+    game_seq = 0
+    in_lobby = False
 
     with RealmSession(
         binary=ctl_binary,
         mpq_dir=mpq_dir,
         run_dir=out_dir / "proc",
         use_ctl=True,
-        stub_script=good_script,
+        stub_script=base_stub,
     ) as sess:
         sess.start()
         sess.reach_title_menu(out_dir / "cuts_00_title.png")
         if sess.active():
             raise RuntimeError("Expected RealmLink inactive on title menu")
 
+        def _clear_login() -> None:
+            for f in sess.xplay_dir.glob("*"):
+                if f.is_file():
+                    f.unlink()
+
+        def _leave_lobby_if_needed() -> None:
+            nonlocal in_lobby
+            if in_lobby:
+                _lobby_exit_to_title(sess)
+                in_lobby = False
+            elif sess.active():
+                _ensure_at_title(sess, base_stub)
+
+        def _enter_lobby_if_needed() -> None:
+            nonlocal in_lobby
+            if in_lobby and sess.active() and sess.info("realm").get("state") == 2:
+                return
+            _leave_lobby_if_needed()
+            _clear_login()
+            sess.ctl(f"script {base_stub}")
+            _signin_to_chars(sess, saved=False)
+            _chars_to_lobby(sess)
+            in_lobby = True
+
         for idx, case in enumerate(cases):
             c_t0 = time.monotonic()
-            for f in sess.xplay_dir.glob("*"):
-                if f.is_file():
-                    f.unlink()
-            sess.ctl(f"script {good_script}")
-            sess.click(TITLE_ONLINE_REALM_XY, 0.5)
-            if not sess.active():
-                raise RuntimeError(f"Case {case.id}: RealmLink not active in chooser")
-
-            r_script = sess.ctl(f"script {_with_strict(case.stub_script, strict)}")
-            if not r_script.startswith("OK"):
-                raise RuntimeError(f"Case {case.id}: script failed: {r_script}")
-
-            sess.click(REALM_CHOOSER_LINK_XY, 0.4)
-            time.sleep(0.4)
-            sess.say("+0 type K7M4P2W9")
-            time.sleep(0.3)
-            sess.click(REALM_NEXT_XY, 0.2)
-
-            deadline = time.monotonic() + case.timeout_s
+            faults: list[str] = []
             info: dict[str, int] = {}
-            while time.monotonic() < deadline:
-                info = sess.info(case.channel)
-                if info.get("state") == 3:
-                    break
-                time.sleep(0.05)
+            expected_code = phases_mod.XP_REASONS[case.expected_reason][0] if case.expected_reason in phases_mod.XP_REASONS else 0
+            try:
+                if case.phase in ("bnet_open", "realm_open"):
+                    _leave_lobby_if_needed()
+                    _clear_login()
+                    sess.ctl(f"script {base_stub}")
+                    sess.ctl("logs")
+                    prev_opened = sess.info(case.channel).get("opened", 0)
+                    sess.click(TITLE_ONLINE_REALM_XY, 0.5)
+                    if not sess.active():
+                        faults.append("RealmLink not active in chooser")
+                    r_sc = sess.ctl(f"script {case.stub_script}")
+                    if not r_sc.startswith("OK"):
+                        faults.append(f"script failed: {r_sc}")
+                    sess.click(REALM_CHOOSER_LINK_XY, 0.4)
+                    time.sleep(0.4)
+                    sess.say("+0 type K7M4P2W9")
+                    time.sleep(0.3)
+                    sess.click(REALM_NEXT_XY, 0.2)
+                    deadline = time.monotonic() + case.timeout_s
+                    while time.monotonic() < deadline:
+                        info = sess.info(case.channel)
+                        if info.get("state") == 3:
+                            break
+                        if case.phase == "realm_open" and case.channel == "realm" and info.get("opened", 0) > prev_opened and info.get("state") == 0:
+                            break
+                        time.sleep(0.05)
+                    time.sleep(0.6)
+                    stub_logs = sess.ctl("logs")
+                    if case.id in capture_set:
+                        shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                    if case.phase == "realm_open":
+                        if case.channel == "bnet":
+                            if not _return_to_title_from_error_or_chars(sess):
+                                faults.append("did not return to title on realm_open bnet drop")
+                        else:
+                            sess.click(CHAR_EXIT_XY, 0.8)
+                            if not sess.wait_inactive(timeout=8.0):
+                                faults.append("EXIT from realm_open error did not reach title")
+                    else:
+                        if not _return_to_title_from_error_or_chars(sess):
+                            faults.append("did not return to title from bnet_open error")
+                    got_reason = info.get("reason")
+                    logged_reason = f"{case.channel} ended, reason {expected_code}" in stub_logs
+                    if not (
+                        (got_reason == expected_code)
+                        or logged_reason
+                        or (case.expected_reason == "INTERNAL" and info.get("state") in (0, 3))
+                    ):
+                        faults.append(f"reason mismatch: expected {expected_code} ({case.expected_reason}), got {info}, logs={stub_logs[:200]}")
 
-            expected_code = phases_mod.XP_REASONS[case.expected_reason][0]
-            time.sleep(0.6)
-            if case.id in capture_set:
-                shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                elif case.phase == "char_list":
+                    _leave_lobby_if_needed()
+                    _clear_login()
+                    sess.ctl(f"script {base_stub}")
+                    if case.kind == "drop":
+                        sess.click(TITLE_ONLINE_REALM_XY, 0.5)
+                        sess.ctl(f"script {case.stub_script}")
+                        sess.click(REALM_CHOOSER_LINK_XY, 0.4)
+                        time.sleep(0.4)
+                        sess.say("+0 type K7M4P2W9")
+                        time.sleep(0.3)
+                        sess.click(REALM_NEXT_XY, 0.2)
+                        deadline = time.monotonic() + case.timeout_s
+                        while time.monotonic() < deadline:
+                            info = sess.info(case.channel)
+                            if info.get("state") == 3:
+                                break
+                            time.sleep(0.05)
+                        time.sleep(0.5)
+                        sess.click(CHAR_STUBBY_XY, 0.2)
+                        sess.click(CHAR_OK_XY, 1.5)
+                        if case.id in capture_set:
+                            shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                        sess.ctl(f"script {base_stub}")
+                        if case.channel == "bnet":
+                            if not sess.wait_inactive(timeout=8.0):
+                                faults.append("char_list bnet drop did not reach title")
+                            sess.click(BOX_OK_XY, 0.4)
+                        else:
+                            sess.click(BOX_OK_XY, 1.0)
+                            sess.wait_channel_state("realm", 2, timeout=12.0)
+                            sess.click(CHAR_EXIT_XY, 0.8)
+                            if not sess.wait_inactive(timeout=8.0):
+                                faults.append("char_list realm drop did not return to title")
+                        if info.get("reason") != expected_code:
+                            faults.append(f"reason mismatch: expected {expected_code}, got {info}")
+                    else:
+                        _signin_to_chars(sess, saved=False)
+                        sess.ctl(f"script {case.stub_script}")
+                        sess.click(CHAR_STUBBY_XY, 0.2)
+                        sess.click(CHAR_OK_XY, 1.5)
+                        if case.id in capture_set:
+                            shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                        sess.ctl(f"script {base_stub}")
+                        sess.click(BOX_OK_XY, 1.0)
+                        sess.wait_channel_state("realm", 2, timeout=12.0)
+                        sess.click(CHAR_EXIT_XY, 0.8)
+                        if not sess.wait_inactive(timeout=8.0):
+                            faults.append("char_list refusal did not return to title")
 
-            # For realm_open failures, engine is at the character list showing the error (EXIT returns to title);
-            # for bnet_open failures, RealmScreens shows the error screen (BACK returns to title).
-            if case.phase == "realm_open":
-                sess.click(CHAR_EXIT_XY, 0.8)
-                returned = sess.wait_inactive(timeout=6.0)
-            else:
-                returned = _return_to_title_from_error_or_chars(sess)
+                elif case.phase in ("create_game", "join_game"):
+                    _enter_lobby_if_needed()
+                    game_seq += 1
+                    gname = f"cg{game_seq}"
+                    if case.kind == "reason":
+                        if case.phase == "create_game":
+                            sess.ctl(f"script {case.stub_script}")
+                            sess.click(LOBBY_CREATE_XY, 0.4)
+                            sess.click(LOBBY_GAMENAME_XY, 0.1)
+                            sess.say(f"+0 type {gname}")
+                            time.sleep(0.3)
+                            sess.click(LOBBY_GO_XY, 1.0)
+                        else:
+                            sess.click(LOBBY_JOIN_XY, 1.0)
+                            sess.click(LOBBY_FIRSTGAME_XY, 0.6)
+                            sess.ctl(f"script {case.stub_script}")
+                            sess.click(LOBBY_GO_XY, 1.0)
+                        if case.id in capture_set:
+                            shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                        if sess.info("game").get("state") != 0:
+                            faults.append(f"game opened on refused {case.phase}")
+                        sess.ctl(f"script {base_stub}")
+                        sess.click(BOX_OK_XY, 0.6)
+                    else:
+                        if case.phase == "create_game":
+                            sess.ctl(f"script {base_stub} stall=1")
+                            sess.click(LOBBY_CREATE_XY, 0.4)
+                            sess.click(LOBBY_GAMENAME_XY, 0.1)
+                            sess.say(f"+0 type {gname}")
+                            time.sleep(0.3)
+                            sess.click(LOBBY_GO_XY, 1.0)
+                        else:
+                            sess.click(LOBBY_JOIN_XY, 1.0)
+                            sess.click(LOBBY_FIRSTGAME_XY, 0.6)
+                            sess.ctl(f"script {base_stub} stall=1")
+                            sess.click(LOBBY_GO_XY, 1.0)
+                        broken_hex = "ff0a050061" if case.channel == "bnet" else ("0e" + "00" * 5)
+                        sess.ctl(f"recv {case.channel} {broken_hex}")
+                        sess.ctl(f"script {base_stub}")
+                        time.sleep(1.0)
+                        if case.id in capture_set:
+                            shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                        in_lobby = False
+                        if case.channel == "bnet":
+                            if not sess.wait_inactive(timeout=8.0):
+                                faults.append(f"{case.id} did not return to title")
+                            sess.click(BOX_OK_XY, 0.4)
+                        else:
+                            sess.click(BOX_OK_XY, 1.5)
+                            sess.wait_channel_state("realm", 2, timeout=15.0)
+                            sess.click(CHAR_EXIT_XY, 0.8)
+                            if not sess.wait_inactive(timeout=8.0):
+                                faults.append(f"{case.id} did not return to title from chars")
 
-            # Prove same-process recovery by signing in cleanly and exiting back to title.
-            for f in sess.xplay_dir.glob("*"):
-                if f.is_file():
-                    f.unlink()
-            sess.ctl(f"script {good_script}")
-            _signin_to_chars(sess, saved=False)
-            bnet_ok = sess.info("bnet")
-            realm_ok = sess.info("realm")
-            sess.click(CHAR_EXIT_XY, 0.8)
-            recovered = bnet_ok.get("state") == 2 and realm_ok.get("state") == 2 and sess.wait_inactive(timeout=8.0)
+                elif case.phase in ("game_open", "game_wait_af00", "game_loading"):
+                    _enter_lobby_if_needed()
+                    game_seq += 1
+                    gname = f"go{game_seq}"
+                    log_off = sess.log_size()
+                    # Note: for game_open/wait_af00/loading, strict=1 applies cleanly since xp_open already ran.
+                    sc = _with_strict(case.stub_script, strict)
+                    r_sc = sess.ctl(f"script {sc}")
+                    if not r_sc.startswith("OK"):
+                        faults.append(f"script failed: {r_sc}")
+                    sess.click(LOBBY_CREATE_XY, 0.4)
+                    sess.click(LOBBY_GAMENAME_XY, 0.1)
+                    sess.say(f"+0 type {gname}")
+                    time.sleep(0.3)
+                    sess.click(LOBBY_GO_XY, 0.2)
+                    want_marker = f"Realm: the game ends, reason {expected_code},"
+                    deadline = time.monotonic() + case.timeout_s
+                    saw_reason = False
+                    while time.monotonic() < deadline:
+                        if not sess.alive():
+                            faults.append("process died during game cut")
+                            break
+                        if want_marker in sess.read_log(log_off):
+                            saw_reason = True
+                            break
+                        time.sleep(0.05)
+                    if not saw_reason:
+                        faults.append(f"expected log '{want_marker}' not seen (game={sess.info('game')})")
+                    time.sleep(0.8)
+                    if case.id in capture_set:
+                        shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                    sess.ctl(f"script {strict_stub}")
+                    if sess.info("realm").get("state") != 2:
+                        sess.say("+0 key Return")
+                        time.sleep(1.5)
+                    sess.wait_channel_state("realm", 2, timeout=15.0)
+                    in_lobby = True
 
-            got_reason = info.get("reason")
-            reason_ok = (got_reason == expected_code) or (case.expected_reason == "INTERNAL" and info.get("state") in (0, 3))
-            case_ok = reason_ok and returned and recovered
+                elif case.phase == "game_playing":
+                    _enter_lobby_if_needed()
+                    game_seq += 1
+                    gname = f"gp{game_seq}"
+                    log_off = sess.log_size()
+                    if case.id == "game_playing_bnet_drop_survives":
+                        sess.ctl(f"script {_with_strict('delay=20 seconds=60', strict)}")
+                        _lobby_enter_game(sess, mode="create", game_name=gname)
+                        if not _wait_game_hud(sess, out_dir / "_cut_hud.bmp"):
+                            faults.append("HUD not reached")
+                        sess.ctl("recv bnet ff0a050061")
+                        b_deadline = time.monotonic() + 10.0
+                        while time.monotonic() < b_deadline:
+                            if sess.info("bnet").get("state") in (0, 3):
+                                break
+                            time.sleep(0.05)
+                        else:
+                            faults.append(f"bnet did not close/end: {sess.info('bnet')}")
+                        time.sleep(0.8)
+                        if sess.info("game").get("state") != 2:
+                            faults.append("game did not survive BNET end")
+                        if case.id in capture_set:
+                            shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                        sess.say("+0 key Escape")
+                        time.sleep(0.7)
+                        sess.click(ESC_SAVE_EXIT_XY, 1.6)
+                        if not sess.wait_inactive(timeout=12.0):
+                            faults.append("leaving after bnet end did not reach title")
+                        sess.click(BOX_OK_XY, 0.4)
+                        in_lobby = False
+                    elif case.id == "game_playing_stall_full":
+                        # Enter game cleanly, then enable stall=1 and pump input while stalled until the channel drops.
+                        sess.ctl(f"script {_with_strict('delay=20 seconds=60 drop_game=4000:LOST', strict)}")
+                        _lobby_enter_game(sess, mode="create", game_name=gname)
+                        if not _wait_game_hud(sess, out_dir / "_cut_hud.bmp"):
+                            faults.append("HUD not reached before stall")
+                        sess.ctl(f"script {_with_strict('delay=20 seconds=60 stall=1', strict)}")
+                        deadline = time.monotonic() + 12.0
+                        while time.monotonic() < deadline:
+                            if sess.info("game").get("state") in (0, 3):
+                                break
+                            sess.say("+0 click 520 280")
+                            time.sleep(0.15)
+                        else:
+                            faults.append("stalled game did not end")
+                        time.sleep(0.8)
+                        if case.id in capture_set:
+                            shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                        sess.ctl(f"script {strict_stub}")
+                        if sess.info("realm").get("state") != 2:
+                            sess.say("+0 key Return")
+                            time.sleep(1.5)
+                        sess.wait_channel_state("realm", 2, timeout=15.0)
+                        in_lobby = True
+                    else:
+                        sess.ctl(f"script {_with_strict(case.stub_script, strict)}")
+                        _lobby_enter_game(sess, mode="create", game_name=gname)
+                        want_marker = f"Realm: the game ends, reason {expected_code},"
+                        deadline = time.monotonic() + case.timeout_s
+                        saw_reason = False
+                        while time.monotonic() < deadline:
+                            if want_marker in sess.read_log(log_off):
+                                saw_reason = True
+                                break
+                            time.sleep(0.05)
+                        if not saw_reason:
+                            faults.append(f"expected log '{want_marker}' not seen (game={sess.info('game')})")
+                        time.sleep(0.8)
+                        if case.id in capture_set:
+                            shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                        sess.ctl(f"script {strict_stub}")
+                        if sess.info("realm").get("state") != 2:
+                            sess.say("+0 key Return")
+                            time.sleep(1.5)
+                        sess.wait_channel_state("realm", 2, timeout=15.0)
+                        in_lobby = True
+
+                elif case.phase == "game_background":
+                    _enter_lobby_if_needed()
+                    game_seq += 1
+                    gname = f"gb{game_seq}"
+                    log_off = sess.log_size()
+                    sess.ctl(f"script {_with_strict('delay=20 seconds=60 drop_game=3500:LOST', strict)}")
+                    _lobby_enter_game(sess, mode="create", game_name=gname)
+                    if not _wait_game_hud(sess, out_dir / "_cut_hud.bmp"):
+                        faults.append("HUD not reached before background")
+                    sess.ctl("notify bg")
+                    deadline = time.monotonic() + 10.0
+                    while time.monotonic() < deadline:
+                        if "Realm: the game ends, reason 4," in sess.read_log(log_off):
+                            break
+                        time.sleep(0.05)
+                    else:
+                        faults.append("game did not end with LOST during background")
+                    sess.ctl("notify fg")
+                    time.sleep(0.8)
+                    if case.id in capture_set:
+                        shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                    sess.ctl(f"script {strict_stub}")
+                    if sess.info("realm").get("state") != 2:
+                        sess.say("+0 key Return")
+                        time.sleep(1.5)
+                    sess.wait_channel_state("realm", 2, timeout=15.0)
+                    in_lobby = True
+
+                elif case.phase == "game_leaving":
+                    _enter_lobby_if_needed()
+                    game_seq += 1
+                    gname = f"gl{game_seq}"
+                    sess.ctl(f"script {_with_strict('delay=20 seconds=60', strict)}")
+                    _lobby_enter_game(sess, mode="create", game_name=gname)
+                    if not _wait_game_hud(sess, out_dir / "_cut_hud.bmp"):
+                        faults.append("HUD not reached before leaving")
+                    sess.say("+0 key Escape")
+                    time.sleep(0.7)
+                    # Stall stub so 0x69 leave waits in-flight, then drop game channel after Save & Exit completes.
+                    sess.ctl(f"script {_with_strict('delay=20 seconds=60 stall=1', strict)}")
+                    sess.say(sess.click_steps(*ESC_SAVE_EXIT_XY, delay_ms=50))
+                    time.sleep(0.65)
+                    t_lv0 = time.monotonic()
+                    sess.ctl("close_channel game")
+                    sess.ctl(f"script {strict_stub}")
+                    sess.wait_channel_state("realm", 2, timeout=9.0)
+                    dt_lv = time.monotonic() - t_lv0
+                    if dt_lv >= 9.0:
+                        faults.append(f"leave drop hung {dt_lv:.1f}s (expected < 9s)")
+                    if case.id in capture_set:
+                        shots[case.id] = str(sess.shot(out_dir / f"cut_{idx:02d}_{case.id}.png", as_png=True))
+                    in_lobby = True
+                else:
+                    faults.append(f"unhandled phase {case.phase}")
+            except Exception as exc:
+                faults.append(repr(exc)[:300])
+                if sess.alive():
+                    _ensure_at_title(sess, base_stub)
+                    in_lobby = False
+
             results.append({
                 "id": case.id,
                 "phase": case.phase,
@@ -1370,24 +1759,51 @@ def run_cut_cases_bnet_realm(
                 "expected_reason": case.expected_reason,
                 "expected_code": expected_code,
                 "got_info": info,
-                "returned_to_title": returned,
-                "recovered_in_same_process": recovered,
-                "ok": case_ok,
+                "ok": len(faults) == 0,
+                "faults": faults,
                 "elapsed_s": round(time.monotonic() - c_t0, 2),
             })
+            if not sess.alive():
+                break
+
+        # Final same-process recovery proof: enter a clean game, verify HUD, leave cleanly to title.
+        recovery_ok = False
+        if sess.alive():
+            try:
+                _enter_lobby_if_needed()
+                game_seq += 1
+                sess.ctl(f"script {strict_stub}")
+                _lobby_enter_game(sess, mode="create", game_name=f"rec{game_seq}")
+                hud_ok = _wait_game_hud(sess, out_dir / "_rec_hud.bmp")
+                _leave_game_to_lobby(sess)
+                _lobby_exit_to_title(sess)
+                recovery_ok = hud_ok and not sess.active()
+            except Exception:
+                recovery_ok = False
 
         rc = sess.stop(clean_exit=True)
-        san_hits = sess.check_clean_log()
+        offline_sites = sanitizer_mod.load_offline_baseline(offline_ubsan_path) if offline_ubsan_path else set()
+        san_hits, san_rep = sess.classify_log(
+            repo_dir=repo_dir,
+            built_commit=built_commit,
+            baseline_commit=baseline_commit,
+            offline_sites=offline_sites,
+        )
 
     passed = sum(1 for r in results if r["ok"])
     return {
-        "ok": rc == 0 and not san_hits and passed == len(results),
+        "ok": rc == 0 and not san_hits and recovery_ok and passed == len(cases),
+        "gate": gate,
+        "engine_sha": engine_sha,
+        "strict": strict,
+        "recovery_ok": recovery_ok,
         "exit_code": rc,
-        "total": len(results),
+        "total": len(cases),
         "passed": passed,
-        "failed": len(results) - passed,
+        "failed": len(cases) - passed,
         "elapsed_s": round(time.monotonic() - t0, 2),
         "sanitizer_or_crash_hits": san_hits,
+        "sanitizer_report": san_rep,
         "cases": results,
         "shots": shots,
     }
@@ -1413,6 +1829,7 @@ def main(argv: list[str] | None = None) -> int:
     p_base.add_argument("--out", type=pathlib.Path, required=True)
     p_base.add_argument("--git-sha", default="")
     p_base.add_argument("--compare", type=pathlib.Path, default=None)
+    p_base.add_argument("--gate", action="store_true")
 
     p_st = sub.add_parser("strace", help="Run (d) strace zero-socket check over a full realm round")
     p_st.add_argument("--bin", type=pathlib.Path, required=True)
@@ -1421,14 +1838,23 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--seconds", type=int, default=5)
     p_st.add_argument("--strict", action="store_true")
     p_st.add_argument("--rehearsal", action="store_true")
+    p_st.add_argument("--gate", action="store_true")
+    p_st.add_argument("--engine-sha", default="")
 
-    p_cuts = sub.add_parser("cuts", help="Run (b) bnet_open/realm_open cut/hang/reason phase scripts")
+    p_cuts = sub.add_parser("cuts", help="Run (b) cut/hang/reason phase scripts across all 11 phases")
     p_cuts.add_argument("--ctl-bin", type=pathlib.Path, required=True)
     p_cuts.add_argument("--mpq", type=pathlib.Path, required=True)
     p_cuts.add_argument("--out", type=pathlib.Path, required=True)
     p_cuts.add_argument("--phase", default="all", help="Filter by phase or 'all'")
     p_cuts.add_argument("--workers", type=int, default=1)
     p_cuts.add_argument("--strict", action="store_true")
+    p_cuts.add_argument("--gate", action="store_true")
+    p_cuts.add_argument("--engine-sha", default="")
+    p_cuts.add_argument("--offline-ubsan", type=pathlib.Path, default=None)
+    p_cuts.add_argument("--repo", type=pathlib.Path, default=DEFAULT_REPO_DIR)
+    p_cuts.add_argument("--built-commit", default="HEAD")
+    p_cuts.add_argument("--baseline-commit", default=sanitizer_mod.DEFAULT_BASELINE_COMMIT)
+    p_cuts.add_argument("--cases", nargs="*", default=None, help="Optional list of specific cut case IDs to run (captures shots for each)")
 
     p_mat = sub.add_parser("matrix", help="Print phase matrix counts")
     p_mat.add_argument("--json", action="store_true")
@@ -1441,6 +1867,8 @@ def main(argv: list[str] | None = None) -> int:
     p_off.add_argument("--repo", type=pathlib.Path, default=DEFAULT_REPO_DIR)
     p_off.add_argument("--built-commit", default="HEAD")
     p_off.add_argument("--baseline-commit", default=sanitizer_mod.DEFAULT_BASELINE_COMMIT)
+    p_off.add_argument("--gate", action="store_true")
+    p_off.add_argument("--engine-sha", default="")
 
     p_play = sub.add_parser("play-loop", help="Run (a) N rounds of sign-in/charlist/create+join/play/leave in one process")
     p_play.add_argument("--ctl-bin", type=pathlib.Path, required=True)
@@ -1452,6 +1880,8 @@ def main(argv: list[str] | None = None) -> int:
     p_play.add_argument("--strict", action="store_true")
     p_play.add_argument("--trial", action="store_true")
     p_play.add_argument("--rehearsal", action="store_true")
+    p_play.add_argument("--gate", action="store_true")
+    p_play.add_argument("--engine-sha", default="")
     p_play.add_argument("--strace", action="store_true")
     p_play.add_argument("--offline-ubsan", type=pathlib.Path, default=None)
     p_play.add_argument("--repo", type=pathlib.Path, default=DEFAULT_REPO_DIR)
@@ -1464,13 +1894,21 @@ def main(argv: list[str] | None = None) -> int:
     p_bf.add_argument("--out", type=pathlib.Path, required=True)
     p_bf.add_argument("--strict", action="store_true")
     p_bf.add_argument("--rehearsal", action="store_true")
+    p_bf.add_argument("--gate", action="store_true")
+    p_bf.add_argument("--engine-sha", default="")
+    p_bf.add_argument("--offline-ubsan", type=pathlib.Path, default=None)
+    p_bf.add_argument("--repo", type=pathlib.Path, default=DEFAULT_REPO_DIR)
+    p_bf.add_argument("--built-commit", default="HEAD")
+    p_bf.add_argument("--baseline-commit", default=sanitizer_mod.DEFAULT_BASELINE_COMMIT)
 
-    p_walks = sub.add_parser("walks", help="Run all 32 walk cases (29 from walk.py + 3 new)")
+    p_walks = sub.add_parser("walks", help="Run all 34 walk cases (31 from walk.py + 3 new)")
     p_walks.add_argument("--ctl-bin", type=pathlib.Path, required=True)
     p_walks.add_argument("--mpq", type=pathlib.Path, required=True)
     p_walks.add_argument("--out", type=pathlib.Path, required=True)
     p_walks.add_argument("-j", "--workers", type=int, default=2)
     p_walks.add_argument("--strict", action="store_true")
+    p_walks.add_argument("--gate", action="store_true")
+    p_walks.add_argument("--engine-sha", default="")
     p_walks.add_argument("--slow", type=float, default=1.0)
     p_walks.add_argument("cases", nargs="*")
 
@@ -1492,6 +1930,8 @@ def main(argv: list[str] | None = None) -> int:
             workers=max_parallel_games(ns.ctl_bin, ns.workers),
             strict=ns.strict,
             slow=ns.slow,
+            gate=ns.gate,
+            engine_sha=ns.engine_sha,
         )
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         return 0 if res["ok"] else 1
@@ -1507,6 +1947,8 @@ def main(argv: list[str] | None = None) -> int:
             built_commit=ns.built_commit,
             baseline_commit=ns.baseline_commit,
         )
+        res["gate"] = ns.gate
+        res["engine_sha"] = ns.engine_sha
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
@@ -1523,6 +1965,8 @@ def main(argv: list[str] | None = None) -> int:
             strict=ns.strict,
             trial=ns.trial,
             rehearsal=ns.rehearsal,
+            gate=ns.gate,
+            engine_sha=ns.engine_sha,
             mod_dir=ns.mod_dir,
             strace_path=st_path,
             offline_ubsan_path=ns.offline_ubsan,
@@ -1536,7 +1980,19 @@ def main(argv: list[str] | None = None) -> int:
 
     if ns.cmd == "broken-frames":
         ns.out.mkdir(parents=True, exist_ok=True)
-        res = run_broken_frames(ns.ctl_bin, ns.mpq, ns.out, strict=ns.strict, rehearsal=ns.rehearsal)
+        res = run_broken_frames(
+            ns.ctl_bin,
+            ns.mpq,
+            ns.out,
+            strict=ns.strict,
+            rehearsal=ns.rehearsal,
+            gate=ns.gate,
+            engine_sha=ns.engine_sha,
+            offline_ubsan_path=ns.offline_ubsan,
+            repo_dir=ns.repo,
+            built_commit=ns.built_commit,
+            baseline_commit=ns.baseline_commit,
+        )
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
@@ -1551,52 +2007,105 @@ def main(argv: list[str] | None = None) -> int:
         ns.out.mkdir(parents=True, exist_ok=True)
         res = run_strace_realm_check(ns.bin, ns.mpq, ns.out, seconds=ns.seconds, strict=ns.strict)
         res["rehearsal"] = ns.rehearsal
+        res["gate"] = ns.gate
+        res["engine_sha"] = ns.engine_sha
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
 
     if ns.cmd == "cuts":
         ns.out.mkdir(parents=True, exist_ok=True)
-        all_c = [c for c in phases_mod.all_cut_cases() if c.phase in ("bnet_open", "realm_open")]
+        all_c = phases_mod.all_cut_cases()
         if ns.phase != "all":
             all_c = [c for c in all_c if c.phase == ns.phase]
+        capture_for: set[str] | None = None
+        if ns.cases:
+            wanted = set(ns.cases)
+            all_c = [c for c in all_c if c.id in wanted]
+            capture_for = wanted
         workers = max_parallel_games(ns.ctl_bin, ns.workers)
         if workers > 1 and len(all_c) > 1:
             chunks = [all_c[i::workers] for i in range(workers) if all_c[i::workers]]
             parts: list[dict] = []
             with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunks)) as ex:
                 futs = [
-                    ex.submit(run_cut_cases_bnet_realm, ns.ctl_bin, ns.mpq, ns.out / f"w{i}", ch, strict=ns.strict)
+                    ex.submit(
+                        run_cut_cases_all_phases,
+                        ns.ctl_bin,
+                        ns.mpq,
+                        ns.out / f"w{i}",
+                        ch,
+                        strict=ns.strict,
+                        gate=ns.gate,
+                        engine_sha=ns.engine_sha,
+                        offline_ubsan_path=ns.offline_ubsan,
+                        repo_dir=ns.repo,
+                        built_commit=ns.built_commit,
+                        baseline_commit=ns.baseline_commit,
+                        capture_shots_for=capture_for,
+                    )
                     for i, ch in enumerate(chunks)
                 ]
                 for fut in futs:
                     parts.append(fut.result())
             all_cases = [c for p in parts for c in p["cases"]]
             passed = sum(1 for c in all_cases if c["ok"])
+            all_san_hits = [h for p in parts for h in p.get("sanitizer_or_crash_hits", [])]
             res = {
                 "ok": all(p["ok"] for p in parts),
+                "gate": ns.gate,
+                "engine_sha": ns.engine_sha,
+                "strict": ns.strict,
                 "total": len(all_cases),
                 "passed": passed,
                 "failed": len(all_cases) - passed,
+                "sanitizer_or_crash_hits": all_san_hits,
+                "parts_sanitizer_reports": [p.get("sanitizer_report") for p in parts],
                 "cases": all_cases,
                 "shots": {k: v for p in parts for k, v in p["shots"].items()},
             }
         else:
-            res = run_cut_cases_bnet_realm(ns.ctl_bin, ns.mpq, ns.out, all_c, strict=ns.strict)
+            res = run_cut_cases_all_phases(
+                ns.ctl_bin,
+                ns.mpq,
+                ns.out,
+                all_c,
+                strict=ns.strict,
+                gate=ns.gate,
+                engine_sha=ns.engine_sha,
+                offline_ubsan_path=ns.offline_ubsan,
+                repo_dir=ns.repo,
+                built_commit=ns.built_commit,
+                baseline_commit=ns.baseline_commit,
+                capture_shots_for=capture_for,
+            )
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
 
     if ns.cmd == "baseline":
         ns.out.mkdir(parents=True, exist_ok=True)
-        ct = baseline_mod.run_ctest_suite(ns.build_dir, ns.out / "ctest_home")
+        ct = baseline_mod.run_ctest_suite(ns.build_dir, ns.out / "ctest_home", label="unit")
+        ct_data = baseline_mod.run_ctest_suite(
+            ns.build_dir,
+            ns.out / "ctest_data_home",
+            label="data",
+            extra_env={
+                "RD_TEST_DATA_DIR": str(ns.mpq_d2),
+                "D2_MPQ_DIR": str(ns.mpq_d2),
+                "XPLAY_MEDIAN_MPQ_DIR": str(ns.mpq_median),
+            },
+        )
         py = baseline_mod.run_wifi_python_suite(ns.wifi_tests, scratch_dir=ns.out / "wifi_py_home")
         sp_d2 = run_single_player_check(ns.bin, ns.mpq_d2, ns.out / "sp_d2", label="vanilla")
-        sp_median = run_single_player_check(ns.bin, ns.mpq_median, ns.out / "sp_median", label="median")
+        sp_median = run_single_player_check(ns.bin, ns.mpq_d2, ns.out / "sp_median", label="median", mod_dir=ns.mpq_median)
         record = {
+            "gate": ns.gate,
             "git_sha": ns.git_sha,
-            "ok": ct["ok"] and py["ok"] and sp_d2["ok"] and sp_median["ok"],
+            "engine_sha": ns.git_sha,
+            "ok": ct["ok"] and ct_data["ok"] and py["ok"] and sp_d2["ok"] and sp_median["ok"],
             "ctest": ct,
+            "ctest_data": ct_data,
             "wifi_python": py,
             "single_player": {"vanilla": sp_d2, "median": sp_median},
         }

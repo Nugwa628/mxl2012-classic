@@ -59,20 +59,30 @@ def parse_ctest_output(text: str) -> dict[str, dict]:
     return results
 
 
-def run_ctest_suite(build_dir: pathlib.Path, xdg_home: pathlib.Path, label: str = "unit", jobs: int = 6) -> dict:
+def run_ctest_suite(
+    build_dir: pathlib.Path,
+    xdg_home: pathlib.Path,
+    label: str = "unit",
+    jobs: int = 6,
+    extra_env: dict[str, str] | None = None,
+) -> dict:
     xdg_home = xdg_home.resolve()
     data_dir = xdg_home / "data"
     config_dir = xdg_home / "config"
     data_dir.mkdir(parents=True, exist_ok=True)
     config_dir.mkdir(parents=True, exist_ok=True)
     listed = list_ctest_names(build_dir, label=label)
-    missing_req = verify_required_ctests_present(listed)
+    missing_req = verify_required_ctests_present(listed) if label == "unit" else (
+        [] if any(n.startswith("d2_wifi_") for n in listed) else ["d2_wifi_*"]
+    )
     env = dict(os.environ)
     env["HOME"] = str(xdg_home)
     env["XDG_DATA_HOME"] = str(data_dir)
     env["XDG_CONFIG_HOME"] = str(config_dir)
     env["D2_REGISTRY"] = str(xdg_home / "Registry.ini")
-    env["D2_MOD"] = ""
+    env.pop("D2_MOD", None)
+    if extra_env:
+        env.update(extra_env)
     t0 = time.monotonic()
     proc = subprocess.run(
         ["ctest", "--test-dir", str(build_dir), "-L", label, f"-j{jobs}", "--timeout", "600", "--output-on-failure"],
@@ -111,7 +121,7 @@ def run_wifi_python_suite(wifi_dir: pathlib.Path, scratch_dir: pathlib.Path | No
         env["XDG_DATA_HOME"] = str(data_dir)
         env["XDG_CONFIG_HOME"] = str(config_dir)
         env["D2_REGISTRY"] = str(scratch_dir / "Registry.ini")
-        env["D2_MOD"] = ""
+        env.pop("D2_MOD", None)
     proc = subprocess.run(
         [sys.executable, "-m", "unittest", "discover", "-s", str(wifi_dir), "-p", "test_*.py", "-v"],
         capture_output=True,

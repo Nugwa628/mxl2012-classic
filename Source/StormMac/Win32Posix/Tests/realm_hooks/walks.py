@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Headless realm walks against the stub: all 29 cases from hooksb/walk.py plus 3 new edge cases (32 total)."""
+"""Headless realm walks against the stub: 31 standard menu/channel walks plus 3 extra edge cases (34 total)."""
 
 from __future__ import annotations
 
@@ -283,7 +283,7 @@ def unanswered(w: Walk, how: str) -> None:
     to_lobby_again(w)
 
 
-# ---- 29 cases taken over from lanes/hooksb/walk.py (names preserved) ----
+# ---- 31 standard menu and channel walk cases ----
 
 def exit_offline(w: Walk) -> None:
     w.chars()
@@ -447,6 +447,43 @@ def create_unanswered(w: Walk) -> None:
 
 def join_unanswered(w: Walk) -> None:
     unanswered(w, "join")
+
+
+def join_timeout(w: Walk) -> None:
+    w.lobby()
+    w.click(JOIN, 1.0)
+    w.click(FIRSTGAME, 0.6)
+    w.script("delay=20 seconds=60 stall=1")
+    w.click(GO, 1.0)
+    w.shot("waiting")
+    time.sleep(31.0)
+    w.shot("after")
+    w.check(w.info("realm").get("state") == 2, "REALM is still open")
+    w.script("delay=20 seconds=60")
+    w.click(REFUSEDOK, 0.5)
+    w.shot("closed")
+    w.create()
+    w.shot("game")
+    w.leave()
+    w.state("realm", 2, "the lobby")
+    w.click(QUIT, 1.2)
+    w.click(EXIT, 0.8)
+    w.title()
+
+
+def bnet_ends_in_profile(w: Walk) -> None:
+    w.lobby()
+    w.click((75, 460), 1.5)
+    w.shot("chat")
+    w.script("delay=20 seconds=60 stall=1")
+    w.s.say(["+0 move 70 540", "+450 down 70 540 right", "+100 up 70 540 right"])
+    time.sleep(1.6)
+    w.shot("waiting")
+    w.check(not same(w, "chat", "waiting", (270, 170, 530, 330)), "the window of the profile waits")
+    w.cut("bnet")
+    w.script("delay=20 seconds=60")
+    time.sleep(1.0)
+    boxed(w, "after")
 
 
 def realm_ends_loading(w: Walk) -> None:
@@ -715,7 +752,8 @@ CASES = {
         exit_offline, chooser_back, round_trip, bnet_ends_in_game, bnet_lost_in_game, world_ends,
         bnet_ends_at_chars, realm_ends_at_chars, bnet_ends_in_lobby, bnet_closed_in_lobby,
         bnet_lost_in_lobby, bnet_ends_before_list, realm_ends_in_lobby, create_refused, join_refused,
-        create_unanswered, join_unanswered, realm_ends_loading, realm_refused, realm_hangs,
+        create_unanswered, join_unanswered, join_timeout, bnet_ends_in_profile,
+        realm_ends_loading, realm_refused, realm_hangs,
         hero_refused, panel_after_chars, owner_hint, owner_hint_640, warlock, phone_twice,
         unknown_device, old_reason, warlock_select,
         realm_silent_loading_exit, game_ends_join_wait, two_ends_then_game,
@@ -757,6 +795,8 @@ def run_walks(
     workers: int = 2,
     strict: bool = False,
     slow: float = 1.0,
+    gate: bool = False,
+    engine_sha: str = "",
 ) -> dict:
     runner._install_signal_cleanup()
     t0 = time.monotonic()
@@ -788,6 +828,8 @@ def run_walks(
     print(f"{len(selected) - bad} of {len(selected)} walks good", flush=True)
     return {
         "ok": bad == 0,
+        "gate": gate,
+        "engine_sha": engine_sha,
         "strict": strict,
         "workers": j,
         "total": len(selected),

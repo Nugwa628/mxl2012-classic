@@ -203,7 +203,7 @@ class SanitizerFilterTests(unittest.TestCase):
 
     def test_old_line_not_seen_offline_fails(self) -> None:
         msg = "shift exponent 32 is too large for 32-bit type 'int'"
-        log = f"Source/Bnclient/net_sid.cpp:115:38: runtime error: {msg}\n"
+        log = f"Source/Bnclient/net_sid.cpp:116:38: runtime error: {msg}\n"
         rep = sanitizer.classify_sanitizer_log(
             log,
             offline_sites=set(),
@@ -279,22 +279,44 @@ class SanitizerFilterTests(unittest.TestCase):
 
     def test_real_git_blame_distinguishes_old_and_new_lines(self) -> None:
         repo = runner.DEFAULT_REPO_DIR
-        checker = sanitizer.make_git_blame_checker(repo, built_commit="c230be5e2", baseline_commit="a33ad3943")
+        checker = sanitizer.make_git_blame_checker(repo, built_commit="de7c79800", baseline_commit="a33ad3943")
         old_ok, old_sha = checker("Source/D2Win/Src/D2WinFont.cpp", 404)
         self.assertTrue(old_ok, f"expected old line in a33ad3943, got sha={old_sha}")
         new_ok, new_sha = checker("Source/D2Client/Game/Game.cpp", 2718)
         self.assertFalse(new_ok, f"expected new line in old file after a33ad3943, got sha={new_sha}")
+        # Verify all 9 audited sites are indeed old on de7c79800.
+        for f, ln, _kind in sanitizer.AUDITED_OLD_SITES:
+            ok, sha = checker(f, ln)
+            self.assertTrue(ok, f"audited site {f}:{ln} must be old in a33ad3943, got sha={sha}")
+
+    def test_audited_sites_require_exact_kind_and_old_blame(self) -> None:
+        self.assertEqual(len(sanitizer.AUDITED_OLD_SITES), 9)
+        log_ok = "Source/Bnclient/net_sid.cpp:115:38: runtime error: shift exponent 32 is too large for 32-bit type 'int'\n"
+        rep_old = sanitizer.classify_sanitizer_log(log_ok, blame_fn=lambda f, l: (True, "a" * 40))
+        self.assertTrue(rep_old["ok"], rep_old)
+        self.assertEqual(rep_old["audited_count"], 1)
+        # Same audited site but blamed to a new commit -> must fail!
+        rep_new = sanitizer.classify_sanitizer_log(log_ok, blame_fn=lambda f, l: (False, "b" * 40))
+        self.assertFalse(rep_new["ok"])
+        self.assertEqual(rep_new["audited_count"], 0)
+        self.assertEqual(rep_new["to_look_at_count"], 1)
+        # Different cast target on an audited line -> must fail!
+        log_bad_target = "Source/D2Win/Src/D2WinButton.cpp:420:29: runtime error: call to function Other::Fn() through pointer to incorrect function type 'int (*)(D2ControlMsg *)'\n"
+        rep_bad = sanitizer.classify_sanitizer_log(log_bad_target, blame_fn=lambda f, l: (True, "a" * 40))
+        self.assertFalse(rep_bad["ok"])
+        self.assertEqual(rep_bad["to_look_at_count"], 1)
 
 
 class WalkCatalogTests(unittest.TestCase):
-    def test_all_32_walk_cases_present(self) -> None:
+    def test_all_34_walk_cases_present(self) -> None:
         expected = {
             "exit_offline", "chooser_back", "round_trip", "bnet_ends_in_game", "bnet_lost_in_game",
             "world_ends", "bnet_ends_at_chars", "realm_ends_at_chars", "bnet_ends_in_lobby",
             "bnet_closed_in_lobby", "bnet_lost_in_lobby", "bnet_ends_before_list", "realm_ends_in_lobby",
-            "create_refused", "join_refused", "create_unanswered", "join_unanswered", "realm_ends_loading",
-            "realm_refused", "realm_hangs", "hero_refused", "panel_after_chars", "owner_hint",
-            "owner_hint_640", "warlock", "phone_twice", "unknown_device", "old_reason", "warlock_select",
+            "create_refused", "join_refused", "create_unanswered", "join_unanswered", "join_timeout",
+            "bnet_ends_in_profile", "realm_ends_loading", "realm_refused", "realm_hangs", "hero_refused",
+            "panel_after_chars", "owner_hint", "owner_hint_640", "warlock", "phone_twice",
+            "unknown_device", "old_reason", "warlock_select",
             "realm_silent_loading_exit", "game_ends_join_wait", "two_ends_then_game",
         }
         self.assertEqual(set(walks.CASES.keys()), expected)
