@@ -9,6 +9,7 @@
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2MCPClient/Src/McpConnect.data.h"
 #include "Source/D2MCPClient/Src/McpConnect.inline.h"
+#include "Source/D2MCPClient/Src/McpRealm.h"
 
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
 
@@ -108,6 +109,7 @@ HANDLE __stdcall GetMCPThread() {
 
 // 1.14d mac: 002cc9fd
 void __stdcall FreeMCP() {
+    McpRealm::Close();
     if (MCPD2QSSocket) {
       Fog::Src::D2QSSocket::FreeD2QSSocket(MCPD2QSSocket);
       MCPD2QSSocket = 0;
@@ -117,6 +119,7 @@ void __stdcall FreeMCP() {
       /* HANDLE hObject for CloseHandle */ CloseHandle(MCPThread);
       MCPThread = (HANDLE)0x0;
     }
+    McpRealm::Closed();
     if (!pMCPEventHandle) {
       return;
     }
@@ -128,6 +131,10 @@ void __stdcall FreeMCP() {
 // 1.14d mac: 002cca7a
 int32_t __stdcall HasPeerName() {
     sockaddr sPeerAddr;
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      return McpRealm::IsConnected();
+    }
+
     D2NetDataStrc* pNetData = Fog::Src::D2QSSocket::GetSafesock(MCPD2QSSocket);
     if (!pNetData) {
       return 0;
@@ -140,6 +147,9 @@ int32_t __stdcall HasPeerName() {
 BOOL __stdcall ReadAndParsePacket() {
     uint16_t nSize;
     char szPacketBuf[1024];
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      return McpRealm::ReadOne();
+    }
     if (!MCPD2QSSocket) {
       return 0;
     }
@@ -442,6 +452,10 @@ void __stdcall McpConnectionLoop(int * pnParam) {
 // 1.14d mac: 002cc84f
 uint32_t __stdcall ThreadHandler() {
     char bySendByte;
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      return McpRealm::Connect(gMCPConnectionState);
+    }
+
     char* szIpAddress = Fog::Src::Safesock::MakeIPV4AddressHumanFriendly(gMCPConnectionState[4]);
     D2GSJoinResult = 0;
     D2QSSocketStrc* NET_MCP_CLIENT_D2QSSocket = Fog::Src::D2QSSocket::D2QSSocketInit(szIpAddress, gMCPConnectionState[5], "clt->mcp");
@@ -472,6 +486,10 @@ uint32_t __stdcall ThreadHandler() {
 
 // 1.14d mac: 002cc7ce
 void __stdcall MCPConnectCreateThread(uint32_t * pSrcState) {
+    if (D2Net::SRC::RealmLink::IsActive()) {
+      FreeMCP();
+      McpRealm::Begin();
+    }
     if (MCPThread) {
       return;
     }

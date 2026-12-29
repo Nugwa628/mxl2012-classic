@@ -9,6 +9,7 @@
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2MCPClient/Src/McpConnect.data.h"
 #include "Source/D2MCPClient/Src/McpConnect.inline.h"
+#include "Source/D2MCPClient/Src/McpRealm.h"
 
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
 
@@ -39,6 +40,20 @@ typedef void (__fastcall *pfnMCPMessage)(uint32_t nMessageId, uint32_t nDataLeng
 #endif
 
 namespace D2MCPClient::McpConnect {
+
+// Whether the realm took the message in place of the socket; its size or below 0 in pnResult.
+static bool sSendToRealm(char * pBytes, uint16_t nSize, int32_t * pnResult = nullptr) {
+    if (!D2Net::SRC::RealmLink::IsActive()) {
+      return false;
+    }
+
+    const int32_t nResult = McpRealm::Send(pBytes, nSize);
+    if (pnResult) {
+      *pnResult = nResult;
+    }
+
+    return true;
+}
 
 // 1.14d mac: 002cd117
 static char * __stdcall sStringGetStringLength(char * szDest, char * szText, uint32_t * pnLength, uint32_t nMaxLength) {
@@ -87,6 +102,10 @@ int32_t __fastcall SendStartUp(int * pnStartupInfo) {
       exit(-1);
     }
 
+    if (sSendToRealm(&mcp0x01.nPacketId, (uint16_t)nPacketSize, &nLine)) {
+      return nLine;
+    }
+
     nLine = Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, &mcp0x01.nPacketId, (uint16_t)nPacketSize);
     return nLine;
 }
@@ -107,6 +126,10 @@ void __fastcall SendCharCreate2(char * szCharName, DWORD dwCharClassFlags, WORD 
       exit(-1);
     }
 
+    if (sSendToRealm(&mcp0x02.nPacketId, (uint16_t)nPacketSize)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, &mcp0x02.nPacketId, (uint16_t)nPacketSize);
 }
 
@@ -121,6 +144,10 @@ void __fastcall SendCharLogon(char * szText) {
     if (nPacketSize >= 0xffff) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x9a);
       exit(-1);
+    }
+
+    if (sSendToRealm(byPacketId, (uint16_t)nPacketSize)) {
+      return;
     }
 
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, byPacketId, (uint16_t)nPacketSize);
@@ -147,6 +174,10 @@ void __fastcall SendCreateGame(mcp0x03data * pMcpData, int16_t nRequestId) {
     }
 
     D2GSGameToken = 0;
+    if (sSendToRealm(&sPacket.nPacketId, (uint16_t)nPacketSize)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, &sPacket.nPacketId, (uint16_t)nPacketSize);
 }
 
@@ -166,6 +197,10 @@ void __fastcall SendJoinGame(char * szGameName, char * szGamePassword, uint16_t 
       exit(-1);
     }
 
+    if (sSendToRealm((char*)&byPacketId, (uint16_t)nPacketSize)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)&byPacketId, (uint16_t)nPacketSize);
 }
 
@@ -180,6 +215,10 @@ void __fastcall SendGameList(char * szText, uint16_t wRequestIdArg) {
     nMcpPacketSequence = wRequestIdArg;
     sStringGetStringLength(sPacket.szData, szText, &pStrLen, 0x400);
     pStrLen += 7;
+    if (sSendToRealm((char*)&sPacket, (short int)pStrLen)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)&sPacket, (short int)pStrLen);
 }
 
@@ -193,6 +232,10 @@ void __fastcall SendGameInfo(char * szText, uint16_t wRequestIdArg) {
     nMcpPacketSequence = wRequestIdArg;
     sStringGetStringLength(byPacketId.szData, szText, &pStrLen, 0x400);
     pStrLen += 3;
+    if (sSendToRealm((char*)&byPacketId, (short int)pStrLen)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)&byPacketId, (short int)pStrLen);
 }
 
@@ -210,6 +253,10 @@ void __fastcall SendUnknown1(char * szText, uint16_t wRequestIdArg) {
     }
 
     nMcpPacketSequence = wRequestIdArg;
+    if (sSendToRealm((char*)&byPacketId, (uint16_t)nPacketSize)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)&byPacketId, (uint16_t)nPacketSize);
 }
 
@@ -227,6 +274,10 @@ void __fastcall SendUnknown2(char * szText, uint16_t wRequestIdArg) {
     }
 
     nMcpPacketSequence = wRequestIdArg;
+    if (sSendToRealm((char*)&byPacketId, (uint16_t)nPacketSize)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)&byPacketId, (uint16_t)nPacketSize);
 }
 
@@ -238,6 +289,10 @@ void __fastcall SendCharDelete(char * szCharName, uint16_t wRequestIdArg) {
     byPacketId.wRequestId = wRequestIdArg;
     Storm::Source::SSTR::SStrCopy(byPacketId.szData, szCharName, sizeof(byPacketId.szData) - 1);
     uint32_t pStrLen = Storm::Source::SSTR::SStrLen(byPacketId.szData);
+    if (sSendToRealm((char*)&byPacketId, (short int)pStrLen + 4)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)&byPacketId, (short int)pStrLen + 4);
 }
 
@@ -247,6 +302,10 @@ void __fastcall SendCharUpgrade(char * szCharName) {
     byPacketId[0] = '\x18';
     Storm::Source::SSTR::SStrCopy(byPacketId + 1, szCharName, 0x400);
     uint32_t pStrLen = Storm::Source::SSTR::SStrLen(byPacketId + 1);
+    if (sSendToRealm(byPacketId, (short int)pStrLen + 2)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, byPacketId, (short int)pStrLen + 2);
 }
 
@@ -261,6 +320,10 @@ void __fastcall SendUnknown3(char * szText1, char * szText2) {
     if (nPacketSize >= 0xffff) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x1c2);
       exit(-1);
+    }
+
+    if (sSendToRealm(byPacketId, (uint16_t)nPacketSize)) {
+      return;
     }
 
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, byPacketId, (uint16_t)nPacketSize);
@@ -286,6 +349,10 @@ void __fastcall SendUnknown4(char * szText) {
       exit(-1);
     }
 
+    if (sSendToRealm(&__frame0.byPacketId, (uint16_t)nPacketSize)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, &__frame0.byPacketId, (uint16_t)nPacketSize);
 }
 
@@ -293,6 +360,10 @@ void __stdcall SendUnknown5() {
     uint8_t dwPacketBuf[4];
     SetD2GSJoinResult(0);
     dwPacketBuf[3] = 0xd;
+    if (sSendToRealm((char*)(dwPacketBuf + 3), 1)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)(dwPacketBuf + 3), 1);
 }
 
@@ -300,6 +371,10 @@ void __stdcall SendUnknown6() {
     uint8_t dwPacketBuf[4];
     SetD2GSJoinResult(0);
     dwPacketBuf[3] = 0xf;
+    if (sSendToRealm((char*)(dwPacketBuf + 3), 1)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)(dwPacketBuf + 3), 1);
 }
 
@@ -307,6 +382,10 @@ void __stdcall SendUnknown7() {
     uint8_t dwPacketBuf[4];
     SetD2GSJoinResult(0);
     dwPacketBuf[3] = 0x10;
+    if (sSendToRealm((char*)(dwPacketBuf + 3), 1)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)(dwPacketBuf + 3), 1);
 }
 
@@ -317,6 +396,10 @@ void __fastcall SendRequestLadderData(uint8_t nLadderFilterMode, uint16_t wReque
     aPacketFrame[0] = 0x11;
     aPacketFrame[1] = nLadderFilterMode;
     *(uint16_t*)(aPacketFrame + 2) = wRequestId;
+    if (sSendToRealm((char*)aPacketFrame, 4)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)aPacketFrame, 4);
 }
 
@@ -325,6 +408,10 @@ void __stdcall SendMotd() {
     uint8_t dwPacketBuf[4];
     SetD2GSJoinResult(0);
     dwPacketBuf[3] = 0x12;
+    if (sSendToRealm((char*)(dwPacketBuf + 3), 1)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)(dwPacketBuf + 3), 1);
 }
 
@@ -333,6 +420,10 @@ void __stdcall SendCancelGameCreate() {
     uint8_t dwPacketBuf[4];
     SetD2GSJoinResult(0);
     dwPacketBuf[3] = 0x13;
+    if (sSendToRealm((char*)(dwPacketBuf + 3), 1)) {
+      return;
+    }
+
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)(dwPacketBuf + 3), 1);
 }
 
@@ -343,6 +434,11 @@ int __stdcall SendCharList2() {
     SetD2GSJoinResult(0);
     tPacket.nPacketId = '\x19';
     tPacket.nRequestedCount = 8;
+    int32_t nRealmResult;
+    if (sSendToRealm((char*)&tPacket, 5, &nRealmResult)) {
+      return nRealmResult > 0;
+    }
+
     int32_t nSendResult = Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)&tPacket, 5);
     return nSendResult;
 }
@@ -359,6 +455,10 @@ void __fastcall SendCharRank(char * szText, uint32_t dwField1, uint32_t dwField2
     if (nPacketSize >= 0xffff) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x27b);
       exit(-1);
+    }
+
+    if (sSendToRealm((char*)&sPacket, (uint16_t)nPacketSize)) {
+      return;
     }
 
     Fog::Src::D2QSSocket::MCPSend(MCPD2QSSocket, (char*)&sPacket, (uint16_t)nPacketSize);
@@ -582,7 +682,9 @@ BOOL __fastcall ReceiveLadderData(char * pBytes, uint32_t nSize) {
     uint16_t wTotalSize = pWords[1];
     uint16_t wChunkOffset = pWords[3];
     if (!wTotalSize && !wChunkLen && !wChunkOffset) {
-      g_pfnMCPGameListCallback(0, 0, 0, 0, nullptr);
+      if (g_pfnMCPGameListCallback) {
+        g_pfnMCPGameListCallback(0, 0, 0, 0, nullptr);
+      }
       gnMCPGameListBufferSize = 0;
       gnMCPGameListWriteOffset = 0;
       return TRUE;
@@ -625,7 +727,7 @@ BOOL __fastcall ReceiveLadderData(char * pBytes, uint32_t nSize) {
 
         gnMCPGameListBufferSize -= (uint16_t)nEntryBytes;
         pEntry += nEntryBytes;
-      } while (gnMCPGameListBufferSize > 0);
+      } while (gnMCPGameListBufferSize >= 0xc);
 
       gnMCPGameListBufferSize = 0;
     }
