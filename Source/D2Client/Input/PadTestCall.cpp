@@ -1,4 +1,4 @@
-// A scripted call of the pad entry and of targeting in a running game: D2_PAD_TEST lists the steps, as in "walk 10 0,left,npc" (kSteps).
+// A scripted call of the pad entry and of targeting in a running game: D2_PAD_TEST lists the steps, as in "walk 10 0,left,npc" (kSteps), or @file.
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/Input/Background.h"
 
@@ -14,6 +14,8 @@
 #include "Source/D2Client/UI/EscMenu.h"
 #include "Source/D2Client/UI/ExtraPages.Rules.h"
 #include "Source/D2Client/UI/ExtraPages.h"
+#include "Source/D2Client/Input/PadTestScript.h"
+#include "Source/D2Client/Input/PadTestState.h"
 #include "Source/D2Client/UI/Dialog.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/Path.h"
@@ -45,6 +47,8 @@
 #include "Source/D2Common/Stats/StatsEx.h"
 #include "Source/D2Common/Units/Units.h"
 #include "Source/D2Common/Waypoints.h"
+#include "Source/D2Common/Unit.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2gfx/D2gfx.public.h"
 #include "Source/D2Game/D2Game.h"
 #include "Source/D2Game/D2GameRoot.h"
@@ -125,6 +129,8 @@ struct Run {
     int nFailed;
     int nNotHere;
     char szStep[64];
+    const char* szFull;  // the whole step, for a path: szStep is cut
+    int nFull;
     char szVerb[16];
     float fArg[5];
     int nArg[4];  // the first four as whole numbers
@@ -3116,6 +3122,147 @@ void OwnsTick() {
     }
 }
 
+// ---- the client's own state, for a run against a realm ----
+
+// page6panel open|grid|bonuses|bycharm|sum|shut: the real charm panel of a game that has the page; shut also closes the inventory.
+Result StepPagePanel(Run& r) {
+    TestHooks::PanelWord eWord;
+    char szWord[12] = "";
+    sscanf(r.szStep, "%*s %11s", szWord);
+    if (!TestHooks::ParsePanelWord(szWord, &eWord)) {
+        Log("open, grid, bonuses, bycharm, sum or shut");
+        return kFailed;
+    }
+    if (eWord == TestHooks::kPanelShut) {
+        Pages::SetOpen(false);
+        if (UI::ui::GetUIFlag(UI_INVENTORY)) {
+            UI::ui::SetUIFlag(UI_INVENTORY, UI_RESET, 0);
+        }
+        return Pages::IsShown() ? kFailed : kPassed;
+    }
+    if (!Pages::IsReady()) {
+        return r.nTicks > 100 ? kFailed : kRunning;
+    }
+    if (!UI::ui::GetUIFlag(UI_INVENTORY)) {
+        UI::ui::SetUIFlag(UI_INVENTORY, UI_SET, 0);
+    }
+    Pages::SetOpen(true);
+    if (eWord == TestHooks::kPanelGrid) {
+        Pages::SetPage(Pages::kPageGrid);
+    } else if (eWord != TestHooks::kPanelOpen) {
+        Pages::SetPage(Pages::kPageBonuses);
+        if (eWord != TestHooks::kPanelBonuses) {
+            Pages::SetByCharm(eWord == TestHooks::kPanelByCharm);
+        }
+    }
+    return Pages::IsShown() ? kPassed : r.nTicks > 100 ? kFailed : kRunning;
+}
+
+TestHooks::StateItem StateOf(D2UnitStrc* pItem) {
+    TestHooks::StateItem t;
+    char szCode[8];
+    CodeOf(pItem, szCode);
+    char nWidth = 0, nHeight = 0;
+    D2Common::ITEMS::Items::GetItemsTxtWidthAndHeight(pItem, &nWidth, &nHeight, "PadTestCall.cpp", __LINE__);
+    const Point tAt = PlaceOf(pItem);
+    t.nId = (int)UnitGetId(pItem);
+    t.sCode = szCode;
+    t.nX = tAt.nX, t.nY = tAt.nY, t.nW = nWidth, t.nH = nHeight;
+    t.nQuality = D2Common::ITEMS::Items::GetItemQuality(pItem);
+    t.bCounting = Pages::IsCounting(pItem);
+    return t;
+}
+
+std::vector<std::string> BonusText(bool bByCharm) {
+    const Pages::BonusLine* pLines = nullptr;
+    const int nLines = Pages::ListBonuses(bByCharm, &pLines);
+    std::vector<std::string> a;
+    for (int i = 0; i < nLines; i++) {
+        a.push_back(TestHooks::Utf8(reinterpret_cast<const char16_t*>(pLines[i].wsz)));
+    }
+    return a;
+}
+
+std::string NameOfPlayer(D2UnitStrc* pUnit) {
+    const D2UnitDataPlayerStrc* pData = D2Common::Units::GetPlayerData(pUnit);
+    return pData ? std::string(pData->szCharName, strnlen(pData->szCharName, sizeof(pData->szCharName))) : std::string();
+}
+
+int AreaOf(D2UnitStrc* pUnit) {
+    D2RoomStrc* pRoom = D2Common::Units::UnitGetRoom(pUnit);
+    return pRoom ? (int)D2Common::DUNGEON::Dungeon::DrlgRoomGetLevelIdFromRoom(pRoom) : 0;
+}
+
+TestHooks::RealmState ReadState() {
+    TestHooks::RealmState t;
+    D2UnitStrc* pPlayer = Player();
+    t.bInGame = GAME::Game::ServerLoadingComplete && pPlayer && !GAME::Game::GetExitFlag3();
+    t.bRealmActive = D2Net::SRC::RealmLink::IsActive();
+    t.sPlayerName = NameOfPlayer(pPlayer);
+    t.nArea = AreaOf(pPlayer);
+    const Point tAt = PlaceOf(pPlayer);
+    t.nX = tAt.nX, t.nY = tAt.nY;
+    t.bPageReady = Pages::IsReady();
+    t.bPageShown = Pages::IsShown();
+    t.eTab = !t.bPageShown ? TestHooks::kTabClosed : Pages::CurrentPage() == Pages::kPageGrid ? TestHooks::kTabGrid : TestHooks::kTabBonuses;
+    t.bByCharm = Pages::IsByCharm();
+    t.aSum = BonusText(false);
+    t.aByCharm = BonusText(true);
+    for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pPlayer->pInventory); pNode;
+         pNode = D2Common::INVENTORY::Inventory::GetNextItem(pNode)) {
+        D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetCarriedItem(pNode);
+        if (!pItem || D2Common::INVENTORY::Inventory::ItemGetItemDataD2InventoryGridType(pNode) != INVENTORY_GRID_TYPE_INVENTORY) {
+            continue;
+        }
+        const int nPage = (int)D2Common::ITEMS::Items::GetContainingInventoryPage(pItem);
+        if (nPage == CharmPage::kPage && t.bPageReady) {
+            t.aPageItems.push_back(StateOf(pItem));
+        } else if (nPage == (int)INVPAGE_INVENTORY) {
+            t.aBag.push_back(StateOf(pItem));
+        }
+    }
+    if (D2UnitStrc* pHand = D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pPlayer->pInventory)) {
+        t.bCursor = true;
+        t.tCursor = StateOf(pHand);
+    }
+    if (D2RoomStrc* pRoom = D2Common::Units::UnitGetRoom(pPlayer)) {
+        D2RoomStrc** ppRooms;
+        int nRooms;
+        D2Common::DUNGEON::Dungeon::DrlgRoomGetAdjacentRoomsList(pRoom, &ppRooms, &nRooms);
+        for (int i = 0; i < nRooms; i++) {
+            for (D2UnitStrc* pUnit = ppRooms[i]->pUnitList; pUnit; pUnit = pUnit->pRoomNext) {
+                const int nMode = UnitGetMode(pUnit);
+                if (UnitGetType(pUnit) == UNIT_ITEM && (nMode == eD2ItemAnimMode_ns::Ground || nMode == eD2ItemAnimMode_ns::Dropped)) {
+                    char szCode[8];
+                    CodeOf(pUnit, szCode);
+                    const Point tItem = PlaceOf(pUnit);
+                    t.aGround.push_back({(int)UnitGetId(pUnit), szCode, tItem.nX, tItem.nY, (pUnit->eUnitFlags & UNITFLAG_TARGETABLE) != 0});
+                } else if (UnitGetType(pUnit) == UNIT_PLAYER && pUnit != pPlayer) {
+                    const Point tOther = PlaceOf(pUnit);
+                    t.aPlayers.push_back({(int)UnitGetId(pUnit), NameOfPlayer(pUnit), tOther.nX, tOther.nY, AreaOf(pUnit)});
+                }
+            }
+        }
+    }
+    return t;
+}
+
+// realmstate PATH: the client's own view, written whole or not at all. The path may hold spaces, but no comma.
+Result StepRealmState(Run& r) {
+    const std::string sPath = TestHooks::RestOfStep(r.szFull, r.nFull);
+    if (sPath.empty() || !TestHooks::WriteAtomically(sPath, TestHooks::FormatRealmState(ReadState()))) {
+        Log("the state could not be written");
+        return kFailed;
+    }
+    return kPassed;
+}
+
+// A step that needs the local game's server, asked for on a realm.
+Result StepNoServer(Run&) {
+    Log("this step needs a game of our own");
+    return kNotHere;
+}
+
 // owns: turns that line on; it goes on through a save, a leave and the next game.
 Result StepOwns(Run&) {
     g_bOwns = true;
@@ -3165,6 +3312,7 @@ constexpr StepEntry kSteps[] = {
     {"page6", StepPage}, {"page6give", StepPageGive}, {"page6fill", StepPageGive}, {"page6hide", StepPageGive},
     {"page6click", StepPageMove}, {"page6quick", StepPageMove}, {"page6has", StepPageHas},
     {"page6stat", StepPageStat}, {"page6counts", StepPageCounts}, {"page6reconnect", StepPageReconnect},
+    {"page6panel", StepPagePanel}, {"realmstate", StepRealmState},
     {"walk", StepWalk}, {"run", StepRun},       {"replace", StepReplace}, {"wall", StepWall},     {"goto", StepGoto},
     {"left", StepLeft}, {"right", StepRight},   {"swing", StepSwing},     {"drop", StepDrop},     {"pickup", StepPickup},
     {"npc", StepNpc},   {"object", StepObject}, {"cancel", StepCancel},   {"press", StepPress},   {"wait", StepWait},
@@ -3195,6 +3343,8 @@ const StepEntry* StartStep() {
     const size_t nLength = strcspn(szNext, ",");
     snprintf(g_tRun.szStep, sizeof(g_tRun.szStep), "%.*s", (int)nLength, szNext);
     g_tRun.szNext = szNext[nLength] ? szNext + nLength + 1 : "";
+    g_tRun.szFull = szNext;
+    g_tRun.nFull = (int)nLength;
     float* fArg = g_tRun.fArg;
     const int nRead = sscanf(g_tRun.szStep, "%15s %f %f %f %f %f", g_tRun.szVerb, &fArg[0], &fArg[1], &fArg[2], &fArg[3], &fArg[4]);
     if (nRead < 1) {
@@ -3208,6 +3358,10 @@ const StepEntry* StartStep() {
     g_tRun.nArgs = nRead - 1;
     g_tRun.tStart = PlaceOf(Player());
     const StepEntry* pEntry = FindStep(g_tRun.szVerb);
+    static constexpr StepEntry kNoServer = {"", StepNoServer};
+    if (pEntry && D2Net::SRC::RealmLink::IsActive() && !TestHooks::WorksOnRealm(g_tRun.szVerb)) {
+        pEntry = &kNoServer;
+    }
     Log(pEntry ? "starts" : "no such step: the run stops here");
     return pEntry;
 }
@@ -3225,6 +3379,9 @@ void PadTestCall() {
     static int s_nLastTick;
     static bool s_bTriedWithoutPlayer;
     static int s_nGame = 1;
+    // D2_PAD_TEST=@file: the steps are in the file, and lines appended to it later run after them.
+    static TestHooks::StepFile s_tFile(s_szTest[0] == '@' ? s_szTest + 1 : "");
+    static std::string s_sFileSteps;
     if (!Player() && !s_bTriedWithoutPlayer) {
         s_bTriedWithoutPlayer = true;
         const PadPressResult eUp = PadSkill(TRUE, PAD_UP, nullptr, 0, 0, FALSE, FALSE);
@@ -3261,12 +3418,22 @@ void PadTestCall() {
         }
         s_bStarted = true;
         fprintf(stderr, "PadTest: player class %d\n", (int)UnitGetClass(Player()));
-        g_tRun.szNext = s_szTest;
+        if (s_szTest[0] != '@') {
+            g_tRun.szNext = s_szTest;
+            s_pStep = StartStep();
+        }
+    }
+    if (!s_pStep && s_szTest[0] == '@' && s_tFile.ReadNew(&s_sFileSteps)) {
+        g_tRun.szNext = s_sFileSteps.c_str();
         s_pStep = StartStep();
     }
 
-    KeepScene();
-    ReadLives();
+    // These read the local game's server, which a realm game does not have.
+    const bool bRealm = D2Net::SRC::RealmLink::IsActive();
+    if (!bRealm) {
+        KeepScene();
+        ReadLives();
+    }
     if (g_tPage.bOn) {
         StepPageServer();
     }
@@ -3286,10 +3453,10 @@ void PadTestCall() {
     if (!s_pStep && s_nGame == 1) {
         RunLater();
     }
-    if (g_bTrace) {
+    if (g_bTrace && !bRealm) {
         TraceTick();
     }
-    if (g_bOwns) {
+    if (g_bOwns && !bRealm) {
         OwnsTick();
     }
 }
