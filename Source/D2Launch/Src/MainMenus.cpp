@@ -8929,6 +8929,21 @@ void __stdcall MCPHandleCharCreation() {
             return;
           }
 
+          if (D2Net::SRC::RealmLink::IsActive()) {
+            // The realm lets nobody into a game whose hero it was not told, a new one too.
+            D2MCPClient::McpConnect::SetCharLogonSuccess(0);
+            D2MCPClient::McpConnect::SendCharLogonThunk(D2IniData_launcher->szNAME);
+            D2Win::Src::D2WinMain::MessagePump(PollMCPCharLogonPump);
+            if (gnMainMenuConnectFlag) {
+              FormsFreeList();
+              return;
+            }
+            if (D2MCPClient::McpConnect::GetD2GSJoinResult() || !D2MCPClient::McpConnect::HasPeerName() || sBnetGone()) {
+              ShowRealmTrouble(0x140d, CloseAndLaunchCharSelect);
+              return;
+            }
+          }
+
           Launcher::MarkCharacterHardcore(1);
           Storm::Source::SSTR::SStrCopy(D2IniData_launcher->szREALM, CharSel::GetPreferedRealm(), 0x7fffffff);
           D2IniData_launcher->eCTEMP_eD2PlayerStatus |= PLAYERSTATUS_Unk1;
