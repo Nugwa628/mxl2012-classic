@@ -7330,6 +7330,7 @@ void __stdcall UIMenuMainMenu() {
       D2Lang::toUnicode(awRealmLabel, (char*)"ONLINE REALM", _countof(awRealmLabel));
       D2Win::Src::D2WinButton::SetTextWithFont((::D2WinButton*)pCtlBnet, 9, awRealmLabel, 0);
       pCtlBnet->fpOnPress = sOnPressOnlineRealm;
+      D2Win::Src::D2WinMain::SetControlActive(&gpCtlRealmNameButton->sControl, 0);
       D2Win::Src::D2WinMain::SetControlVisible(&gpCtlRealmNameButton->sControl, 0);
     }
 
