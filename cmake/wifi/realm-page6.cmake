@@ -41,6 +41,11 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
     _realm_page6_test(d2_realm_page6_messages_test RealmPage6Messages
         -Wl,--wrap=_ZN8D2Client2UI10ExtraPages13HandleMessageEPKhi)
     _realm_page6_test(d2_realm_page6_items_test RealmPage6Items
+        -Wl,--wrap=_ZN8D2Client6Engine3Gfx17ClearAllModeFlagsEP10D2UnitStrci
+        -Wl,--wrap=_ZN8D2Client6Engine3Gfx15LoadUnitModeCofEP10D2UnitStrci
+        -Wl,--wrap=_ZN8D2Client6Cursor12UIInitCursorEi
+        -Wl,--wrap=_ZN8D2Client8_Message25RegisterEventHandlerBatchEPvP16D2UIFlagInitStrci
+        -Wl,--wrap=_ZN8D2Client4GAME3Msg14SendCreateGameEPcj
         -Wl,--wrap=_ZN8D2Common8DATATBLS7TokTbls17GetGridDimensionsEiiP23D2GridScreenCoordinates)
     _realm_page6_test(d2_realm_page6_moves_test RealmPage6Moves
         -Wl,--wrap=xp_has_player_pages

@@ -2,7 +2,45 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Source/StormMac/Win32Posix/Tests/RealmPage6World.h"
 
+#include "Source/D2Client/Game/Game.h"
+#include "Source/D2Client/UI/ExtraPages.h"
+#include "Source/D2Client/Unit/Item.h"
+
 namespace {
+std::function<void()> g_fnLoads;  // in the place of the local server, which loads the hero here
+}
+
+// There is no window, and pictures need the game's files.
+extern "C" void __wrap__ZN8D2Client8_Message25RegisterEventHandlerBatchEPvP16D2UIFlagInitStrci(HWND, D2UIFlagInitStrc*, int32_t) {}
+extern "C" void __wrap__ZN8D2Client6Engine3Gfx17ClearAllModeFlagsEP10D2UnitStrci(D2UnitStrc*, int32_t) {}
+extern "C" void __wrap__ZN8D2Client6Engine3Gfx15LoadUnitModeCofEP10D2UnitStrci(D2UnitStrc*, int32_t) {}
+extern "C" int __wrap__ZN8D2Client6Cursor12UIInitCursorEi(int32_t) { return 1; }
+extern "C" void __wrap__ZN8D2Client4GAME3Msg14SendCreateGameEPcj(char*, uint32_t) { g_fnLoads(); }
+
+namespace {
+
+D2UnitStrc* Unit(uint32_t n) { return CUnit::UnitGetFromId((int)n, UNIT_ITEM); }
+bool IsOnPlayer(uint32_t n) { return StatsEx::SeverItemGetOwner(Unit(n), nullptr) == g_pPlayer; }
+void Need(int nClass, int nStrength) { ItemTbls::ItemsGetSize()->pItems[nClass].nReqStr = (short)nStrength; }
+void Recalc() { D2Client::UNIT::RecalcAllEquippedItemsECX(g_pPlayer); }
+
+// An item on the body, by no message: it gives nothing until the next look at all worn items, as one whose needs were not met.
+D2UnitStrc* Wear(uint32_t nGuid, int nStrength, int nBody = BODYLOC_TORSO) {
+    g_aThings[nGuid] = {kArmour, 0, 0, 0, 8, 6, nStrength};
+    Put(nGuid, 0, 8, 6);
+    D2UnitStrc* p = Unit(nGuid);
+    Inv::RemoveItem(g_pPlayer->pInventory, p);
+    g_aThings.erase(nGuid);
+    Inv::GetItemByGridOffset(g_pPlayer->pInventory, nBody);
+    g_pPlayer->pInventory->pGrids[0].pGridCells[nBody] = p;
+    p->eAnimMode.eItemMode = (decltype(p->eAnimMode.eItemMode))1;
+    Items::EditItemDataItemFlag(p, ITEMFLAG_DISABLED, 1);
+    return p;
+}
+void Charm(uint32_t nGuid, int nClass, int nStrength, int nX) {
+    g_aThings[nGuid] = {nClass, 0, 1, 0, 0, 0, nStrength};
+    Put(nGuid, 6, nX, 0);
+}
 
 // Whatever order the messages come in, bonuses, squares and pointer stay the server's.
 void AnyOrder(unsigned nSeed) {
@@ -190,6 +228,158 @@ int ItemCasesOfThePage() {
         Put(101, 6, 2, 0);
         Check(StatsEx::StatsGetCurrentStat(g_pPlayer, kStat, 0) == 1, "a weak player keeps the bonus");
     });
+    Realm("a swap lifts one of two copies: the other counts at once", [] {
+        g_aThings[100] = {kSmall, kOnce, 5};
+        g_aThings[101] = {kSmall, kOnce, 9};
+        g_aThings[102] = {kSmall, 0, 1};
+        Put(100, 6, 0, 0);
+        Put(101, 6, 5, 0);
+        Put(102, 0, 0, 0);
+        Lift(102);
+        Agrees("before");
+        Thing tLying = g_aThings[100];
+        tLying.nPage = -1;
+        Give(Message(0x9c, 0x0d, 100, tLying, kCursor, -1));
+        Check(!IsOnPlayer(100) && IsOnPlayer(101), "the copy waits for the next message");
+    });
+    for (const bool bFirst : {true, false}) {
+        Realm(bFirst ? "no charm helps another, the helper first" : "no charm helps another, the helper last", [&] {
+            Need(kSmall, 60);
+            Need(kWide, 60);
+            if (bFirst) {
+                Charm(100, kTall, 20, 0);
+            }
+            Charm(101, kSmall, 30, 1);
+            Charm(102, kWide, 30, 2);
+            if (!bFirst) {
+                Charm(100, kTall, 20, 0);
+            }
+            for (int i = 0; i < 3; i++) {
+                Check(IsOnPlayer(100) && !IsOnPlayer(101) && !IsOnPlayer(102), "another one counts");
+                Check(StatsEx::StatsGetCurrentStat(g_pPlayer, UNITSTAT_strength, 0) == 70, "another strength");
+                i ? Recalc() : Put(101, 6, 5, 0);
+            }
+            StatsEx::SetUnitStat(g_pPlayer, UNITSTAT_strength, 60, 0);
+            Recalc();
+            Check(IsOnPlayer(100) && IsOnPlayer(101) && IsOnPlayer(102), "not all count");
+            StatsEx::SetUnitStat(g_pPlayer, UNITSTAT_strength, 59, 0);
+            Recalc();
+            Check(IsOnPlayer(100) && !IsOnPlayer(101) && !IsOnPlayer(102), "they hold each other");
+        });
+    }
+    Realm("a worn item helps a charm in the same look", [] {
+        Need(kSmall, 65);
+        Charm(101, kSmall, 0, 1);
+        D2UnitStrc* pWorn = Wear(200, 15);
+        Check(!IsOnPlayer(101), "it counts too soon");
+        Recalc();
+        Check(IsOnPlayer(200) && IsOnPlayer(101), "the charm waits for the next look");
+        // Now what is worn is too heavy: it goes, and the charm with it.
+        Need(kArmour, 90);
+        Recalc();
+        Check(!IsOnPlayer(200) && Items::CheckItemFlag(pWorn, ITEMFLAG_DISABLED, 0, "") && !IsOnPlayer(101), "the charm counts without it");
+    });
+    Realm("a charm helps a worn item, and that another charm", [] {
+        Need(kArmour, 60);
+        Need(kSmall, 65);
+        Charm(100, kTall, 10, 0);
+        Charm(101, kSmall, 0, 1);
+        Wear(200, 15);
+        Recalc();
+        Check(IsOnPlayer(100) && IsOnPlayer(200) && IsOnPlayer(101), "one waits");
+        Check(CharmPage::ForNeeds(g_pPlayer, UNITSTAT_strength) == 65 && StatsEx::StatsGetCurrentStat(g_pPlayer, UNITSTAT_strength, 0) == 75, "another strength");
+        Need(kSmall, 66);
+        Recalc();
+        Check(IsOnPlayer(200) && !IsOnPlayer(101), "a charm's strength counts for a charm");
+    });
+    Realm("sets help a charm, skills don't, and formulas take only what counts", [] {
+        const auto Bonus = [](eD2UnitType eOwner, int nStat, int nValue) {
+            auto* p = (D2StatListExStrc*)StatsEx::AllocStatList(nullptr, 0, 0, eOwner, 1);
+            StatsEx::SetStatValue(p, (eD2UnitStat)nStat, nValue, 0);
+            StatsEx::AttachStatListToUnit(g_pPlayer, p, 1);
+        };
+        const auto Is = [](int nNeeds, int nShown, const char* sz) {
+            const int n = CharmPage::ForNeeds(g_pPlayer, UNITSTAT_strength), nAll = StatsEx::StatsGetCurrentStat(g_pPlayer, UNITSTAT_strength, 0);
+            Check(n == nNeeds && nAll == nShown, std::string(sz) + ": " + std::to_string(n) + " of " + std::to_string(nAll));
+        };
+        Is(50, 50, "alone");
+        Bonus(UNIT_ITEM, UNITSTAT_strength, 7);
+        Is(57, 57, "a set");
+        Bonus(UNIT_PLAYER, UNITSTAT_strength, 100);
+        Is(57, 157, "a skill");
+        // Per level (op 2, by 1/8), per another stat (op 2), and percent (op 11), as the tables have them.
+        constexpr int kPerLevel = 220, kPercent = 359, kPerOther = 304, kOther = 306;
+        auto& tLine = D2Common::DATATBLS::MonsterTbls::sgtDataTable.pTxtItemStatCost[UNITSTAT_strength];
+        tLine.bReferencedByOpStat = 1;
+        tLine.aOpRelations[0] = {UNITSTAT_level, kPerLevel, 2, 3};
+        tLine.aOpRelations[1] = {kOther, kPerOther, 2, 0};
+        tLine.aOpRelations[2] = {-1, kPercent, 11, 0};
+        g_pPlayer->pStatsEx->sStatList.eOwnerType = UNIT_PLAYER;
+        const auto Refresh = [] {
+            StatsEx::SetUnitStat(g_pPlayer, UNITSTAT_strength, 51, 0);
+            StatsEx::SetUnitStat(g_pPlayer, UNITSTAT_strength, 50, 0);
+        };
+        Bonus(UNIT_ITEM, kPerLevel, 8);
+        Refresh();
+        Is(107, 207, "per level");
+        Bonus(UNIT_ITEM, kPerOther, 2);
+        Refresh();
+        Is(107, 207, "per nothing");
+        Bonus(UNIT_PLAYER, kOther, 10);  // a skill's: what an item multiplies it with counts for no charm
+        Refresh();
+        Is(107, 227, "per a skill's");
+        Bonus(UNIT_ITEM, kPercent, 100);
+        Refresh();
+        Is(164, 384, "percent");
+        Need(kSmall, 164);
+        Charm(100, kSmall, 0, 0);
+        Check(IsOnPlayer(100), "a charm that needs just that");
+        Need(kSmall, 165);
+        Recalc();
+        Check(!IsOnPlayer(100), "a charm that needs one more");
+    });
+    for (const bool bTest : {false, true}) {
+        Case(bTest ? "a game with a test server, then an offline game" : "a realm game, then an offline game", Role::None, [&] {
+            // What the save of an offline hero makes of a new inventory.
+            const auto Load = [] {
+                D2UnitStrc* pHero = MakeMonster(kPlayer + 1);
+                pHero->eUnitType = UNIT_PLAYER;
+                pHero->pInventory = Inv::CreatePlayerInventory(nullptr, pHero);
+                std::vector<int> a;
+                for (int nPage : {0, 3, 4, 6}) {
+                    a.push_back(D2Common::Units::GetInventoryRecordId(pHero, (uint8_t)nPage, 1));
+                    D2UnitStrc* p = MakeItem();
+                    p->nUnitGUID = 500 + (uint32_t)nPage;
+                    p->nClassId = kSmall;
+                    if (nPage != 6) {
+                        Inv::PlaceItemAtCoords(pHero->pInventory, p, 0, 0, a.back(), 1, (uint8_t)nPage);
+                    }
+                }
+                a.push_back(pHero->pInventory->nGridCount);
+                return a;
+            };
+            MakeWorld(false);
+            const std::vector<int> aNever = Load();
+            Check(aNever.back() == 7, "an offline hero has " + std::to_string(aNever.back()) + " grids");
+            if (bTest) {
+                Check(D2Client::UI::ExtraPages::SetTestServer([](const uint8_t*, int) {}), "no test server");
+            } else {
+                MakeWorld(true);
+            }
+            g_aThings[100] = {};
+            Put(100, 6, 0, 0);
+            Check(CharmPage::IsOn() && g_pPlayer->pInventory->nGridCount == 9, "no page in the first game");
+            D2Net::SRC::RealmLink::SetActive(false);
+            g_fnLoads = [&] {
+                Check(!CharmPage::IsOn(), "the save is loaded with the page on");
+                Check(Load() == aNever, "the hero has another inventory");
+                fflush(nullptr);
+                _exit(g_nFailures ? 1 : 0);
+            };
+            D2Client::GAME::Game::PfModesEnterGame();
+            Check(false, "no game was made");
+        });
+    }
     for (unsigned n = 1; n <= 12; n++) {
         Realm("any order of messages", [n] { AnyOrder(n); });
     }

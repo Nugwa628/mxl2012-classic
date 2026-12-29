@@ -4910,7 +4910,16 @@ BOOL __stdcall CheckEquipRequirements(D2UnitStrc * pUnit, D2UnitStrc * pCharUnit
       nDexAdjust -= 10;
     }
 
+#if D2_BACKEND_POSIX
+    // On the realm no charm helps another, nor itself: what a charm needs is held against the player with the worn items alone.
+    const bool bCharmOfRealm = INVENTORY::CharmPage::IsOn() && pCharUnit && UnitGetType(pCharUnit) == UNIT_PLAYER && ITEMSIsA(pUnit, ITEMTYPE_Charm);
+    if (bCharmOfRealm) {
+      bIncludeSocketedStats = 0;
+    }
+    const int nStrength = bCharmOfRealm ? INVENTORY::CharmPage::ForNeeds(pCharUnit, UNITSTAT_strength) : Stats::StatsEx::StatsGetCurrentStat(pCharUnit, UNITSTAT_strength, 0);
+#else
     const int nStrength = Stats::StatsEx::StatsGetCurrentStat(pCharUnit, UNITSTAT_strength, 0);
+#endif
     if (nStrength <= 0) {
       bStrOk = 0;
     } else {
@@ -4929,7 +4938,11 @@ BOOL __stdcall CheckEquipRequirements(D2UnitStrc * pUnit, D2UnitStrc * pCharUnit
       }
     }
 
+#if D2_BACKEND_POSIX
+    const int nDexterity = bCharmOfRealm ? INVENTORY::CharmPage::ForNeeds(pCharUnit, UNITSTAT_dexterity) : Stats::StatsEx::StatsGetCurrentStat(pCharUnit, UNITSTAT_dexterity, 0);
+#else
     const int nDexterity = Stats::StatsEx::StatsGetCurrentStat(pCharUnit, UNITSTAT_dexterity, 0);
+#endif
     if (nDexterity <= 0) {
       bDexOk = 0;
     } else {

@@ -544,13 +544,15 @@ static D2_FORCEINLINE uint32_t FlagBit_D2UnitStrc_eUnitFlags_9(D2UnitStrc * p) {
 
 #if D2_BACKEND_POSIX
 // On the realm a charm's bonuses follow its place: the original gives them when it comes into the bag, and never asks again.
-static void sSettleCharms(D2UnitStrc* pPlayer) {
+// True when one went on or off.
+static bool sSettleCharms(D2UnitStrc* pPlayer) {
     namespace CharmPage = D2Common::INVENTORY::CharmPage;
     if (!CharmPage::IsOn() || !pPlayer || pPlayer != Player::GetPlayerUnitUI() || !pPlayer->pInventory) {
-      return;
+      return false;
     }
 
-    // What goes off first may leave another without what it needs, so those that go on come after.
+    // Off first, so that two copies never count at once.
+    bool bChanged = false;
     for (int nPass = 0; nPass < 2; nPass++) {
       const bool bOn = nPass == 1;
       for (D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetFirstItem(pPlayer->pInventory); pItem; pItem = D2Common::INVENTORY::Inventory::GetNextItem(pItem)) {
@@ -569,8 +571,10 @@ static void sSettleCharms(D2UnitStrc* pPlayer) {
         } else {
           RemoveItemStatsFromOwner(pItem, pPlayer, 1, 0);
         }
+        bChanged = true;
       }
     }
+    return bChanged;
 }
 #endif
 
@@ -594,7 +598,10 @@ static void sRecalcAllEquippedItemsEBX(D2UnitStrc * pUnit) {
     BOOL bChanged = FALSE;
     sSaveSkillSelections(pUnit, nSkillState);
 #if D2_BACKEND_POSIX
+    // A charm needs what the worn items give, and a worn item may need what a charm gives: on the realm the charms follow each step of the worn ones.
+    int nRounds = 11;
     sSettleCharms(pUnit);
+SettleAgain:
 #endif
     for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pInventory); pNode; pNode = D2Common::INVENTORY::Inventory::GetNextItem(pNode)) {
 #if D2_BACKEND_POSIX
@@ -630,6 +637,9 @@ static void sRecalcAllEquippedItemsEBX(D2UnitStrc * pUnit) {
       const int nComponent = D2Common::Units::GetItemComponent(pUnit, pItem);
       sRemoveItemFromBodyAndRecalc(pUnit, pItem, nComponent);
       bChanged = TRUE;
+#if D2_BACKEND_POSIX
+      sSettleCharms(pUnit);
+#endif
     }
 
     int nTries = 100;
@@ -655,6 +665,9 @@ static void sRecalcAllEquippedItemsEBX(D2UnitStrc * pUnit) {
         sReequipItemOnBody(pUnit, UnitGetMode(pItem), D2Common::Units::GetItemComponent(pUnit, pItem), pItem);
         bMore = TRUE;
         bChanged = TRUE;
+#if D2_BACKEND_POSIX
+        sSettleCharms(pUnit);
+#endif
       }
     } while (bMore && nTries--);
 
@@ -666,6 +679,11 @@ static void sRecalcAllEquippedItemsEBX(D2UnitStrc * pUnit) {
         sApplySocketableAndEquipStats(pItem, pUnit, 0);
       }
     }
+#if D2_BACKEND_POSIX
+    if (sSettleCharms(pUnit) && nRounds--) {
+      goto SettleAgain;
+    }
+#endif
 
     sRestoreSkillSelections(pUnit, nSkillState);
     if (bChanged) {
@@ -2674,6 +2692,9 @@ static void __stdcall sHandleSwapContainerOldItem(uint8_t * pPacketData, D2UnitD
     sSetHandItem(pInventory, pItem);
     Cursor::ItemSetItemOnHand(D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pInventory));
     RemoveUninterruptableState(pItem);
+#if D2_BACKEND_POSIX
+    sSettleCharms(pPlayer);
+#endif
 }
 
 // 1.14d mac: 00103796

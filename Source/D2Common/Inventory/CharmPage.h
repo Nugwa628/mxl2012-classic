@@ -36,6 +36,8 @@ constexpr bool IsInCharmPart(int nX, int nY, int nWidth, int nHeight) {
 bool Counts(D2UnitStrc* pItem);
 // Of several copies of a unique with carry1 one alone gives its bonuses: whether pItem, where it counts, is another.
 bool IsSpareCopy(D2UnitStrc* pPlayer, D2UnitStrc* pItem);
+// Strength or dexterity for what a charm needs: the player's own with the bonuses of the worn items and sets, without those of any charm or skill.
+int ForNeeds(D2UnitStrc* pPlayer, int nStat);
 
 }  // namespace D2Common::INVENTORY::CharmPage
 
