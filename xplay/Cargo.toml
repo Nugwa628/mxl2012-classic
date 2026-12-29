@@ -17,6 +17,8 @@ xplay-core = { path = "core" }
 xplay-net = { path = "net" }
 xplay-pages = { path = "pages" }
 xplay-world = { path = "world" }
+d2-bnet = { path = "../../d2-proto/crates/d2-bnet", default-features = false }
+d2-tickets = { path = "../../d2-proto/crates/d2-tickets" }
 d2-transport = { path = "../../d2-proto/crates/d2-transport", features = ["quic"] }
 
 [workspace.lints.rust]

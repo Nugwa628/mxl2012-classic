@@ -77,13 +77,23 @@ pub struct SavedLogin {
     pub device_key: Secret,
 }
 
-/// Where [`SavedLogin`] is kept: a file in `data_dir`, for this user only.
+/// Which of the two logins a store can hold. They are apart so that a refused code never costs an older login.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    /// The one that signs in.
+    Current,
+    /// A new key whose code is on its way: it stays until the realm says whether it knows the key. Its account can be empty.
+    Pending,
+}
+
+/// Where [`SavedLogin`] is kept: files in `data_dir`, for this user only. Signing out forgets both slots.
 pub trait LoginStore: Send + Sync {
     /// `None` without one; a broken file is `Reason::Storage` and is left as it is.
-    fn load(&self) -> Result<Option<SavedLogin>, Reason>;
+    fn load(&self, slot: Slot) -> Result<Option<SavedLogin>, Reason>;
     /// All or nothing, and on the disk when it returns. Called before the code is redeemed, so a used code never loses its key.
-    fn save(&self, login: &SavedLogin) -> Result<(), Reason>;
-    fn forget(&self) -> Result<(), Reason>;
+    fn save(&self, slot: Slot, login: &SavedLogin) -> Result<(), Reason>;
+    /// Good also without one.
+    fn forget(&self, slot: Slot) -> Result<(), Reason>;
 }
 
 #[cfg(test)]
