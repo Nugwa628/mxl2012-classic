@@ -422,7 +422,11 @@ bool ModId_Store(const std::string& sId, bool bPersist) {
 }
 
 bool InstallPath_Record() {
+#ifdef __ANDROID__
     const std::string sValue = Path_ToWindows(ModId().empty() ? MpqDir() : InstallDir()) + "\\";
+#else
+    const std::string sValue = Path_ToWindows(InstallDir()) + "\\";
+#endif
     HKEY hKey = nullptr;
     if (RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\Blizzard Entertainment\\Diablo II", 0, nullptr, 0, 0x20006,
                         nullptr, &hKey, nullptr) != 0) {
