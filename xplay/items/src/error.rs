@@ -8,11 +8,17 @@ use std::fmt;
 #[non_exhaustive]
 pub enum Error {
     /// The data ends inside a field.
-    Truncated { bit: usize },
+    Truncated {
+        bit: usize,
+    },
     /// Data follows the last field.
-    Trailing { bits: usize },
+    Trailing {
+        bits: usize,
+    },
     /// A save record that does not start with its marker.
-    NoSaveMarker { at: usize },
+    NoSaveMarker {
+        at: usize,
+    },
     /// A save record in the short form that only shop packets have.
     ShortFormInSave,
     /// More socketed records than an item tree can have.
@@ -41,18 +47,30 @@ pub enum Error {
     /// The other side has no such player class.
     Class(u32),
     /// A stat parameter the other side has no number for, or that does not fit its field.
-    Parameter { stat: u32, param: u32 },
+    Parameter {
+        stat: u32,
+        param: u32,
+    },
     /// A stat value outside the other side's range.
-    Value { stat: u32, raw: u32 },
+    Value {
+        stat: u32,
+        raw: u32,
+    },
     /// An item model whose field is missing, superfluous or too large for its width.
     Field(&'static str),
     BadOpcode(u8),
     /// The length byte does not match the packet.
-    BadLength { said: usize, is: usize },
+    BadLength {
+        said: usize,
+        is: usize,
+    },
     /// Above the 252 bytes of an item message.
     TooLong(usize),
     /// An action on which the 1.14d client stops the game.
-    BadAction { opcode: u8, action: u8 },
+    BadAction {
+        opcode: u8,
+        action: u8,
+    },
     /// An owner the 1.14d client does not take: another unit type, or the item itself.
     BadOwner,
     BadGuid,

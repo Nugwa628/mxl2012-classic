@@ -120,10 +120,18 @@ fn records(case: &Value, change: impl Fn(&[u8]) -> Result<(Vec<u8>, Vec<Event>),
 }
 
 fn run(command: &str, tables: &LegacyTables, input: &str, output: &str) -> Res<()> {
-    let from: Box<dyn BufRead> = if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(BufReader::new(File::open(input)?)) };
-    let mut to: Box<dyn Write> =
-        if output == "-" { Box::new(BufWriter::new(io::stdout().lock())) } else { Box::new(BufWriter::new(File::create(output)?)) };
-    let empty = if command == "wire" { vec![("packets", json!([])), ("native_kept", json!([]))] } else { vec![("records_hex", json!(""))] };
+    let from: Box<dyn BufRead> =
+        if input == "-" { Box::new(io::stdin().lock()) } else { Box::new(BufReader::new(File::open(input)?)) };
+    let mut to: Box<dyn Write> = if output == "-" {
+        Box::new(BufWriter::new(io::stdout().lock()))
+    } else {
+        Box::new(BufWriter::new(File::create(output)?))
+    };
+    let empty = if command == "wire" {
+        vec![("packets", json!([])), ("native_kept", json!([]))]
+    } else {
+        vec![("records_hex", json!(""))]
+    };
     for line in from.lines() {
         let line = line?;
         let case: Result<Value, _> = serde_json::from_str(&line);
@@ -157,7 +165,7 @@ fn dump_maps() -> Res<()> {
         writeln!(out, "save_add\t{stat}\t{legacy}\t{native}")?;
     }
     for (legacy, native) in maps::codes() {
-        writeln!(out, "code\t{}\t{}", hex(&legacy), hex(&native))?;
+        writeln!(out, "code\t{}\t{}", hex(legacy), hex(native))?;
     }
     Ok(out.flush()?)
 }

@@ -77,9 +77,17 @@ pub struct Item {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
-    Ground { x: u32, y: u32 },
+    Ground {
+        x: u32,
+        y: u32,
+    },
     /// `page` is the store page plus one, 0 for none.
-    Stored { body_loc: u32, x: u32, y: u32, page: u32 },
+    Stored {
+        body_loc: u32,
+        x: u32,
+        y: u32,
+        page: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,7 +252,12 @@ trait Bits {
     }
 
     /// The value of a field that is stored if and only if `there`.
-    fn when<'v, T: Default>(&mut self, there: bool, v: &'v mut Option<T>, field: &'static str) -> Result<Option<&'v mut T>, Error> {
+    fn when<'v, T: Default>(
+        &mut self,
+        there: bool,
+        v: &'v mut Option<T>,
+        field: &'static str,
+    ) -> Result<Option<&'v mut T>, Error> {
         if Self::READS {
             *v = there.then(T::default);
         } else if v.is_some() != there {

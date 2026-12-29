@@ -209,9 +209,12 @@ pub fn stat(c: &mut Choices, side: Side, t: &LegacyTables, legacy: u32) -> Stat 
         54 | 57 => 2,
         _ => 0,
     };
-    let follow = std::array::from_fn(|at| {
-        if at < followers { c.bits(t.view(side).stat(id + 1 + at as u32).unwrap().save_bits) } else { 0 }
-    });
+    let follow =
+        std::array::from_fn(
+            |at| {
+                if at < followers { c.bits(t.view(side).stat(id + 1 + at as u32).unwrap().save_bits) } else { 0 }
+            },
+        );
     Stat { id, param, raw, follow }
 }
 

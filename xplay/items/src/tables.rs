@@ -204,7 +204,8 @@ impl LegacyTables {
         if self.stat_rows != maps::STATS.pairs().count() || self.legacy_stats.iter().any(Option::is_none) {
             return wrong("the number of stats");
         }
-        if maps::save_adds().iter().any(|&(id, add, _)| self.view(Side::Legacy).stat(id.into()).map(|s| s.save_add) != Some(add)) {
+        if maps::save_adds().iter().any(|&(id, add, _)| self.view(Side::Legacy).stat(id.into()).map(|s| s.save_add) != Some(add))
+        {
             return wrong("the save bias");
         }
         if maps::codes().any(|(legacy, _)| !self.by_code.contains_key(&legacy)) {

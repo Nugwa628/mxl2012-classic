@@ -71,9 +71,8 @@ impl SaveTables for Oracle<'_> {
 }
 
 fn sides() -> impl Strategy<Value = (Side, Form)> {
-    (any::<bool>(), any::<bool>()).prop_map(|(native, save)| {
-        (if native { Side::Native } else { Side::Legacy }, if save { Form::Save } else { Form::Wire })
-    })
+    (any::<bool>(), any::<bool>())
+        .prop_map(|(native, save)| (if native { Side::Native } else { Side::Legacy }, if save { Form::Save } else { Form::Wire }))
 }
 
 /// The meaning of a list: legacy stat, parameter in legacy numbers, value without Save Add. Worked out here from the maps
@@ -89,7 +88,9 @@ fn meaning(list: &[Stat], side: Side) -> Vec<(u32, u32, i64, [u32; 2])> {
             let id = |map: maps::IdMap, id: u32| if side == Side::Legacy { id } else { map.to_legacy(id).unwrap() };
             let param = match stat {
                 97 | 107 | 151 => id(maps::SKILLS, s.param),
-                195..=201 | 204 | 260 | 266 | 277 | 282 | 283 | 284 | 292 | 371 => id(maps::SKILLS, s.param / 64) * 64 + s.param % 64,
+                195..=201 | 204 | 260 | 266 | 277 | 282 | 283 | 284 | 292 | 371 => {
+                    id(maps::SKILLS, s.param / 64) * 64 + s.param % 64
+                }
                 98 => id(maps::STATES, s.param),
                 155 => id(maps::MONSTERS, s.param),
                 _ => s.param,
@@ -332,7 +333,10 @@ fn codes_swap_their_mark() {
         let (item, _) = shown(&plain(native));
         assert_eq!(item.code(), legacy);
         assert_eq!(convert::to_native(&item, &t).unwrap().code(), native);
-        assert_eq!(read_wire(&write(&plain(native), Form::Wire, t.view(Side::Native)), t.view(Side::Legacy)), Err(Error::UnknownCode(native)));
+        assert_eq!(
+            read_wire(&write(&plain(native), Form::Wire, t.view(Side::Native)), t.view(Side::Legacy)),
+            Err(Error::UnknownCode(native))
+        );
     }
 }
 

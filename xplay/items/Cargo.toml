@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "xplay-items"
-version = "0.1.0"
-edition = "2024"
-license = "AGPL-3.0-or-later"
-publish = false
 description = "Items between the D2R realm's form and the 1.14d form, both ways"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
+xplay-core.workspace = true
 d2-bits = { path = "../../../d2-proto/crates/d2-bits" }
 d2-tables = { path = "../../../d2-proto/crates/d2-tables" }
 
@@ -16,14 +18,5 @@ d2-items = { path = "../../../d2-proto/crates/d2-items" }
 proptest = { version = "1.12", default-features = false, features = ["std", "bit-set"] }
 serde_json = "1"
 
-[lints.rust]
-unsafe_code = "forbid"
-
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-indexing_slicing = "deny"
-
-[workspace]
-exclude = ["fuzz"]
+[lints]
+workspace = true

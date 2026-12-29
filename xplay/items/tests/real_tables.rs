@@ -123,7 +123,8 @@ fn every_runeword_has_its_name() {
     let complete = rows.runes.iter().filter(|r| r.complete).count();
     let reached = named.len() + textless.len();
     println!("{complete} complete rows, {reached} reached, {} without text, {} bases tried", textless.len(), tried);
-    let missed: Vec<_> = rows.runes.iter().filter(|r| r.complete && !named.contains(&r.row) && !textless.contains(&r.row)).collect();
+    let missed: Vec<_> =
+        rows.runes.iter().filter(|r| r.complete && !named.contains(&r.row) && !textless.contains(&r.row)).collect();
     println!("not reached: {:?}", missed.iter().map(|r| (r.row, shadowed.contains(&r.row))).collect::<Vec<_>>());
 }
 

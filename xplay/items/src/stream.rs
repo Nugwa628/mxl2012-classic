@@ -278,7 +278,8 @@ impl Translator {
             Ok(packet) => Output::Item { guid: frame.guid, packet, events },
             Err(reason) => {
                 events.truncate(kept);
-                let stand_in = codec::stand_in(frame.bits, native, legacy).and_then(|bits| Frame { bits: &bits, ..frame }.encode().ok());
+                let stand_in =
+                    codec::stand_in(frame.bits, native, legacy).and_then(|bits| Frame { bits: &bits, ..frame }.encode().ok());
                 Output::Refused { guid: Some(frame.guid), reason, stand_in, events }
             }
         }
@@ -302,7 +303,8 @@ pub(crate) fn find_name(tables: &LegacyTables, item: &Item, runes: &[[u8; 4]]) -
 impl Held {
     fn expects(&self, frame: &Frame) -> bool {
         let known = |guid| self.parts.iter().any(|p| p.frame().is_some_and(|f| f.guid == guid));
-        matches!((self.owed.last(), frame.socket_parent()), (Some((owed, _)), Some(parent)) if *owed == parent) && !known(frame.guid)
+        matches!((self.owed.last(), frame.socket_parent()), (Some((owed, _)), Some(parent)) if *owed == parent)
+            && !known(frame.guid)
     }
 
     /// Takes a packet and works out what is owed next: its own socketed items come before its siblings.

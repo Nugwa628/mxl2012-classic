@@ -159,7 +159,10 @@ fn a_broken_packet_in_between_releases_too() {
     let out = run.push(&word(1, SWORD, 2)).push(&[0x9C, 4, 9]).take();
     assert_eq!(out.len(), 2);
     assert_eq!(guids(&out)[0], 1);
-    assert_eq!(out[1], Output::Refused { guid: None, reason: Error::BadLength { said: 9, is: 3 }, stand_in: None, events: vec![] });
+    assert_eq!(
+        out[1],
+        Output::Refused { guid: None, reason: Error::BadLength { said: 9, is: 3 }, stand_in: None, events: vec![] }
+    );
 }
 
 #[test]
@@ -425,7 +428,10 @@ fn frames_are_checked() {
     }
     assert_eq!(frame(0x9D, 6, 1, Some((4, 2))), Err(Error::BadOwner));
     let long = vec![0; 245];
-    assert_eq!(Frame { opcode: 0x9C, action: 4, component: 0, guid: 1, owner: None, bits: &long }.encode(), Err(Error::TooLong(253)));
+    assert_eq!(
+        Frame { opcode: 0x9C, action: 4, component: 0, guid: 1, owner: None, bits: &long }.encode(),
+        Err(Error::TooLong(253))
+    );
     let packet = world(1, &plain(RING), &t);
     for end in 0..packet.len() {
         assert!(Frame::parse(&packet[..end]).is_err());

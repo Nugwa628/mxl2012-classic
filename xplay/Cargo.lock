@@ -1570,6 +1570,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "xplay-items"
+version = "0.1.0"
+dependencies = [
+ "d2-bits",
+ "d2-items",
+ "d2-tables",
+ "proptest",
+ "serde_json",
+ "xplay-core",
+]
+
+[[package]]
 name = "xplay-net"
 version = "0.1.0"
 dependencies = [
