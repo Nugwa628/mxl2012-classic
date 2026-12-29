@@ -2314,6 +2314,18 @@ static void EndRealmGame() {
     ClientModeInGame::SetExitVar1(0);
 }
 
+// After the last frame. A closed window ends the loop too, but not with ExitVar3: then nothing holds the player up.
+void TellRealmEnd() {
+    if (!RealmGame::IsOurs() || !D2CLIENT_ExitVar3) {
+      return;
+    }
+    RealmGame::NoteGoodbye();  // the server's 0x06 can end the loop alone
+    if (RealmGame::GetEnd().nReason != XP_REASON_NONE) {
+      ClientModeInGame::SetExitVar1(0);  // to the menu: until now this can still say to the desktop
+    }
+    _Message::MessageGameLoop((::fpGameLoopFunction)UI::RealmBoxes::StepEndScreen);
+}
+
 // nReason: 1.14d's own number, the one of its message.
 static void RefuseRealmGame(int32_t nReason) {
     switch (nReason) {
@@ -3213,9 +3225,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     }
 #endif
 #if D2_HOST_CHECKS
-    if (UI::RealmBoxes::IsOurs()) {
-      _Message::MessageGameLoop((::fpGameLoopFunction)UI::RealmBoxes::StepEndScreen);
-    }
+    TellRealmEnd();
 #endif
     uint32_t bLoadTimerActive = TimerIsActiveAndUpdate(&gLoadTimerDurationMs);
     if (bLoadTimerActive && !gShowEndGameCutscene && !gExitCutsceneState.cutscenePlayed) {

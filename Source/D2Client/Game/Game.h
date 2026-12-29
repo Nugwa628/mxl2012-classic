@@ -194,6 +194,9 @@ void __stdcall GameLoop();
 void __stdcall ClientSideGameLoop();
 void __stdcall InitEclipseEnvironment();
 void __stdcall ExitFunc(uint32_t dwArg1, uint32_t dwArg2, uint32_t dwArg3);
+#if D2_HOST_CHECKS
+void TellRealmEnd();
+#endif
 void __fastcall SetExitVar2(BOOL bResult);
 BOOL __stdcall GetExitFlag2();
 void __stdcall WeatherFreeDC6GraphicsThunk();

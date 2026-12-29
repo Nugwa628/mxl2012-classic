@@ -50,6 +50,7 @@ std::atomic<bool> s_bNoStart{false};  // the server never says AF 00
 int s_nPanelsClosed = 0, s_nEndScreens = 0;
 void* s_pRoom = nullptr;
 std::vector<D2UIFlagInitStrc> s_aHandlers;
+std::function<void()> s_fnEachTurn;
 
 void Check(bool bOk, const char* szWhat) {
     s_nChecks++;
@@ -78,6 +79,7 @@ uint32_t __wrap_GetTickCount() { return __real_GetTickCount() - s_nTickBase; }
 
 void __wrap__ZN8D2Client8_Message15MessageGameLoopEPFjjE(uint32_t (*pfn)(uint32_t)) {
     for (const double fEnd = Now() + 20; !pfn(0);) {
+        if (s_fnEachTurn) s_fnEachTurn();
         if (Now() > fEnd) {
             fprintf(stderr, "FAIL: %s: a loop does not end\n", s_sCase.c_str());
             _exit(3);
@@ -206,15 +208,22 @@ void Leave(int32_t nReason) {
     if (RealmGame::GetEnd().nReason != nReason) {
         fprintf(stderr, "      %d, not %d\n", RealmGame::GetEnd().nReason, nReason);
     }
-    if (Boxes::HasUnreadEnd()) {
-        s_nEndScreens++;
-        for (int i = 0; i < 5; i++) {
-            Check(Boxes::StepEndScreen(0) == 0 && Boxes::IsOpen(), "the end screen stays");
+    int nTurns = 0;
+    s_fnEachTurn = [&nTurns] {
+        Check(Boxes::IsOpen() == (nTurns < 5), "the end screen stays until it is put away");
+        if (++nTurns == 5) {
+            Later(501);
+            Check(Send(0, 0x100, 0xd), "the end screen takes the key");
         }
-        Later(501);
-        Check(Send(0, 0x100, 0xd), "the end screen takes the key");
-    }
-    Check(Boxes::StepEndScreen(0) == 1, "the end screen goes away");
+    };
+    const bool bUnread = Boxes::HasUnreadEnd();
+    s_nEndScreens += bUnread;
+    Mode::SetExitVar1(1);  // as when the game starts
+    D2CLIENT_ExitVar3 = 1;
+    Game::TellRealmEnd();
+    s_fnEachTurn = nullptr;
+    Check(nTurns == (bUnread ? 5 : 0), "the end screen comes when there is something to read");
+    Check(Mode::GetQuitGame() == (nReason == XP_REASON_NONE), "an end that is told leads to the menu");
     Check(!Boxes::IsOpen() && !Boxes::HasUnreadEnd() && s_aHandlers.empty(), "no box is left");
     const double fStart = Now();
     Mode::ClientAppModeQueue(APPMODE_CONTINUE);
@@ -398,6 +407,31 @@ void Tests() {
     Check(FramesUntilOut(4), "ends by the server's 0x06");
     Check(Wait([] { return RealmGame::GetEnd().nReason == XP_REASON_GAME_OVER; }), "the channel's reason comes after it");
     Leave(XP_REASON_GAME_OVER);
+    // 0x05 and 0x06: the loop ends without ConnectionRefused, and before the channel says why.
+    Begin("goodbye alone", "delay=5 drop_game=250:REVOKED");
+    Check(Enter(), "starts");
+    Playing();
+    D2CLIENT_ExitVar3 = 1;
+    s_fnEachTurn = [] {
+        if (RealmGame::GetEnd().nReason == XP_REASON_REVOKED) {
+            Later(501);
+            Send(0, 0x100, 0xd);
+        }
+    };
+    Mode::SetExitVar1(1);
+    Game::TellRealmEnd();
+    s_fnEachTurn = nullptr;
+    Check(!Mode::GetQuitGame(), "to the menu");
+    Leave(XP_REASON_REVOKED);
+    // The window is closed in a game that is over: no screen holds it up.
+    Begin("closed window", "delay=5 drop_game=50:LOST");
+    Check(Enter(), "starts");
+    Playing();
+    Check(FramesUntilBox(), "the box comes");
+    Mode::SetExitVar1(1);
+    Game::TellRealmEnd();
+    Check(Mode::GetQuitGame() && Boxes::HasUnreadEnd(), "it goes on to the desktop");
+    Leave(XP_REASON_LOST);
     Begin("goodbye first", "delay=5 drop_game=250:REVOKED");
     Check(Enter(), "starts");
     Playing();
