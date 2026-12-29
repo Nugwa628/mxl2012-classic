@@ -35,6 +35,8 @@ uint64_t PageKey(bool bTabs = true);
 void StepPages(::Win32Posix::Pad::Intent* pIntent, const PanelList& tList, bool bHandBusy, ::Win32Posix::Pad::MenuView* pView, uint64_t nNowMs);
 // Whenever no panel is stepped: what is kept between two steps is over.
 void LeavePages();
+// Optional ring step hook (used by PanelSnap for charm pages without pulling ExtraPages into PadPagesTest).
+void SetRingStepHook(bool (*fnHook)(int eCurrent, int nStep));
 
 }  // namespace D2Client::Input
 

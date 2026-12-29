@@ -1228,6 +1228,31 @@ void StepPanels(const Pad::Intent& tIntent, uint64_t nNowMs) {
     tView.pItems = tList.aItems;
     tView.nItems = tList.nItems;
     tView.nCurrentTab = IsTextOnTop() || bBusy ? -1 : UI::Inv::PadGetShopTab();
+    SetRingStepHook([](int eCurrent, int nStep) -> bool {
+        if (!UI::ExtraPages::IsReady()) {
+            return false;
+        }
+        if (eCurrent == UI_INVENTORY) {
+            if (UI::ExtraPages::IsShown()) {
+                if (UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageGrid && nStep > 0) {
+                    UI::ExtraPages::SetPage(UI::ExtraPages::kPageBonuses);
+                    return true;
+                }
+                if (UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageBonuses && nStep < 0) {
+                    UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);
+                    return true;
+                }
+            } else if (nStep > 0) {
+                UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);
+                UI::ExtraPages::SetOpen(true);
+                return true;
+            }
+        } else if (eCurrent == UI_SKILLTREE && nStep < 0) {
+            UI::ExtraPages::SetPage(UI::ExtraPages::kPageBonuses);
+            UI::ExtraPages::SetOpen(true);
+        }
+        return false;
+    });
     ScrollRows(&tStep, tList);
     StepPages(&tStep, tList, bBusy, &tView, nNowMs);
 

@@ -70,13 +70,6 @@ constexpr int kInGrid = 1;
 
 constexpr const char* kSettingsSection = "Charms";
 
-// Stand-in BonusLine / ListBonuses until page6c lands ExtraPages.Bonuses.cpp on realm-client.
-struct StandInBonusLine {
-    enum Kind : uint8_t { kName, kNameOff, kBonus, kBonusOff, kMuted };
-    Kind eKind;
-    uint16_t wsz[128];
-};
-
 constexpr uint32_t ItemCode(const char (&sz)[5]) {
     return static_cast<uint32_t>(static_cast<uint8_t>(sz[0])) | (static_cast<uint32_t>(static_cast<uint8_t>(sz[1])) << 8) |
            (static_cast<uint32_t>(static_cast<uint8_t>(sz[2])) << 16) | (static_cast<uint32_t>(static_cast<uint8_t>(sz[3])) << 24);
@@ -391,7 +384,6 @@ int s_nTouchDragStartY = 0;
 int s_nTouchDragStartScroll = 0;
 
 std::vector<WrappedBonusLine> s_aWrapped;
-std::vector<StandInBonusLine> s_aStandIn;
 
 // ---- settings persistence ----
 
@@ -716,114 +708,12 @@ D2UnitStrc* BagItemAt(int nX, int nY) {
     return D2Common::INVENTORY::Inventory::GetUnitAndXAndY(pPlayer->pInventory, nCol, nRow, &nItemX, &nItemY, nRecord, 0);
 }
 
-// ---- stand-in bonus listing (replaced when page6c lands ListBonuses) ----
-
-void AppendW(uint16_t* wszDst, size_t nCap, const char* szAscii) {
-    size_t nLen = 0;
-    while (nLen < nCap && wszDst[nLen]) {
-        nLen++;
-    }
-    for (size_t i = 0; szAscii[i] && nLen + 1 < nCap; i++) {
-        wszDst[nLen++] = static_cast<uint8_t>(szAscii[i]);
-    }
-    if (nLen < nCap) {
-        wszDst[nLen] = 0;
-    }
-}
-
-void CopyFirstLine(const uint16_t* wszIn, uint16_t* wszOut, size_t nCap) {
-    size_t i = 0;
-    while (wszIn[i] && wszIn[i] != '\n' && wszIn[i] != '\r' && i + 1 < nCap) {
-        wszOut[i] = wszIn[i];
-        i++;
-    }
-    wszOut[i] = 0;
-}
-
-int StandInListBonuses(bool bByCharm, const StandInBonusLine** ppLines) {
-    s_aStandIn.clear();
-    D2UnitStrc* pPlayer = Player();
-    if (!pPlayer || !pPlayer->pInventory) {
-        *ppLines = nullptr;
-        return 0;
-    }
-    struct CharmEntry {
-        D2UnitStrc* pItem;
-        int nRow, nCol;
-        bool bCounting;
-    };
-    std::vector<CharmEntry> aCharms;
-    for (D2UnitStrc* pNode = D2Common::INVENTORY::Inventory::GetFirstItem(pPlayer->pInventory); pNode;
-         pNode = D2Common::INVENTORY::Inventory::GetNextItem(pNode)) {
-        D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetCarriedItem(pNode);
-        if (!pItem || D2Common::INVENTORY::Inventory::ItemGetItemDataD2InventoryGridType(pNode) != kInGrid ||
-            D2Common::ITEMS::Items::GetContainingInventoryPage(pItem) != kPage) {
-            continue;
-        }
-        const int nCol = D2Common::Units::GetXPosFromDynamicPathUnit(pItem);
-        const int nRow = D2Common::Units::GetYPosFromDynamicPathUnit(pItem);
-        int nW = 1, nH = 1;
-        ItemSize(pItem, &nW, &nH);
-        if (!IsInsideCharmGrid(nCol, nRow, nW, nH)) {
-            continue;  // items outside 10x6 are never shown
-        }
-        aCharms.push_back({pItem, nRow, nCol, IsCounting(pItem)});
-    }
-    std::sort(aCharms.begin(), aCharms.end(), [](const CharmEntry& a, const CharmEntry& b) {
-        return a.nRow != b.nRow ? a.nRow < b.nRow : a.nCol < b.nCol;
-    });
-
-    if (bByCharm) {
-        for (const CharmEntry& t : aCharms) {
-            uint16_t wszRaw[128] = {};
-            Inv::GetItemName(t.pItem, wszRaw, 128);
-            StandInBonusLine tName = {};
-            tName.eKind = t.bCounting ? StandInBonusLine::kName : StandInBonusLine::kNameOff;
-            CopyFirstLine(wszRaw, tName.wsz, 128);
-            if (!t.bCounting) {
-                AppendW(tName.wsz, 128, " (inactive)");
-            }
-            s_aStandIn.push_back(tName);
-            StandInBonusLine tStat = {};
-            tStat.eKind = t.bCounting ? StandInBonusLine::kBonus : StandInBonusLine::kBonusOff;
-            Widen(t.bCounting ? "  Active charm bonus" : "  Inactive charm bonus", tStat.wsz, 128);
-            s_aStandIn.push_back(tStat);
-        }
-    } else {
-        int nActive = 0;
-        for (const CharmEntry& t : aCharms) {
-            if (!t.bCounting) {
-                continue;
-            }
-            nActive++;
-            uint16_t wszRaw[128] = {};
-            Inv::GetItemName(t.pItem, wszRaw, 128);
-            StandInBonusLine tLine = {};
-            tLine.eKind = StandInBonusLine::kBonus;
-            CopyFirstLine(wszRaw, tLine.wsz, 128);
-            s_aStandIn.push_back(tLine);
-        }
-        if (nActive == 0 && !aCharms.empty()) {
-            StandInBonusLine tLine = {};
-            tLine.eKind = StandInBonusLine::kMuted;
-            Widen("No active charm bonuses", tLine.wsz, 128);
-            s_aStandIn.push_back(tLine);
-        }
-    }
-    if (s_aStandIn.empty()) {
-        StandInBonusLine tEmpty = {};
-        tEmpty.eKind = StandInBonusLine::kMuted;
-        Widen("No active charms", tEmpty.wsz, 128);
-        s_aStandIn.push_back(tEmpty);
-    }
-    *ppLines = s_aStandIn.data();
-    return static_cast<int>(s_aStandIn.size());
-}
+// ---- bonus listing (from ExtraPages.Bonuses.cpp) ----
 
 void RefreshWrappedBonuses() {
     s_aWrapped.clear();
-    const StandInBonusLine* pLines = nullptr;
-    const int nLines = StandInListBonuses(s_bByCharm, &pLines);
+    const BonusLine* pLines = nullptr;
+    const int nLines = ListBonuses(s_bByCharm, &pLines);
     const int nOldFont = Font::SetAndReturnLastFont(kFont8);
     const auto Measure = [](const uint16_t* wsz) { return Font::DrawText0(const_cast<uint16_t*>(wsz)); };
     for (int i = 0; i < nLines; i++) {
@@ -834,14 +724,14 @@ void RefreshWrappedBonuses() {
 }
 
 int ColorOfBonusKind(uint8_t eKind) {
-    switch (static_cast<StandInBonusLine::Kind>(eKind)) {
-        case StandInBonusLine::kName:
+    switch (static_cast<BonusLine::Kind>(eKind)) {
+        case BonusLine::kName:
             return kGold;
-        case StandInBonusLine::kBonus:
+        case BonusLine::kBonus:
             return kBlue;
-        case StandInBonusLine::kNameOff:
-        case StandInBonusLine::kBonusOff:
-        case StandInBonusLine::kMuted:
+        case BonusLine::kNameOff:
+        case BonusLine::kBonusOff:
+        case BonusLine::kMuted:
             return kGrey;
     }
     return kGrey;
@@ -1110,6 +1000,9 @@ bool ScrollBonuses(int nDeltaLines) {
 void Draw() {
     const ViewLayout tLayout = CurrentLayout();
     const bool bShown = IsShown();
+    if (ui::GetUIFlag(UI_INVENTORY) && !HasLeftPanel() && (Path::DrawGetTypeOfBorder() == 3) != bShown) {
+        UpdateBorderForInventory();
+    }
     UpdateExclusion(bShown, tLayout.rcPanel);
     DrawInventoryButton(tLayout);
     if (!bShown) {
@@ -1168,7 +1061,7 @@ void Draw() {
 }
 
 void DrawTip() {
-    if (!IsShown() && !IsButtonShown()) {
+    if ((!IsShown() && !IsButtonShown()) || HandItem()) {
         return;
     }
     const int nX = Cursor::GetMouseX(), nY = Cursor::GetMouseY();
@@ -1205,8 +1098,11 @@ void DrawTip() {
     const int nOld = Font::SetAndReturnLastFont(kFont16);
     int nWidth = 0, nHeight = 0;
     Font::TextCalcTextDimensions(wsz, &nWidth, &nHeight);
-    const int nMinCenter = nWidth / 2 + 4;
-    const int nMaxCenter = std::max(nMinCenter, ui::ScreenSizeX - nWidth / 2 - 4);
+    const ViewLayout tLayout = CurrentLayout();
+    const int nBoundL = t.eKind == kTargetButton ? 0 : tLayout.rcPanel.nLeft;
+    const int nBoundR = t.eKind == kTargetButton ? ui::ScreenSizeX : tLayout.rcPanel.nRight;
+    const int nMinCenter = nBoundL + nWidth / 2 + 4;
+    const int nMaxCenter = std::max(nMinCenter, nBoundR - nWidth / 2 - 4);
     const int nCenterX = std::clamp((t.rc.nLeft + t.rc.nRight) / 2, nMinCenter, nMaxCenter);
     Font::TextTooltipSetAttributes(wsz, nCenterX, t.rc.nTop - 3, 0, 1);
     Font::SetAndReturnLastFont(nOld);

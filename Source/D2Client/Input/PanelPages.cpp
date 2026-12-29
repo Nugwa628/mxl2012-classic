@@ -9,7 +9,6 @@
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/UI/Dialog.h"
-#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Inv.data.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/QuestLog.h"
@@ -39,6 +38,7 @@ uint64_t s_nPressScreen;  // ScreenKey() where the click held now began
 uint64_t s_nListMs;       // when the skill list opened, 0 while it is closed
 bool s_bListDrawn;        // its icons are where the list says
 bool s_bListPlaced;       // the pointer was put on its first skill, or the player moved it
+bool (*s_fnRingStepHook)(int eCurrent, int nStep);
 
 bool IsOpen(eD2UIvars eScreen) {
     return UI::ui::GetUIFlag(eScreen) != 0;
@@ -269,28 +269,8 @@ void StepRing(int nStep) {
     if (iCurrent < 0) {
         return;
     }
-    // In a realm game with page 6, LB/RB also step through charm grid and charm stats beside the inventory.
-    if (UI::ExtraPages::IsReady()) {
-        const eD2UIvars eCur = kRing[iCurrent];
-        if (eCur == UI_INVENTORY) {
-            if (UI::ExtraPages::IsShown()) {
-                if (UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageGrid && nStep > 0) {
-                    UI::ExtraPages::SetPage(UI::ExtraPages::kPageBonuses);
-                    return;
-                }
-                if (UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageBonuses && nStep < 0) {
-                    UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);
-                    return;
-                }
-            } else if (nStep > 0) {
-                UI::ExtraPages::SetPage(UI::ExtraPages::kPageGrid);
-                UI::ExtraPages::SetOpen(true);
-                return;
-            }
-        } else if (eCur == UI_SKILLTREE && nStep < 0) {
-            UI::ExtraPages::SetPage(UI::ExtraPages::kPageBonuses);
-            UI::ExtraPages::SetOpen(true);
-        }
+    if (s_fnRingStepHook && s_fnRingStepHook(static_cast<int>(kRing[iCurrent]), nStep)) {
+        return;
     }
     const int nPanels = RingPanels(), iNext = (iCurrent + nStep + nPanels) % nPanels;
     SetRingPanel(kRing[iNext], true);
@@ -485,6 +465,8 @@ void LeavePages() {
     s_bListDrawn = false;
     s_bListPlaced = false;
 }
+
+void SetRingStepHook(bool (*fnHook)(int eCurrent, int nStep)) { s_fnRingStepHook = fnHook; }
 
 uint64_t PageKey(bool bTabs) {
     D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
