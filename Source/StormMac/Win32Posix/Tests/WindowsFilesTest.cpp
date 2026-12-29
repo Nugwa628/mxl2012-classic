@@ -190,6 +190,9 @@ void TestRename() {
     } else {
         CHECK(std::count(as.begin(), as.end(), "OLD") == 1);
     }
+    // Also outside ASCII: it is the file itself that is in the way, not another one to be replaced.
+    CHECK(Put(At("H\xc3\xa9ros"), "accent") && rename(At("H\xc3\xa9ros").c_str(), At("H\xc3\x89ROS").c_str()) == 0);
+    CHECK(Get(At("h\xc3\xa9ros")) == "accent" && unlink(At("H\xc3\x89ROS").c_str()) == 0);
 
     const std::string sA = At("folder a"), sB = At("folder b");
     CHECK(mkdir(sA.c_str(), 0755) == 0 && mkdir(sB.c_str(), 0755) == 0 && Put(sA + "/x", "x") && Put(sB + "/y", "y"));
@@ -335,7 +338,7 @@ void TestLinks() {
         CHECK(lstat(sLink.c_str(), &t) == 0 && S_ISLNK(t.st_mode) && stat(sLink.c_str(), &t) == 0 && !S_ISLNK(t.st_mode));
         CHECK(open(sLink.c_str(), O_RDONLY | O_NOFOLLOW) == -1 && errno == ELOOP);
         CHECK(open(sLink.c_str(), O_RDONLY | O_NOFOLLOW | O_DIRECTORY) == -1 && errno == ENOTDIR);
-        CHECK(open(sLink.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644) == -1 && Get(sAway + "/keep") == "keep");
+        CHECK(open(sLink.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644) == -1 && errno == ELOOP && Get(sAway + "/keep") == "keep");
         CHECK(Get(bFile ? sLink : sLink + "/keep") == "keep");
         CHECK(rename(sLink.c_str(), At("link 2").c_str()) == 0 && !Is(sLink) && unlink(At("link 2").c_str()) == 0 && !Is(At("link 2")));
         CHECK(Get(sAway + "/keep") == "keep");
@@ -380,6 +383,7 @@ void TestRedirects() {
     for (const int nFolder : {CSIDL_PERSONAL, CSIDL_APPDATA, CSIDL_LOCAL_APPDATA, CSIDL_PROFILE}) {
         g_sFor = "folder " + std::to_string(nFolder);
         const HRESULT nResult = SHGetFolderPathA(nullptr, nFolder, nullptr, 0, sz);
+        CHECK((nResult == S_OK) == (nFolder != CSIDL_PROFILE));
         CHECK(nResult != S_OK || Win32Posix::Path_ToPosix(sz).compare(0, sHere.size(), sHere) == 0);
     }
     g_sFor.clear();

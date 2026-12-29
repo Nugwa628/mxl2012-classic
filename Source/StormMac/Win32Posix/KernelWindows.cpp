@@ -402,7 +402,7 @@ extern "C" int Win32Posix_SectionsHeld() { return t_nSectionsHeld; }
 
 void Win32Posix_EnterCriticalSection(LPCRITICAL_SECTION p) {
     // One in use has a debug record or -1 there, so that only one nobody initialised is all zero.
-    if (!__atomic_load_n(&p->DebugInfo, __ATOMIC_ACQUIRE) && !p->LockCount) {
+    if (!__atomic_load_n(&p->DebugInfo, __ATOMIC_ACQUIRE)) {
         static SRWLOCK s_tFirst = SRWLOCK_INIT;
         AcquireSRWLockExclusive(&s_tFirst);
         if (!p->DebugInfo && !p->LockCount) {

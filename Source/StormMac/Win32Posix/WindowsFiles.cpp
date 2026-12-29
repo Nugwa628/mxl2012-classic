@@ -325,6 +325,9 @@ int OpenWide(const std::wstring& sPath, int nFlags, int nMode) {
             if (bWrites && nError == ERROR_ACCESS_DENIED && LookAt(sPath, &tKind) && tKind.bFolder && !tKind.bLink) {
                 return FailAs(EISDIR, nError);
             }
+            if (bWrites && nError == ERROR_ACCESS_DENIED && (nFlags & O_NOFOLLOW) && LookAt(sPath, &tKind) && tKind.bLink) {
+                return FailAs(ELOOP, nError);
+            }
             SetLastError(nError);
             return FailPath(sPath, nError);
         }
@@ -481,7 +484,8 @@ int RenameWide(const std::wstring& sFrom, const std::wstring& sTo) {
         return FailPath(sFrom, GetLastError());
     }
     const bool bFolder = tFrom.bFolder && !tFrom.bLink;
-    const bool bOver = LookAt(sTo, &tTo) && _wcsicmp(sFrom.c_str(), sTo.c_str()) != 0;
+    const bool bOver = LookAt(sTo, &tTo) &&
+                       CompareStringOrdinal(sFrom.c_str(), -1, sTo.c_str(), -1, TRUE) != CSTR_EQUAL;  // the file system's own upper case
     bool bWasReadOnly = false;
     if (bOver) {
         const bool bOverFolder = tTo.bFolder && !tTo.bLink;
@@ -586,7 +590,7 @@ int ErrnoOf(unsigned long nError) {
     case ERROR_DIR_NOT_EMPTY: return ENOTEMPTY;
     case ERROR_DISK_FULL:
     case ERROR_HANDLE_DISK_FULL: return ENOSPC;
-    case ERROR_DISK_QUOTA_EXCEEDED: return EDQUOT;
+    case ERROR_DISK_QUOTA_EXCEEDED: return ENOSPC;  // strerror has no text for EDQUOT here
     case ERROR_FILE_TOO_LARGE: return EFBIG;
     case ERROR_FILENAME_EXCED_RANGE:
     case ERROR_BUFFER_OVERFLOW: return ENAMETOOLONG;
