@@ -836,6 +836,13 @@ static Sint32 NextTimerWait() {
     return nNext <= nNow ? 0 : (Sint32)(nNext - nNow > 0x7FFFFFFF ? 0x7FFFFFFF : nNext - nNow);
 }
 
+// The engine loads and ends a game in loops of their own, where nobody takes WM_CLOSE: the window would go and the program stay.
+// On desktop a close waits there until somebody can act on it.
+bool KeepsClose() {
+    s_bKeptClose = s_bKeptClose || s_bKeepClose;
+    return s_bKeepClose;
+}
+
 }  // namespace Win32Posix
 
 using namespace Win32Posix;
@@ -855,13 +862,7 @@ BOOL PeekMessageA(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax
     return FALSE;
 }
 
-// The engine loads and ends a game in loops of their own, where nobody takes WM_CLOSE: the window would go and the program stay.
-// On desktop a close waits there until somebody can act on it.
-bool KeepsClose() {
-    s_bKeptClose = s_bKeptClose || s_bKeepClose;
-    return s_bKeepClose;
-}
-
+// See KeepsClose.
 void Win32Posix_KeepClose(bool bKeep) {
 #if defined(__ANDROID__)
     (void)bKeep;

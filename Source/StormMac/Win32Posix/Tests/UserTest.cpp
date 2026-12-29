@@ -826,10 +826,9 @@ static void CheckRemapDevices() {
     Pad::OpenRemapScreen();
     Drain();
     const Pad::Settings tBefore = Pad::GetSettings();
-    for (const auto& t : {std::make_pair(SDL_SCANCODE_TAB, SDLK_TAB), std::make_pair(SDL_SCANCODE_TAB, SDLK_TAB),
-                          std::make_pair(SDL_SCANCODE_RETURN, SDLK_RETURN)}) {
-        Key(t.first, t.second, true);
-        Key(t.first, t.second, false);
+    for (int i = 0; i < 6; ++i) {
+        const bool bTab = i < 4;
+        Key(bTab ? SDL_SCANCODE_TAB : SDL_SCANCODE_RETURN, bTab ? SDLK_TAB : SDLK_RETURN, i % 2 == 0);
     }
     Check(Pad::GetSettings().bLabelToggle == tBefore.bLabelToggle, "Tab and Enter change nothing");
     Pad::CloseRemapScreen();
