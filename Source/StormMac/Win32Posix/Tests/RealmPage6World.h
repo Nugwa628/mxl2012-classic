@@ -14,6 +14,10 @@
 #include "Source/D2Common/Inventory/CharmPage.h"
 #include "Source/D2Net/Src/RealmLink.h"
 
+#ifndef D2_REALM_TEST_NO_WIFI
+#define D2_REALM_TEST_NO_WIFI 0
+#endif
+
 #if D2_REALM_TEST_NO_WIFI
 namespace Win32Posix::Wifi {
 Role Now() { return Role::None; }
@@ -35,6 +39,7 @@ constexpr uint32_t kPlayer = 77;
 struct Thing {
     int nClass = kSmall, nUnique = 0, nValue = 1;  // nUnique: a row, or 0
     int nPage = 0, nX = 0, nY = 0;                 // nPage: -1 on the pointer
+    int nStrength = 0;                             // what it gives
     int Width() const { return nClass == kArmour || nClass == kWide ? 2 : 1; }
     int Height() const { return nClass == kSmall || nClass == kWide ? 1 : 2; }
 };
@@ -71,6 +76,9 @@ std::vector<uint8_t> Message(int nHead, int nAction, uint32_t nGuid, const Thing
     }
     if (t.nClass == kArmour) {
         b.Put(20, 8).Put(20, 8).Put(20, 8);
+    }
+    if (t.nStrength) {
+        b.Put(UNITSTAT_strength, 9).Put((uint32_t)t.nStrength, 8);
     }
     b.Put(kStat, 9).Put((uint32_t)t.nValue, 8).Put(0x1ff, 9);
     return b.Done(2);
@@ -173,6 +181,7 @@ void MakeWorld(bool bRealm) {
     t.pTxtUniqueItems[kOnce].carry1 = t.pTxtUniqueItems[kOnceToo].carry1 = 1;
     g_pPlayer = MakeMonster(kPlayer);
     g_pPlayer->eUnitType = UNIT_PLAYER;
+    g_pPlayer->pSkillsList = Zeroed<D2SkillListStrc>();
     g_pPlayer->pInventory = Inv::CreatePlayerInventory(nullptr, g_pPlayer);
     CUnit::ServerSideUnitHashTables[UNIT_MONSTER][kPlayer & 0x7f] = nullptr;
     CUnit::ServerSideUnitHashTables[UNIT_PLAYER][kPlayer & 0x7f] = g_pPlayer;

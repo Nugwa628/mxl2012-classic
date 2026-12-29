@@ -33,6 +33,7 @@
 #include "Source/D2Client/UI/CmdTbl.h"
 #include "Source/D2Client/UI/Draw.h"
 #include "Source/D2Client/UI/EscMenu.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/MiniPanel.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/QuickMove.h"
@@ -3041,6 +3042,11 @@ eD2ClientAppMode __stdcall PfModesEnterGame() {
 static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D2Client::GAME::Game::PfModesEnterGame::gdwHostGameThreadId");
     static BOOL gbExitingGamePadding; D2_STATIC_GUARD_BSS(gbExitingGamePadding, "D2Client::GAME::Game::PfModesEnterGame::gbExitingGamePadding");
 
+#if D2_BACKEND_POSIX
+    // Before a local or hosted game loads its hero, which is long before the client reads its first message.
+    UI::ExtraPages::SwitchOff();
+#endif
+
     tagMSG sMsg;
     if (TIMER_IsExpired(&gLoadTimerDurationMs)) {
       ClientModeInGame::SetExitVar1(1);
@@ -3207,6 +3213,9 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     }
 
     FreeClientSideStructures();
+#if D2_BACKEND_POSIX
+    UI::ExtraPages::SwitchOff();
+#endif
     D2Client::Sound::SoundHdr::ShutdownCleanup();
     View::FreeLookupTables();
     Cursor::UIFreeCursor();

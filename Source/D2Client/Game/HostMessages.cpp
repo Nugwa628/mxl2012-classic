@@ -726,6 +726,7 @@ const char* StoppedBy() { return s_szFault; }
 void Reset() {
     s_szFault = nullptr;
     s_nPets = s_nBodies = s_nPlayers = 0;
+    UI::ExtraPages::SwitchOff();
     D2Common::INVENTORY::CharmPage::SetOn(IsRealm());
 }
 

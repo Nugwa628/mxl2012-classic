@@ -1,10 +1,10 @@
-// The realm's own page of the player's inventory: page 6, 16x16 squares, its gold part for charms only. Ours, not reconstructed.
+// The realm's own page of the player's inventory, page 6: players see its gold part, 10x6 squares for charms only. Ours, not reconstructed.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
+// The server keeps 16x16 squares. What lies past the gold part is only counted here and comes back to the bag; nothing is ever put there.
 // The server owns the page. A move is asked for with 0xEC and is done when the item's own messages say so; nothing here changes the inventory.
 //   ExtraPages.Rules.h    the messages' bytes, the moves under way, what fits where. No game header.
 //   ExtraPages.cpp        the messages and the moves.
-//   ExtraPages.View.h     which squares are seen and where they are. No game header.
 //   ExtraPages.Panel.cpp  the panel: picture, mouse, places for the controller.
 // All on the main thread. Outside the realm IsReady is false, and nothing of this is seen or sent.
 #pragma once
@@ -22,9 +22,9 @@ struct D2UnitStrc;
 namespace D2Client::UI::ExtraPages {
 
 constexpr int kPage = 6;     // eInventoryPage; pGrids[8]
-constexpr int kColumns = 16;
+constexpr int kColumns = 16;  // what the server keeps
 constexpr int kRows = 16;
-constexpr int kCharmColumns = 10;  // the gold part, from the first square
+constexpr int kCharmColumns = 10;  // the gold part, from the first square: all that players see
 constexpr int kCharmRows = 6;
 
 // ---- messages and moves (ExtraPages.cpp) ----
@@ -36,6 +36,8 @@ void HandleMessage(const uint8_t* pBytes, int nBytes);
 // Every frame, and with each new game. UI::QuickMove calls both: nobody else has to.
 void Step(bool bPlaying);
 void Reset();
+// No page 6 from here on: before any game starts, when one has ended, and with each new connection, which then switches a realm's on again.
+void SwitchOff();
 
 enum Place : uint8_t {
     kPlaceNo,    // not wholly in the gold part, no charm, or on two items
@@ -52,13 +54,16 @@ bool QuickMove(D2UnitStrc* pItem);
 // The server puts items outside the gold part when the bag is full, and players don't see them there. How many, and the first one to the bag.
 int CountHidden();
 bool TakeHidden();
+// This charm's bonuses are in the player's numbers now: its needs are met, it lies in the bag or the gold part, and it is the one copy that counts.
+bool IsCounting(D2UnitStrc* pItem);
 // The pointer is a move's own: nothing the player presses may use it.
 bool IsUnderWay();
 // No other command may go out for this item.
 bool IsWaiting(D2UnitStrc* pItem);
 // For the test steps alone (Input/PadTestCall.cpp): plays the page's server in a game that has none, and gets every command of a move. Null: no more.
+// False on the realm and in Wi-Fi play, where there is never one. It goes with the game.
 using TestServer = void (*)(const uint8_t* pBytes, int nBytes);
-void SetTestServer(TestServer pfn);
+bool SetTestServer(TestServer pfn);
 
 // ---- the panel (ExtraPages.Panel.cpp) ----
 
@@ -82,8 +87,7 @@ void SetMove(bool bOn);
 bool MoveAt(int nX, int nY);
 
 enum TargetKind : uint8_t {
-    kTargetSquares,  // the squares in view; the first one is nColumn, nRow of the page
-    kTargetScroll,   // nCode: 0 left, 1 right, 2 up, 3 down
+    kTargetSquares,  // the 10x6 squares; the first one is nColumn, nRow of the page
     kTargetButton,   // the button in the inventory
     kTargetClose,
 };
@@ -96,8 +100,6 @@ struct Target {
 constexpr int kMaxTargets = 8;
 int ListTargets(Target* pTargets, int nMax);
 void Press(const Target& tTarget);
-// Brings this square into view, for the controller that steps over the edge. False when it was already.
-bool ShowSquare(int nColumn, int nRow);
 
 }  // namespace D2Client::UI::ExtraPages
 

@@ -199,6 +199,22 @@ void TestOpenMoves() {
     PAD_CHECK(!t.HasRoom() && t.Count() == 64);
     t.Step(10, 0);  // the clock of another game
     PAD_CHECK(t.HasRoom() && !t.Count());
+
+    // A yes before the item's own message: blocked until the item has left its place, or for the time limit.
+    const Spot tFrom{0, 1, 1}, tThere{6, 0, 0};
+    uint32_t nSeq = t.Add(9, 6, {0, 0}, 1, 1, 100, tFrom);
+    PAD_CHECK(!t.Done(nSeq, 8, tFrom) && !t.Done(nSeq + 1, 9, tFrom) && t.Done(nSeq, 9, tFrom) && t.Has(9));
+    t.Arrived([&](uint32_t) { return tFrom; });
+    PAD_CHECK(t.Has(9));
+    t.Arrived([&](uint32_t n) { return n == 9 ? tThere : tFrom; });
+    PAD_CHECK(!t.Has(9));
+    nSeq = t.Add(9, 6, {0, 0}, 1, 1, 100, tFrom);
+    t.Arrived([&](uint32_t) { return tThere; });
+    PAD_CHECK(t.Has(9) && t.Done(nSeq, 9, tThere) && !t.Has(9));  // in the right order it ends with the yes
+    nSeq = t.Add(9, 6, {0, 0}, 1, 1, 100, tFrom);
+    PAD_CHECK(t.Done(nSeq, 9, tFrom));
+    t.Step(100 + kLimitTicks, 0);
+    PAD_CHECK(!t.Has(9));
 }
 
 // One item between a server that answers when and how it likes, and a Hop that sees only what has arrived.
@@ -233,8 +249,8 @@ struct World {
     }
 };
 
-void TestHopInWorld(Way eWay, int nLose, int nRefuse, int nDelay, int nTrouble) {
-    int nDone = 0, nTooMany = 0, nNoEnd = 0, nWrong = 0, nBlind = 0;
+void TestHopInWorld(Way eWay, int nLose, int nRefuse, int nDelay, int nTrouble, int nShut = 0) {
+    int nLeft = 0, nLiftedShut = 0, nDone = 0, nTooMany = 0, nNoEnd = 0, nWrong = 0, nBlind = 0;
     for (uint32_t nSeed = 0; nSeed < 3000; nSeed++) {
         World w{std::mt19937(nSeed), nLose, nRefuse, nDelay, eWay == kToPointer ? kOnPage : kOnPointer, eWay == kToPointer ? kOnPage : kOnPointer, {}};
         const uint32_t nLag = 5, nStart = 1000;
@@ -242,6 +258,7 @@ void TestHopInWorld(Way eWay, int nLose, int nRefuse, int nDelay, int nTrouble) 
         eWay == kToPointer ? t.ToPointer(nStart) : eWay == kToPage ? t.ToPage(nStart) : t.ToSwap(nStart);
         w.Command(nStart, w.eServer, eWay == kSwap ? kOnPage : kInBag, eWay == kToPointer);
         HopStep eEnd = kHopIdle;
+        bool bShown = true;
         uint32_t nTick = nStart;
         for (; nTick < nStart + 1000 && !t.IsIdle(); nTick++) {
             while (!w.aComing.empty() && w.aComing[0].nAt <= nTick) {
@@ -249,10 +266,13 @@ void TestHopInWorld(Way eWay, int nLose, int nRefuse, int nDelay, int nTrouble) 
                 w.aComing.erase(w.aComing.begin());
             }
             const bool bStop = nTrouble && (int)(w.tRandom() % 1000) < nTrouble;
-            eEnd = t.Step(!bStop, w.eClient, eWay == kSwap && w.tRandom() % 2, nTick, nLag);
+            bShown = bShown && !(nShut && (int)(w.tRandom() % 1000) < nShut);
+            nLeft += !bShown && eWay == kToPointer && w.nCommands == 1;
+            eEnd = t.Step(!bStop, bShown, w.eClient, eWay == kSwap && w.tRandom() % 2, nTick, nLag);
             if (eEnd == kHopSendMove || eEnd == kHopSendLift) {
                 nBlind += w.eClient != kInBag || !w.aComing.empty();
                 nWrong += (eEnd == kHopSendMove) != (eWay == kToPage);
+                nLiftedShut += eEnd == kHopSendLift && !bShown;
                 eEnd == kHopSendMove ? t.Moved(nTick) : t.Lifted(nTick);
                 w.Command(nTick, kInBag, eWay == kToPage ? kOnPage : kOnPointer, eWay == kToPage);
             }
@@ -260,7 +280,7 @@ void TestHopInWorld(Way eWay, int nLose, int nRefuse, int nDelay, int nTrouble) 
         const Lies eGoal = eWay == kToPointer ? kOnPointer : kOnPage;
         nNoEnd += !t.IsIdle() || nTick > nStart + 2 * (kLimitTicks + nLag) + 2;
         nTooMany += w.nCommands > (eWay == kSwap ? 1 : 2);
-        nWrong += t.IsIdle() && ((eEnd == kHopDone) != (w.eClient == eGoal) || (eEnd != kHopDone && eEnd != kHopOver));
+        nWrong += t.IsIdle() && ((eEnd == kHopDone) != (w.eClient == eGoal) || (eEnd != kHopDone && eEnd != kHopOver && !(eEnd == kHopLeft && eWay == kToPointer && !bShown)));
         nWrong += eEnd == kHopDone && w.eServer != eGoal;
         nDone += eEnd == kHopDone;
     }
@@ -268,43 +288,61 @@ void TestHopInWorld(Way eWay, int nLose, int nRefuse, int nDelay, int nTrouble) 
     PAD_CHECK(!nTooMany);
     PAD_CHECK(!nBlind);
     PAD_CHECK(!nWrong);
-    PAD_CHECK(nLose || nRefuse || nTrouble || nDelay > 50 ? nDone < 3000 : nDone == 3000);
+    PAD_CHECK(!nLiftedShut && (nLeft > 0) == (nShut && eWay == kToPointer));
+    if (nShut && eWay != kToPointer && !nLose && !nRefuse && !nTrouble) {
+        PAD_CHECK(nDone == 3000);  // what is put down gets there
+        return;
+    }
+    PAD_CHECK(nShut || nLose || nRefuse || nTrouble || nDelay > 50 ? nDone < 3000 : nDone == 3000);
     PAD_CHECK(nLose == 100 || nRefuse == 100 ? !nDone : nDone > 0);
 }
 
 void TestHop() {
     Hop t;
-    PAD_CHECK(t.IsIdle() && t.Step(true, kInBag, false, 1, 0) == kHopIdle);
+    PAD_CHECK(t.IsIdle() && t.Step(true, true, kInBag, false, 1, 0) == kHopIdle);
 
     t.ToPage(10);
-    PAD_CHECK(t.Step(true, kOnPointer, false, 11, 0) == kHopWait);
-    PAD_CHECK(t.Step(true, kInBag, false, 12, 0) == kHopSendMove && t.Step(true, kInBag, false, 13, 0) == kHopSendMove);  // until it is sent
+    PAD_CHECK(t.Step(true, true, kOnPointer, false, 11, 0) == kHopWait);
+    PAD_CHECK(t.Step(true, true, kInBag, false, 12, 0) == kHopSendMove && t.Step(true, true, kInBag, false, 13, 0) == kHopSendMove);  // until it is sent
     t.Moved(13);
-    PAD_CHECK(t.Step(true, kInBag, false, 14, 0) == kHopWait && t.Step(true, kOnPage, false, 15, 0) == kHopDone && t.IsIdle());
+    PAD_CHECK(t.Step(true, true, kInBag, false, 14, 0) == kHopWait && t.Step(true, true, kOnPage, false, 15, 0) == kHopDone && t.IsIdle());
 
     // Trouble at any time ends it, but not when the item has already come.
     for (int i = 0; i < 5; i++) {
         t.ToPointer(10);
-        PAD_CHECK(t.Step(i != 0, i == 1 ? kElsewhere : kOnPage, i == 2, i == 3 ? 10 + kLimitTicks : i == 4 ? 9 : 11, 0) == kHopOver && t.IsIdle());
+        PAD_CHECK(t.Step(i != 0, true, i == 1 ? kElsewhere : kOnPage, i == 2, i == 3 ? 10 + kLimitTicks : i == 4 ? 9 : 11, 0) == kHopOver && t.IsIdle());
         t.ToPointer(10);
         t.Lifted(20);
-        PAD_CHECK(t.Step(i != 0, kOnPointer, i == 2, i == 3 ? 20 + kLimitTicks : 21, 0) == kHopDone);
+        PAD_CHECK(t.Step(i != 0, true, kOnPointer, i == 2, i == 3 ? 20 + kLimitTicks : 21, 0) == kHopDone);
     }
     t.ToPointer(10);
-    PAD_CHECK(t.Step(true, kOnPage, false, 10 + kLimitTicks + 6, 7) == kHopWait && t.Step(true, kOnPage, false, 10 + kLimitTicks + 7, 7) == kHopOver);
+    PAD_CHECK(t.Step(true, true, kOnPage, false, 10 + kLimitTicks + 6, 7) == kHopWait && t.Step(true, true, kOnPage, false, 10 + kLimitTicks + 7, 7) == kHopOver);
 
     // A no counts for the Move alone: 0x18 and 0x19 have none.
     t.ToPage(10);
     t.Refused();
-    PAD_CHECK(t.Step(true, kOnPointer, false, 11, 0) == kHopWait);
+    PAD_CHECK(t.Step(true, true, kOnPointer, false, 11, 0) == kHopWait);
     t.Moved(12);
     t.Refused();
-    PAD_CHECK(t.Step(true, kInBag, false, 13, 0) == kHopOver);
+    PAD_CHECK(t.Step(true, true, kInBag, false, 13, 0) == kHopOver);
 
     t.ToSwap(10);
-    PAD_CHECK(t.Step(true, kOnPointer, true, 11, 0) == kHopWait && t.Step(true, kOnPage, true, 12, 0) == kHopDone);
+    PAD_CHECK(t.Step(true, true, kOnPointer, true, 11, 0) == kHopWait && t.Step(true, true, kOnPage, true, 12, 0) == kHopDone);
     t.ToSwap(10);
-    PAD_CHECK(t.Step(true, kInBag, false, 11, 0) == kHopOver);
+    PAD_CHECK(t.Step(true, true, kInBag, false, 11, 0) == kHopOver);
+
+    // The inventory closed in between: no lift any more, but one that has gone out, and whatever is put down, comes to its end.
+    t.ToPointer(10);
+    PAD_CHECK(t.Step(true, false, kOnPage, false, 11, 0) == kHopLeft && t.IsIdle());
+    t.ToPointer(10);
+    PAD_CHECK(t.Step(true, false, kInBag, false, 11, 0) == kHopLeft && t.IsIdle());
+    t.ToPointer(10);
+    t.Lifted(11);
+    PAD_CHECK(t.Step(true, false, kInBag, false, 12, 0) == kHopWait && t.Step(true, false, kOnPointer, false, 13, 0) == kHopDone);
+    t.ToPage(10);
+    PAD_CHECK(t.Step(true, false, kOnPointer, false, 11, 0) == kHopWait && t.Step(true, false, kInBag, false, 12, 0) == kHopSendMove);
+    t.Moved(12);
+    PAD_CHECK(t.Step(true, false, kInBag, false, 13, 0) == kHopWait && t.Step(true, false, kOnPage, false, 14, 0) == kHopDone);
 
     for (const Way eWay : {kToPage, kToPointer, kSwap}) {
         TestHopInWorld(eWay, 0, 0, 20, 0);
@@ -313,6 +351,8 @@ void TestHop() {
         TestHopInWorld(eWay, 10, 10, 90, 10);
         TestHopInWorld(eWay, 100, 0, 5, 0);
         TestHopInWorld(eWay, 0, 100, 5, 0);
+        TestHopInWorld(eWay, 0, 0, 20, 0, 100);
+        TestHopInWorld(eWay, 10, 10, 60, 5, 50);
     }
 }
 

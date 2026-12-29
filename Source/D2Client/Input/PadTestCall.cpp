@@ -2132,11 +2132,19 @@ PageCount CountPage(D2UnitStrc* pOwner) {
     return t;
 }
 
-// page6 [refuse|silent|late N]: from now on this game has the page, and its server answers so: at once, no, never, or after N ticks.
+// page6 [refuse|silent|late N]: from now on this game has the page, its server answers so: at once, no, never, or after N ticks, and the inventory is open.
+// page6 shut: the player closes it.
 Result StepPage(Run& r) {
     char szHow[8] = "";
     int nLate = 0;
     sscanf(r.szStep, "%*s %7s %d", szHow, &nLate);
+    const bool bShut = !strcmp(szHow, "shut");
+    if ((UI::ui::GetUIFlag(UI_INVENTORY) != 0) == bShut) {
+        UI::ui::SetUIFlag(UI_INVENTORY, bShut ? UI_RESET : UI_SET, 0);
+    }
+    if (bShut) {
+        return !UI::ui::GetUIFlag(UI_INVENTORY) ? kPassed : kFailed;
+    }
     g_tPage.eAnswer = !strcmp(szHow, "refuse") ? kPageRefuses : !strcmp(szHow, "silent") ? kPageSilent : kPageGood;
     g_tPage.nLate = !strcmp(szHow, "late") ? nLate : 0;
     if (*szHow && g_tPage.eAnswer == kPageGood && !g_tPage.nLate) {
@@ -2144,8 +2152,11 @@ Result StepPage(Run& r) {
         return kFailed;
     }
     if (!g_tPage.bOn) {
+        if (!Pages::SetTestServer(PageServerGets)) {
+            Log("not with another's server");
+            return kFailed;
+        }
         g_tPage.bOn = true;
-        Pages::SetTestServer(PageServerGets);
         std::vector<uint8_t> aWelcome = {(uint8_t)Pages::Rules::kIdWelcome, 0, 1, 0, 0, 1, '1', '.', '0', '.', '0'};
         aWelcome.resize(6 + Pages::Rules::kVersionBytes);
         TellPage(aWelcome);

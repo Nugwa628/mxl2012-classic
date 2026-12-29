@@ -10,6 +10,7 @@
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.h"
 #include "Source/D2Client/Game/Game.h"
+#include "Source/D2Client/Game/HostMessages.h"
 #include "Source/D2Client/Game/Msg.h"
 #include "Source/D2Client/Sound/Sound.h"
 #include "Source/D2Client/UI/Dialog.h"
@@ -28,6 +29,7 @@
 #include "Source/D2Common/Inventory/CharmPage.h"
 #include "Source/D2Common/Inventory/Inventory.h"
 #include "Source/D2Common/Items/Items.h"
+#include "Source/D2Common/Stats/StatsEx.h"
 #include "Source/D2Common/Units/Units.h"
 #include "Source/D2Common/Units/Units.inline.h"
 #include "Source/D2Headers/D2UnitAccess.h"
@@ -76,6 +78,9 @@ bool IsHeld() {
     return Dialog::GetDialogCounter() != 0;
 }
 
+// The page is only seen beside the inventory. The panel's IsShown() takes this place once there is one.
+bool IsSeen() { return ui::GetUIFlag(UI_INVENTORY) != 0; }
+
 bool MayMove() { return IsPlaying() && IsReady() && !IsHeld(); }
 
 bool Cannot() {
@@ -99,6 +104,15 @@ bool LiesOn(D2UnitStrc* pItem, int nPage) {
 }
 
 Rules::Square PlaceOf(D2UnitStrc* pItem) { return {D2Common::Units::GetXPosFromDynamicPathUnit(pItem), D2Common::Units::GetYPosFromDynamicPathUnit(pItem)}; }
+
+Rules::Spot SpotOf(D2UnitStrc* pItem) {
+    if (!pItem || Inventory::ItemGetItemDataD2InventoryGridType(pItem) != INVENTORY_GRID_TYPE_INVENTORY) {
+        return {};
+    }
+    const Rules::Square t = PlaceOf(pItem);
+    return {static_cast<int>(Items::GetContainingInventoryPage(pItem)), t.nX, t.nY};
+}
+Rules::Spot SpotOfId(uint32_t nGuid) { return SpotOf(UNIT::CUnit::UnitGetFromId(static_cast<int>(nGuid), UNIT_ITEM)); }
 
 template <class Fn>
 void EachOn(int nPage, Fn fn) {
@@ -157,7 +171,7 @@ void SendMove(D2UnitStrc* pItem, int nPage, Rules::Square tTo) {
     Rules::MoveMessage t;
     t.nGuid = UnitGetId(pItem);
     t.nPage = static_cast<uint8_t>(nPage), t.nX = static_cast<uint8_t>(tTo.nX), t.nY = static_cast<uint8_t>(tTo.nY);
-    t.nSeq = s_tMoves.Add(t.nGuid, nPage, tTo, tSize.nWidth, tSize.nHeight, Tick());
+    t.nSeq = s_tMoves.Add(t.nGuid, nPage, tTo, tSize.nWidth, tSize.nHeight, Tick(), SpotOf(pItem));
     const auto a = Rules::WriteMove(t);
     s_tPace.Sent();
     Send(a.data(), static_cast<int>(a.size()));
@@ -259,7 +273,7 @@ void StepHop() {
     D2UnitStrc* pItem = UNIT::CUnit::UnitGetFromId(s_nHopItem, UNIT_ITEM);
     const bool bMay = pItem && MayMove();
     D2UnitStrc* pHand = bMay ? HandItem() : nullptr;
-    switch (s_tHop.Step(bMay, bMay ? WhereLies(pItem) : Rules::kElsewhere, pHand && pHand != pItem, Tick(), LagTicks())) {
+    switch (s_tHop.Step(bMay, IsSeen(), bMay ? WhereLies(pItem) : Rules::kElsewhere, pHand && pHand != pItem, Tick(), LagTicks())) {
         case Rules::kHopSendMove:
             // The place was free when it was chosen, and may be another item's by now.
             if (WhatFits(pItem, s_tHopTo.nX, s_tHopTo.nY) != kPlaceFree) {
@@ -280,6 +294,7 @@ void StepHop() {
             EndHop();
             Cannot();
             break;
+        case Rules::kHopLeft:
         case Rules::kHopDone:
             EndHop();
             break;
@@ -317,8 +332,9 @@ void HandleMessage(const uint8_t* pBytes, int nBytes) {
         fprintf(stderr, "Charm page: message %u of %d bytes is left out\n", nId, nBytes);
         return;
     }
-    // The item's own messages have come before this. Only a no has something to tell.
-    if (s_tMoves.Answered(nSeq, nGuid) && !Rules::IsDone(nResult)) {
+    if (Rules::IsDone(nResult)) {
+        s_tMoves.Done(nSeq, nGuid, SpotOfId(nGuid));
+    } else if (s_tMoves.Answered(nSeq, nGuid)) {
         fprintf(stderr, "Charm page: the server refuses move %u, %d\n", nSeq, nResult);
         if (!s_tHop.IsIdle() && static_cast<uint32_t>(s_nHopItem) == nGuid) {
             s_tHop.Refused();
@@ -330,8 +346,12 @@ void HandleMessage(const uint8_t* pBytes, int nBytes) {
 
 void Step(bool bPlaying) {
     if (!HasPages()) {
+        // A move under way would keep the pointer and its item for ever.
+        EndHop();
+        s_tMoves = {};
         return;
     }
+    s_tMoves.Arrived(SpotOfId);
     s_tMoves.Step(Tick(), LagTicks());
     if (!bPlaying && !s_tHop.IsIdle()) {
         EndHop();
@@ -345,6 +365,18 @@ void Reset() {
     s_tPace = {};
     s_tHop = {};
     s_nHopItem = s_nHopUnder = -1;
+    if (s_pfnTestServer) {
+        s_pfnTestServer = nullptr;
+        CharmPage::SetOn(false);
+    }
+}
+
+void SwitchOff() {
+    if (CharmPage::IsOn()) {
+        fprintf(stderr, "Charm page: off\n");
+    }
+    Reset();
+    CharmPage::SetOn(false);
 }
 
 Place WhatFits(D2UnitStrc* pItem, int nColumn, int nRow) {
@@ -424,6 +456,11 @@ bool TakeHidden() {
     return pFirst && QuickMove(pFirst);
 }
 
+bool IsCounting(D2UnitStrc* pItem) {
+    return CharmPage::IsOn() && pItem && Player() && UnitGetType(pItem) == UNIT_ITEM && IsCharm(pItem) &&
+           D2Common::Stats::StatsEx::SeverItemGetOwner(pItem, nullptr) == Player();
+}
+
 bool IsUnderWay() { return !s_tHop.IsIdle(); }
 
 bool IsWaiting(D2UnitStrc* pItem) {
@@ -434,10 +471,14 @@ bool IsWaiting(D2UnitStrc* pItem) {
     return s_tMoves.Has(nGuid) || (!s_tHop.IsIdle() && (static_cast<uint32_t>(s_nHopItem) == nGuid || static_cast<uint32_t>(s_nHopUnder) == nGuid));
 }
 
-void SetTestServer(TestServer pfn) {
+bool SetTestServer(TestServer pfn) {
+    if (GAME::HostMessages::HasForeignHost()) {
+        return false;
+    }
+    SwitchOff();
     s_pfnTestServer = pfn;
     CharmPage::SetOn(pfn != nullptr);
-    Reset();
+    return true;
 }
 
 }  // namespace D2Client::UI::ExtraPages

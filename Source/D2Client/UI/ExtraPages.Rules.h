@@ -239,10 +239,18 @@ private:
 
 constexpr uint32_t kLimitTicks = 50;  // for an answer, and the way there and back comes on top
 
+// Where an item lies; nPage -1: in no page.
+struct Spot {
+    int nPage = -1, nX = 0, nY = 0;
+    bool operator==(const Spot& t) const { return nPage == t.nPage && nX == t.nX && nY == t.nY; }
+};
+
 struct OpenMove {
     MoveMessage t;
     int nWidth = 1, nHeight = 1;
     uint32_t nSince = 0;
+    Spot tFrom;
+    bool bDone = false;  // the server has said yes
 };
 
 // The Moves that have no answer yet. One that gets none is forgotten: the item is where its own messages put it.
@@ -251,9 +259,9 @@ public:
     static constexpr int kMost = 64;
     bool HasRoom() const { return m_a.size() < kMost; }
     // Its number. Only with room.
-    uint32_t Add(uint32_t nGuid, int nPage, Square tTo, int nWidth, int nHeight, uint32_t nTick) {
+    uint32_t Add(uint32_t nGuid, int nPage, Square tTo, int nWidth, int nHeight, uint32_t nTick, Spot tFrom = {}) {
         m_nLast = m_nLast == UINT32_MAX ? 1 : m_nLast + 1;
-        m_a.push_back({{m_nLast, nGuid, (uint8_t)nPage, (uint8_t)tTo.nX, (uint8_t)tTo.nY}, nWidth, nHeight, nTick});
+        m_a.push_back({{m_nLast, nGuid, (uint8_t)nPage, (uint8_t)tTo.nX, (uint8_t)tTo.nY}, nWidth, nHeight, nTick, tFrom});
         return m_nLast;
     }
     // False for an answer to none of them.
@@ -265,6 +273,26 @@ public:
             }
         }
         return false;
+    }
+    // The server's yes. It comes after the item's own message; should it come first, the item stays blocked until that is here, else it could be sent twice.
+    // False as above.
+    bool Done(uint32_t nSeq, uint32_t nGuid, Spot tNow) {
+        for (OpenMove& t : m_a) {
+            if (t.t.nSeq == nSeq && t.t.nGuid == nGuid && t.tFrom == tNow) {
+                t.bDone = true;
+                return true;
+            }
+        }
+        return Answered(nSeq, nGuid);
+    }
+    // Every frame. fnNow: where an item lies now.
+    template <class Fn>
+    void Arrived(Fn fnNow) {
+        for (size_t i = m_a.size(); i-- > 0;) {
+            if (m_a[i].bDone && !(fnNow(m_a[i].t.nGuid) == m_a[i].tFrom)) {
+                m_a.erase(m_a.begin() + (ptrdiff_t)i);
+            }
+        }
     }
     void Step(uint32_t nTick, uint32_t nLagTicks) {
         for (size_t i = m_a.size(); i-- > 0;) {
@@ -308,6 +336,7 @@ enum HopStep : uint8_t {
     kHopSendMove,  // to the page; Moved once it is sent
     kHopSendLift,  // out of the bag; Lifted once it is sent
     kHopDone,
+    kHopLeft,  // the player has closed the inventory before the charm was lifted: it stays in the bag
     kHopOver,  // refused, too late or no longer possible: the item is where its own messages put it
 };
 
@@ -328,8 +357,9 @@ public:
     void End() { m_eState = kIdle; }
     bool IsIdle() const { return m_eState == kIdle; }
 
-    // Every frame. bMay: alive, with nothing open that holds the inventory. bOther: another item is on the pointer.
-    HopStep Step(bool bMay, Lies eLies, bool bOther, uint32_t nTick, uint32_t nLagTicks) {
+    // Every frame. bMay: alive, with nothing open that holds the inventory. bShown: the player sees the page. bOther: another item is on the pointer.
+    // Without bShown nothing is lifted any more. A charm that is put down goes on: it is off the pointer, and only its place is still to come.
+    HopStep Step(bool bMay, bool bShown, Lies eLies, bool bOther, uint32_t nTick, uint32_t nLagTicks) {
         if (m_eState == kIdle) {
             return kHopIdle;
         }
@@ -340,6 +370,9 @@ public:
         // In a swap the other item may come to the pointer before this one has left it.
         if (!bMay || (bOther && m_eState != kSwapping) || m_bRefused || bLate || eLies == kElsewhere) {
             return Finish(kHopOver);
+        }
+        if (m_eState == kFetching && !bShown) {
+            return Finish(kHopLeft);
         }
         switch (m_eState) {
             case kPlacing:

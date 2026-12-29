@@ -6,6 +6,7 @@
 #include <set>
 
 #include "Source/D2Client/UI/ExtraPages.h"
+#include "Source/D2Client/UI/ExtraPages.Rules.h"
 #include "Source/D2Client/UI/QuickMove.h"
 #include "Source/D2Client/UI/ui.h"
 #include "Source/D2Client/Unit/Item.h"
@@ -33,6 +34,7 @@ Bytes Mod(Bytes a) {
 // The server's half. Its answers go out in order, each after some ticks.
 struct Server {
     int nRefusePercent = 0, nSilentPercent = 0, nMostDelay = 1;
+    bool bYesFirst = false;  // the answer before the item's own message
     bool bBusy = false;  // a trade or a box of its own holds the inventory
     std::mt19937 tRandom{1};
     std::deque<std::pair<int, Bytes>> aComing;
@@ -48,8 +50,11 @@ struct Server {
         fn();
         g_pOnTheirWay = nullptr;
         const int nAt = std::max(aComing.empty() ? 0 : aComing.back().first, g_nTick + 1 + (int)(tRandom() % (unsigned)nMostDelay));
+        if (bYesFirst) {
+            std::reverse(a.begin(), a.end());
+        }
         for (Bytes& t : a) {
-            aComing.emplace_back(nAt, std::move(t));
+            aComing.emplace_back(nAt + (bYesFirst && &t != &a[0] ? 5 : 0), std::move(t));
         }
     }
     uint32_t Held() const {
@@ -174,9 +179,12 @@ void Accept() {
     Give(Mod({103, 0, 0, 1, 1, 6, 16, 16, 0, 1, 0, 0, 10, 6}));
 }
 
+auto& Flag(eD2UIvars e) { return (&D2Client::UI::Draw::GFX_bShowUIFlag.Game)[e]; }
+
 void Play(const char* szName, bool bRealm, const std::function<void(Server&)>& fn) {
     Case(szName, Role::None, [&] {
         MakeWorld(bRealm);
+        Flag(UI_INVENTORY) = 1;
         Pages::Reset();
         Server t;
         g_pServer = &t;
@@ -247,6 +255,7 @@ void AnyPlay(Server& t, unsigned nSeed, int nTrouble) {
             if (R(1000) < nTrouble) {
                 (&D2Client::UI::Draw::GFX_bShowUIFlag.Game)[UI_STASH] = R(3) == 0;
                 t.bBusy = R(4) == 0;
+                Flag(UI_INVENTORY) = R(2);
             }
             const auto it = std::next(g_aThings.begin(), R((int)g_aThings.size()));
             const size_t nWas = t.aGot.size();
@@ -548,6 +557,128 @@ int CasesOfTheMoves() {
         Pass(t, 10);
         Check(t.aGot.size() == 1, "the lift went out");
     });
+    Play("the inventory closes in the middle of a lift: the charm stays in the bag", true, [](Server& t) {
+        Accept();
+        Has(100, kSmall, 6, 0, 0);
+        for (const int nTicks : {0, 1}) {  // before the bag has it, and after the second step has gone out
+            const size_t nWas = t.aGot.size();
+            const int nSounds = g_nCannot;
+            Flag(UI_INVENTORY) = 1;
+            Check(Pages::ClickSquare(0, 0), "not lifted");
+            Pass(t, nTicks);
+            Flag(UI_INVENTORY) = 0;
+            Pass(t, 10);
+            Check(g_nCannot == nSounds, "a sound of something that can't be done");
+            if (nTicks == 0) {
+                Check(t.aGot.size() == nWas + 1 && g_aThings[100].nPage == 0, "it comes to the pointer");
+                AtRest("closed at once");
+                Check(Pages::QuickMove(Unit(100)), "not sent back");
+                Pass(t, 5);
+            } else {
+                Check(t.aGot.size() == nWas + 2 && g_aThings[100].nPage == -1, "a lift that was sent is not waited for");
+                AtRest("closed later");
+            }
+        }
+    });
+    Play("the inventory closes while a charm is put down: it gets there", true, [](Server& t) {
+        Accept();
+        Holds(100, kSmall);
+        Check(Pages::ClickSquare(4, 4), "not put down");
+        Flag(UI_INVENTORY) = 0;
+        Pass(t, 10);
+        Check(IsAt(100, 6, 4, 4), "it stays on the way");
+        AtRest("down");
+    });
+    Play("the page goes away in the middle: nothing stays blocked", true, [](Server& t) {
+        Accept();
+        Has(100, kSmall, 6, 0, 0);
+        Has(101, kSmall, 0, 5, 5);
+        Check(Pages::QuickMove(Unit(101)) && Pages::ClickSquare(0, 0), "not sent");
+        g_nHasPages = 0;
+        Pages::Step(true);
+        Check(!Pages::IsUnderWay() && !D2Client::UI::QuickMove::IsPending(), "the pointer is blocked");
+        Check(!Pages::IsWaiting(Unit(100)) && !Pages::IsWaiting(Unit(101)) && !PlayerIsUnInterruptable(Unit(100)), "an item is blocked");
+        Pass(t, 5);
+        Check(t.aGot.size() == 2, "something else was sent");
+    });
+    Play("the yes comes before the item's own message: nothing is sent twice", true, [](Server& t) {
+        Accept();
+        t.bYesFirst = true;
+        Has(100, kSmall, 0, 0, 0);
+        Check(Pages::QuickMove(Unit(100)), "not sent");
+        Pass(t, 2);
+        Check(Pages::IsWaiting(Unit(100)) && !Pages::QuickMove(Unit(100)) && t.aGot.size() == 1, "sent again");
+        Pass(t, 10);
+        Check(IsAt(100, 6, 0, 0), "not there");
+        AtRest("to the page");
+        // The item's message never comes.
+        Check(Pages::QuickMove(Unit(100)), "not sent back");
+        t.aComing.pop_back();
+        Put(100, 6, 0, 0);
+        Pass(t, 60);
+        AtRest("no message");
+    });
+    Play("which charms count", true, [](Server&) {
+        Accept();
+        Has(100, kSmall, 6, 0, 0);
+        Has(101, kSmall, 6, 12, 2);
+        Has(102, kArmour, 0, 0, 0);
+        Has(103, kSmall, 0, 5, 0);
+        Has(106, kSmall, 3, 0, 0);
+        Check(Pages::IsCounting(Unit(100)) && Pages::IsCounting(Unit(103)), "one that counts");
+        Check(!Pages::IsCounting(Unit(101)) && !Pages::IsCounting(Unit(102)) && !Pages::IsCounting(Unit(106)) && !Pages::IsCounting(nullptr) && !Pages::IsCounting(g_pPlayer),
+              "one that doesn't");
+        g_aThings[104] = {kSmall, kOnce}, g_aThings[105] = {kSmall, kOnce};
+        Put(104, 6, 2, 0);
+        Put(105, 6, 1, 0);
+        Check(Pages::IsCounting(Unit(105)) && !Pages::IsCounting(Unit(104)), "not the one copy that counts");
+        ItemTbls::ItemsGetSize()->pItems[kTall].nReqStr = 60;
+        Has(107, kTall, 6, 5, 0);
+        Check(!Pages::IsCounting(Unit(107)), "one whose needs are not met");
+        Lift(100);
+        Check(!Pages::IsCounting(Unit(100)), "one on the pointer");
+        CharmPage::SetOn(false);
+        Check(!Pages::IsCounting(Unit(103)), "outside the realm");
+    });
+    Play("no test server on the realm", true, [](Server&) {
+        const auto Nothing = [](const uint8_t*, int) {};
+        Check(!Pages::SetTestServer(Nothing) && CharmPage::IsOn(), "it is taken");
+        Check(!Pages::SetTestServer(nullptr) && CharmPage::IsOn(), "the realm's page is gone");
+        g_nHasPages = 0;
+        Accept();
+        Check(!Pages::IsReady(), "it is there");
+    });
+    Play("a test server goes with its game", false, [](Server&) {
+        const auto Nothing = [](const uint8_t*, int) {};
+        g_nHasPages = 0;
+        const auto AcceptHere = [] {  // 0xEC itself is the realm's alone
+            Bytes a = {101, 0, 1, 0, 0, 1, '1', '.', '0', '.', '0'};
+            a.resize(22);
+            for (const Bytes& t : {Mod(a), Mod({103, 0, 0, 1, 1, 6, 16, 16, 0, 1, 0, 0, 10, 6})}) {
+                Pages::HandleMessage(t.data(), (int)t.size());
+            }
+        };
+        for (const auto fnNew : {+[] { D2Client::UI::QuickMove::NewGame(); }, +[] { HostMessages::Reset(); }, +[] { Pages::SwitchOff(); }}) {
+            Check(Pages::SetTestServer(Nothing) && CharmPage::IsOn(), "not taken");
+            AcceptHere();
+            Check(Pages::IsReady(), "not ready");
+            fnNew();
+            Check(!CharmPage::IsOn(), "the page is still on");
+            AcceptHere();
+            Check(!Pages::IsReady(), "the test server is still there");
+        }
+        Check(Pages::SetTestServer(Nothing), "not taken");
+        D2Net::SRC::RealmLink::SetActive(true);
+        HostMessages::Reset();
+        AcceptHere();
+        Check(CharmPage::IsOn() && !Pages::IsReady(), "it plays on the realm");
+    });
+    if (!D2_REALM_TEST_NO_WIFI) {
+        Case("no test server with a Wi-Fi host", Role::Guest, [] {
+            MakeWorld(false);
+            Check(!Pages::SetTestServer([](const uint8_t*, int) {}) && !CharmPage::IsOn(), "it is taken");
+        });
+    }
     const struct { const char* szName; int nRefuse, nSilent, nDelay, nTrouble; } aPlay[] = {
         {"any play", 0, 0, 3, 0}, {"any play, far away", 0, 0, 25, 0}, {"any play, with a bad server", 15, 15, 80, 0}, {"any play, with all of it", 10, 10, 60, 40}};
     for (const auto& p : aPlay) {
