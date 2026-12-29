@@ -64,6 +64,7 @@ public:
     virtual std::string CurrentAccount() const = 0;
     virtual std::string CurrentRealmName() const = 0;
     virtual RealmWords::RealmError PollInGameError() = 0;
+    virtual int32_t PollInGameXpReason() { return XP_REASON_NONE; }
     virtual void LeaveRealmGame() = 0;
 };
 
@@ -93,6 +94,10 @@ public:
     void SetCharacters(std::vector<RealmCharacter> aChars) { m_aChars = std::move(aChars); }
     void SetInRealmGame(bool bInGame, std::string sAccount = "Wanderer", std::string sRealm = "Median XL Realm");
     void SetInGameError(RealmWords::RealmError eError) { m_eInGameError = eError; }
+    void SetInGameXpReason(int32_t nReason) {
+        m_nInGameXpReason = nReason;
+        m_eInGameError = RealmWords::RealmErrorFromXpReason(nReason);
+    }
 
     // Inspection for tests (note: stores ONLY counts/non-secret metadata, never raw secrets!).
     int LinkCallCount() const { return m_nLinkCalls; }
@@ -123,6 +128,7 @@ public:
     std::string CurrentAccount() const override { return m_sAccount; }
     std::string CurrentRealmName() const override { return m_sRealmName; }
     RealmWords::RealmError PollInGameError() override;
+    int32_t PollInGameXpReason() override;
     void LeaveRealmGame() override;
 
 private:
@@ -136,6 +142,7 @@ private:
     int32_t m_nNextXpReason = 0;
     uint32_t m_nNextXpDetail = 0;
     RealmWords::RealmError m_eInGameError = RealmWords::RealmError::None;
+    int32_t m_nInGameXpReason = XP_REASON_NONE;
     int m_nDelayPolls = 0;
     int m_nPollsLeft = 0;
     bool m_bPending = false;
@@ -205,6 +212,7 @@ public:
     std::string CurrentAccount() const override { return m_sAccount; }
     std::string CurrentRealmName() const override { return m_sRealmName; }
     RealmWords::RealmError PollInGameError() override;
+    int32_t PollInGameXpReason() override;
     void LeaveRealmGame() override;
 
     void SetAutoOwnerFile(bool bHas) { m_bAutoOwnerFile = bHas; }
@@ -212,11 +220,14 @@ public:
 private:
     static std::string EncodeCrockford(const uint8_t* pBytes, size_t nLen);
     bool EnsureOpen();
+    void FailImmediately(int32_t nXpReason);
 
     XpApi m_tApi;
     XplayConfig m_tConfig;
     bool m_bOpen = false;
     bool m_bPending = false;
+    bool m_bImmediateError = false;
+    int32_t m_nImmediateReason = XP_REASON_NONE;
     bool m_bAutoOwnerFile = false;
     uint32_t m_nLastGameOpened = 0;
     int32_t m_nLastGameError = XP_REASON_NONE;

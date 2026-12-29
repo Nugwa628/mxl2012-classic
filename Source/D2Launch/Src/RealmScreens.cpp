@@ -217,6 +217,7 @@ struct Screen {
     bool bTextEntryOn = false;
     Box rcTextEntry{};
     D2ControlStrc* pTextProxy = nullptr;
+    Part* pKeyboardToggle = nullptr;
 
     // Scroll state (Licences & Source, character list)
     int nScrollTop = 0;
@@ -284,8 +285,13 @@ BOOL __fastcall DrawNoop(D2ControlStrc*) {
 
 void DismissSoftKeyboard() {
     gScreen.bTextEntryOn = false;
+    if (gScreen.pKeyboardToggle) {
+        gScreen.pKeyboardToggle->sName = "Show keyboard";
+    }
     if (gScreen.pTextProxy) {
         D2Win::Src::D2WinMain::SetFocusedControl(nullptr);
+        D2Win::Src::D2WinMain::SetControlActive(gScreen.pTextProxy, FALSE);
+        D2Win::Src::D2WinMain::SetControlVisible(gScreen.pTextProxy, FALSE);
     }
 #if D2_BACKEND_POSIX
     Pad::SetTextEntry(false);
@@ -299,17 +305,18 @@ void RequestSoftKeyboard(const Box& tBox) {
     }
     gScreen.bTextEntryOn = true;
     gScreen.rcTextEntry = tBox;
+    if (gScreen.pKeyboardToggle) {
+        gScreen.pKeyboardToggle->sName = "Hide keyboard";
+    }
     if (gScreen.pTextProxy) {
         gScreen.pTextProxy->dwPosX = tBox.nX;
         gScreen.pTextProxy->dwPosY = tBox.nY + tBox.nHeight;
         gScreen.pTextProxy->dwSizeX = tBox.nWidth;
         gScreen.pTextProxy->dwSizeY = tBox.nHeight;
+        D2Win::Src::D2WinMain::SetControlActive(gScreen.pTextProxy, TRUE);
+        D2Win::Src::D2WinMain::SetControlVisible(gScreen.pTextProxy, TRUE);
         D2Win::Src::D2WinMain::SetFocusedControl(gScreen.pTextProxy);
     }
-#if D2_BACKEND_POSIX
-    const Pad::PadRect rc = {tBox.nX, tBox.nY, tBox.nX + tBox.nWidth, tBox.nY + tBox.nHeight};
-    Pad::SetTextEntry(true, &rc);
-#endif
 }
 
 void WipeSecrets() {
@@ -490,6 +497,9 @@ BOOL __stdcall OnPart(D2ControlMsg* pMsg) {
         return 1;
     }
     if (!pPart->bOff && pPart->fnPress) {
+        if (pPart->eKind != Part::kField && pPart != gScreen.pKeyboardToggle) {
+            DismissSoftKeyboard();
+        }
         const auto fn = pPart->fnPress;
         fn();
     }
@@ -593,21 +603,18 @@ BOOL __fastcall Tick(D2ControlStrc*) {
     }
 
 #if D2_BACKEND_POSIX
-    // Maintain SetTextEntry every frame while phone keyboard is requested, and release it if controller B is pressed.
-    if (gScreen.bTextEntryOn) {
-        const Pad::PadRect rc = {gScreen.rcTextEntry.nX, gScreen.rcTextEntry.nY,
-                                 gScreen.rcTextEntry.nX + gScreen.rcTextEntry.nWidth,
-                                 gScreen.rcTextEntry.nY + gScreen.rcTextEntry.nHeight};
-        Pad::SetTextEntry(true, &rc);
-        if (Pad::ActiveDevice() == Pad::kDevicePad) {
-            Pad::PadRaw tRaw{};
-            Pad::GetPadRaw(&tRaw);
-            if (tRaw.nButtons & Pad::ButtonBit(Pad::kPadB)) {
-                DismissSoftKeyboard();
-            }
+    // PadForms::StepTextEntry() drives Pad::SetTextEntry() once per frame from pTextProxy.
+    // Release the soft keyboard immediately if the player presses controller Back, shoulders, or D-pad.
+    if (gScreen.bTextEntryOn && Pad::ActiveDevice() == Pad::kDevicePad) {
+        Pad::PadRaw tRaw{};
+        Pad::GetPadRaw(&tRaw);
+        const uint32_t nDismissMask = Pad::ButtonBit(Pad::kPadB) | Pad::ButtonBit(Pad::kPadLB) |
+                                      Pad::ButtonBit(Pad::kPadRB) | Pad::ButtonBit(Pad::kPadUp) |
+                                      Pad::ButtonBit(Pad::kPadDown) | Pad::ButtonBit(Pad::kPadLeft) |
+                                      Pad::ButtonBit(Pad::kPadRight);
+        if (tRaw.nButtons & nDismissMask) {
+            DismissSoftKeyboard();
         }
-    } else {
-        Pad::SetTextEntry(false);
     }
 
     if (gScreen.bNew && Pad::ActiveDevice() == Pad::kDevicePad && gScreen.pFirst && !gScreen.pFirst->bHidden) {
@@ -666,9 +673,12 @@ void Begin(const std::string& sTitle, void (*pfnDraw)(), void (*pfnTick)()) {
         D2ControlStrc* pProxy = AddForm(&tProxyForm);
         if (pProxy) {
             pProxy->fpDraw = DrawNoop;
+            pProxy->fpPush = nullptr;
             auto* pEdit = reinterpret_cast<::D2WinEditBox*>(pProxy);
             pEdit->nMaxLength = 0;
             D2Win::Src::D2WinEditBox::SetFilterCallback(pEdit, RejectProxyChar);
+            D2Win::Src::D2WinMain::SetControlActive(pProxy, FALSE);
+            D2Win::Src::D2WinMain::SetControlVisible(pProxy, FALSE);
             gScreen.pTextProxy = pProxy;
         }
     }
@@ -910,8 +920,14 @@ void ShowLinkCode() {
     const Box rcCodeBoxes = {97, 190, 606, 62};
     AddPart(Part::kField, rcCodeBoxes, "", [rcCodeBoxes] { RequestSoftKeyboard(rcCodeBoxes); });
     if (IsPhoneUi()) {
-        gScreen.pFirst = AddPart(Part::kChoice, {250, 280, 300, 48}, "Show keyboard",
-                                 [rcCodeBoxes] { RequestSoftKeyboard(rcCodeBoxes); });
+        gScreen.pKeyboardToggle = AddPart(Part::kChoice, {250, 280, 300, 48}, "Show keyboard", [rcCodeBoxes] {
+            if (gScreen.bTextEntryOn) {
+                DismissSoftKeyboard();
+            } else {
+                RequestSoftKeyboard(rcCodeBoxes);
+            }
+        });
+        gScreen.pFirst = gScreen.pKeyboardToggle;
     }
     AddBack("BACK", [] {
         gForm.tLinkCode.Clear();
@@ -992,9 +1008,14 @@ void ShowInviteCode() {
         RequestSoftKeyboard(rcName);
     });
     if (IsPhoneUi()) {
-        gScreen.pFirst = AddPart(Part::kChoice, {250, 326, 260, 44}, "Show keyboard", [rcInvite, rcName] {
-            RequestSoftKeyboard(gForm.nActiveField == 0 ? rcInvite : rcName);
+        gScreen.pKeyboardToggle = AddPart(Part::kChoice, {250, 326, 260, 44}, "Show keyboard", [rcInvite, rcName] {
+            if (gScreen.bTextEntryOn) {
+                DismissSoftKeyboard();
+            } else {
+                RequestSoftKeyboard(gForm.nActiveField == 0 ? rcInvite : rcName);
+            }
         });
+        gScreen.pFirst = gScreen.pKeyboardToggle;
     }
     AddBack("BACK", [] {
         gForm.tInviteCode.Clear();
@@ -1043,7 +1064,7 @@ void ShowOwnerFile();
 
 bool IsOwnerFormReady() {
     const bool bHasFile = gForm.bOwnerFileReady || RB::ActiveBackend().HasAutoOwnerFile();
-    return bHasFile && RW::IsValidAccountName(gForm.sAccountName) && !gForm.tPassword.IsEmpty();
+    return bHasFile && RW::IsValidSignInAccountName(gForm.sAccountName) && !gForm.tPassword.IsEmpty();
 }
 
 void SubmitOwnerFile() {
@@ -1117,9 +1138,14 @@ void ShowOwnerFile() {
             gForm.tPassword.Clear();
             Go(ShowLinkCode);
         });
-        gScreen.pFirst = AddPart(Part::kChoice, {250, 406, 300, 42}, "Show keyboard", [rcName, rcPass] {
-            RequestSoftKeyboard(gForm.nActiveField == 0 ? rcName : rcPass);
+        gScreen.pKeyboardToggle = AddPart(Part::kChoice, {250, 406, 300, 42}, "Show keyboard", [rcName, rcPass] {
+            if (gScreen.bTextEntryOn) {
+                DismissSoftKeyboard();
+            } else {
+                RequestSoftKeyboard(gForm.nActiveField == 0 ? rcName : rcPass);
+            }
         });
+        gScreen.pFirst = gScreen.pKeyboardToggle;
     } else {
         AddPart(Part::kChoice, {210, 358, 380, 44}, "Choose a different file...", [] {
             gForm.bOwnerFileReady = RB::ActiveBackend().HasAutoOwnerFile();
@@ -1161,7 +1187,7 @@ void ShowOwnerFile() {
                 if (!gForm.sAccountName.empty()) {
                     gForm.sAccountName.pop_back();
                 }
-            } else if (gForm.sAccountName.size() < 15 && RW::IsValidAccountNameChar(c)) {
+            } else if (gForm.sAccountName.size() < 31 && RW::IsValidAccountNameChar(c)) {
                 gForm.sAccountName.push_back(c);
             }
         } else {
@@ -1256,34 +1282,68 @@ void ShowCharListScreen() {
 // ---- Sign-in method chooser ----
 
 void DrawChooseMethod() {
-    DrawPanel({kRowX, 78, kRowWidth, 80});
-    DrawWrapped({42, 96, 716, 48}, kWhite, kCenter, RW::ChooseMethodIntro());
+    const bool bHasSaved = RB::ActiveBackend().HasSavedLogin();
+    if (!bHasSaved) {
+        DrawPanel({kRowX, 78, kRowWidth, 80});
+        DrawWrapped({42, 96, 716, 48}, kWhite, kCenter, RW::ChooseMethodIntro());
+        DrawPanel({kRowX, 456, kRowWidth, 68});
+        DrawWrapped({42, 476, 716, 32}, kGold, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
+    } else {
+        DrawPanel({kRowX, 424, kRowWidth, 72});
+        DrawWrapped({42, 444, 716, 36}, kGold, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
+    }
+}
 
-    DrawPanel({kRowX, 456, kRowWidth, 68});
-    DrawWrapped({42, 476, 716, 32}, kGold, kCenter, RW::SecretPrivacyNotice(CurrentPlatform()));
+void StartSavedSignIn() {
+    RB::ActiveBackend().StartSavedLogin();
+    BeginWait("Signing in to the realm...", ShowChooseMethod, StartSavedSignIn);
 }
 
 void ShowChooseMethod() {
     WipeSecrets();
     const RW::Platform ePlat = CurrentPlatform();
     const bool bAutoOwner = RB::ActiveBackend().HasAutoOwnerFile();
+    std::string sSavedAccount;
+    const bool bHasSaved = RB::ActiveBackend().HasSavedLogin(&sSavedAccount);
 
     Begin("Median XL Realm", DrawChooseMethod, nullptr);
 
-    Part* pLink = AddPart(Part::kRow, {kRowX, 172, kRowWidth, 82}, "Link from your PC", [] { Go(ShowLinkCode); }, 0);
+    if (bHasSaved) {
+        const std::string sContinue = sSavedAccount.empty() ? "Continue saved login" : ("Continue as " + sSavedAccount);
+        Part* pSaved = AddPart(Part::kRow, {kRowX, 78, kRowWidth - 150, 76}, sContinue, StartSavedSignIn, 10);
+        pSaved->sDetails = RW::SavedLoginSubtitle(ePlat);
+        pSaved->sRight = "Saved";
+        pSaved->sRightBelow = "Sign in";
+        pSaved->eRightBelow = kGreen;
+        gScreen.pFirst = pSaved;
+
+        AddPart(Part::kChoice, {kRowX + kRowWidth - 142, 78, 142, 76}, "Sign out", [] {
+            RB::ActiveBackend().SignOut();
+            Go(ShowChooseMethod);
+        }, 11);
+    }
+
+    const int nRowH = bHasSaved ? 76 : 82;
+    const int nStep = bHasSaved ? 84 : 94;
+    const int nTopY = bHasSaved ? 164 : 172;
+
+    Part* pLink = AddPart(Part::kRow, {kRowX, nTopY, kRowWidth, nRowH}, "Link from your PC", [] { Go(ShowLinkCode); }, 0);
     pLink->sDetails = RW::LinkMethodSubtitle(ePlat);
     pLink->sRight = ePlat == RW::Platform::Phone ? "Recommended" : "";
     pLink->sRightBelow = ePlat == RW::Platform::Phone ? "No files to copy" : "Quick setup";
     pLink->eRightBelow = kGreen;
-    gScreen.pFirst = pLink;
+    if (!gScreen.pFirst) {
+        gScreen.pFirst = pLink;
+    }
 
-    Part* pInvite = AddPart(Part::kRow, {kRowX, 266, kRowWidth, 82}, "Enter an invite code", [] { Go(ShowInviteCode); }, 1);
+    Part* pInvite = AddPart(Part::kRow, {kRowX, nTopY + nStep, kRowWidth, nRowH}, "Enter an invite code",
+                            [] { Go(ShowInviteCode); }, 1);
     pInvite->sDetails = RW::InviteMethodSubtitle();
     pInvite->sRightBelow = "New account";
     pInvite->eRightBelow = kGold;
 
-    Part* pOwner = AddPart(Part::kRow, {kRowX, 360, kRowWidth, 82}, "Use your Diablo II: Resurrected file",
-                           [] { Go(ShowOwnerFile); }, 2);
+    Part* pOwner = AddPart(Part::kRow, {kRowX, nTopY + 2 * nStep, kRowWidth, nRowH},
+                           "Use your Diablo II: Resurrected file", [] { Go(ShowOwnerFile); }, 2);
     pOwner->sDetails = RW::OwnerMethodSubtitle(ePlat, bAutoOwner);
     pOwner->sRight = (ePlat == RW::Platform::Desktop && bAutoOwner) ? "Ready" : "";
     pOwner->sRightBelow = "Own copy";

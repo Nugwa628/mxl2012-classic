@@ -4,6 +4,7 @@
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "xplay/include/d2_xplay_client.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <utility>
@@ -36,6 +37,7 @@ void FakeBackend::SetInRealmGame(bool bInGame, std::string sAccount, std::string
     m_sRealmName = std::move(sRealm);
     if (!bInGame) {
         m_eInGameError = RealmWords::RealmError::None;
+        m_nInGameXpReason = XP_REASON_NONE;
     }
 }
 
@@ -154,12 +156,21 @@ RealmWords::RealmError FakeBackend::SelectCharacter(const RealmCharacter& tChar)
 RealmWords::RealmError FakeBackend::PollInGameError() {
     const RealmWords::RealmError e = m_eInGameError;
     m_eInGameError = RealmWords::RealmError::None;
+    m_nInGameXpReason = XP_REASON_NONE;
     return e;
+}
+
+int32_t FakeBackend::PollInGameXpReason() {
+    const int32_t n = m_nInGameXpReason;
+    m_nInGameXpReason = XP_REASON_NONE;
+    m_eInGameError = RealmWords::RealmError::None;
+    return n;
 }
 
 void FakeBackend::LeaveRealmGame() {
     m_bInGame = false;
     m_eInGameError = RealmWords::RealmError::None;
+    m_nInGameXpReason = XP_REASON_NONE;
 }
 
 // ---- XplayBackend (speaks xplay/include/d2_xplay_client.h) ----
@@ -248,6 +259,8 @@ bool XplayBackend::OpenSession() {
 
 void XplayBackend::CloseSession() {
     m_bPending = false;
+    m_bImmediateError = false;
+    m_nImmediateReason = XP_REASON_NONE;
     if (m_bOpen && m_tApi.close) {
         m_tApi.close();
     }
@@ -255,6 +268,12 @@ void XplayBackend::CloseSession() {
 #if D2_BACKEND_POSIX
     D2Net::SRC::RealmLink::SetActive(false);
 #endif
+}
+
+void XplayBackend::FailImmediately(int32_t nXpReason) {
+    m_bPending = true;
+    m_bImmediateError = true;
+    m_nImmediateReason = nXpReason;
 }
 
 bool XplayBackend::HasSavedLogin(std::string* psAccountOut) const {
@@ -283,16 +302,24 @@ std::string XplayBackend::BuildInfo() const {
 
 void XplayBackend::StartSavedLogin() {
     if (!EnsureOpen() || !m_tApi.sign_in) {
+        FailImmediately(XP_REASON_INTERNAL);
         return;
     }
     xp_sign_in_request tReq{};
     tReq.struct_size = sizeof(tReq);
     tReq.method = XP_SIGN_IN_SAVED;
-    m_bPending = (m_tApi.sign_in(&tReq) == XP_OK);
+    const int32_t rc = m_tApi.sign_in(&tReq);
+    if (rc == XP_OK) {
+        m_bPending = true;
+        m_bImmediateError = false;
+    } else {
+        FailImmediately(XP_REASON_INTERNAL);
+    }
 }
 
 void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) {
     if (!EnsureOpen() || !m_tApi.sign_in) {
+        FailImmediately(XP_REASON_INTERNAL);
         return;
     }
     std::string sCode = EncodeCrockford(pCodeBytes, nCodeLen);
@@ -301,13 +328,20 @@ void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, con
     tReq.method = XP_SIGN_IN_LINK_CODE;
     tReq.code = sCode.c_str();
     tReq.device_label = sDeviceLabel.empty() ? nullptr : sDeviceLabel.c_str();
-    m_bPending = (m_tApi.sign_in(&tReq) == XP_OK);
+    const int32_t rc = m_tApi.sign_in(&tReq);
     RealmWords::SecureClearString(sCode);
+    if (rc == XP_OK) {
+        m_bPending = true;
+        m_bImmediateError = false;
+    } else {
+        FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_BAD_CODE : XP_REASON_INTERNAL);
+    }
 }
 
 void XplayBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
                                      const std::string& sDeviceLabel) {
     if (!EnsureOpen() || !m_tApi.sign_in) {
+        FailImmediately(XP_REASON_INTERNAL);
         return;
     }
     std::string sCode = EncodeCrockford(pCodeBytes, nCodeLen);
@@ -317,12 +351,19 @@ void XplayBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen,
     tReq.code = sCode.c_str();
     tReq.account = sAccount.c_str();
     tReq.device_label = sDeviceLabel.empty() ? nullptr : sDeviceLabel.c_str();
-    m_bPending = (m_tApi.sign_in(&tReq) == XP_OK);
+    const int32_t rc = m_tApi.sign_in(&tReq);
     RealmWords::SecureClearString(sCode);
+    if (rc == XP_OK) {
+        m_bPending = true;
+        m_bImmediateError = false;
+    } else {
+        FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_BAD_CODE : XP_REASON_INTERNAL);
+    }
 }
 
 void XplayBackend::StartOwnerFile(const std::string& sFilePath, const std::string& sAccount, const std::string& sPassword) {
     if (!EnsureOpen() || !m_tApi.sign_in) {
+        FailImmediately(XP_REASON_INTERNAL);
         return;
     }
     std::vector<uint8_t> aFileBytes;
@@ -339,6 +380,10 @@ void XplayBackend::StartOwnerFile(const std::string& sFilePath, const std::strin
                 }
             }
         }
+        if (aFileBytes.empty()) {
+            FailImmediately(XP_REASON_OWNER_FILE_BROKEN);
+            return;
+        }
     }
     xp_sign_in_request tReq{};
     tReq.struct_size = sizeof(tReq);
@@ -347,14 +392,22 @@ void XplayBackend::StartOwnerFile(const std::string& sFilePath, const std::strin
     tReq.password = sPassword.c_str();
     tReq.owner_file = aFileBytes.empty() ? nullptr : aFileBytes.data();
     tReq.owner_file_size = static_cast<uint32_t>(aFileBytes.size());
-    m_bPending = (m_tApi.sign_in(&tReq) == XP_OK);
+    const int32_t rc = m_tApi.sign_in(&tReq);
     if (!aFileBytes.empty()) {
         RealmWords::SecureZero(aFileBytes.data(), aFileBytes.size());
+    }
+    if (rc == XP_OK) {
+        m_bPending = true;
+        m_bImmediateError = false;
+    } else {
+        FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_OWNER_FILE_BROKEN : XP_REASON_INTERNAL);
     }
 }
 
 void XplayBackend::SignOut() {
     m_bPending = false;
+    m_bImmediateError = false;
+    m_nImmediateReason = XP_REASON_NONE;
     m_sAccount.clear();
     if (m_bOpen && m_tApi.sign_out) {
         m_tApi.sign_out();
@@ -363,6 +416,8 @@ void XplayBackend::SignOut() {
 
 void XplayBackend::Cancel() {
     m_bPending = false;
+    m_bImmediateError = false;
+    m_nImmediateReason = XP_REASON_NONE;
     if (m_bOpen && m_tApi.close_channel) {
         m_tApi.close_channel(XP_CHANNEL_BNET);
     }
@@ -370,7 +425,23 @@ void XplayBackend::Cancel() {
 
 AuthResult XplayBackend::Poll() {
     AuthResult tRes;
-    if (!m_bPending || !m_bOpen || !m_tApi.get_channel) {
+    if (!m_bPending) {
+        return tRes;
+    }
+    if (m_bImmediateError) {
+        m_bPending = false;
+        m_bImmediateError = false;
+        tRes.bDone = true;
+        tRes.nXpReason = m_nImmediateReason;
+        tRes.eError = RealmWords::RealmErrorFromXpReason(m_nImmediateReason);
+        m_nImmediateReason = XP_REASON_NONE;
+        return tRes;
+    }
+    if (!m_bOpen || !m_tApi.get_channel) {
+        m_bPending = false;
+        tRes.bDone = true;
+        tRes.nXpReason = XP_REASON_INTERNAL;
+        tRes.eError = RealmWords::RealmError::RealmDown;
         return tRes;
     }
     xp_channel_info tCh{};
@@ -427,20 +498,25 @@ bool XplayBackend::IsInRealmGame() const {
 }
 
 RealmWords::RealmError XplayBackend::PollInGameError() {
+    const int32_t nReason = PollInGameXpReason();
+    return nReason == XP_REASON_NONE ? RealmWords::RealmError::None : RealmWords::RealmErrorFromXpReason(nReason);
+}
+
+int32_t XplayBackend::PollInGameXpReason() {
     if (!m_bOpen || !m_tApi.get_channel) {
-        return RealmWords::RealmError::None;
+        return XP_REASON_NONE;
     }
     xp_channel_info tCh{};
     tCh.struct_size = sizeof(tCh);
     if (m_tApi.get_channel(XP_CHANNEL_GAME, &tCh) != XP_OK) {
-        return RealmWords::RealmError::None;
+        return XP_REASON_NONE;
     }
     if (tCh.state == XP_STATE_ENDED && tCh.opened != m_nLastGameOpened) {
         m_nLastGameOpened = tCh.opened;
-        m_nLastGameError = tCh.reason;
-        return RealmWords::RealmErrorFromXpReason(tCh.reason);
+        m_nLastGameError = tCh.reason != XP_REASON_NONE ? tCh.reason : XP_REASON_CLOSED;
+        return m_nLastGameError;
     }
-    return RealmWords::RealmError::None;
+    return XP_REASON_NONE;
 }
 
 void XplayBackend::LeaveRealmGame() {
@@ -449,8 +525,32 @@ void XplayBackend::LeaveRealmGame() {
     }
 }
 
+#if defined(D2_XPLAY) && D2_XPLAY
+static XplayConfig DefaultXplayConfig() {
+    XplayConfig tCfg;
+    if (const char* szHost = std::getenv("D2_XPLAY_HOST"); szHost && szHost[0] != '\0') {
+        tCfg.sHost = szHost;
+    }
+    tCfg.sDataDir = ".";
+    tCfg.sClientVersion = "1.14d";
+    return tCfg;
+}
+
+static XplayBackend& DefaultXplay() {
+    static XplayBackend s_tDefault(XpApi::DefaultLinked(), DefaultXplayConfig());
+    return s_tDefault;
+}
+#endif
+
 IBackend& ActiveBackend() {
-    return gpActiveBackend ? *gpActiveBackend : DefaultFake();
+    if (gpActiveBackend) {
+        return *gpActiveBackend;
+    }
+#if defined(D2_XPLAY) && D2_XPLAY
+    return DefaultXplay();
+#else
+    return DefaultFake();
+#endif
 }
 
 void SetBackend(IBackend* pBackend) {

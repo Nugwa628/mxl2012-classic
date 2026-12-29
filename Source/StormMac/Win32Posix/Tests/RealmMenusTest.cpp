@@ -109,6 +109,8 @@ static void TestAccountNames() {
     Check(!RW::IsValidAccountName("_Leading"), "leading underscore rejected");
     Check(!RW::IsValidAccountName("Trailing-"), "trailing hyphen rejected");
     Check(!RW::IsValidAccountName("Has Space"), "space rejected");
+    Check(RW::IsValidSignInAccountName("ExistingAccountNameUpTo31CharsX"), "31-char sign-in account name valid");
+    Check(!RW::IsValidSignInAccountName("ExistingAccountNameLongerThan31X"), "32-char sign-in account name rejected");
     Check(RW::IsRenderableAscii(RW::AccountNameHint()), "account hint renderable ASCII");
 }
 
@@ -155,6 +157,7 @@ static void TestErrorsAndPlatformWording() {
     // Desktop sign-in strings must NEVER mention phone/touch/tap/swipe
     const std::vector<std::string> aDesktopStrings = {
         RW::ChooseMethodIntro(),
+        RW::SavedLoginSubtitle(RW::Platform::Desktop),
         RW::LinkMethodSubtitle(RW::Platform::Desktop),
         RW::InviteMethodSubtitle(),
         RW::OwnerMethodSubtitle(RW::Platform::Desktop, true),
@@ -328,10 +331,11 @@ static void TestFakeBackendAndStubErrors() {
         XP_REASON_INVALID_NAME, XP_REASON_RATE_LIMITED, XP_REASON_BANNED, XP_REASON_OWNER_PROOF_STALE,
         XP_REASON_ACCOUNT_IN_USE, XP_REASON_NOT_ALLOWED, XP_REASON_TOO_MANY_DEVICES,
         XP_REASON_BAD_PASSWORD, XP_REASON_OWNER_FILE_BROKEN, XP_REASON_OWNER_REFUSED,
-        XP_REASON_NO_SAVED_LOGIN, XP_REASON_STORAGE, XP_REASON_NO_ENDPOINT, XP_REASON_TICKET,
+        XP_REASON_NO_SAVED_LOGIN, XP_REASON_STORAGE, XP_REASON_OWNER_FILE_OLD, XP_REASON_OTHER_OWNER,
+        XP_REASON_NO_ENDPOINT, XP_REASON_TICKET,
         XP_REASON_WARLOCK, XP_REASON_AREA, XP_REASON_MODS, XP_REASON_SEAT_PROOF,
         XP_REASON_GAME_FULL, XP_REASON_GAME_OVER, XP_REASON_REVOKED, XP_REASON_NEEDS_EXPANSION,
-        XP_REASON_NOT_TRANSLATABLE, XP_REASON_TOO_SLOW, 9999,
+        XP_REASON_NOT_TRANSLATABLE, XP_REASON_TOO_SLOW, XP_REASON_PAGE, 9999,
     };
     for (int32_t nReason : aAllXpReasons) {
         for (RW::Platform ePlat : {RW::Platform::Phone, RW::Platform::Desktop}) {
@@ -359,6 +363,14 @@ static void TestFakeBackendAndStubErrors() {
     const RW::Message tUnk = RW::ErrorWordsFromXpReason(9999, 0, RW::Platform::Desktop);
     const RW::Message tProto = RW::ErrorWordsFromXpReason(XP_REASON_PROTOCOL, 0, RW::Platform::Desktop);
     Check(tUnk.sTitle == tProto.sTitle, "unknown XP_REASON falls back to XP_REASON_PROTOCOL");
+
+    // Verify 3 reasons added in header review (9fd7a86f5)
+    const RW::Message tFileOld = RW::ErrorWordsFromXpReason(XP_REASON_OWNER_FILE_OLD, 0, RW::Platform::Desktop);
+    Check(tFileOld.bCanRetry && tFileOld.sTitle.find("refresh") != std::string::npos, "XP_REASON_OWNER_FILE_OLD asks for refresh");
+    const RW::Message tOther = RW::ErrorWordsFromXpReason(XP_REASON_OTHER_OWNER, 0, RW::Platform::Desktop);
+    Check(tOther.bCanRetry && tOther.sTitle.find("Wrong copy") != std::string::npos, "XP_REASON_OTHER_OWNER explains copy mismatch");
+    const RW::Message tPage = RW::ErrorWordsFromXpReason(XP_REASON_PAGE, 0, RW::Platform::Phone);
+    Check(!tPage.bCanRetry && tPage.aParagraphs[0].find("page") != std::string::npos, "XP_REASON_PAGE explains unsupported page");
 
     const RW::RealmError aStubErrors[] = {
         RW::RealmError::BadCode,
@@ -557,10 +569,32 @@ static void TestXplayCAbiBackendAndSizes() {
     MockXp::g.nGameState = XP_STATE_OPEN;
     Check(tXp.IsInRealmGame(), "IsInRealmGame true while GAME open");
     MockXp::g.nGameState = XP_STATE_ENDED;
-    MockXp::g.nGameReason = XP_REASON_LOST;
+    MockXp::g.nGameReason = XP_REASON_PAGE;
     MockXp::g.nGameOpened = 2;
-    Check(tXp.PollInGameError() == RW::RealmError::Disconnected, "PollInGameError reports XP_REASON_LOST");
-    Check(tXp.PollInGameError() == RW::RealmError::None, "PollInGameError fires once per opening");
+    Check(tXp.PollInGameXpReason() == XP_REASON_PAGE, "PollInGameXpReason reports XP_REASON_PAGE");
+    Check(tXp.PollInGameXpReason() == XP_REASON_NONE, "PollInGameXpReason fires once per opening");
+
+    // Synchronous failure (e.g. missing owner file) finishes Poll immediately instead of hanging
+    tXp.StartOwnerFile("/nonexistent/path/cannot_exist_owner_file", "OwnerAcc", "Pass123");
+    const RB::AuthResult tFail = tXp.Poll();
+    Check(tFail.bDone && tFail.nXpReason == XP_REASON_OWNER_FILE_BROKEN, "missing owner file fails cleanly without hanging");
+
+    // Saved login choose-method layout (with Saved row + Sign out + 3 methods) has zero overlap
+    const RW::Rect aChooseSaved[] = {
+        {20, 78, 610, 76},   // Continue as <account>
+        {638, 78, 142, 76},  // Sign out
+        {20, 164, 760, 76},  // Link from PC
+        {20, 248, 760, 76},  // Invite code
+        {20, 332, 760, 76},  // Owner file
+        {20, 424, 760, 72},  // Privacy notice
+        {20, 534, 128, 47},  // Back
+        {508, 534, 272, 47}, // Licenses & Source
+    };
+    for (size_t i = 0; i < sizeof(aChooseSaved) / sizeof(aChooseSaved[0]); ++i) {
+        for (size_t j = i + 1; j < sizeof(aChooseSaved) / sizeof(aChooseSaved[0]); ++j) {
+            Check(!RW::RectsOverlap(aChooseSaved[i], aChooseSaved[j]), "choose-method saved-login layout has no overlap");
+        }
+    }
 
     tXp.SignOut();
     Check(MockXp::g.nSignOutCalls == 1 && !tXp.HasSavedLogin(), "SignOut clears saved login");

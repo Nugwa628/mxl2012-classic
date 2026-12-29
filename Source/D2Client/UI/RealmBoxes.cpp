@@ -12,6 +12,7 @@
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "xplay/include/d2_xplay_client.h"
 #include "Source/D2Win/D2Win.h"
 #include "Source/D2Win/Src/D2WinFont.h"
 #include "Source/D2gfx/D2gfx.public.h"
@@ -32,6 +33,7 @@ enum class Shown { None, Panel, Error };
 struct BoxState {
     Shown eShown = Shown::None;
     RW::RealmError eError = RW::RealmError::None;
+    int32_t nXpReason = XP_REASON_NONE;
     uint64_t nScreenNum = 0;
     int nFocus = 0;
 };
@@ -98,9 +100,19 @@ void Frame() {
         }
         return;
     }
+    const int32_t nXpReason = RB::ActiveBackend().PollInGameXpReason();
+    if (nXpReason != XP_REASON_NONE) {
+        gBox.eShown = Shown::Error;
+        gBox.nXpReason = nXpReason;
+        gBox.eError = RW::RealmErrorFromXpReason(nXpReason);
+        gBox.nFocus = 0;
+        gBox.nScreenNum++;
+        return;
+    }
     const RW::RealmError eErr = RB::ActiveBackend().PollInGameError();
     if (eErr != RW::RealmError::None) {
         gBox.eShown = Shown::Error;
+        gBox.nXpReason = XP_REASON_NONE;
         gBox.eError = eErr;
         gBox.nFocus = 0;
         gBox.nScreenNum++;
@@ -113,6 +125,7 @@ void OpenPanel() {
     }
     gBox.eShown = Shown::Panel;
     gBox.eError = RW::RealmError::None;
+    gBox.nXpReason = XP_REASON_NONE;
     gBox.nFocus = 0;
     gBox.nScreenNum++;
 }
@@ -121,6 +134,7 @@ void ClosePanel() {
     if (gBox.eShown != Shown::None) {
         gBox.eShown = Shown::None;
         gBox.eError = RW::RealmError::None;
+        gBox.nXpReason = XP_REASON_NONE;
         gBox.nScreenNum++;
     }
 }
@@ -171,7 +185,9 @@ void Draw() {
         }
         DrawCenteredLine(nCenterX, nBottom - 40, 5, 7, "Press Escape or Return to go back.");
     } else {
-        const RW::Message tMsg = RW::ErrorWords(gBox.eError, CurrentPlatform());
+        const RW::Message tMsg = gBox.nXpReason != XP_REASON_NONE
+                                     ? RW::ErrorWordsFromXpReason(gBox.nXpReason, 0, CurrentPlatform())
+                                     : RW::ErrorWords(gBox.eError, CurrentPlatform());
         DrawCenteredLine(nCenterX, nTop + 20, 2, 1, tMsg.sTitle);
         int nY = nTop + 68;
         for (const std::string& sP : tMsg.aParagraphs) {

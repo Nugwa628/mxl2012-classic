@@ -242,6 +242,13 @@ bool IsValidAccountName(const std::string& sName) {
     return std::all_of(sName.begin(), sName.end(), IsValidAccountNameChar);
 }
 
+bool IsValidSignInAccountName(const std::string& sName) {
+    if (sName.empty() || sName.size() > 31) {
+        return false;
+    }
+    return std::all_of(sName.begin(), sName.end(), IsValidAccountNameChar);
+}
+
 std::string AccountNameHint() {
     return "Use 1 to 15 letters, numbers, hyphens, or underscores.";
 }
@@ -378,6 +385,7 @@ RealmError RealmErrorFromXpReason(int32_t nReason) {
         case XP_REASON_BAD_PROOF:
         case XP_REASON_BAD_PASSWORD:
         case XP_REASON_OWNER_REFUSED:
+        case XP_REASON_OTHER_OWNER:
         case XP_REASON_SEAT_PROOF: return RealmError::BadProof;
         case XP_REASON_UNKNOWN_DEVICE:
         case XP_REASON_NO_SAVED_LOGIN: return RealmError::UnknownDevice;
@@ -391,9 +399,11 @@ RealmError RealmErrorFromXpReason(int32_t nReason) {
         case XP_REASON_NOT_ALLOWED:
         case XP_REASON_WARLOCK:
         case XP_REASON_AREA:
+        case XP_REASON_PAGE:
         case XP_REASON_NEEDS_EXPANSION: return RealmError::NotAllowed;
         case XP_REASON_TOO_MANY_DEVICES: return RealmError::TooManyDevices;
-        case XP_REASON_OWNER_FILE_BROKEN: return RealmError::OwnerFileInvalid;
+        case XP_REASON_OWNER_FILE_BROKEN:
+        case XP_REASON_OWNER_FILE_OLD: return RealmError::OwnerFileInvalid;
         default: return RealmError::RealmDown;
     }
 }
@@ -488,6 +498,18 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
                     true};
         case XP_REASON_OWNER_FILE_BROKEN:
             return ErrorWords(RealmError::OwnerFileInvalid, ePlatform);
+        case XP_REASON_OWNER_FILE_OLD:
+            return {"Login file needs a refresh",
+                    {"Your Diablo II: Resurrected login file is out of date.",
+                     "Start Diablo II: Resurrected once on your PC, then pick the updated file and try again."},
+                    "TRY AGAIN",
+                    true};
+        case XP_REASON_OTHER_OWNER:
+            return {"Wrong copy of the game",
+                    {"That account belongs to a different copy of Diablo II: Resurrected.",
+                     "Use the login file from the PC that owns this account, or sign in with another account."},
+                    "TRY AGAIN",
+                    true};
         case XP_REASON_OWNER_REFUSED:
             return {"Ownership could not be verified",
                     {"The realm did not accept your Diablo II: Resurrected login file.",
@@ -513,6 +535,12 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
             return {"Character location not supported",
                     {"This character is in an area that only exists in Diablo II: Resurrected.",
                      "Move the character to town in Diablo II: Resurrected first. Your character is safe and unchanged."},
+                    "",
+                    false};
+        case XP_REASON_PAGE:
+            return {"Unsupported character items",
+                    {"This character has items on a stash or inventory page that cannot be shown here.",
+                     "Move those items in Diablo II: Resurrected first. Your character is safe and unchanged."},
                     "",
                     false};
         case XP_REASON_MODS:
@@ -546,6 +574,10 @@ Message ErrorWordsFromXpReason(int32_t nReason, uint32_t nDetail, Platform ePlat
 
 std::string ChooseMethodIntro() {
     return "Choose how to sign in to the online realm. Your offline and local characters are not changed.";
+}
+
+std::string SavedLoginSubtitle(Platform ePlatform) {
+    return std::string("Sign in using the realm login saved on this ") + DeviceWord(ePlatform);
 }
 
 std::string LinkMethodSubtitle(Platform ePlatform) {

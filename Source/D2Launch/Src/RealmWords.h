@@ -120,9 +120,12 @@ private:
     std::string m_sValue;
 };
 
-// Realm account name validation (1..15 characters; letters, digits, '-' and '_'; cannot start with '_' or end with '-').
+// Realm account name validation:
+// - Invite account creation: 1..15 characters; letters, digits, '-' and '_'; cannot start with '_' or end with '-'.
+// - Existing account sign-in (owner file): 1..31 characters (contracts/ABI.md section 4).
 bool IsValidAccountNameChar(char c);
 bool IsValidAccountName(const std::string& sName);
+bool IsValidSignInAccountName(const std::string& sName);
 std::string AccountNameHint();
 
 // Plain-English error title & paragraphs for every RealmError; never contains technical terms or desktop touch words.
@@ -136,6 +139,7 @@ RealmError RealmErrorFromXpReason(int32_t nReason);
 
 // Plain-English text helpers for sign-in screens (strictly ASCII, no touch/phone words on Desktop).
 std::string ChooseMethodIntro();
+std::string SavedLoginSubtitle(Platform ePlatform);
 std::string LinkMethodSubtitle(Platform ePlatform);
 std::string InviteMethodSubtitle();
 std::string OwnerMethodSubtitle(Platform ePlatform, bool bAutoFound);
