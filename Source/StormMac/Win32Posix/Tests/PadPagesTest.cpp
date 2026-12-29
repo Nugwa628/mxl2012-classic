@@ -6,6 +6,7 @@
 #include "Source/D2Client/Input/PanelPages.h"
 #include "Source/D2Client/Input/PanelTravel.h"
 #include "Source/D2Client/UI/Dialog.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Inv.data.h"
 #include "Source/D2Client/UI/QuestLog.h"
 #include "Source/D2Client/UI/StashTabs.h"
@@ -81,6 +82,13 @@ bool IsShown() { return s_bStash; }
 bool StepTab(int nStep) { s_nTabSteps += nStep; return true; }
 bool StepPage(int nStep) { s_nPageSteps += nStep; return true; }
 }  // namespace UI::StashTabs
+namespace UI::ExtraPages {  // no realm game: there are no charm pages
+bool IsReady() { return false; }
+bool IsShown() { return false; }
+Page CurrentPage() { return kPageGrid; }
+void SetPage(Page) {}
+void SetOpen(bool) {}
+}  // namespace UI::ExtraPages
 namespace UNIT::Player {
 struct D2UnitStrc* __stdcall GetPlayerUnitUI() { return nullptr; }
 }  // namespace UNIT::Player
