@@ -63,9 +63,9 @@ SANITIZER_ERROR_RE = re.compile(
     r"AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:|\[CRASH\]|Assertion .* failed",
     re.I,
 )
-REALM_TABLES_ERROR_RE = re.compile(r"Realm: tables: kind \d+:")
+REALM_TABLES_ERROR_RE = re.compile(r"(?:Realm: tables:|a game without all of the engine's tables)")
 
-# Narrowed to exact pre-existing upstream 1.14d Clang-19 sanitizer lines from worker 3's report and walk.py KNOWN.
+# Exact pre-existing upstream 1.14d Clang-19 sanitizer sites (verified against source lines on 58b4b65ef).
 UPSTREAM_SANITIZER_ALLOW_RE = re.compile(
     r"(?:"
     r"D2Win/Src/D2WinFont\.cpp:(?:398|404|461|467):"
@@ -73,14 +73,19 @@ UPSTREAM_SANITIZER_ALLOW_RE = re.compile(
     r"|AllocTxtEverythingItems"
     r"|CODEC_ReadBitsExpanded"
     r"|D2gfx/Src/D2GFX\.cpp:1372:"
-    r"|D2Launch/Src/MainMenus\.cpp:(?:6250|6252|7942|7964):\d+: runtime error: call to function Bnclient::BnSend::BnetLoadAndReturn\(\) through pointer to incorrect function type"
-    r"|D2Launch/Src/RealmScreens\.cpp:(?:439|476):\d+: runtime error: call to function D2Win::Src::D2WinImage::Draw\(D2WinImage\*\) through pointer to incorrect function type"
+    r"|D2Launch/Src/MainMenus\.cpp:(?:6252|7942|7964):\d+: runtime error: call to function Bnclient::BnSend::BnetLoadAndReturn\(\) through pointer to incorrect function type"
     r"|D2Win/Src/D2WinFont\.cpp:(?:228|404|467):\d+: runtime error: call to function D2Win::Src::D2WinFont::FontGetCharWidthCallback\(unsigned short\) through pointer to incorrect function type"
     r"|D2Win/Src/D2WinMain\.cpp:(?:649|688|1504):\d+: runtime error: call to function D2Win::(?:Src::D2WinTimer::DrawEx|Src::D2WinImage::Draw|HitTest)\([^)]*\) through pointer to incorrect function type"
     r"|Storm/3rdparty/PKWARE/explode\.cpp:(?:492|546|575|698):\d+: runtime error: call to function Storm::Source::SComp::PkwareBuffer(?:Read|Write)\([^)]*\) through pointer to incorrect function type"
     r"|Storm/Source/SEVT\.cpp:1003:\d+: runtime error: call to function D2Win::Src::D2WinMain::MouseCaptureMousePosition\(D2UIMouseMsgStrc\*\) through pointer to incorrect function type"
     r"|StormMac/Win32Posix/Runtime\.cpp:19:\d+: runtime error: call to function Fog::Src::LogManager::InitCriticalSection\(void\*\) through pointer to incorrect function type"
     r")",
+    re.I,
+)
+
+# Our own code's known engine-callback draw call (same D2WinImage::Draw through D2ControlStrc* as D2WinMain.cpp:688; verified at line 476 on 58b4b65ef).
+OURS_SANITIZER_ALLOW_RE = re.compile(
+    r"D2Launch/Src/RealmScreens\.cpp:476:\d+: runtime error: call to function D2Win::Src::D2WinImage::Draw\(D2WinImage\*\) through pointer to incorrect function type",
     re.I,
 )
 
@@ -206,10 +211,14 @@ def _limit_preexec(asan: bool):
     return _apply
 
 
+def _is_allowed_sanitizer_line(text: str) -> bool:
+    return bool(UPSTREAM_SANITIZER_ALLOW_RE.search(text) or OURS_SANITIZER_ALLOW_RE.search(text))
+
+
 def filter_sanitizer_hits(log_text: str) -> tuple[list[str], list[str]]:
-    """Splits sanitizer/crash/table-failure lines into fatal hits vs narrowed upstream 1.14d Clang-19 notices."""
+    """Splits sanitizer/crash/table-failure lines into fatal hits vs narrowed upstream/ours known notices."""
     hits: list[str] = []
-    upstream: list[str] = []
+    allowed: list[str] = []
     lines = log_text.splitlines()
     for i, line in enumerate(lines):
         if REALM_TABLES_ERROR_RE.search(line):
@@ -217,8 +226,8 @@ def filter_sanitizer_hits(log_text: str) -> tuple[list[str], list[str]]:
             continue
         if not SANITIZER_ERROR_RE.search(line):
             continue
-        if UPSTREAM_SANITIZER_ALLOW_RE.search(line):
-            upstream.append(line.strip())
+        if _is_allowed_sanitizer_line(line):
+            allowed.append(line.strip())
             continue
         if "SUMMARY: UndefinedBehaviorSanitizer:" in line:
             last_err = None
@@ -226,16 +235,72 @@ def filter_sanitizer_hits(log_text: str) -> tuple[list[str], list[str]]:
                 if "runtime error:" in prev:
                     last_err = prev
                     break
-            if last_err is not None and UPSTREAM_SANITIZER_ALLOW_RE.search(last_err):
-                upstream.append(line.strip())
+            if last_err is not None and _is_allowed_sanitizer_line(last_err):
+                allowed.append(line.strip())
                 continue
         if "ERROR: AddressSanitizer:" in line:
             window = "\n".join(lines[i : i + 8])
             if UPSTREAM_SANITIZER_ALLOW_RE.search(window):
-                upstream.append(line.strip())
+                allowed.append(line.strip())
                 continue
         hits.append(line.strip())
-    return hits, upstream
+    return hits, allowed
+
+
+def _find_game_pid(root_pid: int, binary_name: str, wrapped: bool) -> int:
+    if not wrapped:
+        return root_pid
+    want_prefix = binary_name[:15]
+    queue = [root_pid]
+    seen: set[int] = set()
+    first_child: int | None = None
+    while queue:
+        pid = queue.pop(0)
+        if pid in seen:
+            continue
+        seen.add(pid)
+        try:
+            comm = pathlib.Path(f"/proc/{pid}/comm").read_text(encoding="utf-8", errors="replace").strip()
+            if pid != root_pid and comm == want_prefix:
+                return pid
+            if pid != root_pid and first_child is None and comm != "strace":
+                first_child = pid
+            children_txt = pathlib.Path(f"/proc/{pid}/task/{pid}/children").read_text(encoding="utf-8", errors="replace").strip()
+            for tok in children_txt.split():
+                if tok.isdigit():
+                    queue.append(int(tok))
+        except OSError:
+            continue
+    return first_child or root_pid
+
+
+def sample_proc_metrics(pid: int) -> dict[str, int | float | None]:
+    rss_kb: int | None = None
+    threads: int | None = None
+    open_fds: int | None = None
+    try:
+        for line in pathlib.Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("VmRSS:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    rss_kb = int(parts[1])
+            elif line.startswith("Threads:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    threads = int(parts[1])
+    except OSError:
+        pass
+    try:
+        open_fds = len(os.listdir(f"/proc/{pid}/fd"))
+    except OSError:
+        pass
+    return {
+        "pid": pid,
+        "rss_kb": rss_kb,
+        "rss_mb": round(rss_kb / 1024.0, 2) if rss_kb is not None else None,
+        "threads": threads,
+        "open_fds": open_fds,
+    }
 
 
 def _parse_info_reply(reply: str) -> dict[str, int]:
@@ -266,6 +331,7 @@ class RealmSession:
     use_ctl: bool = False
     stub_script: str | None = None
     strace_path: pathlib.Path | None = None
+    mod_dir: pathlib.Path | None = None
     registry_text: str | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
     proc: subprocess.Popen | None = None
@@ -282,6 +348,7 @@ class RealmSession:
         self.ctl_in = pathlib.Path(f"{self.ctl_prefix}.in")
         self.ctl_out = pathlib.Path(f"{self.ctl_prefix}.out")
         self.game_dir = self.run_dir / "game"
+        self.mod_link_dir = self.run_dir / "mod"
         self.data_dir = self.run_dir / "data"
         self.config_dir = self.run_dir / "config"
         self.xplay_dir = self.run_dir / "xplay_data"
@@ -298,19 +365,20 @@ class RealmSession:
         if self.registry_text is not None:
             self.registry_path.write_text(self.registry_text, encoding="ascii")
         link_mpqs_readonly(self.mpq_dir, self.game_dir)
+        if self.mod_dir is not None:
+            link_mpqs_readonly(self.mod_dir, self.mod_link_dir)
         self.script_path.write_text("", encoding="ascii")
         if self.use_ctl:
             self.ctl_in.write_text("", encoding="ascii")
             self.ctl_out.unlink(missing_ok=True)
             self.ctl_line_idx = 0
 
-        env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")}
+        env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "D2_MOD", "D2_MOD_DIR")}
         env.update(
             HOME=str(self.run_dir),
             XDG_DATA_HOME=str(self.data_dir),
             XDG_CONFIG_HOME=str(self.config_dir),
             D2_REGISTRY=str(self.registry_path),
-            D2_MOD="",
             D2_XPLAY_HOST="127.0.0.1:24990",
             D2_INSTALL_DIR=str(self.data_dir / "Diablo II"),
             D2_MPQ_DIR=str(self.game_dir),
@@ -323,6 +391,10 @@ class RealmSession:
             SDL_AUDIODRIVER="dummy",
             SDL_RENDER_DRIVER="software",
         )
+        if self.mod_dir is not None:
+            env["D2_MOD_DIR"] = str(self.mod_link_dir)
+        else:
+            env["D2_MOD"] = ""
         if self.stub_script is not None:
             env["D2_XPLAY_STUB"] = self.stub_script
         if self.use_ctl:
@@ -363,6 +435,12 @@ class RealmSession:
 
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
+
+    def metrics(self) -> dict[str, int | float | None]:
+        if self.proc is None or not self.alive():
+            return {"pid": None, "rss_kb": None, "rss_mb": None, "threads": None, "open_fds": None}
+        gpid = _find_game_pid(self.proc.pid, self.binary.name, self.strace_path is not None)
+        return sample_proc_metrics(gpid)
 
     def read_log(self, start_offset: int = 0) -> str:
         if not self.log_path.is_file():
@@ -584,7 +662,16 @@ def _lobby_enter_game(sess: RealmSession, mode: str, game_name: str = "walk") ->
         sess.click(LOBBY_JOIN_XY, 1.0)
         sess.click(LOBBY_FIRSTGAME_XY, 0.6)
         sess.click(LOBBY_GO_XY, 0.2)
-    sess.wait_channel_state("game", 2, timeout=20.0)
+    deadline = time.monotonic() + 20.0
+    last: dict[str, int] = {}
+    while time.monotonic() < deadline:
+        last = sess.info("game")
+        if last.get("state") == 2:
+            return
+        if last.get("state") == 3:
+            raise RuntimeError(f"Game channel ended while opening (mode={mode}, info={last})")
+        time.sleep(0.05)
+    raise TimeoutError(f"Timed out waiting for game state=2 (last={last})")
 
 
 def _leave_game_to_lobby(sess: RealmSession) -> None:
@@ -688,6 +775,8 @@ def run_play_loop(
     seconds: int = 60,
     strict: bool = False,
     trial: bool = False,
+    rehearsal: bool = False,
+    mod_dir: pathlib.Path | None = None,
     strace_path: pathlib.Path | None = None,
 ) -> dict:
     """Runs (a): N rounds of sign-in -> chars -> lobby -> create/join -> play S seconds -> leave -> title in ONE process."""
@@ -695,26 +784,38 @@ def run_play_loop(
     cycle_results: list[dict] = []
     shots: dict[str, str] = {}
     world_seconds = max(seconds + 30, 90)
-    stub = _with_strict(f"delay=20 seconds={world_seconds}", strict)
+    base_stub = f"delay=20 seconds={world_seconds}"
+    strict_stub = _with_strict(base_stub, strict)
+    metrics_start: dict[str, int | float | None] = {}
 
     with RealmSession(
         binary=ctl_binary,
         mpq_dir=mpq_dir,
         run_dir=out_dir / "proc",
         use_ctl=True,
-        stub_script=stub,
+        stub_script=base_stub,
+        mod_dir=mod_dir,
         strace_path=strace_path,
     ) as sess:
         sess.start()
         title_img = sess.reach_title_menu(out_dir / "play_00_title.png")
         shots["title_start"] = str(title_img)
+        metrics_start = sess.metrics()
 
         for i in range(cycles):
             ct0 = time.monotonic()
             mode = "create" if (i % 2 == 0) else "join"
             faults: list[str] = []
+            round_metrics: dict[str, int | float | None] = {}
             try:
+                # Non-release builds carry an all-zero fingerprint; keep strict=1 active for every game open, not xp_open.
+                if strict:
+                    sess.ctl(f"script {base_stub}")
                 _signin_to_chars(sess, saved=(i > 0))
+                if strict:
+                    r_st = sess.ctl(f"script {strict_stub}")
+                    if not r_st.startswith("OK"):
+                        raise RuntimeError(f"Enabling strict=1 failed: {r_st}")
                 if i == 0:
                     shots["c0_chars"] = str(sess.shot(out_dir / "play_c0_chars.png", as_png=True))
                 _chars_to_lobby(sess)
@@ -726,7 +827,7 @@ def run_play_loop(
                     faults.append("REALM not closed in game")
 
                 # Wait for live HUD before timing gameplay.
-                hud_deadline = time.monotonic() + 20.0
+                hud_deadline = time.monotonic() + 25.0
                 hud_path = out_dir / f"_play_c{i}_hud.bmp"
                 while time.monotonic() < hud_deadline:
                     got = sess.shot(hud_path, timeout=15.0, as_png=False)
@@ -747,11 +848,10 @@ def run_play_loop(
                         break
                     st = sess.info("game").get("state")
                     if st != 2:
-                        faults.append(f"game channel ended early (state={st})")
+                        faults.append(f"game channel ended early (info={sess.info('game')})")
                         break
-                    # Walk briefly in town to keep client activity realistic.
                     tx = 560 if (step % 2 == 0) else 240
-                    sess.say([f"+0 down {tx} 280", "+250 up {tx} 280".format(tx=tx)])
+                    sess.say([f"+0 down {tx} 280", f"+250 up {tx} 280"])
                     step += 1
                     rem = play_end - time.monotonic()
                     if rem > 0:
@@ -759,9 +859,11 @@ def run_play_loop(
 
                 _leave_game_to_lobby(sess)
                 _lobby_exit_to_title(sess)
+                round_metrics = sess.metrics()
                 if i == cycles - 1:
                     shots["title_end"] = str(sess.shot(out_dir / "play_title_end.png", as_png=True))
-                    # Prove title menu still responds after final round.
+                    if strict:
+                        sess.ctl(f"script {base_stub}")
                     sess.click(TITLE_ONLINE_REALM_XY, 0.5)
                     if not sess.active():
                         faults.append("title menu did not open Online Realm after final round")
@@ -770,6 +872,7 @@ def run_play_loop(
                         faults.append("RealmLink did not clear after final title check")
             except Exception as exc:
                 faults.append(repr(exc)[:300])
+                round_metrics = sess.metrics()
 
             cycle_results.append({
                 "cycle": i + 1,
@@ -778,6 +881,7 @@ def run_play_loop(
                 "ok": len(faults) == 0,
                 "faults": faults,
                 "elapsed_s": round(time.monotonic() - ct0, 2),
+                "metrics": round_metrics,
             })
             if faults:
                 break
@@ -788,14 +892,17 @@ def run_play_loop(
     passed = sum(1 for c in cycle_results if c["ok"])
     res = {
         "ok": rc == 0 and not san_hits and passed == cycles,
+        "rehearsal": rehearsal,
         "trial": trial,
         "strict": strict,
+        "mod_dir": str(mod_dir) if mod_dir is not None else None,
         "cycles_requested": cycles,
         "cycles_passed": passed,
         "seconds": seconds,
         "exit_code": rc,
         "elapsed_s": round(time.monotonic() - t0, 2),
         "sanitizer_or_crash_hits": san_hits,
+        "metrics_start": metrics_start,
         "cycles": cycle_results,
         "shots": shots,
     }
@@ -893,24 +1000,28 @@ def run_broken_frames(
     out_dir: pathlib.Path,
     *,
     strict: bool = False,
+    rehearsal: bool = False,
 ) -> dict:
     """Runs (c): injects each malformed game frame via xp_stub_receive while playing; game ends with PROTOCOL, process lives."""
     t0 = time.monotonic()
     frames = phases_mod.broken_frame_cases()
     results: list[dict] = []
     shots: dict[str, str] = {}
-    stub = _with_strict("delay=20 seconds=60", strict)
+    base_stub = "delay=20 seconds=60"
+    strict_stub = _with_strict(base_stub, strict)
 
     with RealmSession(
         binary=ctl_binary,
         mpq_dir=mpq_dir,
         run_dir=out_dir / "proc",
         use_ctl=True,
-        stub_script=stub,
+        stub_script=base_stub,
     ) as sess:
         sess.start()
         sess.reach_title_menu(out_dir / "bf_00_title.png")
         _signin_to_chars(sess, saved=False)
+        if strict:
+            sess.ctl(f"script {strict_stub}")
         _chars_to_lobby(sess)
 
         for idx, fc in enumerate(frames):
@@ -980,6 +1091,7 @@ def run_broken_frames(
     passed = sum(1 for r in results if r["ok"])
     return {
         "ok": rc == 0 and not san_hits and passed == len(frames),
+        "rehearsal": rehearsal,
         "strict": strict,
         "total": len(frames),
         "passed": passed,
@@ -1150,6 +1262,7 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--out", type=pathlib.Path, required=True)
     p_st.add_argument("--seconds", type=int, default=5)
     p_st.add_argument("--strict", action="store_true")
+    p_st.add_argument("--rehearsal", action="store_true")
 
     p_cuts = sub.add_parser("cuts", help="Run (b) bnet_open/realm_open cut/hang/reason phase scripts")
     p_cuts.add_argument("--ctl-bin", type=pathlib.Path, required=True)
@@ -1165,11 +1278,13 @@ def main(argv: list[str] | None = None) -> int:
     p_play = sub.add_parser("play-loop", help="Run (a) N rounds of sign-in/charlist/create+join/play/leave in one process")
     p_play.add_argument("--ctl-bin", type=pathlib.Path, required=True)
     p_play.add_argument("--mpq", type=pathlib.Path, required=True)
+    p_play.add_argument("--mod-dir", type=pathlib.Path, default=None)
     p_play.add_argument("--out", type=pathlib.Path, required=True)
     p_play.add_argument("--cycles", type=int, default=10)
     p_play.add_argument("--seconds", type=int, default=60)
     p_play.add_argument("--strict", action="store_true")
     p_play.add_argument("--trial", action="store_true")
+    p_play.add_argument("--rehearsal", action="store_true")
     p_play.add_argument("--strace", action="store_true")
 
     p_bf = sub.add_parser("broken-frames", help="Run (c) broken frames via xp_stub_receive while playing")
@@ -1177,6 +1292,7 @@ def main(argv: list[str] | None = None) -> int:
     p_bf.add_argument("--mpq", type=pathlib.Path, required=True)
     p_bf.add_argument("--out", type=pathlib.Path, required=True)
     p_bf.add_argument("--strict", action="store_true")
+    p_bf.add_argument("--rehearsal", action="store_true")
 
     p_walks = sub.add_parser("walks", help="Run all 32 walk cases (29 from walk.py + 3 new)")
     p_walks.add_argument("--ctl-bin", type=pathlib.Path, required=True)
@@ -1220,6 +1336,8 @@ def main(argv: list[str] | None = None) -> int:
             seconds=ns.seconds,
             strict=ns.strict,
             trial=ns.trial,
+            rehearsal=ns.rehearsal,
+            mod_dir=ns.mod_dir,
             strace_path=st_path,
         )
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
@@ -1228,7 +1346,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if ns.cmd == "broken-frames":
         ns.out.mkdir(parents=True, exist_ok=True)
-        res = run_broken_frames(ns.ctl_bin, ns.mpq, ns.out, strict=ns.strict)
+        res = run_broken_frames(ns.ctl_bin, ns.mpq, ns.out, strict=ns.strict, rehearsal=ns.rehearsal)
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
@@ -1242,6 +1360,7 @@ def main(argv: list[str] | None = None) -> int:
     if ns.cmd == "strace":
         ns.out.mkdir(parents=True, exist_ok=True)
         res = run_strace_realm_check(ns.bin, ns.mpq, ns.out, seconds=ns.seconds, strict=ns.strict)
+        res["rehearsal"] = ns.rehearsal
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1

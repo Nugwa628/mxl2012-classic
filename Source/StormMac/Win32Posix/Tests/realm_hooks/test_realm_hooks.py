@@ -175,31 +175,36 @@ class SanitizerFilterTests(unittest.TestCase):
         hits, _ = runner.filter_sanitizer_hits(log)
         self.assertGreaterEqual(len(hits), 2)
 
-    def test_allows_only_documented_upstream_function_casts(self) -> None:
+    def test_allows_only_documented_upstream_and_ours_function_casts(self) -> None:
         log = "\n".join([
             "Source/StormMac/Win32Posix/Runtime.cpp:19:9: runtime error: call to function Fog::Src::LogManager::InitCriticalSection(void*) through pointer to incorrect function type 'void (*)(void *)'",
             "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/StormMac/Win32Posix/Runtime.cpp:19:9",
             "Source/D2Launch/Src/MainMenus.cpp:6252:65: runtime error: call to function Bnclient::BnSend::BnetLoadAndReturn() through pointer to incorrect function type 'void *(*)()'",
             "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Launch/Src/MainMenus.cpp:6252:65",
+            "Source/D2Launch/Src/RealmScreens.cpp:476:5: runtime error: call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'",
+            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Launch/Src/RealmScreens.cpp:476:5",
         ])
-        hits, upstream = runner.filter_sanitizer_hits(log)
+        hits, allowed = runner.filter_sanitizer_hits(log)
         self.assertEqual(hits, [])
-        self.assertEqual(len(upstream), 4)
+        self.assertEqual(len(allowed), 6)
+        self.assertFalse(runner.UPSTREAM_SANITIZER_ALLOW_RE.search("D2Launch/Src/RealmScreens.cpp:476:"))
+        self.assertTrue(runner.OURS_SANITIZER_ALLOW_RE.search("Source/D2Launch/Src/RealmScreens.cpp:476:5: runtime error: call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'"))
 
-    def test_catches_new_incorrect_function_type_cast(self) -> None:
+    def test_catches_moved_realm_screens_line_and_new_casts(self) -> None:
         log = "\n".join([
+            "Source/D2Launch/Src/RealmScreens.cpp:439:5: runtime error: call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'",
             "Source/D2Net/Src/RealmGame.cpp:50:5: runtime error: call to function FooBar() through pointer to incorrect function type 'void (*)(void *)'",
             "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Net/Src/RealmGame.cpp:50:5",
         ])
-        hits, upstream = runner.filter_sanitizer_hits(log)
-        self.assertEqual(len(hits), 2)
-        self.assertEqual(upstream, [])
+        hits, allowed = runner.filter_sanitizer_hits(log)
+        self.assertEqual(len(hits), 3)
+        self.assertEqual(allowed, [])
 
     def test_catches_realm_tables_failure_unfiltered(self) -> None:
-        log = "Realm: tables: kind 3: missing rows\n"
-        hits, upstream = runner.filter_sanitizer_hits(log)
-        self.assertEqual(hits, ["Realm: tables: kind 3: missing rows"])
-        self.assertEqual(upstream, [])
+        log = "Realm: tables: kind 3: missing rows\nRealm: tables: sounds.txt: missing\n"
+        hits, allowed = runner.filter_sanitizer_hits(log)
+        self.assertEqual(hits, ["Realm: tables: kind 3: missing rows", "Realm: tables: sounds.txt: missing"])
+        self.assertEqual(allowed, [])
 
 
 class WalkCatalogTests(unittest.TestCase):
