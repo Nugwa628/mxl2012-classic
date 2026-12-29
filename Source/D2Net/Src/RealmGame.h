@@ -6,6 +6,17 @@
 
 #include <cstdint>
 
+namespace D2Net::SRC::RealmGame {
+
+// Why the last game ended. It stays until the next connection of any kind; no reason (0) while a game runs and after one the player left.
+struct End {
+    int32_t nReason;   // XP_REASON_*
+    uint32_t nDetail;
+    uint32_t nGame;    // another number for each connection
+};
+
+}  // namespace D2Net::SRC::RealmGame
+
 #if D2_HOST_CHECKS
 
 #include <atomic>
@@ -21,15 +32,7 @@ inline bool IsOurs() { return gbOurs.load(std::memory_order_acquire); }
 // The channel was opened: what a socket other than -1 says elsewhere.
 inline bool IsOpen() { return gbOpen.load(std::memory_order_acquire); }
 
-// Why the last game ended. It stays until the next connection of any kind; XP_REASON_NONE while a game runs and after one the player left.
-struct End {
-    int32_t nReason;   // XP_REASON_*
-    uint32_t nDetail;
-    uint32_t nGame;    // another number for each connection
-};
 End GetEnd();
-// The player has sent the message that leaves the game: nothing that comes after it is an end to tell of.
-bool HasLeft();
 
 // The game is over for this reason, unless there is one already: the connection counts as gone and the server is let go.
 void Finish(int32_t nReason, uint32_t nDetail = 0);
@@ -64,6 +67,7 @@ namespace D2Net::SRC::RealmGame {
 
 inline bool IsOurs() { return false; }
 inline bool IsOpen() { return false; }
+inline End GetEnd() { return {}; }
 
 }  // namespace D2Net::SRC::RealmGame
 

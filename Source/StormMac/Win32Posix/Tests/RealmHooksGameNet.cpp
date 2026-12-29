@@ -45,6 +45,9 @@ namespace {
 
 int s_nChecks = 0, s_nFailures = 0;
 std::atomic<int> s_nLive{0};
+#if D2_WIFI_PLAY
+std::atomic<bool> s_bWifi{false};
+#endif
 
 void Check(bool bOk, const std::string& sWhat) {
     s_nChecks++;
@@ -519,9 +522,9 @@ void TestEnds() {
     Shutdown();
     // Left by the player.
     s_tLib.Clear();
-    Check(Connect() == 2 && !RealmGame::HasLeft(), "ends: connects");
+    Check(Connect() == 2, "ends: connects");
     char aLeave[] = {0x69};
-    Check(Client::SendPacketAfterChecks(1, 0, aLeave) == 1 && RealmGame::HasLeft(), "ends: leaves");
+    Check(Client::SendPacketAfterChecks(1, 0, aLeave) == 1, "ends: leaves");
     s_tLib.Set(XP_STATE_ENDED, XP_REASON_GAME_OVER);
     Check(Wait([] { return !Client::IsConnected(); }) && RealmGame::GetEnd().nReason == XP_REASON_NONE, "ends: leaving is no reason");
     Shutdown();
@@ -607,6 +610,14 @@ void TestFlag() {
     Check(!RealmGame::IsOurs() && Client::IsConnected() && NextSystem() == Bytes({0xaf, 0}), "flag: single player with the realm on");
     Shutdown();
     Check(s_tLib.Calls() == 0, "flag: the library is not asked");
+#if D2_WIFI_PLAY
+    // A Wi-Fi game is never the realm's. Its gate has no socket here.
+    s_bWifi = true;
+    Check(Connect() == 0 && !RealmGame::IsOurs(), "flag: a Wi-Fi game with the realm on");
+    Shutdown();
+    s_bWifi = false;
+    Check(s_tLib.Calls() == 0, "flag: the library is not asked for Wi-Fi either");
+#endif
     // Read once: a change in the middle changes nothing.
     Check(Connect() == 2, "flag: connects");
     RealmLink::SetActive(false);
@@ -660,7 +671,7 @@ uint32_t __stdcall SStrCopy(char* szDst, char* szSrc, int32_t nMax) { return (ui
 
 #if D2_WIFI_PLAY
 namespace Win32Posix::Wifi {
-Role Now() { return Role::None; }
+Role Now() { return s_bWifi ? Role::Guest : Role::None; }
 int TakeClientSocket() { return -1; }
 void ClientFault(const char*) {}
 }  // namespace Win32Posix::Wifi

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 
+#include "Source/D2Headers/d2_platform.h"
 #include "Source/D2Launch/Src/RealmWords.h"
 
 #if D2_BACKEND_POSIX
@@ -18,6 +19,11 @@ bool IsOurs();
 
 // Called once per game frame before input to check for realm errors/disconnects.
 void Frame();
+
+// The game has ended for a reason that the player has not put away yet.
+bool HasUnreadEnd();
+// After the game, for MessageGameLoop: the reason alone on the screen until the player puts it away. Nothing to read: ends at once.
+uint32_t __stdcall StepEndScreen(uint32_t nTurn);
 
 // Opens the in-game Online Realm info panel from the Esc menu.
 void OpenPanel();

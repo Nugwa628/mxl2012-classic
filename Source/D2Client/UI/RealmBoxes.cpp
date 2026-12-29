@@ -3,15 +3,22 @@
 #include "Source/D2Client/UI/RealmBoxes.h"
 
 #include <algorithm>
+#include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Source/D2Client/D2Client.globals.h"
+#include "Source/D2Client/Engine/Cursor.h"
+#include "Source/D2Client/Message.h"
+#include "Source/D2Client/UI/EscMenu.h"
 #include "Source/D2Client/UI/WideLayout.h"
 #include "Source/D2Client/UI/ui.h"
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "Source/D2Net/Src/RealmGame.h"
+#include "Source/Storm/Storm.h"
 #include "xplay/include/d2_xplay_client.h"
 #include "Source/D2Win/D2Win.h"
 #include "Source/D2Win/Src/D2WinFont.h"
@@ -25,6 +32,7 @@ namespace D2Client::UI::RealmBoxes {
 
 namespace RW = D2Launch::Src::RealmWords;
 namespace RB = D2Launch::Src::RealmBackend;
+namespace RealmGame = D2Net::SRC::RealmGame;
 
 namespace {
 
@@ -32,13 +40,18 @@ enum class Shown { None, Panel, Error };
 
 struct BoxState {
     Shown eShown = Shown::None;
-    RW::RealmError eError = RW::RealmError::None;
-    int32_t nXpReason = XP_REASON_NONE;
+    RealmGame::End tEnd = {};
+    uint32_t nReadGame = 0;  // the game whose end was put away
+    uint32_t nShownTick = 0;
     uint64_t nScreenNum = 0;
     int nFocus = 0;
+    bool bHandlers = false;
+    bool bDown = false;
 };
 
 BoxState gBox;
+
+constexpr uint32_t kNewBoxMs = 500;  // what the player was doing when the box came does not put it away
 
 RW::Platform CurrentPlatform() {
 #if D2_BACKEND_POSIX
@@ -72,6 +85,69 @@ void DrawBoxFrame(int nLeft, int nTop, int nRight, int nBottom) {
     D2gfx::D2GFX::DrawSolidRectAlpha(nRight - 2, nTop, nRight, nBottom, nBorder, 255);
 }
 
+void Dismiss() {
+    if (GetTickCount() - gBox.nShownTick >= kNewBoxMs) {
+        ClosePanel();
+    }
+}
+
+void Take(D2UIMouseMsgStrc* pMsg) {
+    pMsg->bHandled = 1;
+    pMsg->dwResult = 0;
+    Storm::SMsgBreakHandlerChain(pMsg);
+}
+
+void __stdcall OnDown(D2UIMouseMsgStrc* pMsg) {
+    gBox.bDown = true;
+    Take(pMsg);
+}
+
+void __stdcall OnUp(D2UIMouseMsgStrc* pMsg) {
+    if (std::exchange(gBox.bDown, false)) {
+        Take(pMsg);
+        Dismiss();
+    }
+}
+
+void __stdcall OnRight(D2UIMouseMsgStrc* pMsg) { Take(pMsg); }
+
+bool IsWayOn(const D2UIMouseMsgStrc* pMsg) { return pMsg->nWParam == 0x1b || pMsg->nWParam == 0xd; }
+
+// The game asks for the message and for the key: one puts the box away, the other only takes it.
+void __stdcall OnKey(D2UIMouseMsgStrc* pMsg) {
+    if (IsWayOn(pMsg)) {
+        Take(pMsg);
+        Dismiss();
+    }
+}
+
+D2UIFlagInitStrc s_aHandlers[] = {
+    {0, 0x201, &OnDown},
+    {0, 0x202, &OnUp},
+    {0, 0x204, &OnRight},
+    {0, 0x100, &OnKey},
+    {3, 0x1b, &OnRight},
+    {3, 0xd, &OnRight},
+};
+
+void Listen(bool bOn) {
+    if (bOn == gBox.bHandlers) {
+        return;
+    }
+    gBox.bHandlers = bOn;
+    gBox.bDown = false;
+    (bOn ? _Message::RegisterEventHandlerBatch : _Message::UnregisterEventHandlerBatch)(D2gfx::D2GFX::GetHwnd(), s_aHandlers, static_cast<int32_t>(std::size(s_aHandlers)));
+}
+
+void Show(Shown eShown, const RealmGame::End& tEnd) {
+    gBox.eShown = eShown;
+    gBox.tEnd = tEnd;
+    gBox.nFocus = 0;
+    gBox.nShownTick = GetTickCount();
+    gBox.nScreenNum++;
+    Listen(true);
+}
+
 }  // namespace
 
 std::string PanelSummaryLine(const std::string& sRealm, const std::string& sAccount, RW::Platform ePlatform) {
@@ -90,7 +166,12 @@ RW::Rect ComputeBoxRect(int nScreenW, int nScreenH) {
 }
 
 bool IsOurs() {
-    return RB::ActiveBackend().IsInRealmGame();
+    return RealmGame::IsOurs();  // until the connection is shut down, so also after the channel's end
+}
+
+bool HasUnreadEnd() {
+    const RealmGame::End tEnd = RealmGame::GetEnd();
+    return IsOurs() && tEnd.nReason != XP_REASON_NONE && tEnd.nGame != gBox.nReadGame;
 }
 
 void Frame() {
@@ -100,42 +181,26 @@ void Frame() {
         }
         return;
     }
-    const int32_t nXpReason = RB::ActiveBackend().PollInGameXpReason();
-    if (nXpReason != XP_REASON_NONE) {
-        gBox.eShown = Shown::Error;
-        gBox.nXpReason = nXpReason;
-        gBox.eError = RW::RealmErrorFromXpReason(nXpReason);
-        gBox.nFocus = 0;
-        gBox.nScreenNum++;
-        return;
-    }
-    const RW::RealmError eErr = RB::ActiveBackend().PollInGameError();
-    if (eErr != RW::RealmError::None) {
-        gBox.eShown = Shown::Error;
-        gBox.nXpReason = XP_REASON_NONE;
-        gBox.eError = eErr;
-        gBox.nFocus = 0;
-        gBox.nScreenNum++;
+    const RealmGame::End tEnd = RealmGame::GetEnd();
+    if (HasUnreadEnd() && (gBox.eShown != Shown::Error || gBox.tEnd.nReason != tEnd.nReason)) {
+        Show(Shown::Error, tEnd);
     }
 }
 
 void OpenPanel() {
-    if (!IsOurs()) {
-        return;
+    if (IsOurs()) {
+        Show(Shown::Panel, {});
     }
-    gBox.eShown = Shown::Panel;
-    gBox.eError = RW::RealmError::None;
-    gBox.nXpReason = XP_REASON_NONE;
-    gBox.nFocus = 0;
-    gBox.nScreenNum++;
 }
 
 void ClosePanel() {
+    if (gBox.eShown == Shown::Error) {
+        gBox.nReadGame = gBox.tEnd.nGame;
+    }
     if (gBox.eShown != Shown::None) {
         gBox.eShown = Shown::None;
-        gBox.eError = RW::RealmError::None;
-        gBox.nXpReason = XP_REASON_NONE;
         gBox.nScreenNum++;
+        Listen(false);
     }
 }
 
@@ -183,11 +248,9 @@ void Draw() {
             DrawCenteredLine(nCenterX, nY, 5, 7, s);
             nY += 22;
         }
-        DrawCenteredLine(nCenterX, nBottom - 40, 5, 7, "Press Escape or Return to go back.");
+        DrawCenteredLine(nCenterX, nBottom - 40, 5, 7, CurrentPlatform() == RW::Platform::Phone ? "Tap to go back." : "Press Escape or Return to go back.");
     } else {
-        const RW::Message tMsg = gBox.nXpReason != XP_REASON_NONE
-                                     ? RW::ErrorWordsFromXpReason(gBox.nXpReason, 0, CurrentPlatform())
-                                     : RW::ErrorWords(gBox.eError, CurrentPlatform());
+        const RW::Message tMsg = RW::ErrorWordsFromXpReason(gBox.tEnd.nReason, gBox.tEnd.nDetail, CurrentPlatform());
         DrawCenteredLine(nCenterX, nTop + 20, 2, 1, tMsg.sTitle);
         int nY = nTop + 68;
         for (const std::string& sP : tMsg.aParagraphs) {
@@ -199,7 +262,7 @@ void Draw() {
             }
             nY += 8;
         }
-        DrawCenteredLine(nCenterX, nBottom - 40, 5, 7, "Press Escape or Return to continue.");
+        DrawCenteredLine(nCenterX, nBottom - 40, 5, 7, CurrentPlatform() == RW::Platform::Phone ? "Tap to continue." : "Press Escape or Return to continue.");
     }
 }
 
@@ -211,10 +274,41 @@ bool StepPad(const Win32Posix::Pad::Intent& tIntent, uint64_t /*nNowMs*/) {
     }
     if (Pad::IsPressed(tIntent, Pad::kCmdMenuBack) || Pad::IsPressed(tIntent, Pad::kCmdMenuClose) ||
         Pad::IsPressed(tIntent, Pad::kCmdMenuSelect)) {
-        ClosePanel();
+        Dismiss();
     }
     return true;
 }
 #endif
+
+uint32_t __stdcall StepEndScreen(uint32_t /*nTurn*/) {
+#if D2_BACKEND_POSIX
+    namespace Pad = Win32Posix::Pad;
+#endif
+    if (!HasUnreadEnd()) {
+        ClosePanel();
+#if D2_BACKEND_POSIX
+        Pad::ReleasePointer();
+        Pad::ResetTouch();
+        Pad::ResetPad();
+#endif
+        return 1;
+    }
+    Frame();
+#if D2_BACKEND_POSIX
+    Pad::SetTouchScreen(ScreenNumber());
+    Pad::Intent tIntent;
+    const uint64_t nNowMs = Pad::NowMs();
+    Pad::ReadIntent(Pad::kContextMenu, nNowMs, &tIntent);
+    StepPad(tIntent, nNowMs);
+#endif
+    if (D2gfx::D2GFX::BeginScene(1, 0, 0, 0)) {
+        D2Win::Src::D2WinPalette::DrawSetOrReloadPalleteMain();
+        D2gfx::D2GFX::DrawSolidRectEx(0, 0, ui::ScreenSizeX, Inv::ScreenSizeY, D2Win::Src::D2WinPalette::GetColorFromCurrentPallete(0, 0, 0), DRAW_SOLID);
+        Draw();
+        Cursor::DrawCursor();
+        D2gfx::D2GFX::EndScene();
+    }
+    return 0;
+}
 
 }  // namespace D2Client::UI::RealmBoxes

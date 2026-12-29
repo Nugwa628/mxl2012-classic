@@ -14,6 +14,9 @@
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Net/Src/RealmLog.h"
 #include "Source/D2Net/Src/Server.h"
+#if D2_WIFI_PLAY
+#include "Source/StormMac/Win32Posix/WifiPlay.h"
+#endif
 
 namespace D2Net::SRC::RealmGame {
 
@@ -28,7 +31,8 @@ constexpr uint32_t kChatTexts = 10, kRosterTexts = 34;  // where the two texts o
 std::mutex s_tLock;
 End s_tEnd;             // under the lock, as the next one
 bool s_bGoodbye;        // its reason is only what the goodbye says
-std::atomic<bool> s_bLeft{false}, s_bClosing{false};
+std::atomic<bool> s_bLeft{false};  // the player has sent the message that leaves: what comes after it is no end to tell of
+std::atomic<bool> s_bClosing{false};
 std::atomic<uint32_t> s_nOpened{0};
 bool s_abRefused[256];  // the main thread's
 
@@ -120,8 +124,6 @@ End GetEnd() {
     return s_tEnd;
 }
 
-bool HasLeft() { return s_bLeft; }
-
 void Finish(int32_t nReason, uint32_t nDetail) {
     Note(nReason, nDetail, false);
     Client::SetConnected(0);
@@ -158,7 +160,10 @@ const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted) {
 }
 
 void Begin() {
-    const bool bOurs = RealmLink::IsActive() && !Game::Server::CheckIfConnectionTypeIsSinglePlayer();
+    bool bOurs = RealmLink::IsActive() && !Game::Server::CheckIfConnectionTypeIsSinglePlayer();
+#if D2_WIFI_PLAY
+    bOurs = bOurs && Win32Posix::Wifi::Now() == Win32Posix::Wifi::Role::None;
+#endif
     {
         std::lock_guard<std::mutex> tLock(s_tLock);
         s_tEnd = {XP_REASON_NONE, 0, s_tEnd.nGame + 1};
