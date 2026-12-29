@@ -4,10 +4,10 @@
 use d2_bnet::device_auth::SignedInAs;
 use xplay_core::abi::{CallError, Channel, PRINCIPAL_INVITED, SIGN_IN_INVITE, State};
 use xplay_core::login::{SavedLogin, Secret, Slot};
-use xplay_fakes::{FakeNode, Gate, Link, Offer, PATIENCE, Relay, Server};
+use xplay_fakes::{FakeNode, Gate, Link, Offer, Relay, Server};
 use xplay_net::{FileStore, Trust};
 
-use self::realm::{WALK, gateway, good, items, joining, node, tables};
+use self::realm::{WALK, gateway, good, goodbye, items, joining, node, tables};
 use super::*;
 use crate::channels::Channels;
 use crate::client::Client;
@@ -173,7 +173,7 @@ fn after_a_change_of_network_the_server_sees_another_address() {
                 seen.lock().unwrap().push(seat.conn.remote_address());
                 seat.send(&[5])?;
             }
-            seat.stream.finish_and_drain(PATIENCE)
+            goodbye(seat)
         }
     }));
     let gate = gateway(&server, &node, node.addr());
@@ -329,7 +329,7 @@ fn a_runeword_without_its_runes_comes_while_the_engine_walks_on() {
         seat.send(&items::world(1, &items::plain(items::RING), &tables))?;
         seat.send(&items::world(2, &items::runeword(items::SWORD, 2), &tables))?;
         while seat.read()? != [0x69] {}
-        seat.stream.finish_and_drain(PATIENCE)
+        goodbye(seat)
     }));
     let server = Server::start();
     let gate = gateway(&server, &node, node.addr());
@@ -389,7 +389,7 @@ fn a_close_ends_an_open_game_and_the_server_s_end_is_told() {
         assert_eq!(seat.read()?, [0x6B]);
         seat.send(&[4])?;
         seat.send(&[5])?;
-        seat.stream.finish_and_drain(PATIENCE)
+        goodbye(seat)
     }));
     let gate = gateway(&server, &node, node.addr());
     let way = Way::new(&server, server.addr());
@@ -401,11 +401,5 @@ fn a_close_ends_an_open_game_and_the_server_s_end_is_told() {
     // The chat server goes on.
     assert_eq!(way.channels.info(Channel::Bnet).state, State::Open);
     way.close();
-    gate.join().unwrap();
-    // The close may come before the answer to the server's goodbye.
-    match Arc::into_inner(node).unwrap().finish().as_slice() {
-        [Ok(())] => {}
-        [Err(error)] if error.kind() == std::io::ErrorKind::ConnectionAborted => {}
-        ends => panic!("{ends:?}"),
-    }
+    good(node, gate);
 }

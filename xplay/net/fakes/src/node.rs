@@ -5,8 +5,9 @@ use std::collections::HashSet;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use d2_gs::d2gs_compression::{Codebook, custom_table_frame};
 use d2_gs::d2gs_messages::{ClientMessage, FrameLen, c2s, c2s_frame_len};
@@ -41,6 +42,9 @@ pub const GAME_ID: u16 = 0x0021;
 /// The charm page's package on the realm.
 pub const PAGES_ID: &str = "median-xl-2012-player-pages";
 
+/// For the last words of the connections before the node ends.
+const GOODBYES: Duration = Duration::from_secs(5);
+
 const GSID: u32 = 7;
 const INCARNATION: [u8; 16] = [0x1C; 16];
 
@@ -49,6 +53,25 @@ struct Facts {
     keys: VerifierKeys,
     fingerprint: [u8; 32],
     used: Mutex<HashSet<[u8; 16]>>,
+    seated: Mutex<usize>,
+    left: Condvar,
+}
+
+/// Counts a connection until its side of the test is done, also when it panics.
+struct Seated(Arc<Facts>);
+
+impl Seated {
+    fn new(facts: &Arc<Facts>) -> Self {
+        *facts.seated.lock().unwrap() += 1;
+        Self(Arc::clone(facts))
+    }
+}
+
+impl Drop for Seated {
+    fn drop(&mut self) {
+        *self.0.seated.lock().unwrap() -= 1;
+        self.0.left.notify_all();
+    }
 }
 
 /// Ends with its connections when dropped or finished.
@@ -66,7 +89,8 @@ impl FakeNode {
         let (endpoint, listener) = on_free_port(|addr| QuicEndpoint::server(config(addr)));
         let signer = SigningKeyPair::from_seed(1, &random());
         let keys = VerifierKeys::from_public_entries(&[signer.public_entry(KeyState::Active)]).unwrap();
-        let facts = Arc::new(Facts { signer, keys, fingerprint: identity.fingerprint(), used: Mutex::default() });
+        let (used, seated, left) = (Mutex::default(), Mutex::default(), Condvar::new());
+        let facts = Arc::new(Facts { signer, keys, fingerprint: identity.fingerprint(), used, seated, left });
         let thread = thread::spawn({
             let facts = Arc::clone(&facts);
             move || accept(&listener, &facts, &serve)
@@ -117,8 +141,9 @@ impl FakeNode {
         self.facts.signer.sign_seat(&SeatTicketBody { ticket, grant }).unwrap().to_vec()
     }
 
-    /// Ends the node. How each connection ended, in the order they came; a panic of `serve` goes on here.
+    /// Ends the node when its connections are done, or soon after. How each connection ended, in the order they came; a panic of `serve` goes on here.
     pub fn finish(mut self) -> Vec<io::Result<()>> {
+        drop(self.facts.left.wait_timeout_while(self.facts.seated.lock().unwrap(), GOODBYES, |seated| *seated > 0).unwrap());
         self.endpoint.close();
         self.thread.take().unwrap().join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
@@ -142,8 +167,9 @@ fn accept(
     thread::scope(|scope| {
         let mut seats = Vec::new();
         while let Ok(conn) = listener.accept_conn() {
-            let facts = Arc::clone(facts);
+            let (facts, seated) = (Arc::clone(facts), Seated::new(facts));
             seats.push(scope.spawn(move || {
+                let _seated = seated;
                 let stream = PeerStream::Quic(conn.accept_bi()?);
                 stream.set_read_timeout(Some(PATIENCE))?;
                 serve(&mut Seat { conn, stream, facts, ticket: Vec::new(), book: None, manifest: ModManifest::default() })

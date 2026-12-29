@@ -1,6 +1,7 @@
 //! A made-up realm on loopback with one hero and one game.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -12,7 +13,9 @@ use d2_tickets::Principal;
 use d2_transport::JoinReach;
 use xplay_core::abi::TableKind;
 use xplay_core::maps::{MapBundle, Table};
-use xplay_fakes::{FakeNode, GAME_ID, GAME_TOKEN, Lobby, Offer, PAGES_ID, PATIENCE, Server, choose_on_gateway, device_grant};
+use xplay_fakes::{
+    FakeNode, GAME_ID, GAME_TOKEN, Lobby, Offer, PAGES_ID, PATIENCE, Seat, Server, choose_on_gateway, device_grant,
+};
 
 /// The items' made-up tables.
 #[path = "../../../items/tests/common/mod.rs"]
@@ -78,6 +81,12 @@ pub fn gateway(server: &Server, node: &Arc<FakeNode>, to: SocketAddr) -> JoinHan
     })
 }
 
+/// Ends the game from the server's side. What counts has arrived by now, and the client may be gone before it answers this.
+pub fn goodbye(seat: &mut Seat) -> io::Result<()> {
+    let _ = seat.stream.finish_and_drain(PATIENCE);
+    Ok(())
+}
+
 /// Says [4] when the hero is in the world, and [5] for each step until 0x69.
 pub fn node() -> Arc<FakeNode> {
     Arc::new(FakeNode::start(|seat| {
@@ -88,7 +97,7 @@ pub fn node() -> Arc<FakeNode> {
         assert_eq!(seat.read_mod(PAGES_ID)?.first(), Some(&1), "the charm page's hello");
         loop {
             match seat.read()?.as_slice() {
-                [0x69] => return seat.stream.finish_and_drain(PATIENCE),
+                [0x69] => return goodbye(seat),
                 step => assert_eq!(step, WALK),
             }
             seat.send(&[5])?;

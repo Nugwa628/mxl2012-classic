@@ -236,6 +236,20 @@ fn a_node_that_is_only_dropped_tells_too() {
 }
 
 #[test]
+fn a_node_lets_its_last_player_finish() {
+    let (send, is_in) = std::sync::mpsc::channel();
+    let node = FakeNode::start(move |seat| {
+        send.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        // Fails on a connection that this side has closed.
+        seat.stream.write_all(&[1])
+    });
+    let (_client, _) = Client::device(&node, node.addr());
+    is_in.recv().unwrap();
+    assert!(matches!(node.finish()[..], [Ok(())]));
+}
+
+#[test]
 fn a_bad_network_loses_and_delays_and_the_game_goes_on() {
     let node = FakeNode::start(echo);
     let delay = Duration::from_millis(10);
