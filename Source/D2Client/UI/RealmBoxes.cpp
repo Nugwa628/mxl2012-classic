@@ -3,6 +3,7 @@
 #include "Source/D2Client/UI/RealmBoxes.h"
 
 #include <algorithm>
+#include <bitset>
 #include <iterator>
 #include <string>
 #include <utility>
@@ -47,6 +48,8 @@ struct BoxState {
     int nFocus = 0;
     bool bHandlers = false;
     bool bDown = false;
+    std::bitset<256> tTaken;  // the keys and buttons whose press a box took, by their virtual key
+    bool bTakeUp = false;     // the release that both of the game's ways are asked about
 };
 
 BoxState gBox;
@@ -105,30 +108,80 @@ void __stdcall OnDown(D2UIMouseMsgStrc* pMsg) {
 void __stdcall OnUp(D2UIMouseMsgStrc* pMsg) {
     if (std::exchange(gBox.bDown, false)) {
         Take(pMsg);
+#if D2_BACKEND_POSIX
+        if (pMsg->nWParam & Win32Posix::Pad::kOwnCancelFlag) {
+            return;
+        }
+#endif
         Dismiss();
     }
 }
 
-void __stdcall OnRight(D2UIMouseMsgStrc* pMsg) { Take(pMsg); }
+void __stdcall OnTaken(D2UIMouseMsgStrc* pMsg) { Take(pMsg); }
+
+// The virtual key of a message. A wheel has none.
+uint8_t KeyOf(const D2UIMouseMsgStrc* pMsg) {
+    switch (pMsg->uMsg) {
+        case 0x204: case 0x205: case 0x206: return 2;
+        case 0x207: case 0x208: case 0x209: return 4;
+        case 0x20b: case 0x20c: case 0x20d: return static_cast<uint8_t>(4 + ((pMsg->nWParam >> 16) & 3));
+        default: return static_cast<uint8_t>(pMsg->nWParam);
+    }
+}
+
+void __stdcall OnPress(D2UIMouseMsgStrc* pMsg) {
+    gBox.tTaken.set(KeyOf(pMsg));
+    Take(pMsg);
+}
+
+// What was pressed before the box came is let go in the game, or it would hold on there.
+void __stdcall OnRelease(D2UIMouseMsgStrc* pMsg) {
+    const uint8_t nKey = KeyOf(pMsg);
+    gBox.bTakeUp = gBox.tTaken[nKey];
+    gBox.tTaken.reset(nKey);
+    if (gBox.bTakeUp) {
+        Take(pMsg);
+    }
+}
+
+void __stdcall OnReleasedKey(D2UIMouseMsgStrc* pMsg) {
+    if (gBox.bTakeUp) {
+        Take(pMsg);
+    }
+}
 
 bool IsWayOn(const D2UIMouseMsgStrc* pMsg) { return pMsg->nWParam == 0x1b || pMsg->nWParam == 0xd; }
 
-// The game asks for the message and for the key: one puts the box away, the other only takes it.
+// The game asks for the message and then for the key: only the second puts the box away, or the game would hear of it.
 void __stdcall OnKey(D2UIMouseMsgStrc* pMsg) {
+    Take(pMsg);
     if (IsWayOn(pMsg)) {
-        Take(pMsg);
         Dismiss();
     }
 }
 
 D2UIFlagInitStrc s_aHandlers[] = {
-    {0, 0x201, &OnDown},
-    {0, 0x202, &OnUp},
-    {0, 0x204, &OnRight},
-    {0, 0x100, &OnKey},
-    {3, 0x1b, &OnRight},
-    {3, 0xd, &OnRight},
+    {0, 0x201, &OnDown}, {0, 0x203, &OnDown}, {0, 0x202, &OnUp},
+    {0, 0x204, &OnPress}, {0, 0x206, &OnPress}, {0, 0x205, &OnRelease},
+    {0, 0x207, &OnPress}, {0, 0x209, &OnPress}, {0, 0x208, &OnRelease},
+    {0, 0x20b, &OnPress}, {0, 0x20d, &OnPress}, {0, 0x20c, &OnRelease},
+    {0, 0x20a, &OnTaken}, {0, 0x20e, &OnTaken},
+    {0, 0x100, &OnPress}, {0, 0x104, &OnPress}, {0, 0x101, &OnRelease}, {0, 0x105, &OnRelease},
+    {0, 0x102, &OnTaken}, {0, 0x103, &OnTaken}, {0, 0x106, &OnTaken}, {0, 0x107, &OnTaken},
 };
+
+// Each key by itself, as the game's panels ask for it: down and up.
+std::vector<D2UIFlagInitStrc>& KeyHandlers() {
+    static std::vector<D2UIFlagInitStrc> a = [] {
+        std::vector<D2UIFlagInitStrc> aAll;
+        for (int32_t nKey = 0; nKey < 256; nKey++) {
+            aAll.push_back({3, nKey, &OnKey});
+            aAll.push_back({2, nKey, &OnReleasedKey});
+        }
+        return aAll;
+    }();
+    return a;
+}
 
 void Listen(bool bOn) {
     if (bOn == gBox.bHandlers) {
@@ -136,7 +189,11 @@ void Listen(bool bOn) {
     }
     gBox.bHandlers = bOn;
     gBox.bDown = false;
-    (bOn ? _Message::RegisterEventHandlerBatch : _Message::UnregisterEventHandlerBatch)(D2gfx::D2GFX::GetHwnd(), s_aHandlers, static_cast<int32_t>(std::size(s_aHandlers)));
+    gBox.tTaken.reset();
+    gBox.bTakeUp = false;
+    const auto pfn = bOn ? _Message::RegisterEventHandlerBatch : _Message::UnregisterEventHandlerBatch;
+    pfn(D2gfx::D2GFX::GetHwnd(), s_aHandlers, static_cast<int32_t>(std::size(s_aHandlers)));
+    pfn(D2gfx::D2GFX::GetHwnd(), KeyHandlers().data(), static_cast<int32_t>(KeyHandlers().size()));
 }
 
 void Show(Shown eShown, const RealmGame::End& tEnd) {
@@ -209,7 +266,7 @@ bool IsOpen() {
 }
 
 uint64_t ScreenNumber() {
-    return gBox.eShown == Shown::None ? 0 : gBox.nScreenNum;
+    return gBox.eShown == Shown::None ? 0 : gBox.nScreenNum * 0x9E3779B97F4A7C15;
 }
 
 void Draw() {

@@ -23,9 +23,11 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=D2CRASH_ReportHalt
         -Wl,--wrap=GetTickCount
         -Wl,--wrap=xp_recv
+        -Wl,--wrap=_ZN10Win32Posix3Pad14SetTouchScreenEm
         -Wl,--wrap=_ZN8D2Client8_Message15MessageGameLoopEPFjjE
         -Wl,--wrap=_ZN8D2Client8_Message25RegisterEventHandlerBatchEPvP16D2UIFlagInitStrci
         -Wl,--wrap=_ZN8D2Client8_Message27UnregisterEventHandlerBatchEPvP16D2UIFlagInitStrci
+        -Wl,--wrap=_ZN6D2Lang8StrTable8strtable15GetLocaleStringEt
         -Wl,--wrap=_ZN5D2gfx5D2GFX7GetHwndEv
         -Wl,--wrap=_ZN8D2Client2UI2ui17CloseActivePanelsEii
         -Wl,--wrap=_ZN8D2Client4UNIT5CUnit14GetCurrentRoomEv

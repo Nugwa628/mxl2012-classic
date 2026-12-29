@@ -50,6 +50,7 @@ std::atomic<bool> s_bNoStart{false};  // the server never says AF 00
 int s_nPanelsClosed = 0, s_nEndScreens = 0;
 void* s_pRoom = nullptr;
 std::vector<D2UIFlagInitStrc> s_aHandlers;
+uint64_t s_nTouchScreen = 0;
 std::function<void()> s_fnEachTurn;
 
 void Check(bool bOk, const char* szWhat) {
@@ -92,6 +93,11 @@ void __wrap__ZN8D2Client8_Message27UnregisterEventHandlerBatchEPvP16D2UIFlagInit
 void __wrap_D2CRASH_ReportHalt(int nLine, void*) {
     fprintf(stderr, "FAIL: %s: halt at line %d\n", s_sCase.c_str(), nLine);
     _exit(2);
+}
+void __wrap__ZN10Win32Posix3Pad14SetTouchScreenEm(uint64_t n) { s_nTouchScreen = n; }
+const uint16_t* __wrap__ZN6D2Lang8StrTable8strtable15GetLocaleStringEt(uint16_t) {
+    static const uint16_t aText[] = {'x', 0};
+    return aText;
 }
 void* __wrap__ZN5D2gfx5D2GFX7GetHwndEv() { return (void*)1; }
 void __wrap__ZN8D2Client2UI2ui17CloseActivePanelsEii(int32_t, int32_t) { s_nPanelsClosed++; }
@@ -200,6 +206,16 @@ bool Send(int nType, uint32_t nMessage, uintptr_t nParam = 0) {
     return bTaken;
 }
 
+// As Storm's SMsgDispatchMessage: the message, then the key. True: the game got nothing of it.
+bool KeyDown(uint32_t nKey) {
+    const bool bMessage = Send(0, 0x100, nKey);
+    return Send(3, nKey, nKey) && bMessage;
+}
+bool KeyUp(uint32_t nKey) {
+    const bool bMessage = Send(0, 0x101, nKey);
+    return Send(2, nKey, nKey) && bMessage;
+}
+
 void Later(uint32_t nMs) { s_nTickBase = s_nTickBase - nMs; }
 
 // PfModesEnterGame's end, then the next mode's shutdown. nReason 0: nothing is to be told.
@@ -213,7 +229,8 @@ void Leave(int32_t nReason) {
         Check(Boxes::IsOpen() == (nTurns < 5), "the end screen stays until it is put away");
         if (++nTurns == 5) {
             Later(501);
-            Check(Send(0, 0x100, 0xd), "the end screen takes the key");
+            Check(KeyDown('A') && KeyUp('A') && Send(0, 0x102, 'a') && Send(0, 0x204) && Send(0, 0x205) && Boxes::IsOpen(), "the end screen keeps the rest");
+            Check(KeyDown(0xd), "the end screen takes the key");
         }
     };
     const bool bUnread = Boxes::HasUnreadEnd();
@@ -246,7 +263,7 @@ void GoodGame(const char* szCase) {
     Check(D2Client::Input::GetContext() == Pad::kContextGame, "the pad plays");
     Boxes::OpenPanel();
     Frame();
-    Check(Boxes::IsOpen() && Send(3, 0x1b, 0x1b), "the panel");
+    Check(Boxes::IsOpen() && KeyDown(0x1b), "the panel");
     D2Client::GAME::Msg::SendLeaveGame();  // with the panel open
     Check(D2CLIENT_ExitVar3 && !Boxes::HasUnreadEnd(), "leaves without a word");
     const int nScreens = s_nEndScreens;
@@ -347,8 +364,8 @@ void Tests() {
         };
     };
     const Way aWays[] = {
-        {"Escape", [] { return Send(3, 0x1b, 0x1b) && Send(0, 0x100, 0x1b); }},
-        {"Return", [] { return Send(3, 0xd, 0xd) && Send(0, 0x100, 0xd); }},
+        {"Escape", [] { return KeyDown(0x1b); }},
+        {"Return", [] { return KeyDown(0xd); }},
         {"a tap", [] { return Send(0, 0x201) && Send(0, 0x202); }},
         {"the pad's select", PadWay(Pad::kCmdMenuSelect)},
         {"the pad's back", PadWay(Pad::kCmdMenuBack)},
@@ -361,11 +378,23 @@ void Tests() {
         Check(D2Client::Input::GetContext() == Pad::kContextMenu, "the pad is in a menu");
         Check(!Send(0, 0x202), "a finger from before the box is not the box's");
         Check(tWay.fnDo() && Boxes::IsOpen(), "a hand that was already moving puts nothing away");
-        Check(!Send(0, 0x100, 'A'), "other keys are the game's");
+        Check(!KeyUp('Q') && !Send(0, 0x105, 0x12) && !Send(0, 0x205), "what was held before the box is let go in the game");
+        for (uint32_t nKey = 0; nKey < 256; nKey++) {
+            if (nKey != 0x1b && nKey != 0xd) Check(KeyDown(nKey) && KeyUp(nKey), "no key reaches the game");
+        }
+        Check(Send(0, 0x104, 0x79) && Send(0, 0x105, 0x79) && Send(0, 0x102, 'a'), "nor an Alt key or a letter");
+        Check(Send(0, 0x204) && Send(0, 0x205) && !Send(0, 0x205), "nor the right button, and its release once");
+        Check(Send(0, 0x207) && Send(0, 0x208) && Send(0, 0x20a) && Send(0, 0x20b, 0x10000) && Send(0, 0x20c, 0x10000), "nor the others");
         for (int i = 0; i < 20; i++) Frame();
         Check(!D2CLIENT_ExitVar3 && Boxes::IsOpen(), "the game waits for the player");
         Later(501);
+        Check(KeyDown('A') && Send(0, 0x204) && Boxes::IsOpen(), "only its own keys put it away");
+        Check(Send(0, 0x201) && Send(0, 0x202, Pad::kOwnReleaseFlag | Pad::kOwnCancelFlag) && Boxes::IsOpen(), "a finger that was taken away does not");
+        D2Client::Input::PublishTouch(true);
+        const uint64_t nUnderBox = s_nTouchScreen;
         Check(tWay.fnDo() && !Boxes::IsOpen(), "put away");
+        D2Client::Input::PublishTouch(true);
+        Check(s_nTouchScreen != nUnderBox, "touch hears of another screen");
         Frame();
         Check(D2CLIENT_ExitVar3 && !Boxes::HasUnreadEnd(), "then the game ends");
         const int nScreens = s_nEndScreens;
@@ -415,7 +444,7 @@ void Tests() {
     s_fnEachTurn = [] {
         if (RealmGame::GetEnd().nReason == XP_REASON_REVOKED) {
             Later(501);
-            Send(0, 0x100, 0xd);
+            KeyDown(0xd);
         }
     };
     Mode::SetExitVar1(1);

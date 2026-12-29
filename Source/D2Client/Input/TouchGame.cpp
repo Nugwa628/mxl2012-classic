@@ -17,6 +17,7 @@
 #include "Source/D2Client/UI/Hireables.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/QuickMove.h"
+#include "Source/D2Client/UI/RealmBoxes.h"
 #include "Source/D2Client/UI/SkillDesc.h"
 #include "Source/D2Client/UI/SpellSel.h"
 #include "Source/D2Client/UI/StashTabs.h"
@@ -300,12 +301,12 @@ void PublishTouch(bool bPlaying) {
         tView.bNewSkills = IsNewPointsButton(UI_NEWSKILLS, &UI::ui::GetNewSkillPointsForClass);
         tView.bCarrying = IsCarrying();
 #if D2_WIFI_PLAY
-        const uint64_t nWifiBox = UI::WifiBoxes::ScreenNumber();
+        const uint64_t nBox = UI::WifiBoxes::ScreenNumber() ^ UI::RealmBoxes::ScreenNumber();
 #else
-        const uint64_t nWifiBox = 0;
+        const uint64_t nBox = UI::RealmBoxes::ScreenNumber();
 #endif
         const bool bCharmsGrid = UI::ExtraPages::IsShown() && UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageGrid;
-        tView.bMove = (UI::StashTabs::IsShown() || UI::QuickMove::IsOffered() || bCharmsGrid) && !nWifiBox;
+        tView.bMove = (UI::StashTabs::IsShown() || UI::QuickMove::IsOffered() || bCharmsGrid) && !nBox;
         tView.bMoveOn = UI::StashTabs::IsMoveOn() || UI::QuickMove::IsOn() || UI::ExtraPages::IsMoveOn();
         if (!tView.bCarrying && GetContext() == Pad::kContextGame) {
             tView.rcUse = BeltRect();
@@ -317,7 +318,7 @@ void PublishTouch(bool bPlaying) {
             SlotName(i, tView.aszSlots[i]);
         }
         // The remapping and Controls screens lie over the game, which does not know of them.
-        Pad::SetTouchScreen(ScreenKey(false) ^ (Pad::IsRemapScreenOpen() ? 1 : 0) ^ (Pad::IsControlsScreenOpen() ? 2 : 0) ^ nWifiBox);
+        Pad::SetTouchScreen(ScreenKey(false) ^ (Pad::IsRemapScreenOpen() ? 1 : 0) ^ (Pad::IsControlsScreenOpen() ? 2 : 0) ^ nBox);
     }
     Pad::SetTouchView(tView);
     s_bPublished = true;
