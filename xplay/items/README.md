@@ -78,6 +78,22 @@ in the same order. Unknown fields are ignored. A failed case has `error` set and
     save_add          legacy_stat  legacy         native
     code              legacy_hex   native_hex
 
+## The stand-in
+
+An item that can't be translated is shown as a stand-in: 1.14d's short form with the item's place, id, base and size.
+1.14d reads it as an unidentified low quality item of level 1. Nothing in 1.14d stops or reads out of range for it,
+whatever row the item had before:
+
+- The name of an unidentified item is the base's name (`GetItemName`); the monster, set and unique rows are not looked up.
+  A body part therefore shows no monster.
+- The price looks up a monster row with the item's row number, 0 for a new item, and checks that it is there
+  (`CalcTransactionCost`). The server sets the real price.
+- Sockets sit in an inventory that the base's table row gives it, so runes that follow a refused parent still go in.
+- The size comes from the base's table row, so it takes the same cells.
+
+A skill that 1.14d can't hold is left out and not sent as another number, also because the price code reads the skill's row
+without a check.
+
 ## Tests
 
     cargo test
