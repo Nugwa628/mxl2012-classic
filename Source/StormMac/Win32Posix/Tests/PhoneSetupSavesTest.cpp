@@ -622,7 +622,7 @@ void TestBackup() {
     CHECK(MakeBackup(g_sSaves, 1 << 20, &sZip, &tLabel));
     Files aLabelled = Unzip(sZip);
     const std::string sText = aLabelled[kBackupLabelFile];
-    CHECK_FOR(sText.find("App=com.d2pocket.app\nGame=Méd ian\nPatchSha=" + std::string(64, 'a') +
+    CHECK_FOR(sText.find(std::string("App=") + kBackupApp + "\nGame=Méd ian\nPatchSha=" + std::string(64, 'a') +
                          "\nId=median\nStashSoftcore=none\nStashHardcore=none\nCharacters=2\nFile=Ab.D2S 7 ") == 0, sText);
     CHECK_FOR(sText.find("\nFile=Hero.key 9 cbf43926\n") != std::string::npos, sText);
     CHECK_FOR(sText.find("\nFile=Hero.ma0 0 00000000\n") != std::string::npos, sText);
