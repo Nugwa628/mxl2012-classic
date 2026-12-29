@@ -14,6 +14,7 @@
 #include "Source/D2Client/UI/SpellSel.h"
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/D2Client/UI/Text.h"
+#include "Source/D2Client/UI/RealmBoxes.h"
 #include "Source/D2Client/UI/WifiBoxes.h"
 #include "Source/D2Client/UI/npcmenu.h"
 #include "Source/D2Client/UI/ui.h"
@@ -192,6 +193,10 @@ void Frame() {
         return;
     }
 #endif
+    if (UI::RealmBoxes::StepPad(tIntent, nNowMs)) {
+        LeavePanels();
+        return;
+    }
     GuardPanels(&tIntent, nNowMs);
     if (AssignSlotByTouch(tIntent) || AssignSlot(tIntent)) {
         tIntent.nPressed = 0;
@@ -208,6 +213,9 @@ bool IsOverlayOpen() {
         return true;
     }
 #endif
+    if (UI::RealmBoxes::IsOpen()) {
+        return true;
+    }
     static const eD2UIvars kMenus[] = {UI_ESCMENU, UI_CONFIG, UI_SKILLSELECT, UI_CHATBOX, UI_MSGLOG, UI_HELPSCREEN, UI_QUESTSCROLL, UI_NPCMENU, UI_MPTRADE};
     for (const eD2UIvars eFlag : kMenus) {
         if (UI::ui::GetUIFlag(eFlag)) {

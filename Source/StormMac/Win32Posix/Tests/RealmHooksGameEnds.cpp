@@ -1,0 +1,465 @@
+// Every way out of a realm game: the engine's own start, checks and shutdown on the scripted library, without a world or game files.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "Source/D2Headers/d2_platform.h"
+
+#include "Source/D2Client/ClientModeInGame.h"
+#include "Source/D2Client/D2Client.globals.h"
+#include "Source/D2Client/Game/Game.data.h"
+#include "Source/D2Client/Game/Game.h"
+#include "Source/D2Client/Game/Msg.h"
+#include "Source/D2Client/Game/SCmd.h"
+#include "Source/D2Client/Input/PadGame.h"
+#include "Source/D2Client/Message.h"
+#include "Source/D2Client/UI/EscMenu.h"
+#include "Source/D2Client/UI/RealmBoxes.h"
+#include "Source/D2Client/UI/ui.h"
+#include "Source/D2Net/D2Net.globals.h"
+#include "Source/D2Net/Src/Client.data.h"
+#include "Source/D2Net/Src/Client.h"
+#include "Source/D2Net/Src/RealmGame.h"
+#include "Source/D2Net/Src/RealmLink.h"
+#include "Source/StormMac/Win32Posix/Win32PosixPad.h"
+#include "xplay/stub/d2_xplay_stub.h"
+
+#include <unistd.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace Game = D2Client::GAME::Game;
+namespace Mode = D2Client::ClientModeInGame;
+namespace Boxes = D2Client::UI::RealmBoxes;
+namespace Client = D2Net::SRC::Client;
+namespace RealmGame = D2Net::SRC::RealmGame;
+namespace Pad = Win32Posix::Pad;
+using namespace std::chrono_literals;
+
+namespace {
+
+int s_nChecks = 0, s_nFailures = 0;
+std::string s_sCase;
+std::atomic<uint32_t> s_nTickBase{0};
+std::atomic<bool> s_bNoStart{false};  // the server never says AF 00
+int s_nPanelsClosed = 0, s_nEndScreens = 0;
+void* s_pRoom = nullptr;
+std::vector<D2UIFlagInitStrc> s_aHandlers;
+
+void Check(bool bOk, const char* szWhat) {
+    s_nChecks++;
+    if (!bOk) {
+        s_nFailures++;
+        fprintf(stderr, "FAIL: %s: %s\n", s_sCase.c_str(), szWhat);
+    }
+}
+
+double Now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+template <typename F>
+bool Wait(const F& fnDone, double fSeconds = 3) {
+    for (const double fEnd = Now() + fSeconds; !fnDone();) {
+        if (Now() > fEnd) return false;
+        std::this_thread::sleep_for(1ms);
+    }
+    return true;
+}
+
+}  // namespace
+
+extern "C" {
+uint32_t __real_GetTickCount();
+uint32_t __wrap_GetTickCount() { return __real_GetTickCount() - s_nTickBase; }
+
+void __wrap__ZN8D2Client8_Message15MessageGameLoopEPFjjE(uint32_t (*pfn)(uint32_t)) {
+    for (const double fEnd = Now() + 20; !pfn(0);) {
+        if (Now() > fEnd) {
+            fprintf(stderr, "FAIL: %s: a loop does not end\n", s_sCase.c_str());
+            _exit(3);
+        }
+        std::this_thread::sleep_for(1ms);
+    }
+}
+void __wrap__ZN8D2Client8_Message25RegisterEventHandlerBatchEPvP16D2UIFlagInitStrci(void*, D2UIFlagInitStrc* p, int32_t n) { s_aHandlers.insert(s_aHandlers.end(), p, p + n); }
+void __wrap__ZN8D2Client8_Message27UnregisterEventHandlerBatchEPvP16D2UIFlagInitStrci(void*, D2UIFlagInitStrc*, int32_t n) { s_aHandlers.resize(s_aHandlers.size() - (size_t)n); }
+void __wrap_D2CRASH_ReportHalt(int nLine, void*) {
+    fprintf(stderr, "FAIL: %s: halt at line %d\n", s_sCase.c_str(), nLine);
+    _exit(2);
+}
+void* __wrap__ZN5D2gfx5D2GFX7GetHwndEv() { return (void*)1; }
+void __wrap__ZN8D2Client2UI2ui17CloseActivePanelsEii(int32_t, int32_t) { s_nPanelsClosed++; }
+void* __wrap__ZN8D2Client4UNIT5CUnit14GetCurrentRoomEv() { return s_pRoom; }
+BOOL __wrap__ZN5D2gfx5D2GFX10BeginSceneEijjj(BOOL, uint32_t, uint32_t, uint32_t) { return FALSE; }
+BOOL __wrap__ZN5Storm21SMsgBreakHandlerChainEPv(void*) { return TRUE; }
+
+int32_t __real_xp_recv(int32_t, uint8_t*, uint32_t, uint32_t*, uint32_t);
+int32_t __wrap_xp_recv(int32_t nChannel, uint8_t* p, uint32_t nCapacity, uint32_t* pn, uint32_t nMs) {
+    const int32_t nResult = __real_xp_recv(nChannel, p, nCapacity, pn, nMs);
+    return nResult == XP_OK && nChannel == XP_CHANNEL_GAME && s_bNoStart ? XP_E_EMPTY : nResult;
+}
+}
+
+namespace {
+
+int32_t State(int32_t nChannel) {
+    xp_channel_info t = {};
+    t.struct_size = sizeof(t);
+    xp_get_channel(nChannel, &t);
+    return t.state;
+}
+
+// What the menus do before a game: signed in, a hero chosen, a game joined.
+void Join() {
+    if (State(XP_CHANNEL_BNET) != XP_STATE_OPEN) {
+        xp_sign_in_request t = {};
+        t.struct_size = sizeof(t);
+        t.method = XP_SIGN_IN_LINK_CODE;
+        t.code = "K7M4P2W9";
+        Check(xp_sign_in(&t) == XP_OK && Wait([] { return State(XP_CHANNEL_BNET) == XP_STATE_OPEN; }), "signs in");
+    }
+    xp_close_channel(XP_CHANNEL_REALM);
+    Check(xp_open_channel(XP_CHANNEL_REALM) == XP_OK && Wait([] { return State(XP_CHANNEL_REALM) == XP_STATE_OPEN; }), "opens the realm channel");
+    const std::vector<uint8_t> aFrames[] = {{1, 0, 0, 0, 0}, {7, 'S', 't', 'u', 'b', 'b', 'y', 0}, {4, 1, 0, 's', 't', 'u', 'b', 0, 0}};
+    for (const auto& t : aFrames) {
+        uint8_t aAnswer[XP_MAX_REALM_FRAME];
+        uint32_t n = 0;
+        Check(xp_send(XP_CHANNEL_REALM, t.data(), (uint32_t)t.size()) == XP_OK && xp_recv(XP_CHANNEL_REALM, aAnswer, sizeof(aAnswer), &n, 1000) == XP_OK, "talks to the realm");
+    }
+}
+
+void Feed(const std::vector<uint8_t>& t) { Check(xp_stub_receive(XP_CHANNEL_GAME, t.data(), (uint32_t)t.size()) == XP_OK, "the server sends"); }
+
+void Begin(const char* szCase, const char* szScript) {
+    s_sCase = szCase;
+    Check(xp_stub_script(szScript) == XP_OK, "the script is good");
+    Join();
+    s_bNoStart = false;
+    s_nPanelsClosed = 0;
+    s_pRoom = nullptr;
+    geGameType = GAMETYPE_BNET;
+    Mode::ClientAppModeQueue(APPMODE_ENTERGAME);
+    Mode::QServerStartServer();
+}
+
+// As InitClientSide does.
+bool Enter() {
+    D2CLIENT_ExitVar3 = Mode::InitCallback() != 0;
+    Game::ServerLoadingComplete = 0;
+    gLevelLoadInProgress = 0;
+    gConnectLongTimeoutStartTick = 0;
+    s_nTickBase = __real_GetTickCount();  // both limits count from 0
+    return !D2CLIENT_ExitVar3;
+}
+
+void Playing() {
+    static int nRoom;
+    s_pRoom = &nRoom;
+    Game::ServerLoadingComplete = 1;
+}
+
+// The part of GameLoopFrame that ends games.
+void Frame() {
+    Boxes::Frame();
+    uint8_t aBytes[0x204];
+    Client::ExtractPacketSizeFrom0xAE((char*)aBytes, sizeof(aBytes));
+    for (uint32_t n; (n = Client::ExtractPacketSizeTo0xAE((char*)aBytes, sizeof(aBytes))) != (uint32_t)-1;) {
+        if (aBytes[0] == 0x06 && Game::ServerLoadingComplete) {
+            Game::ConnectionRefused(7);  // SCmdEndGame
+        }
+    }
+    Game::CheckConnectionTimeouts();
+}
+
+bool FramesUntilOut(double fSeconds = 3) {
+    return Wait([] { return Frame(), D2CLIENT_ExitVar3 != 0; }, fSeconds);
+}
+
+bool FramesUntilBox(double fSeconds = 3) {
+    return Wait([] { return Frame(), Boxes::IsOpen() || D2CLIENT_ExitVar3; }, fSeconds) && Boxes::IsOpen() && !D2CLIENT_ExitVar3;
+}
+
+// True: one of the box's handlers took it.
+bool Send(int nType, uint32_t nMessage, uintptr_t nParam = 0) {
+    bool bTaken = false;
+    for (const D2UIFlagInitStrc& t : std::vector<D2UIFlagInitStrc>(s_aHandlers)) {
+        if (t.eEventType == nType && (uint32_t)t.nMessageOrKeyCode == nMessage) {
+            D2UIMouseMsgStrc tMsg = {};
+            tMsg.uMsg = nMessage;
+            tMsg.nWParam = nParam;
+            ((void(__stdcall*)(D2UIMouseMsgStrc*))t.pfHandler)(&tMsg);
+            bTaken |= tMsg.bHandled != 0;
+        }
+    }
+    return bTaken;
+}
+
+void Later(uint32_t nMs) { s_nTickBase = s_nTickBase - nMs; }
+
+// PfModesEnterGame's end, then the next mode's shutdown. nReason 0: nothing is to be told.
+void Leave(int32_t nReason) {
+    Check(RealmGame::GetEnd().nReason == nReason, "the kept reason");
+    if (RealmGame::GetEnd().nReason != nReason) {
+        fprintf(stderr, "      %d, not %d\n", RealmGame::GetEnd().nReason, nReason);
+    }
+    if (Boxes::HasUnreadEnd()) {
+        s_nEndScreens++;
+        for (int i = 0; i < 5; i++) {
+            Check(Boxes::StepEndScreen(0) == 0 && Boxes::IsOpen(), "the end screen stays");
+        }
+        Later(501);
+        Check(Send(0, 0x100, 0xd), "the end screen takes the key");
+    }
+    Check(Boxes::StepEndScreen(0) == 1, "the end screen goes away");
+    Check(!Boxes::IsOpen() && !Boxes::HasUnreadEnd() && s_aHandlers.empty(), "no box is left");
+    const double fStart = Now();
+    Mode::ClientAppModeQueue(APPMODE_CONTINUE);
+    Mode::QServerShutdownServer();
+    Check(Now() - fStart < 1.5, "a quick shutdown");
+    Check(!SERVER_THREAD && !hClientConnectionThread && State(XP_CHANNEL_GAME) == XP_STATE_CLOSED && !RealmGame::IsOurs(), "all of it is gone");
+    Boxes::Frame();
+    Check(!Boxes::IsOpen(), "no box in the menu");
+}
+
+void GoodGame(const char* szCase) {
+    Begin(szCase, "delay=5");
+    Check(D2GS_Connected && Enter(), "starts");
+    Frame();
+    Playing();
+    for (int i = 0; i < 20; i++, std::this_thread::sleep_for(1ms)) {
+        Frame();
+    }
+    Check(!D2CLIENT_ExitVar3 && !Boxes::IsOpen() && Boxes::IsOurs(), "plays on");
+    Check(D2Client::Input::GetContext() == Pad::kContextGame, "the pad plays");
+    Boxes::OpenPanel();
+    Frame();
+    Check(Boxes::IsOpen() && Send(3, 0x1b, 0x1b), "the panel");
+    D2Client::GAME::Msg::SendLeaveGame();  // with the panel open
+    Check(D2CLIENT_ExitVar3 && !Boxes::HasUnreadEnd(), "leaves without a word");
+    const int nScreens = s_nEndScreens;
+    Leave(XP_REASON_NONE);
+    Check(nScreens == s_nEndScreens, "no end screen after a game that was left");
+}
+
+// Ended before the first frame: at once, with the reason.
+void Early(const char* szCase, const char* szScript, int32_t nReason) {
+    const double fStart = Now();
+    Begin(szCase, szScript);
+    Check(!Enter() && s_nPanelsClosed == 1, "no frame of a game that is over");
+    const int nScreens = s_nEndScreens;
+    Leave(nReason);
+    Check(s_nEndScreens == nScreens + 1 && Now() - fStart < 3, "one end screen, soon");
+}
+
+void Tests() {
+    GoodGame("a good game");
+
+    Early("no ticket", "delay=5 game=TICKET", XP_REASON_TICKET);
+    Early("full", "delay=5 game=GAME_FULL", XP_REASON_GAME_FULL);
+    Early("a hero for D2R", "delay=5 game=WARLOCK", XP_REASON_WARLOCK);
+    Early("no answer", "delay=5 hang=game limit=300", XP_REASON_NO_ANSWER);
+    GoodGame("after the early ends");
+
+    // Open, but no AF 00.
+    s_sCase = "waits for the start";
+    for (const bool bLost : {false, true}) {
+        std::thread tClock([bLost] {
+            Wait([] { return RealmGame::IsOpen(); });
+            std::this_thread::sleep_for(150ms);
+            if (!bLost) Later(10001);
+        });
+        xp_stub_script(bLost ? "delay=5 drop_game=250:LOST" : "delay=5");
+        Join();
+        s_bNoStart = true;
+        const double fStart = Now();
+        geGameType = GAMETYPE_BNET;
+        Mode::ClientAppModeQueue(APPMODE_ENTERGAME);
+        Mode::QServerStartServer();
+        tClock.join();
+        Check(!Enter() && Now() - fStart < 3, "ends");
+        Leave(bLost ? XP_REASON_LOST : XP_REASON_NO_ANSWER);
+        s_bNoStart = false;
+    }
+    // 1.14d's own refusals.
+    const struct { uint32_t nCode; int32_t nReason; } aRefusals[] = {{0x10, XP_REASON_GAME_FULL}, {4, XP_REASON_NOT_ALLOWED}, {0x1a, XP_REASON_NOT_ALLOWED}, {0x7fffffff, XP_REASON_NOT_ALLOWED}};
+    for (const auto& t : aRefusals) {
+        Begin("refused in 1.14d's way", "delay=5");
+        Check(Enter(), "starts");
+        uint8_t aRefused[5] = {0xb4};
+        memcpy(aRefused + 1, &t.nCode, 4);
+        D2Client::GAME::SCmd::SCmdConnectionState(aRefused, sizeof(aRefused));
+        if (D2CLIENT_ExitVar3) {
+            Leave(t.nReason);
+        } else {
+            D2Client::GAME::Msg::SendLeaveGame();  // a number that 1.14d leaves alone
+            Leave(XP_REASON_NONE);
+        }
+    }
+
+    // Loading.
+    Begin("lost while loading", "delay=5 drop_game=100:LOST");
+    Check(Enter() && FramesUntilOut() && !Boxes::HasUnreadEnd() == false, "ends without a world");
+    Leave(XP_REASON_LOST);
+    Begin("loads for ever", "delay=5");
+    Check(Enter(), "starts");
+    Later(29000);
+    Frame();
+    Check(!D2CLIENT_ExitVar3, "30 seconds are allowed");
+    Later(1100);
+    Frame();
+    Check(D2CLIENT_ExitVar3, "and no more");
+    Leave(XP_REASON_NO_ANSWER);
+    Begin("an act loads for ever", "delay=5");
+    Check(Enter(), "starts");
+    gLevelLoadInProgress = 1;
+    Later(299000);
+    Frame();
+    Check(!D2CLIENT_ExitVar3, "300 seconds are allowed");
+    Later(1100);
+    Frame();
+    Check(D2CLIENT_ExitVar3, "and no more");
+    Leave(XP_REASON_NO_ANSWER);
+    GoodGame("after the loading ends");
+
+    // Playing: the box stays over the world until it is put away, in each way.
+    struct Way {
+        const char* szName;
+        std::function<bool()> fnDo;
+    };
+    const auto PadWay = [](Pad::Command eCommand) {
+        return [eCommand] {
+            Pad::Intent t = {};
+            t.nPressed = Pad::CommandBit(eCommand);
+            return Boxes::StepPad(t, 0);
+        };
+    };
+    const Way aWays[] = {
+        {"Escape", [] { return Send(3, 0x1b, 0x1b) && Send(0, 0x100, 0x1b); }},
+        {"Return", [] { return Send(3, 0xd, 0xd) && Send(0, 0x100, 0xd); }},
+        {"a tap", [] { return Send(0, 0x201) && Send(0, 0x202); }},
+        {"the pad's select", PadWay(Pad::kCmdMenuSelect)},
+        {"the pad's back", PadWay(Pad::kCmdMenuBack)},
+    };
+    for (const Way& tWay : aWays) {
+        Begin(tWay.szName, "delay=5 drop_game=80:LOST");
+        Check(Enter(), "starts");
+        Playing();
+        Check(FramesUntilBox(), "the box comes over the world");
+        Check(D2Client::Input::GetContext() == Pad::kContextMenu, "the pad is in a menu");
+        Check(!Send(0, 0x202), "a finger from before the box is not the box's");
+        Check(tWay.fnDo() && Boxes::IsOpen(), "a hand that was already moving puts nothing away");
+        Check(!Send(0, 0x100, 'A'), "other keys are the game's");
+        for (int i = 0; i < 20; i++) Frame();
+        Check(!D2CLIENT_ExitVar3 && Boxes::IsOpen(), "the game waits for the player");
+        Later(501);
+        Check(tWay.fnDo() && !Boxes::IsOpen(), "put away");
+        Frame();
+        Check(D2CLIENT_ExitVar3 && !Boxes::HasUnreadEnd(), "then the game ends");
+        const int nScreens = s_nEndScreens;
+        Leave(XP_REASON_LOST);
+        Check(nScreens == s_nEndScreens, "and nothing is said twice");
+    }
+    for (const char* szReason : {"INTERNAL", "PROTOCOL", "CLOSED", "NO_NETWORK", "REVOKED", "NOT_TRANSLATABLE", "TOO_SLOW", "PAGE", "GAME_OVER"}) {
+        Begin(szReason, (std::string("delay=5 drop_game=50:") + szReason).c_str());
+        Check(Enter(), "starts");
+        Playing();
+        Check(FramesUntilBox(), "the box comes over the world");
+        s_pRoom = nullptr;  // the world goes first
+        Frame();
+        Check(D2CLIENT_ExitVar3 && Boxes::HasUnreadEnd(), "without a world it is read after the game");
+        Leave(RealmGame::GetEnd().nReason);
+    }
+    // The box is still open when the player leaves by the menu.
+    Begin("left under the box", "delay=5 drop_game=50:LOST");
+    Check(Enter(), "starts");
+    Playing();
+    Check(FramesUntilBox(), "the box comes");
+    D2Client::GAME::Msg::SendLeaveGame();
+    Leave(XP_REASON_LOST);
+
+    // Broken frames.
+    const std::vector<uint8_t> aBroken[] = {{0xaf, 0}, {0xff}, {0xec, 7, 0, 0, 0}, {0x26, 1, 2, 3}, {0x5b, 5, 0, 1, 1}, {0xb3, 1, 1, 1, 1, 1, 1, 1}, {0x05, 0}};
+    for (const auto& tFrame : aBroken) {
+        Begin("a broken frame", "delay=5");
+        Check(Enter(), "starts");
+        Playing();
+        Feed(tFrame);
+        Check(FramesUntilBox(), "the box comes");
+        Leave(XP_REASON_PROTOCOL);
+    }
+    // The server's goodbye, then its reason.
+    Begin("the world is over", "delay=5 seconds=1");
+    Check(Enter(), "starts");
+    Playing();
+    Check(FramesUntilOut(4), "ends by the server's 0x06");
+    Check(Wait([] { return RealmGame::GetEnd().nReason == XP_REASON_GAME_OVER; }), "the channel's reason comes after it");
+    Leave(XP_REASON_GAME_OVER);
+    Begin("goodbye first", "delay=5 drop_game=250:REVOKED");
+    Check(Enter(), "starts");
+    Playing();
+    Feed({0x06});
+    Check(FramesUntilOut() && RealmGame::GetEnd().nReason == XP_REASON_CLOSED, "ends by the server's 0x06");
+    Check(Boxes::StepEndScreen(0) == 0, "the end screen");
+    const uint64_t nScreen = Boxes::ScreenNumber();
+    Check(Wait([] { return RealmGame::GetEnd().nReason == XP_REASON_REVOKED; }) && Boxes::StepEndScreen(0) == 0 && Boxes::ScreenNumber() != nScreen, "the better reason is shown");
+    Leave(XP_REASON_REVOKED);
+    // Nothing that is sent gets taken.
+    Begin("a full queue", "delay=5");
+    Check(Enter(), "starts");
+    Playing();
+    Check(xp_stub_script("delay=5 stall=1") == XP_OK, "the script is good");
+    char aSpeak[200] = {0x15};
+    for (int i = 0; i < 20000 && RealmGame::GetEnd().nReason == XP_REASON_NONE; i++) {
+        Client::SendPacketAfterChecks(sizeof(aSpeak), 0, aSpeak);
+    }
+    Check(FramesUntilBox(), "the box comes");
+    Leave(XP_REASON_LOST);
+
+    // Leaving waits for nothing on a dead channel.
+    Begin("shut down with the server gone", "delay=5 drop_game=50:LOST");
+    Check(Enter() && Wait([] { return !Client::IsConnected(); }), "gone");
+    D2GS_Connected = 1;
+    Leave(XP_REASON_LOST);
+    GoodGame("after all of them");
+    GoodGame("and again");
+
+    // The realm is off: none of it.
+    s_sCase = "the realm is off";
+    D2Net::SRC::RealmLink::SetActive(false);
+    s_nPanelsClosed = 0;
+    D2CLIENT_ExitVar3 = 0;
+    Game::ConnectionRefused(7);
+    Boxes::Frame();
+    Check(s_nPanelsClosed == 1 && D2CLIENT_ExitVar3 && !Boxes::IsOurs() && !Boxes::IsOpen() && !Boxes::HasUnreadEnd(), "1.14d's own message");
+    Boxes::OpenPanel();
+    Check(!Boxes::IsOpen(), "no panel");
+}
+
+}  // namespace
+
+int main() {
+    char szDir[] = "/tmp/realm_hooks_ends_XXXXXX";
+    uint8_t aTrust[32] = {};
+    xp_config t = {};
+    t.struct_size = sizeof(t);
+    t.abi_version = XP_ABI_VERSION;
+    t.host = "127.0.0.1:24111";
+    t.trust = aTrust;
+    t.trust_size = sizeof(aTrust);
+    t.trust_kind = XP_TRUST_FINGERPRINT;
+    t.data_dir = mkdtemp(szDir);
+    t.client_version = "1.14d";
+    Check(xp_open(&t) == XP_OK, "the library opens");
+    D2Net::SRC::RealmLink::SetActive(true);
+    Tests();
+    xp_close();
+    fprintf(stderr, "realm_hooks_game_ends: %d checks, %d failed\n", s_nChecks, s_nFailures);
+    fflush(nullptr);
+    std::string sRemove = szDir;
+    rmdir(sRemove.c_str());
+    _exit(s_nFailures ? 1 : 0);
+}
