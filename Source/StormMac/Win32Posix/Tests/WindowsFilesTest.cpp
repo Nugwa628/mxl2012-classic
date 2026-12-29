@@ -10,6 +10,7 @@
 #include <winioctl.h>
 
 #include <algorithm>
+#include <atomic>
 #include <set>
 #include <thread>
 
@@ -255,6 +256,28 @@ void TestHeld() {
             }
         }
     }
+    // One that takes the file again and again for a moment: it lets go at any point of a save, also between a refusal and the look at why.
+    g_sFor = "taken again and again";
+    std::atomic<bool> bStop(false);
+    std::atomic<int> nHolds(0);
+    CHECK(Put(s, "old"));
+    std::thread tScanner([&] {
+        while (!bStop) {
+            const HANDLE h = CreateFileW(Wide(s).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (h != INVALID_HANDLE_VALUE) {
+                ++nHolds;
+                CloseHandle(h);
+            }
+        }
+    });
+    int nLost = 0;
+    for (int i = 0; i < 400; ++i) {
+        nLost += Win32Posix_ReplaceSave(s.c_str(), "new", 3) == 0;
+    }
+    bStop = true;
+    tScanner.join();
+    CHECK(nLost == 0 && nHolds > 0);
+    printf("taken %d times, %d of 400 saves lost\n", nHolds.load(), nLost);
     if (IsWine()) {
         g_sFor.clear();
         return;

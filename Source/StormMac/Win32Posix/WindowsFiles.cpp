@@ -463,18 +463,26 @@ bool RenameOnce(const std::wstring& sFrom, const std::wstring& sTo, bool bFolder
         return false;
     }
 #endif
-    if (MoveFileExW(sFrom.c_str(), sTo.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        return true;
+    // Whoever held the file at the refusal may have let go before IsHeld looks: only refusals in a row that nobody explains count.
+    DWORD nError = ERROR_SUCCESS;
+    for (int i = 0; i < 4; ++i) {
+        if (MoveFileExW(sFrom.c_str(), sTo.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return true;
+        }
+        nError = GetLastError();
+        if (nError != ERROR_ACCESS_DENIED && nError != ERROR_SHARING_VIOLATION) {
+            return false;
+        }
+        if (!bFolder && RenamePosix(sFrom, sTo)) {
+            return true;
+        }
+        // Of a folder nobody can tell whether a file in it is held.
+        if (bFolder || IsHeld(sFrom) || IsHeld(sTo)) {
+            nError = ERROR_SHARING_VIOLATION;
+            break;
+        }
     }
-    const DWORD nError = GetLastError();
-    if (nError != ERROR_ACCESS_DENIED && nError != ERROR_SHARING_VIOLATION) {
-        return false;
-    }
-    if (!bFolder && RenamePosix(sFrom, sTo)) {
-        return true;
-    }
-    // A refusal for good, unless somebody holds one of the two; of a folder nobody can tell whether a file in it is held.
-    SetLastError(bFolder || IsHeld(sFrom) || IsHeld(sTo) ? static_cast<DWORD>(ERROR_SHARING_VIOLATION) : nError);
+    SetLastError(nError);
     return false;
 }
 
