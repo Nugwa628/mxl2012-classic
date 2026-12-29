@@ -2302,6 +2302,17 @@ static void EndWifiGame() {
 }
 #endif
 
+// A screen after the game: it also ends when the window is to close, which waits until the game is over (Win32Posix_KeepClose).
+template <::fpGameLoopFunction pfnScreen>
+static uint32_t __stdcall UntilClose(uint32_t nTurn) {
+#if D2_BACKEND_POSIX && !defined(__ANDROID__)
+    if (Win32Posix_QuitPending()) {
+      return 1;
+    }
+#endif
+    return pfnScreen(nTurn);
+}
+
 #if D2_HOST_CHECKS
 namespace RealmGame = D2Net::SRC::RealmGame;
 
@@ -2323,7 +2334,7 @@ void TellRealmEnd() {
     if (RealmGame::GetEnd().nReason != XP_REASON_NONE) {
       ClientModeInGame::SetExitVar1(0);  // to the menu: until now this can still say to the desktop
     }
-    _Message::MessageGameLoop((::fpGameLoopFunction)UI::RealmBoxes::StepEndScreen);
+    _Message::MessageGameLoop(UntilClose<UI::RealmBoxes::StepEndScreen>);
 }
 
 // nReason: 1.14d's own number, the one of its message.
@@ -3221,7 +3232,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
     D2Client::Sound::SoundHdr::Shutdown();
 #if D2_WIFI_PLAY
     if (UI::WifiBoxes::HasEndScreen()) {
-      _Message::MessageGameLoop((::fpGameLoopFunction)UI::WifiBoxes::StepEndScreen);
+      _Message::MessageGameLoop(UntilClose<UI::WifiBoxes::StepEndScreen>);
     }
 #endif
 #if D2_HOST_CHECKS
@@ -3252,7 +3263,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
         _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), g_UIFlagInitGameDataPanel4, 9);
 #if D2_BACKEND_POSIX
         Win32Posix::Pad::HoldBack();  // a Back from before the screen
-        _Message::MessageGameLoop((::fpGameLoopFunction)DrawCongratzWithInput);
+        _Message::MessageGameLoop(UntilClose<DrawCongratzWithInput>);
 #else
         _Message::MessageGameLoop((::fpGameLoopFunction)DrawCongratz);
 #endif
@@ -3292,7 +3303,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
         _Message::RegisterEventHandlerBatch(D2gfx::D2GFX::GetHwnd(), g_UIFlagInitGameDataPanel4, 9);
 #if D2_BACKEND_POSIX
         Win32Posix::Pad::HoldBack();  // a Back from before the screen
-        _Message::MessageGameLoop((::fpGameLoopFunction)DrawCongratzWithInput);
+        _Message::MessageGameLoop(UntilClose<DrawCongratzWithInput>);
 #else
         _Message::MessageGameLoop((::fpGameLoopFunction)DrawCongratz);
 #endif
