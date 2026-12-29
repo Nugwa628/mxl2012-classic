@@ -29,7 +29,10 @@ if str(HERE) not in sys.path:
 
 import baseline as baseline_mod
 import phases as phases_mod
+import sanitizer as sanitizer_mod
 import strace_check
+
+DEFAULT_REPO_DIR = HERE.parents[4]
 
 MEM_LIMIT_MB = 4000
 MEM_LIMIT_BYTES = MEM_LIMIT_MB * 1000 * 1000
@@ -59,35 +62,11 @@ LOBBY_GO_XY = (680, 419)
 LOBBY_FIRSTGAME_XY = (480, 230)
 ESC_SAVE_EXIT_XY = (400, 260)
 
-SANITIZER_ERROR_RE = re.compile(
-    r"AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:|\[CRASH\]|Assertion .* failed",
-    re.I,
-)
-REALM_TABLES_ERROR_RE = re.compile(r"(?:Realm: tables:|a game without all of the engine's tables)")
-
-# Exact pre-existing upstream 1.14d Clang-19 sanitizer sites (verified against source lines on 58b4b65ef).
-UPSTREAM_SANITIZER_ALLOW_RE = re.compile(
-    r"(?:"
-    r"D2Win/Src/D2WinFont\.cpp:(?:398|404|461|467):"
-    r"|D2WinFont::sDrawWideString"
-    r"|AllocTxtEverythingItems"
-    r"|CODEC_ReadBitsExpanded"
-    r"|D2gfx/Src/D2GFX\.cpp:1372:"
-    r"|D2Launch/Src/MainMenus\.cpp:(?:6252|7942|7964):\d+: runtime error: call to function Bnclient::BnSend::BnetLoadAndReturn\(\) through pointer to incorrect function type"
-    r"|D2Win/Src/D2WinFont\.cpp:(?:228|404|467):\d+: runtime error: call to function D2Win::Src::D2WinFont::FontGetCharWidthCallback\(unsigned short\) through pointer to incorrect function type"
-    r"|D2Win/Src/D2WinMain\.cpp:(?:649|688|1504):\d+: runtime error: call to function D2Win::(?:Src::D2WinTimer::DrawEx|Src::D2WinImage::Draw|HitTest)\([^)]*\) through pointer to incorrect function type"
-    r"|Storm/3rdparty/PKWARE/explode\.cpp:(?:492|546|575|698):\d+: runtime error: call to function Storm::Source::SComp::PkwareBuffer(?:Read|Write)\([^)]*\) through pointer to incorrect function type"
-    r"|Storm/Source/SEVT\.cpp:1003:\d+: runtime error: call to function D2Win::Src::D2WinMain::MouseCaptureMousePosition\(D2UIMouseMsgStrc\*\) through pointer to incorrect function type"
-    r"|StormMac/Win32Posix/Runtime\.cpp:19:\d+: runtime error: call to function Fog::Src::LogManager::InitCriticalSection\(void\*\) through pointer to incorrect function type"
-    r")",
-    re.I,
-)
-
-# Our own code's known engine-callback draw call (same D2WinImage::Draw through D2ControlStrc* as D2WinMain.cpp:688; verified at line 476 on 58b4b65ef).
-OURS_SANITIZER_ALLOW_RE = re.compile(
-    r"D2Launch/Src/RealmScreens\.cpp:476:\d+: runtime error: call to function D2Win::Src::D2WinImage::Draw\(D2WinImage\*\) through pointer to incorrect function type",
-    re.I,
-)
+# Retained aliases for callers importing constants directly from runner.
+REALM_TABLES_ERROR_RE = sanitizer_mod.REALM_TABLES_ERROR_RE
+KNOWN_ASAN_SITES = sanitizer_mod.KNOWN_ASAN_SITES
+REALM_PATH_UPSTREAM_CASTS = sanitizer_mod.REALM_PATH_UPSTREAM_CASTS
+OURS_KNOWN_CASTS = sanitizer_mod.OURS_KNOWN_CASTS
 
 _ACTIVE_LOCK = threading.Lock()
 _ACTIVE_SESSIONS: set[RealmSession] = set()
@@ -211,40 +190,25 @@ def _limit_preexec(asan: bool):
     return _apply
 
 
-def _is_allowed_sanitizer_line(text: str) -> bool:
-    return bool(UPSTREAM_SANITIZER_ALLOW_RE.search(text) or OURS_SANITIZER_ALLOW_RE.search(text))
-
-
-def filter_sanitizer_hits(log_text: str) -> tuple[list[str], list[str]]:
-    """Splits sanitizer/crash/table-failure lines into fatal hits vs narrowed upstream/ours known notices."""
-    hits: list[str] = []
-    allowed: list[str] = []
-    lines = log_text.splitlines()
-    for i, line in enumerate(lines):
-        if REALM_TABLES_ERROR_RE.search(line):
-            hits.append(line.strip())
-            continue
-        if not SANITIZER_ERROR_RE.search(line):
-            continue
-        if _is_allowed_sanitizer_line(line):
-            allowed.append(line.strip())
-            continue
-        if "SUMMARY: UndefinedBehaviorSanitizer:" in line:
-            last_err = None
-            for prev in reversed(lines[max(0, i - 40) : i]):
-                if "runtime error:" in prev:
-                    last_err = prev
-                    break
-            if last_err is not None and _is_allowed_sanitizer_line(last_err):
-                allowed.append(line.strip())
-                continue
-        if "ERROR: AddressSanitizer:" in line:
-            window = "\n".join(lines[i : i + 8])
-            if UPSTREAM_SANITIZER_ALLOW_RE.search(window):
-                allowed.append(line.strip())
-                continue
-        hits.append(line.strip())
-    return hits, allowed
+def filter_sanitizer_hits(
+    log_text: str,
+    *,
+    repo_dir: pathlib.Path | None = DEFAULT_REPO_DIR,
+    built_commit: str = "HEAD",
+    baseline_commit: str = sanitizer_mod.DEFAULT_BASELINE_COMMIT,
+    offline_sites: set[tuple[str, int, str]] | None = None,
+    blame_fn=None,
+) -> tuple[list[str], dict]:
+    """Classifies sanitizer/crash/table hits using git blame (a) and offline baseline (b)."""
+    rep = sanitizer_mod.classify_sanitizer_log(
+        log_text,
+        repo_dir=repo_dir,
+        built_commit=built_commit,
+        baseline_commit=baseline_commit,
+        offline_sites=offline_sites,
+        blame_fn=blame_fn,
+    )
+    return sanitizer_mod.format_to_look_at(rep["to_look_at"]), rep
 
 
 def _find_game_pid(root_pid: int, binary_name: str, wrapped: bool) -> int:
@@ -452,8 +416,37 @@ class RealmSession:
     def log_size(self) -> int:
         return self.log_path.stat().st_size if self.log_path.is_file() else 0
 
-    def check_clean_log(self) -> list[str]:
-        return filter_sanitizer_hits(self.read_log())[0]
+    def check_clean_log(
+        self,
+        *,
+        repo_dir: pathlib.Path | None = DEFAULT_REPO_DIR,
+        built_commit: str = "HEAD",
+        baseline_commit: str = sanitizer_mod.DEFAULT_BASELINE_COMMIT,
+        offline_sites: set[tuple[str, int, str]] | None = None,
+    ) -> list[str]:
+        return filter_sanitizer_hits(
+            self.read_log(),
+            repo_dir=repo_dir,
+            built_commit=built_commit,
+            baseline_commit=baseline_commit,
+            offline_sites=offline_sites,
+        )[0]
+
+    def classify_log(
+        self,
+        *,
+        repo_dir: pathlib.Path | None = DEFAULT_REPO_DIR,
+        built_commit: str = "HEAD",
+        baseline_commit: str = sanitizer_mod.DEFAULT_BASELINE_COMMIT,
+        offline_sites: set[tuple[str, int, str]] | None = None,
+    ) -> tuple[list[str], dict]:
+        return filter_sanitizer_hits(
+            self.read_log(),
+            repo_dir=repo_dir,
+            built_commit=built_commit,
+            baseline_commit=baseline_commit,
+            offline_sites=offline_sites,
+        )
 
     def say(self, steps: str | list[str]) -> None:
         text = ("\n".join(s.rstrip("\n") for s in steps) + "\n") if isinstance(steps, list) else (steps.rstrip("\n") + "\n")
@@ -766,6 +759,160 @@ def run_single_player_check(binary: pathlib.Path, mpq_dir: pathlib.Path, out_dir
         }
 
 
+def run_offline_asan_baseline(
+    binary: pathlib.Path,
+    mpq_dir: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    seconds: int = 60,
+    repo_dir: pathlib.Path = DEFAULT_REPO_DIR,
+    built_commit: str = "HEAD",
+    baseline_commit: str = sanitizer_mod.DEFAULT_BASELINE_COMMIT,
+) -> dict:
+    """Plays a 60s offline single-player game (walk, item drop/pickup, town/exit/fight) to capture offline UBSAN sites."""
+    t0 = time.monotonic()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shots: dict[str, str] = {}
+    with RealmSession(binary=binary, mpq_dir=mpq_dir, run_dir=out_dir / "proc") as sess:
+        sess.start(seed=12345)
+        title_img = sess.reach_title_menu(out_dir / "offline_01_title.png")
+        shots["title"] = str(title_img)
+
+        sess.click_and_wait_change(*TITLE_SINGLE_PLAYER_XY, title_img, delay_ms=100)
+        sess.say([
+            "+200 move 100 340",
+            "+350 click 100 340",
+            "+800 type OfflineBase",
+            "+1200 click 690 570",
+        ])
+
+        deadline = time.monotonic() + 45.0
+        ingame_png = out_dir / "offline_02_ingame.png"
+        while time.monotonic() < deadline:
+            got = sess.shot(ingame_png, timeout=20.0, as_png=True)
+            if is_ingame_hud(got):
+                break
+            time.sleep(0.15)
+        else:
+            raise TimeoutError("Offline baseline did not reach in-game HUD")
+        shots["ingame"] = str(ingame_png)
+
+        play_end = time.monotonic() + seconds
+
+        # Open inventory, lift starting Buckler (685, 130), drop on ground (240, 310), close inventory, and pick back up.
+        sess.say(["+100 key i"])
+        time.sleep(0.8)
+        shots["inv_open"] = str(sess.shot(out_dir / "offline_03_inv_open.png", as_png=True))
+        sess.say([
+            "+100 move 685 130", "+180 down 685 130", "+260 up 685 130",
+            "+600 move 240 310", "+680 down 240 310", "+760 up 240 310",
+            "+1200 key i",
+        ])
+        time.sleep(2.0)
+        shots["dropped"] = str(sess.shot(out_dir / "offline_04_dropped.png", as_png=True))
+        # Walk to dropped item & click to pick up (also try clicking near feet where dropped items land).
+        sess.say([
+            "+100 move 390 295", "+180 down 390 295", "+260 up 390 295",
+            "+600 move 350 310", "+680 down 350 310", "+760 up 350 310",
+            "+1100 move 240 310", "+1180 down 240 310", "+1260 up 240 310",
+        ])
+        time.sleep(2.0)
+
+        # Toggle automap briefly, walk toward camp exits/waypoint/Blood Moor, interact and attack monsters for the rest of 60s.
+        sess.say(["+100 key Tab", "+600 key Tab"])
+        time.sleep(1.0)
+        waypoints = [
+            # Head out of camp toward NE/NW/SE/SW edges to traverse town, waypoint/doors, and Blood Moor.
+            (680, 150), (680, 150), (680, 150), (680, 180),
+            (650, 220), (600, 170), (500, 200), (680, 140),
+            (130, 150), (130, 150), (130, 150), (160, 220),
+            (140, 440), (140, 440), (660, 440), (660, 440),
+        ]
+        step = 0
+        mid_shot_taken = False
+        while time.monotonic() < play_end:
+            if not sess.alive():
+                raise RuntimeError("Offline baseline process exited during 60s play")
+            wx, wy = waypoints[step % len(waypoints)]
+            # Walk, then click nearby targets/objects/monsters (left attack + right throw/skill).
+            sess.say([
+                f"+0 move {wx} {wy}",
+                f"+80 down {wx} {wy}",
+                f"+1400 up {wx} {wy}",
+                f"+1600 move {max(80, min(720, wx + (40 if step % 2 == 0 else -40)))} {max(80, min(480, wy + 20))}",
+                f"+1700 click {max(80, min(720, wx + (40 if step % 2 == 0 else -40)))} {max(80, min(480, wy + 20))}",
+            ])
+            step += 1
+            rem = play_end - time.monotonic()
+            if not mid_shot_taken and rem <= seconds / 2:
+                time.sleep(min(2.0, max(0.2, rem)))
+                shots["walk_fight"] = str(sess.shot(out_dir / "offline_05_walk_fight.png", as_png=True))
+                mid_shot_taken = True
+            elif rem > 0:
+                time.sleep(min(2.2, rem))
+
+        sess.say("+0 key Escape")
+        esc_png = out_dir / "offline_06_esc.png"
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            got = sess.shot(esc_png, timeout=10.0, as_png=True)
+            if is_esc_menu(got):
+                break
+            time.sleep(0.15)
+        else:
+            raise TimeoutError("Offline baseline Esc menu did not open")
+        shots["esc"] = str(esc_png)
+
+        sess.say(f"+100 click {ESC_SAVE_EXIT_XY[0]} {ESC_SAVE_EXIT_XY[1]}")
+        save_file = sess.data_dir / "Diablo II" / "Save" / "OfflineBase.d2s"
+        deadline = time.monotonic() + 25.0
+        while time.monotonic() < deadline:
+            if save_file.is_file() and save_file.stat().st_size > 100:
+                break
+            time.sleep(0.1)
+        else:
+            raise TimeoutError(f"Offline baseline did not write {save_file.name}")
+
+        time.sleep(0.8)
+        shots["title_after"] = str(sess.shot(out_dir / "offline_07_title_after.png", as_png=True))
+        rc = sess.stop(clean_exit=True)
+        log_text = sess.read_log()
+
+    baseline_path = out_dir / "offline_ubsan.json"
+    saved = sanitizer_mod.save_offline_baseline(
+        baseline_path,
+        built_commit=built_commit,
+        baseline_commit=baseline_commit,
+        log_text=log_text,
+        meta={
+            "binary": str(binary),
+            "seconds": seconds,
+            "save_bytes": save_file.stat().st_size if save_file.is_file() else 0,
+            "exit_code": rc,
+        },
+    )
+    san_hits, san_rep = filter_sanitizer_hits(
+        log_text,
+        repo_dir=repo_dir,
+        built_commit=built_commit,
+        baseline_commit=baseline_commit,
+        offline_sites=sanitizer_mod.load_offline_baseline(baseline_path),
+    )
+    return {
+        "ok": rc == 0 and save_file.is_file() and san_rep["ok"],
+        "exit_code": rc,
+        "seconds": seconds,
+        "elapsed_s": round(time.monotonic() - t0, 2),
+        "save_file": str(save_file),
+        "save_bytes": save_file.stat().st_size if save_file.is_file() else 0,
+        "offline_ubsan_path": str(baseline_path),
+        "offline_ubsan_site_count": saved["site_count"],
+        "sanitizer_or_crash_hits": san_hits,
+        "sanitizer_report": san_rep,
+        "shots": shots,
+    }
+
+
 def run_play_loop(
     ctl_binary: pathlib.Path,
     mpq_dir: pathlib.Path,
@@ -778,6 +925,10 @@ def run_play_loop(
     rehearsal: bool = False,
     mod_dir: pathlib.Path | None = None,
     strace_path: pathlib.Path | None = None,
+    offline_ubsan_path: pathlib.Path | None = None,
+    repo_dir: pathlib.Path = DEFAULT_REPO_DIR,
+    built_commit: str = "HEAD",
+    baseline_commit: str = sanitizer_mod.DEFAULT_BASELINE_COMMIT,
 ) -> dict:
     """Runs (a): N rounds of sign-in -> chars -> lobby -> create/join -> play S seconds -> leave -> title in ONE process."""
     t0 = time.monotonic()
@@ -887,7 +1038,13 @@ def run_play_loop(
                 break
 
         rc = sess.stop(clean_exit=True)
-        san_hits = sess.check_clean_log()
+        offline_sites = sanitizer_mod.load_offline_baseline(offline_ubsan_path) if offline_ubsan_path else set()
+        san_hits, san_rep = sess.classify_log(
+            repo_dir=repo_dir,
+            built_commit=built_commit,
+            baseline_commit=baseline_commit,
+            offline_sites=offline_sites,
+        )
 
     passed = sum(1 for c in cycle_results if c["ok"])
     res = {
@@ -902,6 +1059,7 @@ def run_play_loop(
         "exit_code": rc,
         "elapsed_s": round(time.monotonic() - t0, 2),
         "sanitizer_or_crash_hits": san_hits,
+        "sanitizer_report": san_rep,
         "metrics_start": metrics_start,
         "cycles": cycle_results,
         "shots": shots,
@@ -1275,6 +1433,15 @@ def main(argv: list[str] | None = None) -> int:
     p_mat = sub.add_parser("matrix", help="Print phase matrix counts")
     p_mat.add_argument("--json", action="store_true")
 
+    p_off = sub.add_parser("offline-asan-baseline", help="Play 60s offline single-player on checker build to record offline UBSAN sites")
+    p_off.add_argument("--bin", type=pathlib.Path, required=True)
+    p_off.add_argument("--mpq", type=pathlib.Path, required=True)
+    p_off.add_argument("--out", type=pathlib.Path, required=True)
+    p_off.add_argument("--seconds", type=int, default=60)
+    p_off.add_argument("--repo", type=pathlib.Path, default=DEFAULT_REPO_DIR)
+    p_off.add_argument("--built-commit", default="HEAD")
+    p_off.add_argument("--baseline-commit", default=sanitizer_mod.DEFAULT_BASELINE_COMMIT)
+
     p_play = sub.add_parser("play-loop", help="Run (a) N rounds of sign-in/charlist/create+join/play/leave in one process")
     p_play.add_argument("--ctl-bin", type=pathlib.Path, required=True)
     p_play.add_argument("--mpq", type=pathlib.Path, required=True)
@@ -1286,6 +1453,10 @@ def main(argv: list[str] | None = None) -> int:
     p_play.add_argument("--trial", action="store_true")
     p_play.add_argument("--rehearsal", action="store_true")
     p_play.add_argument("--strace", action="store_true")
+    p_play.add_argument("--offline-ubsan", type=pathlib.Path, default=None)
+    p_play.add_argument("--repo", type=pathlib.Path, default=DEFAULT_REPO_DIR)
+    p_play.add_argument("--built-commit", default="HEAD")
+    p_play.add_argument("--baseline-commit", default=sanitizer_mod.DEFAULT_BASELINE_COMMIT)
 
     p_bf = sub.add_parser("broken-frames", help="Run (c) broken frames via xp_stub_receive while playing")
     p_bf.add_argument("--ctl-bin", type=pathlib.Path, required=True)
@@ -1325,6 +1496,21 @@ def main(argv: list[str] | None = None) -> int:
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         return 0 if res["ok"] else 1
 
+    if ns.cmd == "offline-asan-baseline":
+        ns.out.mkdir(parents=True, exist_ok=True)
+        res = run_offline_asan_baseline(
+            ns.bin,
+            ns.mpq,
+            ns.out,
+            seconds=ns.seconds,
+            repo_dir=ns.repo,
+            built_commit=ns.built_commit,
+            baseline_commit=ns.baseline_commit,
+        )
+        (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0 if res["ok"] else 1
+
     if ns.cmd == "play-loop":
         ns.out.mkdir(parents=True, exist_ok=True)
         st_path = (ns.out / "play_loop.strace") if ns.strace else None
@@ -1339,6 +1525,10 @@ def main(argv: list[str] | None = None) -> int:
             rehearsal=ns.rehearsal,
             mod_dir=ns.mod_dir,
             strace_path=st_path,
+            offline_ubsan_path=ns.offline_ubsan,
+            repo_dir=ns.repo,
+            built_commit=ns.built_commit,
+            baseline_commit=ns.baseline_commit,
         )
         (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(json.dumps(res, indent=2))

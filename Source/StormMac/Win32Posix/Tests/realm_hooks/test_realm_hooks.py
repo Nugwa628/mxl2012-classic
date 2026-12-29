@@ -15,6 +15,7 @@ if str(HERE) not in sys.path:
 import baseline
 import phases
 import runner
+import sanitizer
 import strace_check
 import walks
 
@@ -166,45 +167,123 @@ class PhaseMatrixTests(unittest.TestCase):
 
 
 class SanitizerFilterTests(unittest.TestCase):
-    def test_catches_real_asan_and_ubsan_errors(self) -> None:
+    def test_old_line_seen_offline_is_known_with_count(self) -> None:
+        msg = "index 128 out of bounds for type 'D2UnitStrc *[128]'"
+        log = "\n".join([
+            f"Source/D2Client/Unit/CUnit.cpp:1866:17: runtime error: {msg}",
+            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Client/Unit/CUnit.cpp:1866:17",
+            f"Source/D2Client/Unit/CUnit.cpp:1866:17: runtime error: {msg}",
+            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Client/Unit/CUnit.cpp:1866:17",
+        ])
+        rep = sanitizer.classify_sanitizer_log(
+            log,
+            offline_sites={("Source/D2Client/Unit/CUnit.cpp", 1866, msg)},
+            blame_fn=lambda f, l: (True, "0123456789abcdef0123456789abcdef01234567"),
+        )
+        self.assertTrue(rep["ok"], rep)
+        self.assertEqual(rep["known_count"], 1)
+        self.assertEqual(rep["known"][0]["count"], 2)
+        self.assertTrue(rep["known"][0]["in_baseline"])
+        self.assertTrue(rep["known"][0]["seen_offline"])
+        self.assertEqual(rep["to_look_at"], [])
+
+    def test_new_line_in_old_file_fails_even_if_seen_offline(self) -> None:
+        msg = "signed integer overflow"
+        log = f"Source/D2Client/Game/Game.cpp:2718:5: runtime error: {msg}\n"
+        rep = sanitizer.classify_sanitizer_log(
+            log,
+            offline_sites={("Source/D2Client/Game/Game.cpp", 2718, msg)},
+            blame_fn=lambda f, l: (False, "abcdef0123456789abcdef0123456789abcdef01"),
+        )
+        self.assertFalse(rep["ok"])
+        self.assertEqual(rep["to_look_at_count"], 1)
+        self.assertFalse(rep["to_look_at"][0]["in_baseline"])
+        self.assertTrue(rep["to_look_at"][0]["seen_offline"])
+        self.assertEqual(rep["to_look_at"][0]["reason"], "new_line_not_in_baseline")
+
+    def test_old_line_not_seen_offline_fails(self) -> None:
+        msg = "shift exponent 32 is too large for 32-bit type 'int'"
+        log = f"Source/Bnclient/net_sid.cpp:115:38: runtime error: {msg}\n"
+        rep = sanitizer.classify_sanitizer_log(
+            log,
+            offline_sites=set(),
+            blame_fn=lambda f, l: (True, "0123456789abcdef0123456789abcdef01234567"),
+        )
+        self.assertFalse(rep["ok"])
+        self.assertEqual(rep["to_look_at_count"], 1)
+        self.assertTrue(rep["to_look_at"][0]["in_baseline"])
+        self.assertFalse(rep["to_look_at"][0]["seen_offline"])
+        self.assertEqual(rep["to_look_at"][0]["reason"], "old_line_not_seen_offline")
+
+    def test_address_error_never_known_by_blame_and_offline_rule(self) -> None:
         log = "\n".join([
             "==123==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1234",
-            "    #0 in D2Net::SRC::Client::HandlePacket Source/D2Net/Src/Client.cpp:210",
-            "Source/D2MCPClient/ToMCP.cpp:99:5: runtime error: signed integer overflow",
+            "    #0 0x1234 in D2Net::SRC::Client::HandlePacket(int) Source/D2Net/Src/Client.cpp:210:5",
         ])
-        hits, _ = runner.filter_sanitizer_hits(log)
-        self.assertGreaterEqual(len(hits), 2)
+        rep = sanitizer.classify_sanitizer_log(
+            log,
+            offline_sites={("Source/D2Net/Src/Client.cpp", 210, "AddressSanitizer: heap-buffer-overflow")},
+            blame_fn=lambda f, l: (True, "0123456789abcdef0123456789abcdef01234567"),
+        )
+        self.assertFalse(rep["ok"])
+        self.assertEqual(rep["known_asan_count"], 0)
+        self.assertEqual(rep["to_look_at_count"], 1)
+        self.assertEqual(rep["to_look_at"][0]["category"], "asan")
+        self.assertEqual(rep["to_look_at"][0]["reason"], "asan_not_in_three_known_sites")
 
-    def test_allows_only_documented_upstream_and_ours_function_casts(self) -> None:
+    def test_only_three_exact_asan_sites_are_known(self) -> None:
         log = "\n".join([
-            "Source/StormMac/Win32Posix/Runtime.cpp:19:9: runtime error: call to function Fog::Src::LogManager::InitCriticalSection(void*) through pointer to incorrect function type 'void (*)(void *)'",
-            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/StormMac/Win32Posix/Runtime.cpp:19:9",
-            "Source/D2Launch/Src/MainMenus.cpp:6252:65: runtime error: call to function Bnclient::BnSend::BnetLoadAndReturn() through pointer to incorrect function type 'void *(*)()'",
-            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Launch/Src/MainMenus.cpp:6252:65",
-            "Source/D2Launch/Src/RealmScreens.cpp:476:5: runtime error: call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'",
-            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Launch/Src/RealmScreens.cpp:476:5",
+            "==1==ERROR: AddressSanitizer: global-buffer-overflow on address 0x1000",
+            "    #0 0x1111 in D2Win::Src::D2Comp::AllocTxtEverythingItems() build/./Source/D2Win/Src/D2Comp.cpp:4124:56",
+            "==1==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x2000",
+            "    #0 0x2222 in D2Win::Src::D2WinFont::sDrawWideString(unsigned short*, int, int, int, unsigned int, int) build/./Source/D2Win/Src/D2WinFont.cpp:404:59",
+            "==1==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x3000",
+            "    #0 0x3333 in D2Win::Src::D2WinFont::sDrawWideStringWithDrawMode(unsigned short*, int, unsigned int, int, int, int, unsigned int) build/./Source/D2Win/Src/D2WinFont.cpp:467:59",
         ])
-        hits, allowed = runner.filter_sanitizer_hits(log)
-        self.assertEqual(hits, [])
-        self.assertEqual(len(allowed), 6)
-        self.assertFalse(runner.UPSTREAM_SANITIZER_ALLOW_RE.search("D2Launch/Src/RealmScreens.cpp:476:"))
-        self.assertTrue(runner.OURS_SANITIZER_ALLOW_RE.search("Source/D2Launch/Src/RealmScreens.cpp:476:5: runtime error: call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'"))
+        rep = sanitizer.classify_sanitizer_log(log, blame_fn=lambda f, l: (False, None))
+        self.assertTrue(rep["ok"], rep)
+        self.assertEqual(rep["known_asan_count"], 3)
+        self.assertEqual(rep["to_look_at_count"], 0)
+        # Wrong line in same function must NOT be excused.
+        bad_line_log = "\n".join([
+            "==1==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x2000",
+            "    #0 0x2222 in D2Win::Src::D2WinFont::sDrawWideString(unsigned short*, int, int, int, unsigned int, int) build/./Source/D2Win/Src/D2WinFont.cpp:405:59",
+        ])
+        bad_rep = sanitizer.classify_sanitizer_log(bad_line_log, blame_fn=lambda f, l: (True, "a" * 40))
+        self.assertFalse(bad_rep["ok"])
+        self.assertEqual(bad_rep["to_look_at_count"], 1)
 
-    def test_catches_moved_realm_screens_line_and_new_casts(self) -> None:
-        log = "\n".join([
-            "Source/D2Launch/Src/RealmScreens.cpp:439:5: runtime error: call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'",
-            "Source/D2Net/Src/RealmGame.cpp:50:5: runtime error: call to function FooBar() through pointer to incorrect function type 'void (*)(void *)'",
-            "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior Source/D2Net/Src/RealmGame.cpp:50:5",
-        ])
-        hits, allowed = runner.filter_sanitizer_hits(log)
-        self.assertEqual(len(hits), 3)
-        self.assertEqual(allowed, [])
+    def test_realm_only_casts_require_exact_line_and_old_blame(self) -> None:
+        msg = "call to function Bnclient::BnSend::BnetLoadAndReturn() through pointer to incorrect function type 'void *(*)()'"
+        log_ok = f"Source/D2Launch/Src/MainMenus.cpp:6254:65: runtime error: {msg}\n"
+        rep_old = sanitizer.classify_sanitizer_log(log_ok, blame_fn=lambda f, l: (True, "a" * 40))
+        self.assertTrue(rep_old["ok"], rep_old)
+        self.assertEqual(rep_old["known_realm_casts_count"], 1)
+        # Same file:line but blamed to a NEW commit -> must fail.
+        rep_new = sanitizer.classify_sanitizer_log(log_ok, blame_fn=lambda f, l: (False, "b" * 40))
+        self.assertFalse(rep_new["ok"])
+        self.assertEqual(rep_new["to_look_at_count"], 1)
+        # Our own RealmScreens.cpp:477 draw call goes in known_ours_casts; moved line 476 fails.
+        ours_ok = "Source/D2Launch/Src/RealmScreens.cpp:477:5: runtime error: call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'\n"
+        rep_ours = sanitizer.classify_sanitizer_log(ours_ok, blame_fn=lambda f, l: (False, "c" * 40))
+        self.assertTrue(rep_ours["ok"], rep_ours)
+        self.assertEqual(rep_ours["known_ours_casts_count"], 1)
+        ours_moved = ours_ok.replace(":477:", ":476:")
+        self.assertFalse(sanitizer.classify_sanitizer_log(ours_moved, blame_fn=lambda f, l: (False, "c" * 40))["ok"])
 
     def test_catches_realm_tables_failure_unfiltered(self) -> None:
         log = "Realm: tables: kind 3: missing rows\nRealm: tables: sounds.txt: missing\n"
-        hits, allowed = runner.filter_sanitizer_hits(log)
-        self.assertEqual(hits, ["Realm: tables: kind 3: missing rows", "Realm: tables: sounds.txt: missing"])
-        self.assertEqual(allowed, [])
+        hits, rep = runner.filter_sanitizer_hits(log, blame_fn=lambda f, l: (True, "a" * 40))
+        self.assertFalse(rep["ok"])
+        self.assertEqual(len(hits), 2)
+
+    def test_real_git_blame_distinguishes_old_and_new_lines(self) -> None:
+        repo = runner.DEFAULT_REPO_DIR
+        checker = sanitizer.make_git_blame_checker(repo, built_commit="c230be5e2", baseline_commit="a33ad3943")
+        old_ok, old_sha = checker("Source/D2Win/Src/D2WinFont.cpp", 404)
+        self.assertTrue(old_ok, f"expected old line in a33ad3943, got sha={old_sha}")
+        new_ok, new_sha = checker("Source/D2Client/Game/Game.cpp", 2718)
+        self.assertFalse(new_ok, f"expected new line in old file after a33ad3943, got sha={new_sha}")
 
 
 class WalkCatalogTests(unittest.TestCase):
