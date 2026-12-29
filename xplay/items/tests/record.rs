@@ -450,13 +450,6 @@ fn what_the_client_would_not_load_is_refused() {
     let mut item = plain(MARKED);
     item.flags |= flag::RUNEWORD;
     assert_eq!(refused(&item), Error::RunewordWithoutField);
-    for code in [SCROLL, BOOK] {
-        let mut item = plain(code);
-        full_mut(&mut item).details.book = Some(SIZES.books - 1);
-        assert_eq!(shown(&item).0.full().unwrap().details.book, Some(SIZES.books - 1));
-        full_mut(&mut item).details.book = Some(SIZES.books);
-        assert_eq!(refused(&item), Error::NoBookRow(SIZES.books));
-    }
 }
 
 #[test]

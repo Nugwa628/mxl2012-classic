@@ -327,7 +327,7 @@ fn full(c: &mut Choices, side: Side, form: Form, t: &LegacyTables, row: &ItemRow
             let pair = monsters[c.below(monsters.len())];
             if side == Side::Legacy { pair.0 } else { pair.1 }
         }),
-        book: (quality == 2 && row.is(f::SCROLL | f::BOOK)).then(|| c.below(SIZES.books as usize) as u32),
+        book: (quality == 2 && row.is(f::SCROLL | f::BOOK)).then(|| c.bits(5)),
         magic: (quality == 4 && known).then(|| (c.bits(11), c.bits(11))),
         row: (matches!(quality, 5 | 7) && known)
             .then(|| c.below(if quality == 5 { SIZES.set_items } else { SIZES.unique_items } as usize) as u32),

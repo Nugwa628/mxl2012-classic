@@ -124,6 +124,15 @@ fn check_loadable(item: &Item, tables: &LegacyTables) -> Result<(), Error> {
     f.lists.iter().flat_map(Lists::iter).try_for_each(|list| check_strength(list))
 }
 
+/// What the 1.14d loader takes, but on which the client ends a realm's game. Both engines make and save a scroll with one
+/// row too many when no book has its code, so a save keeps it.
+pub(crate) fn check_message(item: &Item, tables: &LegacyTables) -> Result<(), Error> {
+    match item.full().and_then(|f| f.details.book).filter(|&row| row >= tables.sizes().books) {
+        Some(row) => Err(Error::NoBookRow(row)),
+        None => Ok(()),
+    }
+}
+
 /// The row of a unique item that the 1.14d table does not have. The loader takes such an item and keeps no row.
 fn missing_unique(f: &Full, tables: &LegacyTables) -> Option<u32> {
     f.details.row.filter(|&row| f.quality == quality::UNIQUE && row != NO_ROW && row >= tables.sizes().unique_items)
@@ -177,9 +186,6 @@ pub fn to_legacy(item: &Item, tables: &LegacyTables, runeword: Option<u16>, even
 
 fn full_to_legacy(f: &mut Full, tables: &LegacyTables, runeword: Option<u16>, events: &mut Vec<Event>) -> Result<(), Error> {
     move_monster(&mut f.details, tables, Side::Legacy)?;
-    if let Some(row) = f.details.book.filter(|&row| row >= tables.sizes().books) {
-        return Err(Error::NoBookRow(row));
-    }
     if let Some(row) = missing_unique(f, tables) {
         events.push(Event::UniqueRowUnknown { row });
         f.details.row = Some(NO_ROW);

@@ -317,6 +317,7 @@ impl Translator {
         let encode = |item: &Item| Frame { bits: &codec::write_wire(item, legacy)?, ..frame }.encode();
         let packet =
             part.item.clone().and_then(|item| convert::to_legacy(&item, &self.tables, text, &mut events)).and_then(|mut item| {
+                convert::check_message(&item, &self.tables)?;
                 let effect = frame.effect(item.flags);
                 if effect == Effect::KeepsUnlessReload && self.stood_in.has(frame.guid) {
                     item.flags |= flag::RELOAD;

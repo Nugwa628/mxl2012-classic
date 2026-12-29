@@ -439,6 +439,30 @@ fn refused() -> Item {
 
 const PUT: (u8, u8) = (0x9C, 4);
 
+/// 1.14d and the server both give a scroll that no book has a row after the last. The client ends a realm's game on it in a
+/// message; a save keeps it.
+#[test]
+fn a_scroll_of_no_book_is_shown_as_a_stand_in() {
+    let t = tables();
+    for code in [SCROLL, BOOK] {
+        for (row, good) in [(0, true), (SIZES.books - 1, true), (SIZES.books, false), (31, false)] {
+            let mut item = plain(code);
+            full_mut(&mut item).details.book = Some(row);
+            let mut run = Run::new();
+            let out = run.push(&world(8, &item, &t)).take();
+            match &out[0] {
+                Output::Item { .. } => assert!(good),
+                Output::Refused { reason, .. } => assert!(!good && *reason == Error::NoBookRow(row)),
+                Output::Foreign => panic!(),
+            }
+            assert_eq!(matches!(legacy(&out[0]).body, Body::Short { .. }), !good);
+            let saved = xplay_items::convert::to_legacy(&item, &t, None, &mut Vec::new()).unwrap();
+            assert_eq!(saved.full().unwrap().details.book, Some(row));
+            assert_eq!(xplay_items::convert::to_native(&saved, &t).unwrap(), item);
+        }
+    }
+}
+
 #[test]
 fn after_a_stand_in_the_item_is_made_anew() {
     let reloads = |packets: &[Vec<u8>]| {
