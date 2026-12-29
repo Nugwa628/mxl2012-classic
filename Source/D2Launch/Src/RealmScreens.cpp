@@ -1344,7 +1344,7 @@ void ShowOwnerFile() {
             gForm.sOwnerFilePath = std::move(sPath);
             gForm.bOwnerFileReady = true;
             Go(ShowOwnerFile);
-        } else {
+        } else if (IsPhoneUi()) {
             gForm.bOwnerFileReady = false;
             gForm.eError = RW::RealmError::OwnerFileMissing;
             gForm.fnReturnOnBack = ShowOwnerFile;

@@ -12,6 +12,7 @@
 #include <utility>
 #if D2_BACKEND_POSIX
 #include <sys/stat.h>
+#include "Source/StormMac/Win32Posix/DesktopDialogs.h"
 #if defined(_WIN32)
 #include <direct.h>
 #endif
@@ -371,10 +372,14 @@ bool XplayBackend::ParseCharList19(const uint8_t* pFrame, uint32_t nSize, std::v
 }
 
 bool XplayBackend::PickOwnerFile(std::string* psPathOut) {
-    // Never auto-probes on menu entry. Only inspects a user-supplied override when explicitly requested via button;
-    // native OS file-picker / Android SAF wiring lands in join/desktop/package.
+    // Never auto-probes on menu entry: only the button's dialog names a file, and it is not opened here.
+#if D2_BACKEND_POSIX && !defined(__ANDROID__)
+    const auto pfnPickFile = DesktopDialogs::g_tCalls.pfnPickFile;
+    return pfnPickFile && psPathOut && pfnPickFile("Choose your login file", psPathOut);
+#else
     (void)psPathOut;
     return false;
+#endif
 }
 
 bool XplayBackend::HasSavedLogin(std::string* psAccountOut) const {
