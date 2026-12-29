@@ -19,6 +19,8 @@ const NOW: [u8; 2] = [0x65, 0x01];
 /// Only D2R has it, and nothing stands in for it.
 const GONE: u16 = 357;
 const UNKNOWN: u16 = 1111;
+/// Skills that only D2R has, and what stands in for them: a summoning, a bolt, a swing.
+const STAND_INS: [(u16, u16); 3] = [(373, 401), (395, 533), (391, 0)];
 
 fn game_with(skill: usize, row: SkillRow) -> Game {
     let maps = Arc::new(MapBundle::median().unwrap());
@@ -124,6 +126,31 @@ fn a_skill_that_only_d2r_has_is_left_out() {
 }
 
 #[test]
+fn a_cast_that_only_d2r_has_is_shown_as_its_stand_in() {
+    let mut game = Game::new();
+    for (native, classic) in STAND_INS {
+        for cast in [|skill| on_unit(false, 0, skill), |skill| on_unit(true, 0, skill)] {
+            assert_eq!(game.server(&cast(native)), [cast(classic)]);
+        }
+        for queued in [false, true] {
+            assert_eq!(game.server(&at_point(queued, 0, native.into())), [at_point(queued, 0, classic.into())]);
+        }
+    }
+    assert!(game.world_is_quiet());
+}
+
+#[test]
+fn a_stand_in_is_no_skill_that_the_player_has() {
+    for (native, _) in STAND_INS {
+        let mut game = Game::new();
+        for given in [level(native), quantity(native), stop(native), event(1, native), skills(&[(native, 2)])] {
+            assert_eq!(game.server(&given), NONE, "0x{:02X} {native}", given[0]);
+        }
+        assert_eq!(game.server(&hand(native)), game.server(&hand(GONE)));
+    }
+}
+
+#[test]
 fn a_hand_with_a_skill_that_only_d2r_has_holds_the_attack() {
     let mut game = Game::new();
     assert_eq!(game.server(&hand(GONE)), [[0x23, 0, 9, 0, 0, 0, 1, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]]);
@@ -210,6 +237,7 @@ fn a_missile_gets_its_1_14d_number() {
     let mut game = Game::new();
     assert_eq!(game.server(&missile(5)), [missile(5)]);
     assert_eq!(game.server(&missile(742)), [missile(684)]);
+    assert_eq!(game.server(&missile(699)), [missile(250)], "a sigil stands there as a totem");
     assert_eq!(game.server(&missile(2727)), NONE);
     assert_eq!(game.skipped(true, 0x73), 1);
 }

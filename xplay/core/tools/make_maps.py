@@ -13,11 +13,27 @@ import pathlib
 import sys
 
 # Rows that only the D2R mod has and that players see: shown as this 1.14d row. The rest is left out.
+# A skill here must have no client function of its own but the attack's, and at most the one missile that the server flies.
 STAND_INS = {
     "charstats": {7: 2},
     "monstats": {742: 53, 743: 11, 744: 546},
     "monstats2": {614: 53, 615: 11, 616: 546},
+    "missiles": {
+        **dict.fromkeys((699, 700, 701), 250),
+        **dict.fromkeys((686, 687, 688), 253),
+        **dict.fromkeys((702, 703, 704), 256),
+        **dict.fromkeys((693, 705), 549),
+    },
     "pettype": {20: 20, 21: 6},
+    "skills": {
+        **dict.fromkeys((391, 392, 416, 417, 418, 419, 422), 0),
+        **dict.fromkeys((373, 376, 377), 401),
+        **dict.fromkeys((379, 381, 382, 393, 399, 400, 402), 697),
+        **dict.fromkeys((375, 380, 394, 396, 398, 401), 812),
+        **dict.fromkeys((384, 385, 386, 387, 388, 389, 390), 447),
+        395: 533,
+        421: 36,
+    },
 }
 
 
