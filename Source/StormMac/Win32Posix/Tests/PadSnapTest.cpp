@@ -713,6 +713,26 @@ void TestGridItems() {
     PAD_CHECK(ListGrid(kStash, nullptr, 0, aOut, 64) == 48);
 }
 
+void Test256ItemsInGrid() {
+    PAD_CHECK(D2Client::Input::kMaxGridItems >= 256);
+    const GridShape tShape = {0, 0, 29, 29, 16, 16};
+    GridItem aItems[256];
+    int nListed = 0;
+    for (int r = 0; r < 16; r++) {
+        for (int c = 0; c < 16; c++) {
+            if (nListed < D2Client::Input::kMaxGridItems) {
+                aItems[nListed++] = {c, r, 1, 1};
+            }
+        }
+    }
+    PAD_CHECK(nListed == 256);
+    SnapItem aOut[kMaxSnapItems];
+    const int nOut = ListGrid(tShape, aItems, nListed, aOut, kMaxSnapItems);
+    PAD_CHECK(nOut == 256);
+    PAD_CHECK(aOut[255].nId == 255);
+    PAD_CHECK(FindFreePlace(tShape, aItems, nListed, 1, 1) == -1);
+}
+
 void TestGridPlaces() {
     SnapItem aOut[64];
     for (int nWidth = 1; nWidth <= 2; nWidth++) {
@@ -1117,6 +1137,7 @@ void TestPadSnap() {
     TestLayoutCharacterSelect();
     TestLayoutCreation();
     TestGridItems();
+    Test256ItemsInGrid();
     TestGridPlaces();
     TestFreePlace();
     TestStepAmount();
