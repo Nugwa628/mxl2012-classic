@@ -14,31 +14,54 @@ from typing import Callable
 
 DEFAULT_BASELINE_COMMIT = "a33ad3943"
 
-# Exactly three known pre-existing AddressSanitizer sites, matched only by (function, file, line).
-KNOWN_ASAN_SITES: frozenset[tuple[str, str, int]] = frozenset({
-    ("D2Win::Src::D2Comp::AllocTxtEverythingItems", "Source/D2Win/Src/D2Comp.cpp", 4124),
-    ("D2Win::Src::D2WinFont::sDrawWideString", "Source/D2Win/Src/D2WinFont.cpp", 404),
-    ("D2Win::Src::D2WinFont::sDrawWideStringWithDrawMode", "Source/D2Win/Src/D2WinFont.cpp", 467),
+# The three known AddressSanitizer sites: (function, file, line, error); git blame must say that the line is old.
+KNOWN_ASAN_SITES: frozenset[tuple[str, str, int, str]] = frozenset({
+    ("D2Win::Src::D2Comp::AllocTxtEverythingItems", "Source/D2Win/Src/D2Comp.cpp", 4124, "global-buffer-overflow"),
+    ("D2Win::Src::D2WinFont::sDrawWideString", "Source/D2Win/Src/D2WinFont.cpp", 404, "stack-buffer-overflow"),
+    ("D2Win::Src::D2WinFont::sDrawWideStringWithDrawMode", "Source/D2Win/Src/D2WinFont.cpp", 467, "stack-buffer-overflow"),
 })
 
-# Old upstream function-pointer casts reachable only on the realm path (D2MCPClient, Bnclient, D2Multi, D2Launch).
-# Every entry is still verified by git blame against a33ad3943 at runtime; line numbers verified on c230be5e2.
-REALM_PATH_UPSTREAM_CASTS: frozenset[tuple[str, int]] = frozenset({
-    ("Source/Bnclient/BNNews.cpp", 164),
-    ("Source/D2Launch/Src/CharSel.cpp", 1681),
-    ("Source/D2Launch/Src/CharSel.cpp", 2265),
-    ("Source/D2Launch/Src/MainMenus.cpp", 6254),
-    ("Source/D2Launch/Src/MainMenus.cpp", 7753),
-    ("Source/D2Launch/Src/MainMenus.cpp", 7962),
-    ("Source/D2Launch/Src/MainMenus.cpp", 7984),
-    ("Source/D2MCPClient/Src/ToMCP.cpp", 813),
-    ("Source/D2MCPClient/Src/ToMCP.cpp", 858),
-    ("Source/D2Multi/Src/ComCallback.cpp", 1013),
+# Old function-pointer casts that only the realm's path reaches, with their whole message; git blame must say that the line is old.
+REALM_PATH_UPSTREAM_CASTS: frozenset[tuple[str, int, str]] = frozenset({
+    (
+        "Source/Bnclient/BNNews.cpp",
+        164,
+        "call to function D2Multi::ChatDlg::EnqueueClearMessage() through pointer to incorrect function type 'void (*)()'",
+    ),
+    (
+        "Source/D2Launch/Src/CharSel.cpp",
+        1681,
+        "call to function Bnclient::BnSend::BnetLoadAndReturn() through pointer to incorrect function type 'void *(*)()'",
+    ),
+    (
+        "Source/D2Launch/Src/MainMenus.cpp",
+        7753,
+        "call to function Bnclient::BnSend::SendQueryRealms2() through pointer to incorrect function type 'void *(*)(int)'",
+    ),
+    (
+        "Source/D2MCPClient/Src/ToMCP.cpp",
+        813,
+        "call to function D2MCPClient::McpConnect::ReceiveJoinGame(MCPPacketSrv0x04*, unsigned int) through pointer to incorrect function type 'int (*)(char *, unsigned int)'",
+    ),
+    (
+        "Source/D2MCPClient/Src/ToMCP.cpp",
+        858,
+        "call to function D2MCPClient::McpConnect::IncomingSetD2GSJoinResultAndSignal(char*) through pointer to incorrect function type 'int (*)(char *, unsigned int)'",
+    ),
+    (
+        "Source/D2Multi/Src/ComCallback.cpp",
+        1013,
+        "call to function Bnclient::DequeueMessage(int*, void*) through pointer to incorrect function type 'int (*)(int *, void *)'",
+    ),
 })
 
-# Our own file's known draw callback matching D2WinMain's D2WinImage::Draw through D2ControlStrc* (line 477 on de7c79800).
+# Our own file's known draw callback, which has the type that D2WinMain wants of every control.
 OURS_KNOWN_CASTS: frozenset[tuple[str, int, str]] = frozenset({
-    ("Source/D2Launch/Src/RealmScreens.cpp", 477, "D2Win::Src::D2WinImage::Draw(D2WinImage*)"),
+    (
+        "Source/D2Launch/Src/RealmScreens.cpp",
+        477,
+        "call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'",
+    ),
 })
 
 # Exact nine audited upstream sites traced in the c230be5e2 rehearsal; valid ONLY while git blame says the line is old.
@@ -91,9 +114,10 @@ AUDITED_OLD_SITES: frozenset[tuple[str, int, str]] = frozenset({
 })
 
 REALM_TABLES_ERROR_RE = re.compile(r"(?:Realm: tables:|a game without all of the engine's tables)")
-CRASH_OR_ASSERT_RE = re.compile(r"\[CRASH\]|Assertion .* failed", re.I)
+# scmd.halt: a halt of the engine that HostMessages caught. The connection ends well, but the engine wanted to stop.
+CRASH_OR_ASSERT_RE = re.compile(r"\[CRASH\]|\[HALT\]|\bscmd\.halt\b|Assertion .* failed", re.I)
+CHECKER_LINE_RE = re.compile(r"runtime error:|(?:Address|Leak|UndefinedBehavior)Sanitizer|==ABORTING")
 UBSAN_LINE_RE = re.compile(r"^(?P<path>.+?):(?P<line>\d+):(?P<col>\d+):\s+runtime error:\s+(?P<msg>.+)$")
-UBSAN_FUNC_CAST_RE = re.compile(r"^call to function (?P<func>.+?) through pointer to incorrect function type\b")
 ASAN_ERROR_RE = re.compile(r"ERROR:\s+AddressSanitizer:\s+(?P<kind>.+)$")
 ASAN_FRAME0_RE = re.compile(r"#0\s+0x[0-9a-fA-F]+\s+in\s+(?P<func>[^(]+)\([^)]*\)\s+(?P<path>\S+?):(?P<line>\d+)(?::\d+)?")
 
@@ -109,10 +133,6 @@ def normalize_repo_path(raw_path: str) -> str:
     if p.startswith("./"):
         p = p[2:]
     return p
-
-
-def is_function_pointer_cast(msg: str) -> bool:
-    return bool(UBSAN_FUNC_CAST_RE.search(msg))
 
 
 def make_git_blame_checker(
@@ -205,7 +225,10 @@ def save_offline_baseline(
 
 def load_offline_baseline(path: pathlib.Path) -> set[tuple[str, int, str]]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    return {(s["file"], int(s["line"]), s["kind"]) for s in data.get("sites", [])}
+    sites = {(s["file"], int(s["line"]), s["kind"]) for s in data.get("sites", [])}
+    if not sites:
+        raise ValueError(f"{path} holds no site: the checker did not report, or this is no offline record")
+    return sites
 
 
 def classify_sanitizer_log(
@@ -229,7 +252,8 @@ def classify_sanitizer_log(
     asan_counts: Counter[tuple[str, str, int, str]] = Counter()
     table_lines: list[str] = []
     crash_lines: list[str] = []
-    orphan_summaries: list[str] = []
+    unmatched_lines: list[str] = []
+    summaries_due = {"AddressSanitizer": 0, "UndefinedBehaviorSanitizer": 0}
 
     lines = log_text.splitlines()
     for i, raw in enumerate(lines):
@@ -246,12 +270,16 @@ def classify_sanitizer_log(
         if m_ub:
             rel = normalize_repo_path(m_ub.group("path"))
             ubsan_counts[(rel, int(m_ub.group("line")), m_ub.group("msg").strip())] += 1
+            summaries_due["UndefinedBehaviorSanitizer"] += 1
             continue
         m_as = ASAN_ERROR_RE.search(line)
         if m_as:
             err_kind = m_as.group("kind").split(" on address ")[0].strip()
             func, rel, lineno = "<unknown>", "<unknown>", 0
+            summaries_due["AddressSanitizer"] += 1
             for nxt in lines[i + 1 : i + 10]:
+                if ASAN_ERROR_RE.search(nxt):
+                    break
                 mf = ASAN_FRAME0_RE.search(nxt)
                 if mf:
                     func = mf.group("func").strip()
@@ -260,10 +288,11 @@ def classify_sanitizer_log(
                     break
             asan_counts[(func, rel, lineno, err_kind)] += 1
             continue
-        if "SUMMARY: UndefinedBehaviorSanitizer:" in line:
-            prev_window = lines[max(0, i - 40) : i]
-            if not any("runtime error:" in p for p in prev_window):
-                orphan_summaries.append(line)
+        m_sum = re.match(r"SUMMARY: (\w+Sanitizer):", line)
+        if m_sum and summaries_due.get(m_sum.group(1), 0) > 0:
+            summaries_due[m_sum.group(1)] -= 1
+        elif CHECKER_LINE_RE.search(line):
+            unmatched_lines.append(line)
 
     known: list[dict] = []
     known_realm_casts: list[dict] = []
@@ -298,9 +327,9 @@ def classify_sanitizer_log(
             "reason": "crash_or_assertion",
         })
 
-    for txt in orphan_summaries:
+    for txt in unmatched_lines:
         to_look_at.append({
-            "category": "ubsan",
+            "category": "checker",
             "file": None,
             "line": None,
             "kind": txt,
@@ -308,12 +337,13 @@ def classify_sanitizer_log(
             "in_baseline": False,
             "seen_offline": False,
             "blame_sha": None,
-            "reason": "orphan_ubsan_summary",
+            "reason": "unmatched_checker_line",
         })
 
-    # AddressSanitizer: ONLY the three exact (function, file, line) sites are known; never excused by (a)+(b).
+    # AddressSanitizer: only the three exact sites, with their own error and on an old line; never excused by (a)+(b).
     for (func, rel, lineno, err_kind), cnt in sorted(asan_counts.items()):
-        if (func, rel, lineno) in KNOWN_ASAN_SITES:
+        in_base, sha = blame_fn(rel, lineno) if rel != "<unknown>" else (False, None)
+        if (func, rel, lineno, err_kind) in KNOWN_ASAN_SITES and in_base:
             known_asan.append({
                 "function": func,
                 "file": rel,
@@ -322,7 +352,6 @@ def classify_sanitizer_log(
                 "count": cnt,
             })
         else:
-            in_base, sha = blame_fn(rel, lineno) if rel != "<unknown>" else (False, None)
             to_look_at.append({
                 "category": "asan",
                 "function": func,
@@ -355,14 +384,12 @@ def classify_sanitizer_log(
         if in_base and seen_off:
             known.append(entry)
             continue
-        m_cast = UBSAN_FUNC_CAST_RE.match(msg)
-        if m_cast:
-            if (rel, lineno, m_cast.group("func")) in OURS_KNOWN_CASTS:
-                known_ours_casts.append(entry)
-                continue
-            if (rel, lineno) in REALM_PATH_UPSTREAM_CASTS and in_base:
-                known_realm_casts.append(entry)
-                continue
+        if (rel, lineno, msg) in OURS_KNOWN_CASTS:
+            known_ours_casts.append(entry)
+            continue
+        if (rel, lineno, msg) in REALM_PATH_UPSTREAM_CASTS and in_base:
+            known_realm_casts.append(entry)
+            continue
         if (rel, lineno, msg) in AUDITED_OLD_SITES and in_base:
             audited.append(entry)
             continue

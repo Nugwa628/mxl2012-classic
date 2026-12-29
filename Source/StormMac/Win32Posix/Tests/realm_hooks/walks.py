@@ -4,10 +4,7 @@
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures as cf
-import json
-import os
 import pathlib
 import sys
 import time
@@ -801,9 +798,6 @@ def run_walks(
     runner._install_signal_cleanup()
     t0 = time.monotonic()
     selected = names or list(CASES)
-    for n in selected:
-        if n not in CASES:
-            raise ValueError(f"Unknown walk case: {n}")
     j = runner.max_parallel_games(binary, workers)
     results: list[dict] = []
     bad = 0
@@ -838,31 +832,3 @@ def run_walks(
         "elapsed_s": round(time.monotonic() - t0, 2),
         "cases": results,
     }
-
-
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Run realm hooks headless walk cases.")
-    ap.add_argument("--bin", type=pathlib.Path, required=True)
-    ap.add_argument("--mpq", type=pathlib.Path, required=True)
-    ap.add_argument("--out", type=pathlib.Path, required=True)
-    ap.add_argument("-j", "--workers", type=int, default=2)
-    ap.add_argument("--strict", action="store_true")
-    ap.add_argument("--slow", type=float, default=float(os.environ.get("SLOW", "1")))
-    ap.add_argument("cases", nargs="*")
-    ns = ap.parse_args(argv)
-    ns.out.mkdir(parents=True, exist_ok=True)
-    res = run_walks(
-        binary=ns.bin,
-        mpq_dir=ns.mpq,
-        out_dir=ns.out,
-        names=ns.cases or None,
-        workers=ns.workers,
-        strict=ns.strict,
-        slow=ns.slow,
-    )
-    (ns.out / "result.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
-    return 0 if res["ok"] else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

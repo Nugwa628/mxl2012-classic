@@ -17,13 +17,12 @@ import tempfile
 
 TRACED_SYSCALLS = "socket,connect,sendto,sendmsg,sendmmsg,bind,socketpair"
 
-# Local system UNIX sockets permitted when running headless or with local desktop/audio IPC.
+# Local UNIX sockets for pictures and sound. No D-Bus: a test never talks to the owner's desktop or the system.
 ALLOWED_UNIX_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("display:x11", re.compile(r"^@?/tmp/\.X11-unix/X\d+$")),
     ("display:wayland", re.compile(r"^/run/user/\d+/wayland-\d+$")),
     ("sound:pulse", re.compile(r"^/run/user/\d+/pulse/native$")),
     ("sound:pipewire", re.compile(r"^/run/user/\d+/pipewire-\d+$")),
-    ("system:dbus", re.compile(r"^(/run/dbus/system_bus_socket|/run/user/\d+/bus|@/tmp/dbus-[A-Za-z0-9_.-]+)$")),
 ]
 
 # UNIX sockets that perform DNS/name resolution or discovery are explicitly forbidden.
@@ -37,7 +36,9 @@ _LINE_RE = re.compile(r"^(?:\[pid\s+(\d+)\]|(\d+))\s+(.*)$")
 _UNFINISHED_RE = re.compile(r"^([a-z0-9_]+)\((.*)\s+<unfinished \.\.\.>$")
 _RESUMED_RE = re.compile(r"^<\.\.\.\s+([a-z0-9_]+)\s+resumed>(.*)$")
 _CALL_RE = re.compile(r"^([a-z0-9_]+)\((.*)\)\s*=\s*(-?\d+|\?)(.*)$")
-_UNIX_PATH_RE = re.compile(r'sun_path="([^"]*)"')
+_UNIX_PATH_RE = re.compile(r'sun_path=(@?)"((?:[^"\\]|\\.)*)"')
+_NOTICE_RE = re.compile(r"^(?:\+\+\+ .+ \+\+\+|--- .+ ---)$")
+_ENDED_RE = re.compile(r"^\+\+\+ (?:exited with \d+|killed by .+) \+\+\+$")
 _FAMILY_RE = re.compile(r"sa_family=(AF_[A-Z0-9_]+)")
 
 
@@ -51,54 +52,77 @@ def classify_unix_path(path: str) -> tuple[bool, str]:
     return False, f"forbidden:unknown_unix:{path}"
 
 
-def reconstruct_lines(raw_text: str) -> list[tuple[int, str]]:
-    """Joins strace <unfinished ...> and <... syscall resumed> pairs per PID."""
-    pending: dict[tuple[int, str], str] = {}
+def unix_path(args: str) -> str | None:
+    """The socket's name; an abstract one begins with @, as strace writes it."""
+    m = _UNIX_PATH_RE.search(args)
+    return m.group(1) + m.group(2) if m else None
+
+
+def strace_command(trace_file: pathlib.Path, cmd: list[str]) -> list[str]:
+    # -q, not -qq: the line that says a process has exited shows that the trace is whole.
+    return ["strace", "-f", "-q", "-e", f"trace={TRACED_SYSCALLS}", "-s", "256", "-o", str(trace_file), "--", *cmd]
+
+
+def reconstruct_lines(raw_text: str) -> tuple[list[tuple[int, str]], list[tuple[int, str, str]], set[int]]:
+    """Joins the halves of interrupted calls: (events, lines that can't be read with the reason, processes that ended)."""
+    pending: dict[int, tuple[str, str]] = {}
     events: list[tuple[int, str]] = []
+    unread: list[tuple[int, str, str]] = []
+    ended: set[int] = set()
+    if raw_text and not raw_text.endswith("\n"):
+        unread.append((0, "cut_off_line", raw_text.rsplit("\n", 1)[-1]))
     for raw in raw_text.splitlines():
         line = raw.strip()
         if not line:
             continue
         m = _LINE_RE.match(line)
-        if m:
-            pid = int(m.group(1) or m.group(2))
-            body = m.group(3).strip()
+        pid = int(m.group(1) or m.group(2)) if m else 0
+        body = m.group(3).strip() if m else line
+        if _NOTICE_RE.match(body):
+            if _ENDED_RE.match(body):
+                ended.add(pid)
+            continue
+        if u := _UNFINISHED_RE.match(body):
+            if pid in pending:
+                unread.append((pid, "never_resumed", pending[pid][1]))
+            pending[pid] = (u.group(1), f"{u.group(1)}({u.group(2)}")
+        elif r := _RESUMED_RE.match(body):
+            name, start = pending.pop(pid, ("", ""))
+            if name == r.group(1):
+                events.append((pid, start + r.group(2)))
+            else:
+                unread.append((pid, "resumed_without_start", (start + " / " if start else "") + body))
         else:
-            pid = 0
-            body = line
-        if body.startswith("+++") or body.startswith("---"):
-            continue
-        u = _UNFINISHED_RE.match(body)
-        if u:
-            pending[(pid, u.group(1))] = f"{u.group(1)}({u.group(2)}"
-            continue
-        r = _RESUMED_RE.match(body)
-        if r:
-            key = (pid, r.group(1))
-            prefix = pending.pop(key, f"{r.group(1)}(")
-            events.append((pid, prefix + r.group(2)))
-            continue
-        events.append((pid, body))
-    for (pid, _), partial in pending.items():
-        events.append((pid, partial + ") = ?"))
-    return events
+            events.append((pid, body))
+    unread += [(pid, "never_resumed", start) for pid, (_, start) in pending.items()]
+    return events, unread, ended
+
+
+def analyze_strace_file(path: pathlib.Path) -> dict:
+    """The report about a trace on disk; a missing one is never good."""
+    rep = analyze_strace_text(path.read_text(encoding="utf-8", errors="replace") if path.is_file() else "")
+    rep["trace_file"] = str(path)
+    if not path.is_file():
+        rep["faults"].insert(0, "no trace file")
+    return rep
 
 
 def analyze_strace_text(raw_text: str) -> dict:
-    """Analyzes strace output; forbids every network socket/connect/bind/send and unknown UNIX path."""
-    events = reconstruct_lines(raw_text)
+    """Forbids every network call, every unknown UNIX socket and every line it can't read; wants calls and a whole trace."""
+    events, unread, ended = reconstruct_lines(raw_text)
     fd_domain: dict[tuple[int, int], str] = {}
     allowed: list[dict] = []
-    forbidden: list[dict] = []
+    forbidden: list[dict] = [
+        {"pid": pid, "syscall": None, "args": "", "ret": "?", "raw": body, "reason": f"unreadable:{why}"} for pid, why, body in unread
+    ]
     total_calls = 0
 
     for pid, body in events:
         m = _CALL_RE.match(body)
-        if not m:
+        if not m or m.group(1) not in TRACED_SYSCALLS.split(","):
+            forbidden.append({"pid": pid, "syscall": None, "args": "", "ret": "?", "raw": body, "reason": "unreadable:line"})
             continue
         syscall, args, ret_str = m.group(1), m.group(2), m.group(3)
-        if syscall not in ("socket", "socketpair", "connect", "bind", "sendto", "sendmsg", "sendmmsg"):
-            continue
         total_calls += 1
         ret_val = int(ret_str) if ret_str != "?" else -1
         rec = {"pid": pid, "syscall": syscall, "args": args, "ret": ret_str, "raw": body}
@@ -138,12 +162,14 @@ def analyze_strace_text(raw_text: str) -> dict:
 
         if syscall in ("connect", "bind"):
             if fam in ("AF_UNIX", "AF_LOCAL"):
-                pm = _UNIX_PATH_RE.search(args)
-                if not pm:
+                path = unix_path(args)
+                if path is None and syscall == "bind":
                     rec["category"] = "allowed:local:af_unix_unnamed"
                     allowed.append(rec)
+                elif path is None:
+                    rec["reason"] = "forbidden:unnamed_unix"
+                    forbidden.append(rec)
                 else:
-                    path = pm.group(1)
                     # glibc getpwuid probes /var/run/nscd/socket at startup and gets ENOENT when absent.
                     if syscall == "connect" and re.search(r"^/(var/)?run/nscd/socket$", path) and ret_val == -1 and "ENOENT" in m.group(4):
                         rec["category"] = "allowed:local:nscd_enoent"
@@ -175,9 +201,9 @@ def analyze_strace_text(raw_text: str) -> dict:
             rec["reason"] = f"forbidden_{syscall}_family:{fam}"
             forbidden.append(rec)
         elif known_dom in ("AF_UNIX", "AF_LOCAL"):
-            pm = _UNIX_PATH_RE.search(args)
-            if pm:
-                ok_u, cat = classify_unix_path(pm.group(1))
+            path = unix_path(args)
+            if path is not None:
+                ok_u, cat = classify_unix_path(path)
                 if ok_u:
                     rec["category"] = cat
                     allowed.append(rec)
@@ -196,8 +222,15 @@ def analyze_strace_text(raw_text: str) -> dict:
         cat = item.get("category", "allowed")
         by_category[cat] = by_category.get(cat, 0) + 1
 
+    faults: list[str] = []
+    if total_calls == 0:
+        faults.append("the trace holds no call")
+    if running := {pid for pid, _ in events} - ended:
+        faults.append(f"the trace does not show the end of {sorted(running)}")
+
     return {
-        "ok": len(forbidden) == 0,
+        "ok": not forbidden and not faults,
+        "faults": faults,
         "total_calls": total_calls,
         "allowed_count": len(allowed),
         "forbidden_count": len(forbidden),
@@ -219,15 +252,8 @@ def run_with_strace(
         raise RuntimeError("strace not found on PATH")
     trace_file.parent.mkdir(parents=True, exist_ok=True)
     trace_file.unlink(missing_ok=True)
-    full_cmd = [
-        "strace", "-f", "-qq",
-        "-e", f"trace={TRACED_SYSCALLS}",
-        "-s", "256",
-        "-o", str(trace_file),
-        "--", *cmd,
-    ]
     proc = subprocess.Popen(
-        full_cmd,
+        strace_command(trace_file, cmd),
         env=env,
         cwd=str(cwd) if cwd else None,
         start_new_session=True,
@@ -244,10 +270,8 @@ def run_with_strace(
             pass
         proc.wait()
         raise
-    raw = trace_file.read_text(encoding="utf-8", errors="replace") if trace_file.is_file() else ""
-    report = analyze_strace_text(raw)
+    report = analyze_strace_file(trace_file)
     report["exit_code"] = proc.returncode
-    report["trace_file"] = str(trace_file)
     return proc.returncode, report
 
 
@@ -256,7 +280,7 @@ def self_test_detects_socket() -> dict:
     with tempfile.TemporaryDirectory(prefix="d2_strace_selftest_") as tmp:
         tmp_path = pathlib.Path(tmp)
         clean_rc, clean_rep = run_with_strace(
-            [sys.executable, "-c", "print('clean')"],
+            [sys.executable, "-c", "import socket; [s.close() for s in socket.socketpair()]"],
             tmp_path / "clean.strace",
             timeout=15.0,
         )
@@ -300,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res["ok"] else 1
 
     if ns.parse:
-        rep = analyze_strace_text(ns.parse.read_text(encoding="utf-8", errors="replace"))
+        rep = analyze_strace_file(ns.parse)
         print(json.dumps(rep, indent=2))
         return 0 if rep["ok"] else 1
 
