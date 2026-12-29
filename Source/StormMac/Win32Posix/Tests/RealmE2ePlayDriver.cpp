@@ -96,6 +96,16 @@ public:
         ++m_nSent;
     }
 
+    void CancelLast() {
+        std::lock_guard<std::mutex> tLock(m_tLock);
+        if (!m_aOpen.empty()) {
+            m_aOpen.pop_back();
+            if (m_nSent) {
+                --m_nSent;
+            }
+        }
+    }
+
     void Answered(int64_t nUs) {
         std::lock_guard<std::mutex> tLock(m_tLock);
         if (m_aOpen.empty()) {
@@ -108,7 +118,7 @@ public:
         if (m_aSamples.size() < kCapacity) {
             m_aSamples.push_back(m_nLast);
         } else {
-            m_aSamples[(size_t)(m_nAnswered % kCapacity)] = m_nLast;
+            m_aSamples[(size_t)((m_nAnswered - 1) % kCapacity)] = m_nLast;
         }
     }
 
@@ -281,10 +291,23 @@ int main() {
     tPing.Answered(5);
     tPing.Sent(100);
     tPing.Sent(200);
+    tPing.Sent(300);
+    tPing.CancelLast();
     tPing.Answered(400);
     tPing.Answered(450);
     const std::string sPing = tPing.Json();
-    fnCheck(fnHas(sPing, "\"unasked\":1") && fnHas(sPing, "\"min\":250") && fnHas(sPing, "\"max\":300") && fnHas(sPing, "\"last\":250"), "ping pairs");
+    fnCheck(fnHas(sPing, "\"sent\":2") && fnHas(sPing, "\"open\":0") && fnHas(sPing, "\"unasked\":1") &&
+                fnHas(sPing, "\"min\":250") && fnHas(sPing, "\"max\":300") && fnHas(sPing, "\"last\":250"),
+            "ping pairs and cancel");
+
+    Latency tWrap;
+    for (size_t i = 0; i < Latency::kCapacity; ++i) {
+        tWrap.Sent(0);
+        tWrap.Answered(i == 0 ? 10 : 500);
+    }
+    tWrap.Sent(0);
+    tWrap.Answered(600);
+    fnCheck(fnHas(tWrap.Json(), "\"min\":500") && fnHas(tWrap.Json(), "\"max\":600"), "ring wrap overwrites index 0 first");
 
     LogRing tLog;
     tLog.Add("one");
@@ -862,7 +885,12 @@ int32_t GoOut() {
     return APPMODE_mode0;
 }
 
+std::mutex g_tTradeLock;
+uint64_t g_nTradeSeq = 0;
+
 void NoteTradeAnswer(uint8_t nCode) {
+    std::lock_guard<std::mutex> tLock(g_tTradeLock);
+    ++g_nTradeSeq;
     switch (nCode) {
         case 5:
             g_bPartnerOk = true;
@@ -900,20 +928,36 @@ int32_t XP_CALL __real_xp_recv(int32_t channel, uint8_t* buffer, uint32_t capaci
 int32_t XP_CALL __real_xp_next_log(char* buffer, uint32_t capacity, uint32_t* size) noexcept;
 
 int32_t XP_CALL __wrap_xp_send(int32_t channel, const uint8_t* frame, uint32_t size) noexcept {
-    const bool bPing = channel == XP_CHANNEL_GAME && frame && size > 0 && frame[0] == 0x6d;
-    const int64_t nAt = bPing ? NowUs() : 0;
+    const bool bGame = channel == XP_CHANNEL_GAME && frame && size > 0;
+    const bool bPing = bGame && frame[0] == 0x6d;
+    const bool bTradeSelf = bGame && frame[0] == 0x4f && size >= 3 && !frame[2] && (frame[1] == 2 || frame[1] == 4 || frame[1] == 7);
+    if (bPing) {
+        g_tPing.Sent(NowUs());
+    }
+    bool bPrevSelfOk = false;
+    uint64_t nTradeSeq = 0;
+    if (bTradeSelf) {
+        std::lock_guard<std::mutex> tLock(g_tTradeLock);
+        bPrevSelfOk = g_bSelfOk.load();
+        nTradeSeq = ++g_nTradeSeq;
+        g_bSelfOk = frame[1] == 4;
+    }
     const int32_t nResult = __real_xp_send(channel, frame, size);
-    if (channel == XP_CHANNEL_GAME && frame && size > 0) {
+    if (bGame) {
         if (frame[0] == 0x6c) {
             g_bTried0x6c = true;
         }
         if (nResult == XP_OK) {
             ++g_anGameSent[frame[0]];
+        } else {
             if (bPing) {
-                g_tPing.Sent(nAt);
+                g_tPing.CancelLast();
             }
-            if (frame[0] == 0x4f && size >= 3 && !frame[2] && (frame[1] == 2 || frame[1] == 4 || frame[1] == 7)) {
-                g_bSelfOk = frame[1] == 4;
+            if (bTradeSelf) {
+                std::lock_guard<std::mutex> tLock(g_tTradeLock);
+                if (g_nTradeSeq == nTradeSeq) {
+                    g_bSelfOk = bPrevSelfOk;
+                }
             }
         }
     }

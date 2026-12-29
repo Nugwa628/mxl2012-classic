@@ -1083,8 +1083,9 @@ Result NpcBuy(Job& j) {
         if (!pItem) {
             return Bad("the vendor has no such item");
         }
-        const int32_t nCost = Items::CalcTransactionCostThunk(UnitGetControlUnit(), pItem, Client::GAME::Game::GetDificulity(), Npc::GetQuestInfo(), UnitGetClass(pNpc), 0);
-        const uint32_t nMode = ((uint32_t)UnitGetMode(pItem) << 16) | (j.Is(2, "gamble") ? kGambleTransaction : 0);
+        const int32_t nTxType = j.Is(2, "gamble") ? kGambleTransaction : 0;
+        const int32_t nCost = Items::CalcTransactionCostThunk(UnitGetControlUnit(), pItem, Client::GAME::Game::GetDificulity(), Npc::GetQuestInfo(), UnitGetClass(pNpc), nTxType);
+        const uint32_t nMode = ((uint32_t)UnitGetMode(pItem) << 16) | (uint32_t)nTxType;
         j.aBefore = CarriedIds();
         j.nBefore = g_anGameRecv[0x2a];
         j.nBefore2 = (uint64_t)Gold();
