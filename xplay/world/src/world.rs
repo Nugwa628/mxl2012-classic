@@ -46,6 +46,8 @@ pub(crate) struct Cx<'a> {
     from_server: bool,
 }
 
+// They are named after where a message goes.
+#[allow(clippy::wrong_self_convention)]
 impl Cx<'_> {
     /// Hands a 1.14d message to the engine, unless [`check`] knows that the engine would end the game on it.
     pub fn to_engine(&mut self, message: &[u8]) -> Result<(), Fault> {
