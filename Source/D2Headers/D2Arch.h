@@ -86,3 +86,11 @@
 #else
 #  define D2_PLAIN_WIN32 0
 #endif
+
+// On an inline function that files without its body call too: a copy of it is always made where the body is, also when the
+// optimizer has put every call there in line. Nothing for MSVC.
+#if defined(__GNUC__) || defined(__clang__)
+#  define D2_INLINE_CALLED_ELSEWHERE __attribute__((used))
+#else
+#  define D2_INLINE_CALLED_ELSEWHERE
+#endif

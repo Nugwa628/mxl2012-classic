@@ -18,7 +18,7 @@
 
 namespace D2Game::PLAYER::PlayerMsg {
 
-inline D2WaypointStrc * __fastcall GetWaypointsForCurrentDifficulty(::SGAMEDATA * pGame, D2UnitStrc * pUnit) {
+D2_INLINE_CALLED_ELSEWHERE inline D2WaypointStrc * __fastcall GetWaypointsForCurrentDifficulty(::SGAMEDATA * pGame, D2UnitStrc * pUnit) {
     return D2Common::Units::GetPlayerData(pUnit)->pWaypoint[pGame->nDifficulty];
 }
 

@@ -19,7 +19,7 @@
 
 namespace D2Game::Quests::QUESTS {
 
-inline D2BitBufferStrc * __fastcall GetQuestBitBuffer(::SGAMEDATA * pGame, D2UnitStrc * pUnit) {
+D2_INLINE_CALLED_ELSEWHERE inline D2BitBufferStrc * __fastcall GetQuestBitBuffer(::SGAMEDATA * pGame, D2UnitStrc * pUnit) {
     return D2Common::Units::GetPlayerData(pUnit)->pQuestRecord[pGame->nDifficulty];
 }
 
