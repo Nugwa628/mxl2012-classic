@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use d2_gs::monsters::{
-    ASSIGN_HEADER_LEN, AssignBits, AssignStop, AssignTables, MonsterClassId, SentStat, SuperUniqueId, decode_assign_bits,
-    encode_assign_bits,
+    ASSIGN_HEADER_LEN, AssignBits, AssignStop, AssignTables, MonsterClassId, SentStat, SuperUniqueId, component_bits,
+    decode_assign_bits, encode_assign_bits,
 };
 use d2_gs::unit_states::StateStat;
 use d2_tables::DataProfile;
@@ -15,14 +15,18 @@ use crate::tables::Tables;
 use crate::wire::{u8_at, u16_at, with};
 use crate::world::Cx;
 
-/// How the realm numbers the stats of 0xAC: 9 bits and 0x1FF at the end, although its states have 10.
+/// How the realm numbers the stats of 0xAC: 9 bits and 0x1FF at the end, although its states have 10. A server that
+/// changes this needs the other one here in the same release.
 const LIST: DataProfile = DataProfile::D2r34Vanilla;
 /// The other way, which the realm's own tests expect.
 const OTHER_LIST: DataProfile = DataProfile::D2r34Extended;
 /// The 1.14d engine knows the modifiers below this one.
 const MODIFIERS: u8 = 44;
+/// The most modifiers that a monster has.
+const MOST_MODIFIERS: usize = 9;
 const NO_MONSTER: u16 = 0xFFFF;
 const SHORT: Fault = Fault::protocol("a message about a monster that is too short");
+const UNREADABLE: Fault = Fault::protocol("a monster that can't be read");
 
 pub(crate) fn server(cx: &mut Cx<'_>, p: &[u8]) -> Result<(), Fault> {
     let id = u8_at(p, 0).ok_or(SHORT)?;
@@ -96,21 +100,56 @@ impl AssignTables for Classic<'_> {
     }
 }
 
+/// Read to the end, with no more than the zeros that the server writes behind it: up to the next byte, and one more for
+/// a list without any stat to send.
 fn is_whole(bits: &AssignBits, raw: &[u8]) -> bool {
     let left = bits.padding_bits;
-    let zeros = left < 8 && raw.last().is_none_or(|&last| left == 0 || last >> (8 - left) == 0);
+    let most = if bits.stats.is_empty() { 8 } else { 7 };
+    let zeros = left <= most && raw.last().is_none_or(|&last| u16::from(last) >> (8 - left) == 0);
     bits.stop == AssignStop::Complete && zeros
 }
 
-/// The right width always reads to the end with less than a byte of zeros left. So where only one of the two does, that
-/// is the right one, whatever the server's version; where both do, [`LIST`] decides.
-fn read(tables: &Tables, class: MonsterClassId, raw: &[u8]) -> Result<AssignBits, AssignStop> {
-    let first = decode_assign_bits(class, raw, Some(&Native(tables, LIST)));
-    if is_whole(&first, raw) {
-        return Ok(first);
+/// The width of [`LIST`] counts wherever it reads to the end. The other one is tried after it and can't replace it: a
+/// list in that width may read to the end in this one too, as something else.
+fn read(cx: &mut Cx<'_>, class: MonsterClassId, raw: &[u8]) -> Result<AssignBits, Fault> {
+    let [mut bits, other] = [LIST, OTHER_LIST].map(|list| decode_assign_bits(class, raw, Some(&Native(cx.tables, list))));
+    if is_whole(&bits, raw) {
+        return Ok(bits);
     }
-    let second = decode_assign_bits(class, raw, Some(&Native(tables, OTHER_LIST)));
-    if is_whole(&second, raw) { Ok(second) } else { Err(first.stop) }
+    if is_whole(&other, raw) {
+        cx.skip(0xAC, "a monster whose stats have numbers of the other width");
+        return Ok(other);
+    }
+    if bits.stop != AssignStop::Malformed {
+        return Err(UNREADABLE);
+    }
+    if bits.stats.is_empty() {
+        let fewer = first_modifiers(cx.tables, class, bits.components.is_some(), raw).ok_or(UNREADABLE)?;
+        for _ in fewer.len()..raw.len() {
+            cx.skip(0xAC, "a monster's modifier after the ninth");
+        }
+        return read(cx, class, &fewer);
+    }
+    cx.skip(0xAC, "the stats of a monster with too many");
+    bits.stats.clear();
+    bits.stop = AssignStop::Complete;
+    Ok(bits)
+}
+
+/// The bits of a monster without its modifiers after the ninth.
+fn first_modifiers(tables: &Tables, class: MonsterClassId, has_parts: bool, raw: &[u8]) -> Option<Vec<u8>> {
+    let mut bits: Vec<bool> = raw.iter().flat_map(|byte| (0..8).map(move |bit| byte >> bit & 1 == 1)).collect();
+    let parts: u32 = match tables.native_look(class.0) {
+        Some(look) if has_parts => look.iter().map(|&choices| component_bits(choices.into())).sum(),
+        _ => 0,
+    };
+    // Mode, two flags, the parts between them and five flags; the third of those says whether a boss follows.
+    let flags = 6 + usize::try_from(parts).ok()?;
+    let boss = if *bits.get(flags + 2)? { 16 } else { 0 };
+    let tenth = flags + 5 + boss + 8 * MOST_MODIFIERS;
+    let more = bits.get(tenth..)?.chunks_exact(8).position(|modifier| !modifier.contains(&true))?;
+    bits.drain(tenth..tenth + 8 * more);
+    Some(bits.chunks(8).map(|byte| byte.iter().rev().fold(0, |all, &bit| all << 1 | u8::from(bit))).collect())
 }
 
 fn assign(cx: &mut Cx<'_>, p: &[u8]) -> Result<Translated, Fault> {
@@ -120,24 +159,23 @@ fn assign(cx: &mut Cx<'_>, p: &[u8]) -> Result<Translated, Fault> {
         Ok(monster) => monster,
         Err(why) => return Ok(Err(why)),
     };
-    let mut bits = match read(cx.tables, MonsterClassId(class), raw) {
-        Ok(bits) => bits,
-        Err(AssignStop::Malformed) => return Ok(Err("a monster with too many modifiers or stats")),
-        Err(_) => return Err(Fault::protocol("a monster that can't be read")),
-    };
-    bits.components = bits.components.zip(cx.tables.look(monster)).map(|(choices, look)| known_choices(choices, look));
+    let mut bits = read(cx, MonsterClassId(class), raw)?;
+    bits.components = bits.components.and_then(|choices| known_choices(cx, choices, monster));
     if let Some(unique) = &mut bits.unique {
         if let Some(SuperUniqueId(row)) = unique.superunique_id {
-            match cx.tables.exact(Table::SuperUniques, row.into()) {
-                Ok(row) => unique.superunique_id = Some(SuperUniqueId(row)),
-                Err(why) => return Ok(Err(why)),
+            unique.superunique_id = cx.tables.exact(Table::SuperUniques, row.into()).ok().map(SuperUniqueId);
+            if unique.superunique_id.is_none() {
+                (unique.superunique, unique.unique) = (false, true);
+                cx.skip(0xAC, "the name of a boss that 1.14d does not have");
             }
         }
-        let all = unique.umods.len();
-        unique.umods.retain(|&modifier| modifier < MODIFIERS);
-        if unique.umods.len() < all {
-            cx.skip(0xAC, "a monster's modifier that 1.14d does not have");
-        }
+        unique.umods.retain(|&modifier| {
+            let known = modifier < MODIFIERS;
+            if !known {
+                cx.skip(0xAC, "a monster's modifier that 1.14d does not have");
+            }
+            known
+        });
     }
     let stats = bits.stats.iter().map(|&s| whole_value(cx.tables, s)).collect();
     bits.stats = classic_stats(cx, 0xAC, stats)
@@ -156,14 +194,19 @@ fn assign(cx: &mut Cx<'_>, p: &[u8]) -> Result<Translated, Fault> {
     Ok(Ok([head, new].concat()))
 }
 
-/// A part the 1.14d monster does not have becomes its first one.
-fn known_choices(mut choices: [u8; 16], look: &[u8; 16]) -> [u8; 16] {
+/// A part the 1.14d monster does not have becomes its first one. Without a look it gets none at all.
+fn known_choices(cx: &mut Cx<'_>, mut choices: [u8; 16], monster: u16) -> Option<[u8; 16]> {
+    let Some(look) = cx.tables.look(monster) else {
+        cx.skip(0xAC, "the parts of a monster that has no look in 1.14d");
+        return None;
+    };
     for (choice, &count) in choices.iter_mut().zip(look) {
-        if *choice >= count {
+        if *choice != 0 && *choice >= count {
             *choice = 0;
+            cx.skip(0xAC, "a monster's part that 1.14d does not have");
         }
     }
-    choices
+    Some(choices)
 }
 
 /// 0xAC has a stat's bits as they are; this gives a negative value its sign back.

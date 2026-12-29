@@ -28,11 +28,11 @@ pub(crate) fn server(cx: &mut Cx<'_>, p: &[u8]) -> Result<(), Fault> {
     let id = u8_at(p, 0).ok_or(SHORT)?;
     let new = match id {
         0x21 | 0x22 => same(cx.tables, p, 7),
-        0x23 => selected(cx.tables, p),
+        0x23 => selected(cx, p),
         0x4D if u8_at(p, 1) == Some(OBJECT) => Some(Ok(p.to_vec())),
         0x4C | 0x4D | 0x99 | 0x9A => cast(cx.tables, id, p),
         0x73 => missile(cx.tables, p),
-        0x7B => hotkey(cx.tables, p),
+        0x7B => hotkey(cx, p),
         0x94 => return levels(cx, p),
         0xA3 => progress(cx.tables, p),
         _ => same(cx.tables, p, 6),
@@ -55,12 +55,13 @@ fn same(tables: &Tables, p: &[u8], at: usize) -> Option<Translated> {
 }
 
 /// 0x23: a skill in a hand. With one that only D2R has the unit holds the plain attack, not the skill from before.
-fn selected(tables: &Tables, p: &[u8]) -> Option<Translated> {
-    match tables.maps().to_classic(Table::Skills, u16_at(p, 7)?.into()) {
+fn selected(cx: &mut Cx<'_>, p: &[u8]) -> Option<Translated> {
+    match cx.tables.maps().to_classic(Table::Skills, u16_at(p, 7)?.into()) {
         Classic::Dropped | Classic::StandIn(_) => {
+            cx.skip(0x23, "a hand's skill that only D2R has, now the attack");
             with(p, 7, &ATTACK.to_le_bytes()).and_then(|p| with(&p, 9, &NO_ITEM.to_le_bytes())).map(Ok)
         }
-        Classic::Same(_) | Classic::Unknown => same(tables, p, 7),
+        Classic::Same(_) | Classic::Unknown => same(cx.tables, p, 7),
     }
 }
 
@@ -91,9 +92,15 @@ fn missile(tables: &Tables, p: &[u8]) -> Option<Translated> {
 }
 
 /// 0x7B: a hotkey without a 1.14d skill is an empty one.
-fn hotkey(tables: &Tables, p: &[u8]) -> Option<Translated> {
+fn hotkey(cx: &mut Cx<'_>, p: &[u8]) -> Option<Translated> {
     let old = u16_at(p, 2)?;
-    let skill = tables.exact(Table::Skills, (old & 0xFFF).into()).unwrap_or(NO_HOTKEY);
+    let skill = match old & NO_HOTKEY {
+        NO_HOTKEY => NO_HOTKEY,
+        skill => cx.tables.exact(Table::Skills, skill.into()).unwrap_or_else(|why| {
+            cx.skip(0x7B, why);
+            NO_HOTKEY
+        }),
+    };
     with(p, 2, &(old & 0xF000 | skill).to_le_bytes()).map(Ok)
 }
 
@@ -118,6 +125,9 @@ fn levels(cx: &mut Cx<'_>, p: &[u8]) -> Result<(), Fault> {
             Ok(one) => list.push(one),
             Err(why) => cx.skip(0x94, why),
         }
+    }
+    if list.is_empty() {
+        cx.skip(0x94, "a list without any skill");
     }
     for part in list.chunks((MAX_GAME_FRAME - LEVELS_HEAD) / LEVEL) {
         let count = u8::try_from(part.len()).map_err(|_| Fault::protocol("too many skills"))?;

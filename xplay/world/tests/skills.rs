@@ -162,6 +162,7 @@ fn a_stand_in_is_no_skill_that_the_player_has() {
 fn a_hand_with_a_skill_that_only_d2r_has_holds_the_attack() {
     let mut game = Game::new();
     assert_eq!(game.server(&hand(GONE)), [[0x23, 0, 9, 0, 0, 0, 1, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]]);
+    assert_eq!(game.skipped(true, 0x23), 1);
     assert_eq!(game.server(&hand(UNKNOWN)), NONE);
 }
 
@@ -200,6 +201,7 @@ fn a_hotkey_keeps_its_hand_and_loses_a_skill_that_1_14d_does_not_have() {
     for skill in [GONE, UNKNOWN, 0xFFF] {
         assert_eq!(game.server(&key(skill, 8)), sent(0xFF, 0x8F), "{skill}");
     }
+    assert_eq!(game.skipped(true, 0x7B), 2, "an empty one is nothing lost");
 }
 
 #[test]
@@ -209,7 +211,9 @@ fn a_heros_skills_lose_those_that_1_14d_does_not_have() {
     assert_eq!(sent, [[0x94, 2, 1, 2, 3, 4, 5, 0, 1, 0x65, 0x01, 3]]);
     assert_eq!(game.skipped(true, 0x94), 2);
     assert_eq!(game.server(&skills(&[(GONE, 2)])), NONE, "the engine waits for ever on an empty one");
+    assert_eq!(game.skipped(true, 0x94), 4, "the skill and the message");
     assert_eq!(game.server(&skills(&[])), NONE);
+    assert_eq!(game.skipped(true, 0x94), 5);
 }
 
 #[test]

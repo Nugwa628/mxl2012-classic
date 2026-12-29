@@ -147,7 +147,9 @@ fn parts_are_read_and_written_in_each_sides_width() {
         let choice = given.components.unwrap()[part];
         assert_eq!(choices[part], if choice < new[part] { choice } else { 0 }, "part {part}");
     }
-    assert!((0..16).any(|c| choices[c] != given.components.unwrap()[c]), "one that 1.14d does not have");
+    let changed = (0..16).filter(|&c| choices[c] != given.components.unwrap()[c]).count();
+    assert!(changed > 0, "one that 1.14d does not have");
+    assert_eq!(game.skipped(true, 0xAC), changed as u64);
     assert!(choices.iter().any(|&c| c != 0), "one that stays");
     assert_eq!(got.stored_owner, Some(77));
 }
@@ -164,6 +166,7 @@ fn a_monster_without_a_look_has_no_parts() {
     given.stored_owner = Some(5);
     let (class, got) = read(&t, &game.server(&native(&t, 1770, &given, NINE)));
     assert_eq!((class, got.components, got.stored_owner), (1753, None, Some(5)));
+    assert_eq!(game.skipped(true, 0xAC), 1);
 }
 
 #[test]
@@ -173,21 +176,78 @@ fn a_modifier_that_1_14d_does_not_have_is_taken_out() {
     given.unique = Some(UniqueInfo { unique: true, umods: vec![44, 7, 255, 43], ..UniqueInfo::default() });
     let (_, got) = read(&t, &game.server(&native(&t, 5, &given, NINE)));
     assert_eq!(got.unique.unwrap().umods, [7, 43]);
+    assert_eq!(game.skipped(true, 0xAC), 2, "each one");
+}
+
+/// Mode 1, no parts, a boss with no flags; then one byte per modifier from bit 11 on.
+fn with_modifiers(umods: &[u8], rest: &[u8]) -> Vec<u8> {
+    let mut stream = vec![1 | 1 << 5, 0];
+    for umod in umods.iter().chain(rest) {
+        *stream.last_mut().unwrap() |= umod << 3;
+        stream.push(umod >> 5);
+    }
+    stream
+}
+
+#[test]
+fn a_monster_keeps_the_first_nine_modifiers() {
+    let (t, mut game) = (tables(), Game::new());
+    let umods = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 43];
+    // The end of the modifiers, a name of 0xBEEF, and no owner and no stats.
+    let (_, got) = read(&t, &game.server(&packet(5, with_modifiers(&umods, &[0, 0xEF, 0xBE]))));
+    let unique = got.unique.unwrap();
+    assert_eq!((&unique.umods[..], unique.name_seed), (&umods[..9], 0xBEEF));
+    assert_eq!(game.skipped(true, 0xAC), 2);
+    let endless = packet(5, with_modifiers(&[5; 40], &[]));
+    assert_eq!(game.both(ServerMessage::Packet(&endless)).unwrap_err().reason, Reason::Protocol);
+}
+
+#[test]
+fn a_monster_with_too_many_stats_comes_without_them() {
+    let (t, mut game) = (tables(), Game::new());
+    let mut given = plain();
+    given.stats = vec![stat(6, 0, 0x7F); 16];
+    given.padding_bits = 0;
+    let mut bytes = native(&t, 5, &given, NINE);
+    // Mode and flags are 8 bits and a stat 16, so the end mark starts at a byte.
+    let end = bytes.len() - 2;
+    bytes.splice(end..end, [6, 0xFE]);
+    bytes[12] += 2;
+    let (class, got) = read(&t, &game.server(&bytes));
+    assert_eq!((class, got), (5, plain()));
     assert_eq!(game.skipped(true, 0xAC), 1);
 }
 
 #[test]
-fn a_monster_with_ten_modifiers_is_left_out() {
-    let mut game = Game::new();
-    // Mode 1, no parts, a boss with no flags; then one byte per modifier from bit 11 on.
-    let mut stream = vec![1 | 1 << 5, 0];
-    for _ in 0..10 {
-        *stream.last_mut().unwrap() |= 5 << 3;
-        stream.push(0);
-    }
-    stream.extend([0; 5]);
-    assert_eq!(game.server(&packet(5, stream)), NONE);
+fn a_boss_that_1_14d_does_not_have_is_a_plain_unique_one() {
+    let (t, mut game) = (tables(), Game::new());
+    let mut given = plain();
+    let unique = UniqueInfo { umods: vec![5, 9], name_seed: 7, minion: true, ..UniqueInfo::default() };
+    given.unique = Some(UniqueInfo { superunique: true, superunique_id: Some(SuperUniqueId(83)), ..unique.clone() });
+    let (_, got) = read(&t, &game.server(&native(&t, 5, &given, NINE)));
+    assert_eq!(got.unique, Some(UniqueInfo { unique: true, ..unique }));
     assert_eq!(game.skipped(true, 0xAC), 1);
+}
+
+#[test]
+fn an_empty_list_of_stats_may_leave_a_byte_of_zeros() {
+    let mut game = Game::new();
+    let monster = |end: &[u8]| [&[0xAC, 1, 0, 0, 0, 0x12, 4, 0x64, 0, 0xC8, 0, 0x80, 13 + end.len() as u8][..], end].concat();
+    let wanted = [[0xAC, 1, 0, 0, 0, 0xB0, 3, 0x64, 0, 0xC8, 0, 0x80, 14, 1]];
+    assert_eq!(game.server(&monster(&[1, 0])), wanted);
+    assert_eq!(game.server(&monster(&[1])), wanted);
+    assert!(game.world_is_quiet());
+    for end in [&[1, 1][..], &[1, 0x80], &[1, 0, 0]] {
+        assert_eq!(game.both(ServerMessage::Packet(&monster(end))).unwrap_err().reason, Reason::Protocol, "{end:?}");
+    }
+    // The end mark of a list that has a stat closes the message.
+    let t = tables();
+    let mut given = plain();
+    given.stored_owner = Some(1);
+    given.stats = vec![stat(6, 0, 3)];
+    given.padding_bits = 8;
+    let bytes = native(&t, 5, &given, NINE);
+    assert_eq!(game.both(ServerMessage::Packet(&bytes)).unwrap_err().reason, Reason::Protocol);
 }
 
 #[test]
@@ -206,6 +266,7 @@ fn a_stat_list_is_read_whichever_width_its_numbers_have() {
             bits.padding_bits = 0;
             let (_, got) = read(&t, &game.server(&native(&t, 5, &bits, list)));
             assert_eq!(got.stats, wanted, "{list:?}");
+            assert_eq!(game.skipped(true, 0xAC), u64::from(list == TEN), "the other width is counted");
         }
     }
 }
