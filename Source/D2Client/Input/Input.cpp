@@ -121,6 +121,9 @@ void Frame() {
     const D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
     const bool bPlaying = pPlayer && GAME::Game::ServerLoadingComplete && !GAME::Game::GetExitFlag3();
     PublishTouch(bPlaying);
+    // The local game answers a leave only with its player in it; after ExitVar3 nothing here takes a close any more.
+    const bool bLocal = geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED;
+    Win32Posix_KeepClose(GAME::Game::GetExitFlag3() || (bLocal && !bPlaying));
     Pad::Intent tIntent;
     if (bPlaying && UI::StashTabs::IsShown()) {
         Pad::UseMenuSecond();

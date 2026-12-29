@@ -415,6 +415,9 @@ int32_t __stdcall AppModeClientReturnAppMode(HMODULE hModule, D2IniConfigStrc * 
     D2Common::DATATBLS::DataTbls::InitTxtFiles(D2Win::Src::D2WinArchive::GetMemoryPool(), 0, pIniData->nGAMETYPE == GAMETYPE_OBNET_HOST);
     gdwAppMode = APPMODE_SAVE;
     gbQuitGame = 1;
+#if D2_BACKEND_POSIX
+    Win32Posix_KeepClose(true);  // Input::Frame lets it through while the game is played
+#endif
     do {
       gdwAppMode = (*pfModes[gdwAppMode])();
       if ((int)gdwAppMode >= 7) {
@@ -426,6 +429,9 @@ int32_t __stdcall AppModeClientReturnAppMode(HMODULE hModule, D2IniConfigStrc * 
         exit(-1);
       }
     } while (gdwAppMode != APPMODE_CONTINUE);
+#if D2_BACKEND_POSIX
+    Win32Posix_KeepClose(false);
+#endif
 
     /* After game it will "continue" to where it was. It cleans everything up */ D2Win::Src::D2WinMain::FreeInGameGFX();
     D2Common::DATATBLS::DataTbls::FreeTables();
