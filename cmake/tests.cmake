@@ -19,7 +19,7 @@ function(d2_give_tests_a_home)
     get_property(_tests DIRECTORY "${CMAKE_SOURCE_DIR}" PROPERTY TESTS)
     foreach(_test IN LISTS _tests)
         set(_home "${CMAKE_BINARY_DIR}/test-home/${_test}")
-        file(MAKE_DIRECTORY "${_home}")
+        file(MAKE_DIRECTORY "${_home}/data" "${_home}/config")
         set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT "HOME=${_home}" "XDG_DATA_HOME=${_home}/data"
             "XDG_CONFIG_HOME=${_home}/config" "D2_REGISTRY=")
     endforeach()
