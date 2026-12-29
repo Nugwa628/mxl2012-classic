@@ -735,7 +735,12 @@ static void EnsureDirExists(const std::string& sDir) {
     using ::mkdir;
 #endif
     for (size_t i = 1; i < sDir.size(); ++i) {
-        if (sDir[i] == '/') {
+#if defined(_WIN32)
+        const bool bSeparator = sDir[i] == '/' || sDir[i] == '\\';
+#else
+        const bool bSeparator = sDir[i] == '/';
+#endif
+        if (bSeparator) {
             mkdir(sDir.substr(0, i).c_str(), 0700);
         }
     }
