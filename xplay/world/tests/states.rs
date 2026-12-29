@@ -1,5 +1,6 @@
 //! 0xA7 to 0xAA and the wide states, from the server's encoder to 1.14d bytes.
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

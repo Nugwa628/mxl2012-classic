@@ -1,5 +1,6 @@
 //! The messages that name a skill or a missile, from the server's encoder to 1.14d bytes.
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 
@@ -40,14 +41,17 @@ fn quantity(skill: u16) -> Vec<u8> {
 fn hand(skill: u16) -> Vec<u8> {
     Wire::SetSkill(s2c::SetSkill { unit_type: 0, unit_id: 9, hand: 1, skill, owner_id: 77 }).encode()
 }
+/// 0x4C, or 0x99 from an item.
 fn on_unit(queued: bool, unit_type: u8, skill: u16) -> Vec<u8> {
     let (level, target_type, target_id, item_effect) = (20, 1, 8, 1);
     CastPacket::OnUnit { queued, unit_type, unit_id: 9, skill, level, target_type, target_id, item_effect }.encode()
 }
+/// 0x4D, or 0x9A from an item.
 fn at_point(queued: bool, unit_type: u8, skill: u32) -> Vec<u8> {
     let (level, x, y, item_effect) = (20, 0x0201, 0x0403, 1);
     CastPacket::AtPoint { queued, unit_type, unit_id: 9, skill, level, x, y, item_effect }.encode()
 }
+/// 0xA5.
 fn stop(skill: u16) -> Vec<u8> {
     Wire::QueueSkillStop(s2c::QueueSkillStop { unit_type: 1, unit_id: 9, skill }).encode()
 }
@@ -55,6 +59,10 @@ fn event(param: u8, skill: u16) -> Vec<u8> {
     let event =
         s2c::QueueSkillEvent { param, skill, level: 2, unit_type: 0, unit_id: 9, target_type: 1, target_id: 8, x: 7, y: 6 };
     Wire::QueueSkillEvent(event).encode()
+}
+fn skills(list: &[(u16, u8)]) -> Vec<u8> {
+    let skills = list.iter().map(|&(skill, level)| s2c::SkillLevel { skill, level }).collect();
+    Wire::BaseSkillLevels(s2c::BaseSkillLevels { unit_id: 0x0403_0201, skills }).encode()
 }
 fn missile(missile: u16) -> Vec<u8> {
     let new = s2c::Missile {
@@ -97,7 +105,7 @@ fn a_skill_gets_its_1_14d_number() {
         assert_eq!(game.server(&given), moved(&given, at), "0x{:02X}", given[0]);
     }
     for given in [level(5), quantity(5), hand(5), on_unit(false, 0, 5), at_point(false, 0, 5), stop(5), event(1, 5)] {
-        assert_eq!(game.server(&given), [given.clone()], "0x{:02X}", given[0]);
+        assert_eq!(game.server(&given), [given.as_slice()], "0x{:02X}", given[0]);
     }
     assert!(game.world_is_quiet());
 }
@@ -162,7 +170,7 @@ fn a_shrine_is_no_skill() {
     let mut game = Game::new();
     for player in [u32::from(GONE), 5000, 0xFFFF_FFF0] {
         let given = at_point(false, 2, player);
-        assert_eq!(game.server(&given), [given.clone()]);
+        assert_eq!(game.server(&given), [given.as_slice()]);
     }
 }
 
@@ -177,7 +185,7 @@ fn a_player_never_gets_an_animation_that_players_do_not_have() {
             assert_eq!(game.server(&given).len(), usize::from(shown), "0x{:02X} {anim}", given[0]);
         }
         for given in [on_unit(false, 1, 5), at_point(false, 1, 5), on_unit(true, 1, 5), at_point(true, 1, 5)] {
-            assert_eq!(game.server(&given), [given.clone()], "a monster may");
+            assert_eq!(game.server(&given), [given.as_slice()], "a monster may");
         }
     }
 }
@@ -197,10 +205,6 @@ fn a_hotkey_keeps_its_hand_and_loses_a_skill_that_1_14d_does_not_have() {
 #[test]
 fn a_heros_skills_lose_those_that_1_14d_does_not_have() {
     let mut game = Game::new();
-    let skills = |list: &[(u16, u8)]| {
-        let skills = list.iter().map(|&(skill, level)| s2c::SkillLevel { skill, level }).collect();
-        Wire::BaseSkillLevels(s2c::BaseSkillLevels { unit_id: 0x0403_0201, skills }).encode()
-    };
     let sent = game.server(&skills(&[(5, 1), (GONE, 2), (MOVED, 3), (UNKNOWN, 4)]));
     assert_eq!(sent, [[0x94, 2, 1, 2, 3, 4, 5, 0, 1, 0x65, 0x01, 3]]);
     assert_eq!(game.skipped(true, 0x94), 2);
@@ -210,9 +214,7 @@ fn a_heros_skills_lose_those_that_1_14d_does_not_have() {
 
 #[test]
 fn a_hero_with_more_skills_than_one_message_holds_gets_two() {
-    let list: Vec<_> = (0..255).map(|skill| s2c::SkillLevel { skill, level: 1 }).collect();
-    let skills =
-        |list: &[s2c::SkillLevel]| Wire::BaseSkillLevels(s2c::BaseSkillLevels { unit_id: 9, skills: list.to_vec() }).encode();
+    let list: Vec<_> = (0..255).map(|skill| (skill, 1)).collect();
     let sent = Game::new().server(&skills(&list));
     assert_eq!(sent, [skills(&list[..168]), skills(&list[168..])]);
     assert!(sent.iter().all(|one| one.len() <= 512));
