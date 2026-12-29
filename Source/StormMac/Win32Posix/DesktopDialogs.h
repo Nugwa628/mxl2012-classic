@@ -40,8 +40,9 @@ extern System g_tSystem;
 extern const char kModFolderQuestion[];
 // The next answer in szEnv ("path1|path2", for tests), empty after the last; false when szEnv is not set.
 bool PopScriptedPick(const char* szEnv, std::string* psPath);
-// The first start's checks. Writes only the settings, as this run keeps the folders it began with; false with the reason.
-bool KeepModForNextStart(const std::string& sFolder, std::string* psWhyNot);
+// The first start's checks and its question whether it is the same mod. Writes only the settings, as this run keeps the folders it
+// began with. *psSay is what to tell the player, empty when they closed the question.
+bool KeepModForNextStart(const std::string& sFolder, std::string* psSay);
 
 }  // namespace DesktopDialogs
 

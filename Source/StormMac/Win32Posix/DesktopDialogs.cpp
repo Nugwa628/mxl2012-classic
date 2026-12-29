@@ -185,15 +185,14 @@ bool Ask(bool bFolder, const char* szQuestion, std::string* psPath) {
 }
 
 void ChooseMod() {
-    std::string sFolder, sWhyNot;
+    std::string sFolder, sSay;
     if (!Ask(true, kModFolderQuestion, &sFolder)) {
         return;
     }
-    if (!KeepModForNextStart(sFolder, &sWhyNot)) {
-        Say(SDL_MESSAGEBOX_WARNING, sWhyNot);
-        return;
+    const bool bKept = KeepModForNextStart(sFolder, &sSay);
+    if (!sSay.empty()) {
+        Say(bKept ? SDL_MESSAGEBOX_INFORMATION : SDL_MESSAGEBOX_WARNING, sSay);
     }
-    Say(SDL_MESSAGEBOX_INFORMATION, "This mod folder is used from the next start of the game:\n" + sFolder);
 }
 
 void OpenDataFolder() {

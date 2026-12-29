@@ -77,27 +77,23 @@ void ShowMessage(SDL_MessageBoxFlags nFlags, const char* szMsg) {
     }
 }
 
-bool AskSameMod(const std::string& sOldId, const std::string& sNewId) {
+enum class SameMod { No, Yes, NotSaid };
+
+SameMod AskSameMod(const std::string& sOldId) {
     if (const char* szAns = getenv("D2_PICK_SAME_MOD")) {
-        return strcmp(szAns, "same") == 0 || strcmp(szAns, "1") == 0;
+        return strcmp(szAns, "same") == 0 ? SameMod::Yes : *szAns ? SameMod::No : SameMod::NotSaid;
     }
     if (HasScriptedPicks() || !HasDisplay()) {
-        return false;
+        return SameMod::No;
     }
-    const std::string sMsg =
-        "Your previous mod folder is gone. Keeping the previous mod (" + sOldId +
-        ") keeps your characters from before; treating this folder as a different mod (" + sNewId +
-        ") starts a separate character list.\n\nIs this the same mod as before?";
-    SDL_MessageBoxButtonData aButtons[2] = {};
-    aButtons[0].flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
-    aButtons[0].buttonID = 1;
-    aButtons[0].text = "Same mod";
-    aButtons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
-    aButtons[1].buttonID = 2;
-    aButtons[1].text = "Different mod";
+    const std::string sMsg = "This folder has another name than the mod you played last (" + sOldId +
+                             ").\n\nIs it the same mod, only moved or updated? Then you go on with the same characters.\n\n"
+                             "A different mod gets its own character list. Your characters from before are kept, and are there "
+                             "again when you choose their mod folder.";
+    // No button is the default: the wrong one hides the characters or gives them to another mod.
+    const SDL_MessageBoxButtonData aButtons[] = {{0, 1, "Same mod"}, {0, 2, "Different mod"}};
     SDL_MessageBoxData tData = {};
     tData.flags = SDL_MESSAGEBOX_INFORMATION;
-    tData.window = nullptr;
     tData.title = kTitle;
     tData.message = sMsg.c_str();
     tData.numbuttons = 2;
@@ -105,9 +101,9 @@ bool AskSameMod(const std::string& sOldId, const std::string& sNewId) {
     int nPicked = 0;
     if (!SDL_ShowMessageBox(&tData, &nPicked)) {
         fprintf(stderr, "Win32Posix: SDL_ShowMessageBox failed (%s)\n", SDL_GetError());
-        return false;
+        return SameMod::No;
     }
-    return nPicked == 1;
+    return nPicked == 1 ? SameMod::Yes : nPicked == 2 ? SameMod::No : SameMod::NotSaid;
 }
 
 FolderChoice AskForFolder(const char* szPrompt) {
@@ -543,6 +539,74 @@ bool LocateOriginals() {
 }
 
 #if !defined(__ANDROID__)
+// [ModIds] keeps which characters (the mod id) a folder was played with. A path can hold what a key can't.
+std::string FolderKey(const std::string& sDir) {
+    uint64_t nHash = 0xCBF29CE484222325u;
+    for (const char c : sDir) {
+        nHash = (nHash ^ static_cast<unsigned char>(c)) * 0x100000001B3u;
+    }
+    char sz[24];
+    snprintf(sz, sizeof(sz), "%016llx", static_cast<unsigned long long>(nHash));
+    return sz;
+}
+
+bool StoreSetting(const char* szSection, const std::string& sKey, const std::string& sValue) {
+    return WritePrivateProfileStringA(szSection, sKey.c_str(), sValue.empty() ? nullptr : sValue.c_str(), POSIX_SettingsFile()) != 0;
+}
+
+std::string Setting(const char* szSection, const std::string& sKey) {
+    char sz[PATH_MAX] = "";
+    GetPrivateProfileStringA(szSection, sKey.c_str(), "", sz, sizeof(sz), POSIX_SettingsFile());
+    return sz;
+}
+
+struct ModChoice {
+    bool bSaid = true;  // false: the player closed the question, and nothing was stored
+    bool bStored = false;
+    std::string sDir;
+    std::string sId;
+    std::string sOldId;
+};
+
+// Stores a folder that InspectModFolder took. Its characters: those it was played with, else those of the mod before if the player
+// says it is the same one. bNow: for this run too, not only for the next.
+ModChoice StoreMod(const ModPick& tPick, bool bNow) {
+    ModChoice t;
+    char szReal[PATH_MAX];
+    t.sDir = realpath(tPick.sArchiveDir.c_str(), szReal) ? szReal : tPick.sArchiveDir;
+    t.sId = tPick.sModId;
+    const char* szModEnv = getenv("D2_MOD");
+    const bool bIdGiven = szModEnv != nullptr && *szModEnv != '\0';
+    const std::string sOldDir = Setting("Paths", "ModDir"), sStoredId = Setting("Paths", "ModId");
+    t.sOldId = PhoneSetup::IsModId(sStoredId) ? sStoredId : std::string();
+    if (!bIdGiven) {
+        const std::string sPlayed = Setting("ModIds", FolderKey(t.sDir));
+        if (!t.sOldId.empty() && t.sDir == sOldDir) {
+            t.sId = t.sOldId;
+        } else if (PhoneSetup::IsModId(sPlayed)) {
+            t.sId = sPlayed;
+        } else if (!tPick.bKnownPatch && !t.sOldId.empty() && t.sId != t.sOldId) {
+            const SameMod eSame = AskSameMod(t.sOldId);
+            if (eSame == SameMod::NotSaid) {
+                t.bSaid = false;
+                return t;
+            }
+            t.sId = eSame == SameMod::Yes ? t.sOldId : t.sId;
+        }
+    }
+    // The folder goes first and comes back last: a program that ends in between asks again, and no folder stands beside another's id.
+    t.bStored = StoreSetting("Paths", "ModDir", "");
+    if (!bIdGiven) {
+        if (!t.sOldId.empty() && !sOldDir.empty()) {
+            t.bStored = StoreSetting("ModIds", FolderKey(sOldDir), t.sOldId) && t.bStored;
+        }
+        t.bStored = StoreSetting("ModIds", FolderKey(t.sDir), t.sId) && t.bStored;
+        t.bStored = (bNow ? ModId_Store(t.sId) : StoreSetting("Paths", "ModId", t.sId)) && t.bStored;
+    }
+    t.bStored = (bNow ? ModDir_Store(t.sDir) : StoreSetting("Paths", "ModDir", t.sDir)) && t.bStored;
+    return t;
+}
+
 bool LocateMod() {
     const char* szModEnv = getenv("D2_MOD");
     const char* szModDirEnv = getenv("D2_MOD_DIR");
@@ -576,9 +640,6 @@ bool LocateMod() {
         sWarning = "Your remembered Median XL folder is missing or invalid. " + tPick.sError;
     }
 
-    const bool bRememberedGone = !bHasModDirEnv && bHasStoredModDir;
-    const std::string sOldModId = ModId();
-
     fprintf(stderr, "Win32Posix: asking for the mod folder\n");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         fprintf(stderr, "Win32Posix: no folder picker (%s)\n", SDL_GetError());
@@ -603,18 +664,13 @@ bool LocateMod() {
             sWarning = tPick.sError;
             continue;
         }
-        if (!ModDir_Store(tPick.sArchiveDir)) {
-            fprintf(stderr, "Win32Posix: could not keep the mod folder in Win32Posix.ini\n");
+        const ModChoice tStored = StoreMod(tPick, true);
+        if (!tStored.bSaid) {
+            sWarning.clear();
+            continue;
         }
-        if (szModEnv == nullptr || *szModEnv == '\0') {
-            std::string sChosenId = tPick.sModId;
-            if (!tPick.bKnownPatch && bRememberedGone && !sOldModId.empty() && sChosenId != sOldModId &&
-                AskSameMod(sOldModId, sChosenId)) {
-                sChosenId = sOldModId;
-            }
-            if (!ModId_Store(sChosenId)) {
-                fprintf(stderr, "Win32Posix: could not keep the mod id in Win32Posix.ini\n");
-            }
+        if (!tStored.bStored) {
+            fprintf(stderr, "Win32Posix: could not keep the mod folder in Win32Posix.ini\n");
         }
         fprintf(stderr, "Win32Posix: mod data in %s (id %s)\n", ModMpqDir().c_str(), ModId().c_str());
         return true;
@@ -642,21 +698,25 @@ bool PopScriptedPick(const char* szEnv, std::string* psPath) {
     return true;
 }
 
-bool KeepModForNextStart(const std::string& sFolder, std::string* psWhyNot) {
+bool KeepModForNextStart(const std::string& sFolder, std::string* psSay) {
     ModPick tPick;
     if (!InspectModFolder(sFolder, MpqDir(), true, &tPick)) {
-        *psWhyNot = tPick.sError;
+        *psSay = tPick.sError;
         return false;
     }
-    std::error_code ec;
-    const std::filesystem::path tReal = std::filesystem::canonical(tPick.sArchiveDir, ec);
-    const std::string sDir = ec ? tPick.sArchiveDir : tReal.generic_string();
-    const char* szModEnv = getenv("D2_MOD");
-    if (!WritePrivateProfileStringA("Paths", "ModDir", sDir.c_str(), POSIX_SettingsFile()) ||
-        ((szModEnv == nullptr || *szModEnv == '\0') &&
-         !WritePrivateProfileStringA("Paths", "ModId", tPick.sModId.c_str(), POSIX_SettingsFile()))) {
-        *psWhyNot = "The choice could not be kept: the settings file could not be written.";
+    psSay->clear();
+    const ModChoice t = StoreMod(tPick, false);
+    if (!t.bSaid) {
         return false;
+    }
+    if (!t.bStored) {
+        *psSay = "The choice could not be kept: the settings file could not be written.";
+        return false;
+    }
+    *psSay = "This mod folder is used from the next start of the game:\n" + sFolder;
+    if (!t.sOldId.empty() && t.sId != t.sOldId) {
+        *psSay += "\n\nIt has its own character list. Your characters from before are kept, and are there again when you choose "
+                  "their mod folder.";
     }
     return true;
 }

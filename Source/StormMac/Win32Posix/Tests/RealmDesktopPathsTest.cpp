@@ -449,6 +449,24 @@ void TestRenamedModFolder() {
     CHECK(FieldOf(sNew, "modid") == "other-mod");
     CHECK(FieldOf(sNew, "modmpq") == sOther);
     CHECK(ReadAll(sOldSaveDir + "/Hero.d2s") == "save-data-1");
+
+    // Other Mod is gone and the question about the next one is closed: nothing is stored, and the next start asks again.
+    const std::string sThird = g_sRoot + "/Third Mod", sIni = sXdg + "/" + std::string(D2_APP_NAME) + "/Win32Posix.ini";
+    mkdir(sThird.c_str(), 0755);
+    WriteFileData(sThird + "/Patch_D2.mpq", TestArchive::Make(3700, 12));
+    unlink((sOther + "/Patch_D2.mpq").c_str());
+    rmdir(sOther.c_str());
+    const std::string sBefore = ReadAll(sIni);
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg,
+                                "D2_PICK_FOLDERS=" + sThird + "|", "D2_PICK_SAME_MOD="}, &sErr) == 20);
+    CHECK(ReadAll(sIni) == sBefore);
+
+    // Back to the folder that was played with the characters of Median 1.0: they are there again, without a question.
+    mkdir(sV2.c_str(), 0755);
+    WriteFileData(sV2 + "/Patch_D2.mpq", TestArchive::Make(3500, 10));
+    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg,
+                                "D2_PICK_FOLDERS=" + sV2, "D2_PICK_SAME_MOD="}, &sErr) == 10);
+    CHECK(FieldOf(ReadAll(g_sOut), "modid") == "median-1-0");
 }
 
 void TestModRequiredAndInstallPath() {
