@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use proptest::prelude::*;
-use xplay_items::codec::{Body, Form, Item, flag, read_wire, write_wire};
+use xplay_items::codec::{Body, Form, Item, Place, flag, read_wire, write_wire};
 use xplay_items::convert::BLANK_NAME;
 use xplay_items::packet::{Frame, LONGEST};
 use xplay_items::stream::{MOST_HELD, MOST_SHADOWS};
@@ -393,7 +393,7 @@ fn shadows_are_the_realms_bytes_and_bounded() {
 fn a_refused_item_leaves_a_stand_in_at_its_place() {
     let t = tables();
     let mut item = plain(MARKED);
-    item.place = xplay_items::codec::Place::Stored { body_loc: 0, x: 7, y: 5, page: 5 };
+    item.place = Place::Stored { body_loc: 0, x: 7, y: 5, page: 5 };
     item.flags |= flag::RUNEWORD | flag::REMOVED;
     let mut run = Run::new();
     let out = run.push(&world(8, &item, &t)).take();
@@ -401,7 +401,7 @@ fn a_refused_item_leaves_a_stand_in_at_its_place() {
     let stand_in = legacy(&out[0]);
     assert_eq!(stand_in.place, item.place);
     assert_eq!(stand_in.body, Body::Short { code: xplay_items::maps::code_to_legacy(MARKED) });
-    assert_eq!(stand_in.flags, flag::SHORT | flag::REMOVED);
+    assert_eq!(stand_in.flags, flag::SHORT | flag::REMOVED | flag::RELOAD);
     // An unknown base has none, and neither has a packet on which the client stops.
     let mut packet = world(8, &item, &t);
     packet[1] = 5;
@@ -409,33 +409,126 @@ fn a_refused_item_leaves_a_stand_in_at_its_place() {
     assert!(matches!(&out[0], Output::Refused { reason: Error::BadAction { opcode: 0x9C, action: 5 }, stand_in: None, .. }));
 }
 
+/// The packet with another action and place, and with more flags.
+fn with(guid: u32, item: &Item, (opcode, action): (u8, u8), flags: u32) -> Vec<u8> {
+    let mut item = item.clone();
+    item.flags |= flags;
+    if opcode == 0x9C && matches!(action, 0 | 2 | 3) {
+        (item.mode, item.place) = (3, Place::Ground { x: 7, y: 5 });
+    }
+    let bits = write_wire(&item, tables().view(Side::Native)).unwrap();
+    let owner = (opcode == 0x9D).then_some((0, 77));
+    Frame { opcode, action, component: 0, guid, owner, bits: &bits }.encode().unwrap()
+}
+
+/// An item that is refused, but has a stand-in.
+fn refused() -> Item {
+    let mut item = plain(MARKED);
+    item.flags |= flag::RUNEWORD;
+    item
+}
+
+const PUT: (u8, u8) = (0x9C, 4);
+
 #[test]
 fn after_a_stand_in_the_item_is_made_anew() {
-    let mut run = Run::new();
-    let mut refused = plain(MARKED);
-    refused.flags |= flag::RUNEWORD;
-    let refused = world(8, &refused, &tables());
-    let mut flags = |packets: &[&[u8]]| {
+    let reloads = |packets: &[Vec<u8>]| {
+        let mut run = Run::new();
         for packet in packets {
             run.push(packet);
         }
         run.t.flush(&mut run.out);
-        run.take().iter().map(|o| legacy(o).flags & (flag::SHORT | flag::RELOAD)).collect::<Vec<_>>()
+        run.take().iter().map(|o| legacy(o).flags & flag::RELOAD != 0).collect::<Vec<_>>()
     };
-    let good = word(8, SWORD, 2);
-    assert_eq!(flags(&[&good]), [0]);
-    assert_eq!(flags(&[&refused, &refused]), [flag::SHORT; 2]);
-    assert_eq!(flags(&[&word(9, SWORD, 2), &good, &good]), [0, flag::RELOAD, 0]);
-    // Other actions keep the note, for they don't look at the flag alike.
-    let mut on_ground = world(8, &plain(RING), &tables());
-    on_ground[1] = 3;
-    assert_eq!(flags(&[&refused, &on_ground, &good]), [flag::SHORT, 0, flag::RELOAD]);
-    assert_eq!(flags(&[&refused]), [flag::SHORT]);
-    run.t.forget(8);
-    assert_eq!(legacy(&run.push(&world(8, &plain(RING), &tables())).take()[0]).flags & flag::RELOAD, 0);
-    run.push(&refused).t.reset();
+    let (bad, ring) = (with(8, &refused(), PUT, 0), with(8, &plain(RING), PUT, 0));
+    assert_eq!(reloads(&[ring.clone(), ring.clone()]), [false; 2]);
+    assert_eq!(reloads(&[ring.clone(), bad.clone(), bad.clone()]), [false, true, true]);
+    assert_eq!(reloads(&[bad.clone(), word(9, SWORD, 2), word(8, SWORD, 2), word(8, SWORD, 2)]), [true, false, true, false]);
+
+    let looks = [(0x9C, 2), PUT, (0x9C, 0x0B), (0x9C, 0x0D)].into_iter().chain([5, 6, 7, 8, 9, 0x11, 0x14].map(|a| (0x9D, a)));
+    for action in looks {
+        let good = with(8, &plain(RING), action, 0);
+        assert_eq!(reloads(&[good.clone(), bad.clone(), good, ring.clone()]), [false, true, true, false], "{action:?}");
+        assert!(reloads(&[with(8, &refused(), action, 0)])[0], "{action:?}");
+    }
+    // These never look at the flag and leave the item as it was.
+    for action in [(0x9C, 0x0E), (0x9C, 0x0F), (0x9C, 0x10), (0x9D, 0x13)] {
+        let good = with(8, &plain(RING), action, 0);
+        assert_eq!(reloads(&[bad.clone(), good, ring.clone()]), [true, false, true], "{action:?}");
+        assert_eq!(reloads(&[with(8, &refused(), action, 0), ring.clone()]), [false, true], "{action:?}");
+    }
+    // These build the item from any packet.
+    let builds = [0, 1, 3, 0x0A, 0x12].map(|a| (0x9C, a)).into_iter().chain([0x15, 0x16, 0x17].map(|a| (0x9D, a)));
+    for action in builds {
+        let good = with(8, &plain(RING), action, 0);
+        assert_eq!(reloads(&[bad.clone(), good, ring.clone()]), [true, false, false], "{action:?}");
+        assert_eq!(reloads(&[with(8, &refused(), action, 0), ring.clone()]), [false, true], "{action:?}");
+    }
+    // After these there is no item, whether or not the packet itself could be translated.
+    let gone = [((0x9C, 0x0C), 0), ((0x9C, 0x0F), flag::REMOVED), ((0x9D, 5), flag::REMOVED), ((0x9D, 8), flag::REMOVED)];
+    for (action, flags) in gone {
+        for item in [plain(RING), refused()] {
+            let removal = with(8, &item, action, flags);
+            assert_eq!(reloads(&[bad.clone(), removal, ring.clone()]), [true, false, false], "{action:?}");
+        }
+    }
+}
+
+#[test]
+fn forgotten_stand_ins_are_the_oldest() {
+    let (bad, ring) = (|guid| with(guid, &refused(), PUT, 0), |guid| with(guid, &plain(RING), PUT, 0));
+    let mut run = Run::new();
+    let most = MOST_SHADOWS as u32;
+    for guid in (1..=most).chain([1, most + 1]) {
+        run.push(&bad(guid));
+    }
     run.take();
-    assert_eq!(legacy(&run.push(&world(8, &plain(RING), &tables())).take()[0]).flags & flag::RELOAD, 0);
+    let out = run.push(&ring(1)).push(&ring(2)).push(&ring(3)).take();
+    assert_eq!(out.iter().map(|o| legacy(o).flags & flag::RELOAD).collect::<Vec<_>>(), [flag::RELOAD, 0, flag::RELOAD]);
+
+    run.push(&bad(8)).push(&bad(9)).take();
+    run.t.forget(8);
+    assert_eq!(legacy(&run.push(&ring(8)).take()[0]).flags & flag::RELOAD, 0);
+    run.t.reset();
+    assert_eq!(legacy(&run.push(&ring(9)).take()[0]).flags & flag::RELOAD, 0);
+}
+
+/// 1.14d ends a realm's game on an item at a place that its action does not go with.
+#[test]
+fn a_stand_in_has_a_place_the_client_takes() {
+    let stands_in = |action, mode, place| {
+        let mut item = refused();
+        (item.mode, item.place) = (mode, place);
+        let bits = write_wire(&item, tables().view(Side::Native)).unwrap();
+        let owner = (action > 4).then_some((0, 77));
+        let opcode = if action > 4 { 0x9D } else { 0x9C };
+        let packet = Frame { opcode, action, component: 0, guid: 8, owner, bits: &bits }.encode().unwrap();
+        let mut run = Run::new();
+        let out = run.push(&packet).take();
+        let Output::Refused { stand_in, .. } = &out[0] else { panic!("{out:?}") };
+        // Without one 1.14d still has what it had.
+        let after = legacy(&run.push(&with(8, &plain(RING), PUT, 0)).take()[0]).flags & flag::RELOAD != 0;
+        assert_eq!(after, stand_in.is_some());
+        stand_in.is_some()
+    };
+    let stored = |body_loc, page| Place::Stored { body_loc, x: 0, y: 0, page };
+    let ground = Place::Ground { x: 9, y: 9 };
+    for page in 0..8 {
+        assert_eq!(stands_in(4, 0, stored(0, page)), page != 6);
+    }
+    assert!(!stands_in(4, 7, stored(0, 1)));
+    for body_loc in 0..16 {
+        assert_eq!(stands_in(6, 1, stored(body_loc, 0)), body_loc < 13);
+        assert!(stands_in(5, 4, stored(body_loc, 0)));
+        assert_eq!(stands_in(0x15, 1, stored(body_loc, 0)), body_loc < 13);
+        assert!(stands_in(0x15, 0, stored(body_loc, 1)));
+    }
+    for mode in [3, 5] {
+        assert!(stands_in(2, mode, ground));
+        assert!(!stands_in(4, mode, ground));
+        assert!(!stands_in(6, mode, ground));
+    }
+    assert!(!stands_in(2, 0, stored(0, 1)));
 }
 
 #[test]

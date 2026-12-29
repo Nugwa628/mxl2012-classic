@@ -16,20 +16,23 @@
 //! [`Output::Refused`] says why and carries what 1.14d gets instead. That is a stand-in in 1.14d's own short form,
 //! which keeps the item's id, place and base but no stats or name (1.14d shows an unidentified low quality base), so the
 //! item still takes up its cells and can still be moved, removed or sold; the realm acts on its own record. Where not even that is possible (a broken
-//! frame, an unknown base, an action on which 1.14d stops), the packet is left out.
+//! frame, an unknown base, an action or a place on which 1.14d stops), the packet is left out.
 //!
-//! When such an item can be translated later, 1.14d has to make it anew: moving it into a container would only change its
-//! flags, and the client ends a realm's game on a runeword flag for an item without a name.
+//! Most actions only move an item that 1.14d already has. A stand-in therefore carries the flag that makes 1.14d build the
+//! item from the packet, and so does the first packet after it that can be translated and whose action looks at the flag.
+//! Without it the stand-in would stay for good, and the client would end the game on a runeword flag for an item without a
+//! name. What was in the item's sockets is gone from 1.14d's view until the realm sends it again.
 //!
 //! # Bounds
-//! At most [`MOST_HELD`] packets are held and [`MOST_SHADOWS`] shadow records kept; the longest unused one goes first.
+//! At most [`MOST_HELD`] packets are held, [`MOST_SHADOWS`] shadow records kept and as many stand-ins remembered; the longest
+//! unused one goes first.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use crate::codec::{self, Full, Item, flag, quality};
 use crate::convert;
 use crate::error::{Error, Event};
-use crate::packet::{Frame, ITEM_WORLD, PUT_IN_CONTAINER, guid_of, is_item};
+use crate::packet::{Effect, Frame, guid_of, is_item};
 use crate::tables::{LegacyTables, Side, item_flag};
 
 pub const MOST_HELD: usize = 64;
@@ -73,6 +76,38 @@ struct Shadow {
     used: u64,
 }
 
+/// Item ids, at most [`MOST_SHADOWS`], and when each was last added.
+#[derive(Default)]
+struct Recent {
+    added: HashMap<u32, u64>,
+    by_time: BTreeMap<u64, u32>,
+    clock: u64,
+}
+
+impl Recent {
+    fn add(&mut self, guid: u32) {
+        self.remove(guid);
+        self.clock += 1;
+        self.added.insert(guid, self.clock);
+        self.by_time.insert(self.clock, guid);
+        if self.added.len() > MOST_SHADOWS
+            && let Some((_, oldest)) = self.by_time.pop_first()
+        {
+            self.added.remove(&oldest);
+        }
+    }
+
+    fn remove(&mut self, guid: u32) {
+        if let Some(time) = self.added.remove(&guid) {
+            self.by_time.remove(&time);
+        }
+    }
+
+    fn has(&self, guid: u32) -> bool {
+        self.added.contains_key(&guid)
+    }
+}
+
 struct Part {
     packet: Box<[u8]>,
     item: Result<Item, Error>,
@@ -103,12 +138,12 @@ pub struct Translator {
     clock: u64,
     held: Option<Held>,
     /// Items of which 1.14d has a stand-in.
-    stood_in: BTreeSet<u32>,
+    stood_in: Recent,
 }
 
 impl Translator {
     pub fn new(tables: LegacyTables) -> Self {
-        Self { tables, shadows: HashMap::new(), by_use: BTreeMap::new(), clock: 0, held: None, stood_in: BTreeSet::new() }
+        Self { tables, shadows: HashMap::new(), by_use: BTreeMap::new(), clock: 0, held: None, stood_in: Recent::default() }
     }
 
     pub fn tables(&self) -> &LegacyTables {
@@ -121,12 +156,12 @@ impl Translator {
         self.by_use.clear();
         self.clock = 0;
         self.held = None;
-        self.stood_in.clear();
+        self.stood_in = Recent::default();
     }
 
     /// The unit is gone, or its id may now be another item's.
     pub fn forget(&mut self, guid: u32) {
-        self.stood_in.remove(&guid);
+        self.stood_in.remove(guid);
         if let Some(shadow) = self.shadows.remove(&guid) {
             self.by_use.remove(&shadow.used);
         }
@@ -244,23 +279,7 @@ impl Translator {
             let Some(text) = held.parts.get(at).map(|part| self.name(part, &held.parts)) else { return };
             let Some(part) = held.parts.get(at) else { return };
             let made = self.translate(part, text);
-            self.note_stand_in(part, &made);
             out.push(made);
-        }
-    }
-
-    fn note_stand_in(&mut self, part: &Part, made: &Output) {
-        match made {
-            Output::Refused { guid: Some(guid), stand_in: Some(_), .. } => {
-                self.stood_in.insert(*guid);
-                if self.stood_in.len() > MOST_SHADOWS {
-                    self.stood_in.pop_first();
-                }
-            }
-            Output::Item { guid, .. } if part.frame().is_some_and(|f| goes_in_container(&f)) => {
-                self.stood_in.remove(guid);
-            }
-            _ => {}
         }
     }
 
@@ -284,7 +303,7 @@ impl Translator {
         text
     }
 
-    fn translate(&self, part: &Part, text: Option<u16>) -> Output {
+    fn translate(&mut self, part: &Part, text: Option<u16>) -> Output {
         let mut events = part.events.clone();
         let (native, legacy) = (self.tables.view(Side::Native), self.tables.view(Side::Legacy));
         let frame = match Frame::parse(&part.packet) {
@@ -295,33 +314,41 @@ impl Translator {
             }
         };
         let kept = events.len();
-        let packet = part
-            .item
-            .clone()
-            .and_then(|item| convert::to_legacy(&item, &self.tables, text, &mut events))
-            .map(|mut item| {
-                if goes_in_container(&frame) && self.stood_in.contains(&frame.guid) {
+        let encode = |item: &Item| Frame { bits: &codec::write_wire(item, legacy)?, ..frame }.encode();
+        let packet =
+            part.item.clone().and_then(|item| convert::to_legacy(&item, &self.tables, text, &mut events)).and_then(|mut item| {
+                let effect = frame.effect(item.flags);
+                if effect == Effect::KeepsUnlessReload && self.stood_in.has(frame.guid) {
                     item.flags |= flag::RELOAD;
                 }
-                item
-            })
-            .and_then(|item| codec::write_wire(&item, legacy))
-            .and_then(|bits| Frame { bits: &bits, ..frame }.encode());
+                Ok((encode(&item)?, effect))
+            });
         match packet {
-            Ok(packet) => Output::Item { guid: frame.guid, packet, events },
+            Ok((packet, effect)) => {
+                if effect != Effect::Keeps {
+                    self.stood_in.remove(frame.guid);
+                }
+                Output::Item { guid: frame.guid, packet, events }
+            }
             Err(reason) => {
                 events.truncate(kept);
-                let stand_in =
-                    codec::stand_in(frame.bits, native, legacy).and_then(|bits| Frame { bits: &bits, ..frame }.encode().ok());
+                let stand_in = codec::stand_in(frame.bits, native).filter(|item| frame.takes_place(item)).and_then(|mut item| {
+                    let effect = frame.effect(item.flags);
+                    if effect == Effect::KeepsUnlessReload {
+                        item.flags |= flag::RELOAD;
+                    }
+                    Some((encode(&item).ok()?, effect))
+                });
+                match stand_in {
+                    Some((_, Effect::Removes)) => self.stood_in.remove(frame.guid),
+                    Some(_) => self.stood_in.add(frame.guid),
+                    None => {}
+                }
+                let stand_in = stand_in.map(|s| s.0);
                 Output::Refused { opcode: frame.opcode, guid: Some(frame.guid), reason, stand_in, events }
             }
         }
     }
-}
-
-/// The one action that gives an item 1.14d already has other flags and nothing else.
-fn goes_in_container(frame: &Frame) -> bool {
-    (frame.opcode, frame.action) == (ITEM_WORLD, PUT_IN_CONTAINER)
 }
 
 /// The name of a native runeword with these runes (legacy codes), by the server's rule: no magic or better item, and

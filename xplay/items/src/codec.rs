@@ -14,7 +14,7 @@
 use d2_bits::{Reader, Writer};
 
 use crate::error::Error;
-use crate::tables::{ItemRow, Side, View, followers, item_flag};
+use crate::tables::{ItemRow, View, followers, item_flag};
 
 pub mod flag {
     /// 1.14d makes the item anew from this packet instead of moving the one it has.
@@ -621,9 +621,9 @@ pub fn write_save(item: &Item, view: View) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-/// The record in the short form that 1.14d has for shop items: flags, place and code. It holds the item's place and
+/// The item in the short form that 1.14d has for shop items: flags, place and code. It holds the item's place and
 /// id when the rest can't be translated. The 1.14d loader makes it an unidentified low quality base of item level 1.
-pub(crate) fn stand_in(bytes: &[u8], from: View, to: View) -> Option<Vec<u8>> {
+pub(crate) fn stand_in(bytes: &[u8], from: View) -> Option<Item> {
     let mut b = In(Reader::new(bytes));
     let mut item = read_start(&mut b, Form::Wire).ok()?;
     head(&mut b, &mut item).ok()?;
@@ -636,6 +636,5 @@ pub(crate) fn stand_in(bytes: &[u8], from: View, to: View) -> Option<Vec<u8>> {
     item.flags |= flag::SHORT;
     item.body = Body::Short { code };
     item.pad = 0;
-    debug_assert_eq!(to.side(), Side::Legacy);
-    write_wire(&item, to).ok()
+    Some(item)
 }

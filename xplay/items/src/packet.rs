@@ -2,20 +2,24 @@
 //! The frame of the two item messages: `9C action length component guid(4) bits` and
 //! `9D action length component guid(4) owner_type owner_guid(4) bits`.
 
+use crate::codec::{Item, Place, flag};
 use crate::error::Error;
 
 pub const ITEM_WORLD: u8 = 0x9C;
 pub const ITEM_OWNED: u8 = 0x9D;
 /// The largest item message the server sends and 1.14d takes.
 pub const LONGEST: usize = 252;
-/// The action of 0x9C that puts an item into a container.
-pub const PUT_IN_CONTAINER: u8 = 4;
 /// The action of a socketed item that follows its parent.
 pub const IN_SOCKET: u8 = 0x13;
 
 const UNIT_PLAYER: u8 = 0;
 const UNIT_MONSTER: u8 = 1;
 const UNIT_ITEM: u8 = 4;
+
+const MODES: u32 = 7;
+const BODY_SLOTS: u32 = 13;
+/// The shared stash as [`Place::Stored`] writes it. A realm has none.
+const SHARED_STASH: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame<'a> {
@@ -30,6 +34,18 @@ pub struct Frame<'a> {
 
 fn int(b: &[u8]) -> Option<u32> {
     Some(u32::from_le_bytes(b.try_into().ok()?))
+}
+
+/// What the 1.14d client does with the item of this id that it already has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    /// Keeps it, stats and all, unless the packet has the flag [`flag::RELOAD`].
+    KeepsUnlessReload,
+    /// Keeps it whatever the flags say.
+    Keeps,
+    /// Makes it from this packet.
+    Remakes,
+    Removes,
 }
 
 /// Whether a message is one of the two.
@@ -89,6 +105,30 @@ impl<'a> Frame<'a> {
     /// The single packets that take an item out of a container, off the body or out of a shop.
     pub(crate) fn takes_away(&self) -> bool {
         matches!((self.opcode, self.action), (ITEM_OWNED, 5 | 8) | (ITEM_WORLD, 0x0C))
+    }
+
+    /// What the action does in 1.14d's handlers, with an item of these flags.
+    pub(crate) fn effect(&self, flags: u32) -> Effect {
+        match (self.opcode, self.action) {
+            (ITEM_WORLD, 0x0C) => Effect::Removes,
+            (ITEM_WORLD, 0x0F) | (ITEM_OWNED, 5 | 8) if flags & flag::REMOVED != 0 => Effect::Removes,
+            (ITEM_WORLD, 2 | 4 | 0x0B | 0x0D) | (ITEM_OWNED, 5..=9 | 0x11 | 0x14) => Effect::KeepsUnlessReload,
+            (ITEM_WORLD, 0x0E..=0x10) | (ITEM_OWNED, IN_SOCKET) => Effect::Keeps,
+            _ => Effect::Remakes,
+        }
+    }
+
+    /// Whether the client takes an item at this place with this action. At another it ends a realm's game.
+    pub(crate) fn takes_place(&self, item: &Item) -> bool {
+        let lies = self.opcode == ITEM_WORLD && matches!(self.action, 0 | 2 | 3);
+        let worn = self.opcode == ITEM_OWNED
+            && (matches!(self.action, 6..=9 | 0x11 | 0x14 | 0x17) || self.action == 0x15 && item.mode == 1);
+        match item.place {
+            Place::Ground { .. } => lies,
+            Place::Stored { body_loc, page, .. } => {
+                !lies && item.mode < MODES && page != SHARED_STASH && (!worn || body_loc < BODY_SLOTS)
+            }
+        }
     }
 
     pub fn encode(&self) -> Result<Vec<u8>, Error> {

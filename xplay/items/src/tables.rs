@@ -223,6 +223,12 @@ impl LegacyTables {
         if stats.1 != stats.0 + maps::native_only_stats().len() {
             return wrong("the id maps");
         }
+        // Neither may a map give a native-only stat a legacy row, nor leave a native stat without a layout.
+        let mapped =
+            maps::native_only_stats().iter().any(|s| self.exact(Table::ItemStatCost, Side::Legacy, s.0.into()).is_some());
+        if mapped || self.native_stats.len() != stats.1 || self.native_stats.iter().any(Option::is_none) {
+            return wrong("the id maps");
+        }
         if self.stat_rows != stats.0 || self.legacy_stats.iter().any(Option::is_none) {
             return wrong("the number of stats");
         }

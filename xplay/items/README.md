@@ -111,6 +111,11 @@ whatever row the item had before:
   (`CalcTransactionCost`). The server sets the real price.
 - Sockets sit in an inventory that the base's table row gives it, so runes that follow a refused parent still go in.
 - The size comes from the base's table row, so it takes the same cells.
+- With an action that only moves an item, the stand-in has the reload flag, so 1.14d has it and not a mix of it and the
+  item from before. The first good packet after it has the flag too (`stream`). A socketed item then shows empty sockets
+  until the realm sends what is in them again.
+- A place that the client ends the game on (a shared stash page, mode 7, no such body slot, a place on the ground for an
+  action that puts the item elsewhere) has no stand-in; 1.14d keeps what it had.
 
 A skill that 1.14d can't hold is left out and not sent as another number, also because the price code reads the skill's row
 without a check.
