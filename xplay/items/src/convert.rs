@@ -13,9 +13,11 @@ use crate::tables::{LegacyTables, Side, StatLayout};
 pub const BLANK_NAME: u16 = 0x0F9B;
 
 const MOST_SOCKETS: u32 = 6;
-/// The set or unique row of an item that has none.
+/// The unique row of an item that has none.
 const NO_ROW: u32 = 0xFFF;
 const LEVEL_BITS: u32 = 6;
+/// Skill tabs of a class.
+const TABS: u32 = 3;
 /// Both engines keep 16 bits of a parameter, whatever the record holds.
 const MOST_PARAM: u32 = 0xFFFF;
 
@@ -27,7 +29,7 @@ enum Param {
     /// A row above six bits of skill level.
     Levelled(IdMap),
     Class,
-    /// Class times 8 plus tab.
+    /// Class times 8 plus one of its three tabs.
     Tab,
 }
 
@@ -53,7 +55,7 @@ fn convert_param(kind: Param, param: u32, to: Side) -> Option<u32> {
         Param::Row(map) => row(map, param),
         Param::Levelled(map) => Some(row(map, param >> LEVEL_BITS)? << LEVEL_BITS | param & ((1 << LEVEL_BITS) - 1)),
         Param::Class => (param < maps::CLASSES).then_some(param),
-        Param::Tab => (param >> 3 < maps::CLASSES).then_some(param),
+        Param::Tab => (param >> 3 < maps::CLASSES && param & 7 < TABS).then_some(param),
     }
 }
 
@@ -109,14 +111,14 @@ fn check_strength(list: &[Stat]) -> Result<(), Error> {
 }
 
 /// What the 1.14d loader rejects or cuts, and neither engine makes.
-fn check_loadable(item: &Item) -> Result<(), Error> {
+fn check_loadable(item: &Item, tables: &LegacyTables) -> Result<(), Error> {
     let Body::Full(f) = &item.body else {
         return if item.flags & flag::RUNEWORD != 0 { Err(Error::RunewordWithoutField) } else { Ok(()) };
     };
     if !(quality::LOW..=quality::TEMPERED).contains(&f.quality) {
         return Err(Error::BadQuality(f.quality));
     }
-    if f.quality == quality::SET && f.details.row == Some(NO_ROW) {
+    if f.quality == quality::SET && f.details.row.is_some_and(|row| row >= tables.sizes().set_items) {
         return Err(Error::NoSetRow);
     }
     for n in [Some(f.n_socketed), f.sockets, f.hidden_sockets].into_iter().flatten() {
@@ -125,6 +127,11 @@ fn check_loadable(item: &Item) -> Result<(), Error> {
         }
     }
     f.lists.iter().flat_map(Lists::iter).try_for_each(|list| check_strength(list))
+}
+
+/// The row of a unique item that the 1.14d table does not have. The loader takes such an item and keeps no row.
+fn missing_unique(f: &Full, tables: &LegacyTables) -> Option<u32> {
+    f.details.row.filter(|&row| f.quality == quality::UNIQUE && row != NO_ROW && row >= tables.sizes().unique_items)
 }
 
 fn move_monster(details: &mut Details, map: impl Fn(u32) -> Option<u32>) -> Result<(), Error> {
@@ -145,7 +152,7 @@ fn move_code(item: &mut Item, code: fn([u8; 4]) -> [u8; 4]) {
 /// A native item in 1.14d's numbers. `runeword` is the text number for a runeword (see
 /// [`LegacyTables::runeword`]); without one the blank text is taken.
 pub fn to_legacy(item: &Item, tables: &LegacyTables, runeword: Option<u16>, events: &mut Vec<Event>) -> Result<Item, Error> {
-    check_loadable(item)?;
+    check_loadable(item, tables)?;
     let mut out = item.clone();
     move_code(&mut out, maps::code_to_legacy);
     let ear = match &mut out.body {
@@ -166,6 +173,10 @@ pub fn to_legacy(item: &Item, tables: &LegacyTables, runeword: Option<u16>, even
 
 fn full_to_legacy(f: &mut Full, tables: &LegacyTables, runeword: Option<u16>, events: &mut Vec<Event>) -> Result<(), Error> {
     move_monster(&mut f.details, |m| maps::MONSTERS.to_legacy(m))?;
+    if let Some(row) = missing_unique(f, tables) {
+        events.push(Event::UniqueRowUnknown { row });
+        f.details.row = Some(NO_ROW);
+    }
     if let Some(text) = &mut f.runeword {
         if runeword.is_none() {
             events.push(Event::RunewordUnresolved);
@@ -197,7 +208,7 @@ fn full_to_legacy(f: &mut Full, tables: &LegacyTables, runeword: Option<u16>, ev
 
 /// A 1.14d item in the realm's numbers. The runeword's text number stays: the realm works its own out.
 pub fn to_native(item: &Item, tables: &LegacyTables) -> Result<Item, Error> {
-    check_loadable(item)?;
+    check_loadable(item, tables)?;
     let mut out = item.clone();
     move_code(&mut out, maps::code_to_native);
     let ear = match &out.body {
@@ -210,6 +221,9 @@ pub fn to_native(item: &Item, tables: &LegacyTables) -> Result<Item, Error> {
     }
     if let Body::Full(f) = &mut out.body {
         move_monster(&mut f.details, |m| maps::MONSTERS.to_native(m))?;
+        if missing_unique(f, tables).is_some() {
+            return Err(Error::NoUniqueRow);
+        }
         for stat in f.lists.iter_mut().flat_map(Lists::iter_mut).flatten() {
             let (moved, cut) = move_stat(*stat, tables, Side::Legacy, Side::Native)?;
             if cut {

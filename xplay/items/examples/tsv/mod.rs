@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
-use xplay_items::{ItemRow, LegacyTables, RuneRow, StatRow};
+use xplay_items::{ItemRow, LegacyTables, RuneRow, StatRow, TableSizes};
 
 pub type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -13,11 +13,13 @@ pub struct Rows {
     pub stats: Vec<StatRow>,
     pub items: Vec<ItemRow>,
     pub runes: Vec<RuneRow>,
+    /// A file without `size` lines refuses only the row that always means none.
+    pub sizes: TableSizes,
 }
 
 impl Rows {
     pub fn load(&self) -> Res<LegacyTables> {
-        let tables = LegacyTables::from_rows(&self.stats, &self.items, &self.runes)?;
+        let tables = LegacyTables::from_rows(&self.stats, &self.items, &self.runes, self.sizes)?;
         tables.check_realm()?;
         Ok(tables)
     }
@@ -42,6 +44,7 @@ fn ids<const N: usize>(text: &str) -> Res<[u16; N]> {
 /// The rows of a table file; the README has its format.
 pub fn read(path: &str) -> Res<Rows> {
     let (mut stats, mut items, mut runes) = (Vec::new(), Vec::new(), Vec::new());
+    let mut sizes = TableSizes { set_items: 0xFFF, unique_items: 0xFFF };
     for line in BufReader::new(File::open(path)?).lines() {
         let line = line?;
         let row: Vec<&str> = line.split('\t').collect();
@@ -74,9 +77,10 @@ pub fn read(path: &str) -> Res<Rows> {
                     complete: complete == "1",
                 });
             }
-            ["size", "setitems" | "uniqueitems", _] => {}
+            ["size", "setitems", n] => sizes.set_items = n.parse()?,
+            ["size", "uniqueitems", n] => sizes.unique_items = n.parse()?,
             _ => return Err(format!("not a table row: {line}").into()),
         }
     }
-    Ok(Rows { stats, items, runes })
+    Ok(Rows { stats, items, runes, sizes })
 }

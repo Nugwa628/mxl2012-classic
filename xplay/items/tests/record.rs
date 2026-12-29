@@ -10,7 +10,7 @@ use d2_tables::{BaseColumns, SaveTables, StatColumns};
 use proptest::prelude::*;
 use xplay_items::codec::{Body, Form, Item, Lists, Stat, flag, read_save, read_wire, write_save, write_wire};
 use xplay_items::tables::{View, item_flag};
-use xplay_items::{Error, Event, LegacyTables, Side, TableError, convert, maps};
+use xplay_items::{Error, Event, LegacyTables, Side, TableError, TableSizes, convert, maps};
 
 fn write(item: &Item, form: Form, view: View) -> Vec<u8> {
     match form {
@@ -400,10 +400,12 @@ fn what_the_client_would_not_load_is_refused() {
     }
     let mut item = plain(SWORD);
     full_mut(&mut item).quality = 5;
-    full_mut(&mut item).details.row = Some(0xFFF);
-    assert_eq!(refused(&item), Error::NoSetRow);
-    // A unique item without one is a plain item with the unique color, and loads.
-    full_mut(&mut item).quality = 7;
+    for row in [SIZES.set_items, 0xFFF] {
+        full_mut(&mut item).details.row = Some(row);
+        assert_eq!(refused(&item), Error::NoSetRow);
+        assert_eq!(convert::to_native(&item, &tables()), Err(Error::NoSetRow));
+    }
+    full_mut(&mut item).details.row = Some(SIZES.set_items - 1);
     assert!(convert::to_legacy(&item, &tables(), None, &mut Vec::new()).is_ok());
     let mut item = plain(MARKED);
     item.flags |= flag::RUNEWORD;
@@ -483,16 +485,51 @@ fn an_unidentified_item_keeps_its_hidden_socket_count() {
 #[test]
 fn table_rows_are_checked() {
     let (mut stats, mut items) = (stat_rows(), item_rows());
-    assert_eq!(LegacyTables::from_rows(&stats, &items, &[]).unwrap().check_realm(), Ok(()));
+    assert_eq!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap().check_realm(), Ok(()));
+    for sizes in [TableSizes { set_items: 0, ..SIZES }, TableSizes { unique_items: 0, ..SIZES }] {
+        assert!(LegacyTables::from_rows(&stats, &items, &[], sizes).unwrap().check_realm().is_err());
+    }
     items.push(items[0].clone());
-    assert_eq!(LegacyTables::from_rows(&stats, &items, &[]).unwrap_err(), TableError::DuplicateCode(SWORD));
+    assert_eq!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap_err(), TableError::DuplicateCode(SWORD));
     items.clear();
-    assert!(LegacyTables::from_rows(&stats, &items, &[]).unwrap().check_realm().is_err());
+    assert!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap().check_realm().is_err());
     stats[7].save_add = 32;
-    assert!(LegacyTables::from_rows(&stats, &item_rows(), &[]).unwrap().check_realm().is_err());
+    assert!(LegacyTables::from_rows(&stats, &item_rows(), &[], SIZES).unwrap().check_realm().is_err());
     stats.push(stats[5]);
-    assert_eq!(LegacyTables::from_rows(&stats, &items, &[]).unwrap_err(), TableError::DuplicateStat(5));
+    assert_eq!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap_err(), TableError::DuplicateStat(5));
     stats.pop();
     stats[9].save_bits = 33;
-    assert_eq!(LegacyTables::from_rows(&stats, &items, &[]).unwrap_err(), TableError::StatWidth(9));
+    assert_eq!(LegacyTables::from_rows(&stats, &items, &[], SIZES).unwrap_err(), TableError::StatWidth(9));
+}
+
+/// The 1.14d loader takes a unique item with a row it does not have, and keeps no row.
+#[test]
+fn a_unique_item_with_an_unknown_row_has_none() {
+    let shown = |row| {
+        let mut item = plain(SWORD);
+        let f = full_mut(&mut item);
+        (f.quality, f.details.row) = (7, Some(row));
+        let mut events = Vec::new();
+        let shown = convert::to_legacy(&item, &tables(), None, &mut events).unwrap();
+        (shown.full().unwrap().details.row, events, convert::to_native(&item, &tables()).map(|_| ()))
+    };
+    let last = SIZES.unique_items - 1;
+    assert_eq!(shown(last), (Some(last), vec![], Ok(())));
+    assert_eq!(shown(0xFFF), (Some(0xFFF), vec![], Ok(())));
+    assert_eq!(shown(last + 1), (Some(0xFFF), vec![Event::UniqueRowUnknown { row: last + 1 }], Err(Error::NoUniqueRow)));
+}
+
+/// A class has three skill tabs; the field could name eight.
+#[test]
+fn a_skill_tab_that_no_class_has_is_dropped() {
+    let t = tables();
+    for param in 0..80 {
+        let item = with_stats(SWORD, &[Stat { id: 188, param, raw: 1, ..Stat::default() }]);
+        let mut events = Vec::new();
+        let shown = convert::to_legacy(&item, &t, None, &mut events).unwrap();
+        let good = param / 8 < 7 && param % 8 < 3;
+        assert_eq!(shown.full().unwrap().lists.as_ref().unwrap().own.len(), usize::from(good), "{param}");
+        assert_eq!(events, if good { vec![] } else { vec![Event::ParameterDropped { stat: 188, param, raw: 1 }] });
+        assert_eq!(convert::to_native(&item, &t).is_ok(), good, "{param}");
+    }
 }

@@ -21,4 +21,4 @@ pub mod tables;
 
 pub use error::{Error, Event, TableError};
 pub use stream::{Output, Translator};
-pub use tables::{ItemRow, LegacyTables, RuneRow, Side, StatRow};
+pub use tables::{ItemRow, LegacyTables, RuneRow, Side, StatRow, TableSizes};

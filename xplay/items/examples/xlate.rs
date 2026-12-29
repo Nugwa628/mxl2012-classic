@@ -25,6 +25,7 @@ fn event(e: &Event) -> Value {
         }
         Event::ValueClamped { stat, raw, shown } => json!({"kind": "value_clamped", "stat": stat, "raw": raw, "shown": shown}),
         Event::ClassReplaced { class, shown } => json!({"kind": "class_replaced", "class": class, "shown": shown}),
+        Event::UniqueRowUnknown { row } => json!({"kind": "unique_row_unknown", "row": row}),
         Event::RunewordUnresolved => json!({"kind": "runeword_unresolved"}),
         Event::ShadowEvicted { guid } => json!({"kind": "shadow_evicted", "evicted": guid}),
         _ => json!({"kind": "other", "text": format!("{e:?}")}),

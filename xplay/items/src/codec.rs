@@ -137,7 +137,7 @@ pub struct Details {
     pub book: Option<u32>,
     /// Magic: prefix and suffix.
     pub magic: Option<(u32, u32)>,
-    /// Set and unique: the row, 4095 for none.
+    /// Set and unique: the row; a unique item can have none (4095).
     pub row: Option<u32>,
     /// Rare, crafted and tempered: the two name parts.
     pub names: Option<(u32, u32)>,

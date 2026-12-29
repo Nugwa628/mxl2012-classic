@@ -18,7 +18,7 @@ owner of an item: the client gets a translated picture of it, and nothing the cl
 ## Use
 
 ```rust,ignore
-let tables = LegacyTables::from_rows(&stats, &items, &runes)?;
+let tables = LegacyTables::from_rows(&stats, &items, &runes, sizes)?;
 tables.check_realm()?;
 let mut translator = Translator::new(tables);
 
@@ -65,7 +65,7 @@ in the same order. Unknown fields are ignored. A failed case has `error` set and
   packet's own output, or null if it holds none.
 - A server 0x0A for an item (unit type 4) passes in its place, and the item is forgotten.
 - Other events: `stat_dropped` and `parameter_dropped` (`stat`, `param`, `raw`), `value_clamped` (`stat`, `raw`, `shown`),
-  `class_replaced` (`class`, `shown`), `runeword_unresolved`, `shadow_evicted` (`evicted`). Stat ids are native, `raw` and
+  `class_replaced` (`class`, `shown`), `unique_row_unknown` (`row`), `runeword_unresolved`, `shadow_evicted` (`evicted`). Stat ids are native, `raw` and
   `shown` are stored values. In `wire` they also have the `guid` of the item.
 
 `T` has tab separated rows, numbers in decimal unless named hex; lines that start with `#` are skipped:
@@ -73,6 +73,8 @@ in the same order. Unknown fields are ignored. A failed case has `error` set and
     stat  id        save_bits  save_add    save_param_bits  val_shift       encode
     item  class_id  code_hex   component   flags_hex        types_csv
     rune  row       string_id  itypes_csv  etypes_csv       rune_codes_csv  complete
+    size  setitems  rows
+    size  uniqueitems  rows
 
 `dump-maps` prints the maps, tab separated:
 

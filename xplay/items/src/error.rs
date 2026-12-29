@@ -22,8 +22,10 @@ pub enum Error {
     UnknownStat(u32),
     /// A quality that 1.14d does not load.
     BadQuality(u32),
-    /// A set item without a row, which the 1.14d loader rejects as a whole.
+    /// A set item whose row is not in the 1.14d table: the loader rejects the item as a whole.
     NoSetRow,
+    /// A unique item towards the realm whose row is not in the 1.14d table.
+    NoUniqueRow,
     /// A name that does not fit the 16 bytes the 1.14d loader has for it.
     NameTooLong,
     TooManySockets(u32),
@@ -68,6 +70,7 @@ impl fmt::Display for Error {
             Self::UnknownStat(id) => write!(f, "unknown stat {id}"),
             Self::BadQuality(q) => write!(f, "quality {q}"),
             Self::NoSetRow => f.write_str("a set item without a row"),
+            Self::NoUniqueRow => f.write_str("a unique item with an unknown row"),
             Self::NameTooLong => f.write_str("a name of 16 or more bytes"),
             Self::TooManySockets(n) => write!(f, "{n} sockets"),
             Self::TooManyStats => f.write_str("too many stats in a list"),
@@ -103,6 +106,8 @@ pub enum Event {
     ValueClamped { stat: u32, raw: u32, shown: u32 },
     /// An ear of a class 1.14d does not have shows the stand-in class.
     ClassReplaced { class: u32, shown: u32 },
+    /// The unique item's row is not in the 1.14d table: it shows as a unique item without a name of its own.
+    UniqueRowUnknown { row: u32 },
     /// No 1.14d name for the runeword; the blank text is shown.
     RunewordUnresolved,
     /// The oldest shadow record was let go to stay within the limit.

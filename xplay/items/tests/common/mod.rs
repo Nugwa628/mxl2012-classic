@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use xplay_items::codec::{Body, Compact, Details, EAR_CODE, Ear, Form, Full, Gold, Item, Lists, Place, Stat, flag};
 use xplay_items::packet::Frame;
 use xplay_items::tables::item_flag as f;
-use xplay_items::{ItemRow, LegacyTables, RuneRow, Side, StatRow, codec, maps};
+use xplay_items::{ItemRow, LegacyTables, RuneRow, Side, StatRow, TableSizes, codec, maps};
 
 pub const SWORD: [u8; 4] = *b"swd ";
 pub const ARMOR: [u8; 4] = *b"arm ";
@@ -125,13 +125,15 @@ pub fn rune_rows() -> Vec<RuneRow> {
     RECIPES.into_iter().enumerate().map(row).collect()
 }
 
+pub const SIZES: TableSizes = TableSizes { set_items: 300, unique_items: 2000 };
+
 pub fn tables() -> LegacyTables {
     shared().clone()
 }
 
 pub fn shared() -> &'static LegacyTables {
     static TABLES: LazyLock<LegacyTables> =
-        LazyLock::new(|| LegacyTables::from_rows(&stat_rows(), &item_rows(), &rune_rows()).unwrap());
+        LazyLock::new(|| LegacyTables::from_rows(&stat_rows(), &item_rows(), &rune_rows(), SIZES).unwrap());
     &TABLES
 }
 
@@ -179,7 +181,7 @@ fn param(c: &mut Choices, legacy: u32, bits: u32, side: Side) -> u32 {
         (_, 98) => row(c, maps::STATES, 1 << bits),
         (_, 155) => row(c, maps::MONSTERS, 1 << bits),
         (_, 83) => c.below(7) as u32,
-        (_, 188) => (c.below(7) as u32) << 3 | c.bits(3),
+        (_, 188) => (c.below(7) as u32) << 3 | c.below(3) as u32,
         _ => c.bits(bits),
     }
 }
@@ -304,7 +306,8 @@ fn full(c: &mut Choices, side: Side, form: Form, t: &LegacyTables, row: &ItemRow
         }),
         book: (quality == 2 && row.is(f::SCROLL | f::BOOK)).then(|| c.bits(5)),
         magic: (quality == 4 && known).then(|| (c.bits(11), c.bits(11))),
-        row: (matches!(quality, 5 | 7) && known).then(|| c.below(4095) as u32),
+        row: (matches!(quality, 5 | 7) && known)
+            .then(|| c.below(if quality == 5 { SIZES.set_items } else { SIZES.unique_items } as usize) as u32),
         names: ((rare || quality == 9) && known).then(|| (c.bits(8), c.bits(8))),
         affixes: rare.then(|| std::array::from_fn(|_| c.maybe(11))),
     };

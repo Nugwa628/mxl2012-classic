@@ -20,6 +20,8 @@
 //! | | `itypes`, `etypes` | included and excluded types, 0 for none |
 //! | | `runes` | the code of each rune item, `None` for an empty column |
 //! | | `complete` | the `complete` column |
+//! | [`TableSizes`] | `set_items` | `nTxtSetItemsSize` |
+//! | | `unique_items` | `nTxtUniqueItemsSize` |
 
 use std::collections::HashMap;
 
@@ -83,6 +85,13 @@ pub struct RuneRow {
     pub complete: bool,
 }
 
+/// How many rows the tables have whose rows an item names. The loader compares with exactly these numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TableSizes {
+    pub set_items: u32,
+    pub unique_items: u32,
+}
+
 /// Whose numbers and widths a record uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -129,6 +138,7 @@ pub struct LegacyTables {
     /// Complete recipes by their runes, in table order.
     recipes: HashMap<Vec<[u8; 4]>, Vec<RuneRow>>,
     stat_rows: usize,
+    sizes: TableSizes,
 }
 
 fn put(stats: &mut Vec<Option<StatLayout>>, id: u32, layout: StatLayout) -> bool {
@@ -142,8 +152,8 @@ fn put(stats: &mut Vec<Option<StatLayout>>, id: u32, layout: StatLayout) -> bool
 impl LegacyTables {
     /// Takes the rows as the module documentation lists them. Checks only what the record format needs;
     /// [`Self::check_realm`] tells whether they are the tables the id maps belong to.
-    pub fn from_rows(stats: &[StatRow], items: &[ItemRow], runes: &[RuneRow]) -> Result<Self, TableError> {
-        let mut t = Self { stat_rows: stats.len(), ..Self::default() };
+    pub fn from_rows(stats: &[StatRow], items: &[ItemRow], runes: &[RuneRow], sizes: TableSizes) -> Result<Self, TableError> {
+        let mut t = Self { stat_rows: stats.len(), sizes, ..Self::default() };
         for row in stats {
             let id = u32::from(row.id);
             let plain = id <= 3 || followers(id) > 0;
@@ -200,7 +210,14 @@ impl LegacyTables {
         if maps::codes().any(|(legacy, _)| !self.by_code.contains_key(&legacy)) {
             return wrong("the item codes");
         }
+        if self.sizes.set_items == 0 || self.sizes.unique_items == 0 {
+            return wrong("the number of set or unique items");
+        }
         Ok(())
+    }
+
+    pub fn sizes(&self) -> TableSizes {
+        self.sizes
     }
 
     /// The tables as one side numbers them.
