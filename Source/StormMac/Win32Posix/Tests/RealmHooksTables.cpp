@@ -833,7 +833,8 @@ bool LoadMedianMapCounts(std::map<std::string, uint32_t>& mClassic) {
     return bSchema && !mClassic.empty();
 }
 
-void TestDE_RealTables(const char* szMpqDir) {
+// bMedian: the files are the mod's, so the counts must also be those of median.map; any other game files have their own.
+void TestDE_RealTables(const char* szMpqDir, bool bMedian) {
     s_sCase = "d_e.real_tables";
     if (!szMpqDir || !*szMpqDir || !std::filesystem::exists(std::filesystem::path(szMpqDir) / "d2data.mpq")) {
         printf("SKIP: real MPQ directory not available\n");
@@ -914,8 +915,8 @@ void TestDE_RealTables(const char* szMpqDir) {
             const auto it = mMap.find(t.szName);
             const uint32_t nMap = it != mMap.end() ? it->second : 0;
             const bool bEq = it != mMap.end() && t.nEngine >= 0 && (uint32_t)t.nEngine == nMap;
-            printf("count %-14s engine=%d map=%u %s\n", t.szName, t.nEngine, nMap, bEq ? "OK" : "DIFF");
-            Check(bEq, t.szName);
+            printf("count %-14s engine=%d map=%u %s\n", t.szName, t.nEngine, nMap, bEq ? "OK" : bMedian ? "DIFF" : "other files");
+            Check(bMedian ? bEq : t.nEngine > 0, t.szName);
         } else {
             printf("count %-14s engine=%d (>0)\n", t.szName, t.nEngine);
             Check(t.nEngine > 0, t.szName);
@@ -1111,12 +1112,11 @@ int main(int argc, char** argv) {
         TestB_LimitsAndMissing();
         TestC_StrictStubAndLifecycle();
         TestF_HostMessagesSound();
-    } else if (sMode == "real") {
-        const char* szDir = argc >= 3 ? argv[2] : getenv("RD_TEST_DATA_DIR");
-        if (!szDir || !*szDir) szDir = getenv("D2_MPQ_DIR");
-        TestDE_RealTables(szDir);
+    } else if (sMode == "real" || sMode == "median") {
+        const bool bMedian = sMode == "median";
+        TestDE_RealTables(argc >= 3 ? argv[2] : getenv(bMedian ? "XPLAY_MEDIAN_MPQ_DIR" : "RD_TEST_DATA_DIR"), bMedian);
     } else {
-        fprintf(stderr, "usage: %s [unit | real [mpq_dir]]\n", argv[0]);
+        fprintf(stderr, "usage: %s [unit | real [mpq_dir] | median [mpq_dir]]\n", argv[0]);
         return 2;
     }
     if (s_nFailures) {

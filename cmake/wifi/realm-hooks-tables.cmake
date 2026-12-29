@@ -19,4 +19,6 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
     set_target_properties(d2_realm_hooks_tables_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
     d2_add_test(d2_realm_hooks_tables_test d2_realm_hooks_tables_test ENV "ASAN_OPTIONS=detect_leaks=0" ARGS unit)
     d2_add_test(d2_realm_hooks_tables_real_test d2_realm_hooks_tables_test DATA SKIP_REGULAR_EXPRESSION "SKIP:" ENV "ASAN_OPTIONS=detect_leaks=0" ARGS real)
+    # The same on the mod's files, with the counts of median.map: XPLAY_MEDIAN_MPQ_DIR=<folder> ctest ...
+    d2_add_test(d2_realm_hooks_tables_median_test d2_realm_hooks_tables_test DATA SKIP_REGULAR_EXPRESSION "SKIP:" ENV "ASAN_OPTIONS=detect_leaks=0" ARGS median)
 endif()
