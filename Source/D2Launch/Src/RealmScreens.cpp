@@ -1147,7 +1147,9 @@ void ShowOwnerFile() {
         });
         gScreen.pFirst = gScreen.pKeyboardToggle;
     } else {
-        AddPart(Part::kChoice, {210, 358, 380, 44}, "Choose a different file...", [] {
+        const bool bAutoFound = RB::ActiveBackend().HasAutoOwnerFile();
+        AddPart(Part::kChoice, {210, 358, 380, 44},
+                (gForm.bOwnerFileReady || bAutoFound) ? "Choose a different file..." : "Choose login file...", [] {
             gForm.bOwnerFileReady = RB::ActiveBackend().HasAutoOwnerFile();
             if (!gForm.bOwnerFileReady) {
                 gForm.eError = RW::RealmError::OwnerFileMissing;
