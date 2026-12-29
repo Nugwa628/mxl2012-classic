@@ -21,6 +21,11 @@
 #include "xplay/stub/d2_xplay_stub.h"
 #endif
 
+namespace Win32Posix {
+// This program has no layer. No check may write where a player's data is.
+std::string AppSupportDir() { return "/tmp/d2_realm_menus_test_" + std::to_string(::getpid()); }
+}
+
 namespace RW = D2Launch::Src::RealmWords;
 namespace RB = D2Launch::Src::RealmBackend;
 

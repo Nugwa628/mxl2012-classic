@@ -17,6 +17,10 @@
 #endif
 #endif
 
+namespace Win32Posix {
+std::string AppSupportDir();  // KernelPaths.cpp: the folder for this player's data of all programs
+}
+
 namespace D2Launch::Src::RealmBackend {
 
 namespace {
@@ -741,12 +745,9 @@ static std::string DefaultXplayDataDir() {
         EnsureDirExists(szDir);
         return szDir;
     }
-    if (const char* szHome = std::getenv("HOME"); szHome && szHome[0] != '\0') {
-        const std::string sDir = std::string(szHome) + "/.local/share/mxl2012-pocket";
-        EnsureDirExists(sDir);
-        return sDir;
-    }
-    return "/tmp";
+    const std::string sDir = Win32Posix::AppSupportDir() + "/" D2_APP_NAME;
+    EnsureDirExists(sDir);
+    return sDir;
 }
 
 static XplayConfig DefaultXplayConfig() {
