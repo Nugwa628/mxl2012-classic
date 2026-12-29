@@ -7,10 +7,14 @@
 #include <cstdlib>
 #include <cstring>
 #undef rename  // Win32PosixCrt.h macro collides with libc++ <filesystem> pulled in by <fstream> on Android NDK
+#undef fopen   // the same with <fstream> itself in the Windows build
 #include <fstream>
 #include <utility>
 #if D2_BACKEND_POSIX
 #include <sys/stat.h>
+#if defined(_WIN32)
+#include <direct.h>
+#endif
 #endif
 
 namespace D2Launch::Src::RealmBackend {
@@ -716,12 +720,17 @@ void XplayBackend::LeaveRealmGame() {
 #if D2_BACKEND_POSIX || (defined(D2_XPLAY_LINKED) && D2_XPLAY_LINKED)
 static void EnsureDirExists(const std::string& sDir) {
 #if D2_BACKEND_POSIX
+#if defined(_WIN32)
+    const auto mkdir = [](const char* szDir, int) { return ::_mkdir(szDir); };
+#else
+    using ::mkdir;
+#endif
     for (size_t i = 1; i < sDir.size(); ++i) {
         if (sDir[i] == '/') {
-            ::mkdir(sDir.substr(0, i).c_str(), 0700);
+            mkdir(sDir.substr(0, i).c_str(), 0700);
         }
     }
-    ::mkdir(sDir.c_str(), 0700);
+    mkdir(sDir.c_str(), 0700);
 #else
     (void)sDir;
 #endif
