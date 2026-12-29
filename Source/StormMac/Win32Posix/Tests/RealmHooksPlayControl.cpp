@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Source/D2Net/Src/RealmLink.h"
+#if defined(D2_REALM_HOOKS_CTL_DAEMON) && D2_REALM_HOOKS_CTL_DAEMON
+#include "Source/D2Net/Src/Client.h"
+#include "Source/D2Net/Src/RealmGame.h"
+#endif
 #include "Source/StormMac/Win32Posix/Tests/RealmHooksPlayControl.h"
 
 #include "xplay/include/d2_xplay_client.h"
@@ -16,6 +20,25 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#if D2_REALM_HOOKS_COUNT_SENT
+namespace {
+
+std::atomic<uint32_t> g_anSent[XP_CHANNEL_COUNT][256];
+
+}  // namespace
+
+extern "C" int32_t XP_CALL __real_xp_send(int32_t channel, const uint8_t* frame, uint32_t size) noexcept;
+
+// The linker puts this in place of xp_send (--wrap): it counts what the library took, by channel and message.
+extern "C" int32_t XP_CALL __wrap_xp_send(int32_t channel, const uint8_t* frame, uint32_t size) noexcept {
+    const int32_t rc = __real_xp_send(channel, frame, size);
+    if (rc == XP_OK) {
+        ++g_anSent[channel][frame[channel == XP_CHANNEL_BNET ? 1 : 0]];
+    }
+    return rc;
+}
+#endif
 
 namespace RealmHooksPlay {
 namespace {
@@ -179,6 +202,36 @@ std::string ExecuteCommand(const std::string& sRaw) {
         }
         return "OK rc=" + std::to_string(xp_close_channel(nCh));
     }
+#if D2_REALM_HOOKS_COUNT_SENT
+    if (sVerb == "sent") {
+        const size_t nSp2 = sRest.find(' ');
+        std::vector<uint8_t> aId;
+        const int nCh = ParseChannel(sRest.substr(0, nSp2));
+        if (nCh < 0) {
+            return "ERR bad_channel";
+        }
+        if (nSp2 == std::string::npos || !DecodeHex(Trim(sRest.substr(nSp2 + 1)), &aId) || aId.size() != 1) {
+            return "ERR bad_id";
+        }
+        return "SENT " + std::to_string(g_anSent[nCh][aId[0]].load());
+    }
+#endif
+#if defined(D2_REALM_HOOKS_CTL_DAEMON) && D2_REALM_HOOKS_CTL_DAEMON && D2_HOST_CHECKS
+    if (sVerb == "fill") {
+        namespace RealmGame = D2Net::SRC::RealmGame;
+        if (!RealmGame::IsOpen() || RealmGame::GetEnd().nReason != XP_REASON_NONE) {
+            return "ERR no_game";
+        }
+        char aSpeak[200] = {0x15};
+        for (int i = 0; i < 20000; ++i) {
+            D2Net::SRC::Client::SendPacketAfterChecks(sizeof(aSpeak), 0, aSpeak);
+            if (RealmGame::GetEnd().nReason != XP_REASON_NONE) {
+                return "FILLED " + std::to_string(i);
+            }
+        }
+        return "ERR not_full";
+    }
+#endif
     if (sVerb == "logs") {
         std::string sAll = "LOGS";
         char szBuf[512];

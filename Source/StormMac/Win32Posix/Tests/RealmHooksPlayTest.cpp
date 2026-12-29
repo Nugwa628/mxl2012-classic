@@ -81,6 +81,9 @@ bool JoinStubGame() {
     if (xp_send(XP_CHANNEL_REALM, aLogon, sizeof(aLogon)) != XP_OK) return false;
     if (xp_send(XP_CHANNEL_REALM, aSelect, sizeof(aSelect)) != XP_OK) return false;
     if (xp_send(XP_CHANNEL_REALM, aJoin, sizeof(aJoin)) != XP_OK) return false;
+#if D2_REALM_HOOKS_COUNT_SENT
+    Check(RealmHooksPlay::ExecuteCommand("sent realm 04") == "SENT 1", "the JOIN is counted");
+#endif
     uint8_t aBuf[XP_MAX_REALM_FRAME];
     uint32_t nGot = 0;
     for (int i = 0; i < 3; ++i) {
@@ -98,6 +101,13 @@ void TestControlCommandsAndStubPhases(const std::string& sDataDir) {
     Check(ExecuteCommand("info nope") == "ERR bad_channel", "invalid channel rejected");
     Check(ExecuteCommand("notify nope") == "ERR bad_event", "invalid notify event rejected");
     Check(ExecuteCommand("active") == "ACTIVE 0", "RealmLink initially inactive");
+#if D2_REALM_HOOKS_COUNT_SENT
+    Check(ExecuteCommand("sent nope 04") == "ERR bad_channel", "sent rejects a bad channel");
+    Check(ExecuteCommand("sent realm") == "ERR bad_id", "sent wants a message");
+    const uint8_t aEarly[] = {0x04, 1, 0, 0, 0};
+    Check(xp_send(XP_CHANNEL_REALM, aEarly, sizeof(aEarly)) != XP_OK, "a closed channel takes nothing");
+    Check(ExecuteCommand("sent realm 04") == "SENT 0", "a refused send is not counted");
+#endif
 
 #if D2_BACKEND_POSIX
     D2Net::SRC::RealmLink::SetActive(true);
