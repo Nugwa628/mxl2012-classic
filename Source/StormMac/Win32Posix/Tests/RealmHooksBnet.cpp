@@ -25,10 +25,17 @@
 #include "Source/Bnclient/BnSend.data.h"
 #include "Source/Bnclient/Bnclient.h"
 #include "Source/Bnclient/net_sid.h"
+#include "Source/D2Client/D2IniConfigStrc.h"
 #include "Source/D2Client/mcp0x03data.h"
+#include "Source/D2Launch/D2Launch.globals.h"
+#include "Source/D2Launch/Launcher.h"
+#include "Source/D2Launch/Src/RealmBackend.h"
+#include "Source/D2Launch/Src/RealmScreens.h"
 #include "Source/D2MCPClient/Src/McpConnect.h"
 #include "Source/D2MCPClient/Src/McpConnect.data.h"
 #include "Source/D2MCPClient/Src/McpRealm.h"
+#include "Source/D2Net/Src/Client.h"
+#include "Source/D2Net/Src/RealmGame.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/Fog/Fog.h"
 #include "xplay/stub/d2_xplay_stub.h"
@@ -160,7 +167,9 @@ bool Until(const std::function<bool()>& fn, int nMs = 5000) {
 
 void OpenLibrary() {
     static const uint8_t aPrint[32] = {1};
-    Check(mkdtemp(g_szFolder) != nullptr, "a folder for the login");
+    static bool bFolder;
+    if (!bFolder) Check(mkdtemp(g_szFolder) != nullptr, "a folder for the login");
+    bFolder = true;
     xp_config t{};
     t.struct_size = sizeof(t);
     t.abi_version = XP_ABI_VERSION;
@@ -765,6 +774,46 @@ void NoNetwork() {
     Check(Until([] { return g_nNetCalls > 0; }), "without the realm the counter counts");
 }
 
+// What the title calls: the session is over, and what is played after it opens no channel of the realm.
+void SessionEnds() {
+    namespace RB = D2Launch::Src::RealmBackend;
+    namespace Client = D2Net::SRC::Client;
+    static D2IniConfigStrc tIni{};
+    D2Launch::MainMenus::D2IniData_launcher = &tIni;
+    D2Launch::Launcher::gpBNetCallbacks = Bnclient::GetCallbacks();
+    RB::SetEngineLink({nullptr, D2Launch::Launcher::DisconnectFromBnet});
+    SignIn();
+    OpenRealm();
+    Check(RB::ActiveBackend().OpenSession(), "the menus' session");
+    Same(Info(XP_CHANNEL_REALM).state, XP_STATE_OPEN, "REALM before the end");
+    Check(D2Net::SRC::RealmLink::IsActive(), "the flag before the end");
+    D2Launch::Src::RealmScreens::EndSession();
+    Check(!D2Net::SRC::RealmLink::IsActive(), "the flag is off");
+    Check(!BnSend::IsSocketConnected() && !Mcp::HasPeerName(), "the engine let go of both");
+    const int32_t aChannels[] = {XP_CHANNEL_BNET, XP_CHANNEL_REALM, XP_CHANNEL_GAME};
+    for (int32_t n : aChannels) Same(Info(n).state, XP_STATE_CLOSED, "channel " + std::to_string(n) + " after the end");
+    D2Launch::Src::RealmScreens::EndSession();
+
+    // The library open again: a channel that something opens would show.
+    OpenLibrary();
+    uint32_t aBefore[3];
+    for (int i = 0; i < 3; ++i) aBefore[i] = Info(aChannels[i]).opened;
+    Same(g_nNetCalls.load(), 0, "calls to the network so far");
+    Client::ConnectToServer(CONNECTIONTYPE_SINGLEPLAYER, nullptr);
+    Check(!D2Net::SRC::RealmGame::IsOurs(), "single player is not the realm's");
+    Client::ShutdownConnection();
+    Same(g_nNetCalls.load(), 0, "calls to the network in single player");
+    // As a guest of a Wi-Fi game does: a socket, refused here.
+    Client::ConnectToServer(CONNECTIONTYPE_SERVER, (char*)"127.0.0.1");
+    Check(!D2Net::SRC::RealmGame::IsOurs(), "a game by address is not the realm's");
+    Check(Until([] { return g_nNetCalls > 0; }), "it asks for a socket");
+    Client::ShutdownConnection();
+    for (int i = 0; i < 3; ++i) {
+        Same(Info(aChannels[i]).opened, aBefore[i], "openings of channel " + std::to_string(aChannels[i]));
+        Same(Info(aChannels[i]).state, XP_STATE_CLOSED, "channel " + std::to_string(aChannels[i]) + " afterwards");
+    }
+}
+
 // Random numbers of 32 bits.
 struct Random {
     std::mt19937 t;
@@ -1001,6 +1050,7 @@ int main(int argc, char** argv) {
         Case("no REALM", NoRealm);
         Case("REALM ends", RealmEnds);
         Case("no network", NoNetwork);
+        Case("the end of the session", SessionEnds);
     }
     return Results();
 }
