@@ -12,6 +12,8 @@
 #include "Source/D2Client/Game/Msg.h"
 #include "Source/D2Client/Game/Select.h"
 #include "Source/D2Client/UI/EscMenu.h"
+#include "Source/D2Client/UI/ExtraPages.Rules.h"
+#include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Dialog.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/Path.h"
@@ -34,6 +36,7 @@
 #include "Source/D2Common/DataTbls/ItemTbls.h"
 #include "Source/D2Common/DataTbls/MonsterTbls.h"
 #include "Source/D2Common/Dungeon/Dungeon.h"
+#include "Source/D2Common/Inventory/CharmPage.h"
 #include "Source/D2Common/Inventory/Inventory.h"
 #include "Source/D2Common/Items/Items.h"
 #include "Source/D2Common/Path/DynamicPath.h"
@@ -1843,13 +1846,26 @@ Result StepLife(Run& r) {
 
 enum Placed { kPlaced, kNoRoom, kNoSuchItem };
 
-// A new normal item of that code, into a page of the server's inventory or into the belt; bWorn: with 1 durability left,
-// bSockets: with as many empty sockets as it takes.
-Placed Give(const ServerPlayer& tServer, const char* szCode, const char* szWhere, bool bWorn, bool bSockets) {
+// A new item of that code on the server, in no place yet, a normal one or its identified unique. Null: there is none of that code.
+D2UnitStrc* NewItem(const ServerPlayer& tServer, const char* szCode, bool bUnique) {
     uint32_t nCode = 0x20202020;  // four spaces: a code is padded with them
     memcpy(&nCode, szCode, strnlen(szCode, sizeof(nCode)));
     int nClass = -1;
     D2Common::DATATBLS::ItemTbls::ConvertItemCodeToClassIdAndGetItemsTxtLine(nCode, &nClass);
+    if (nClass < 0) {
+        return nullptr;
+    }
+    const int nLevel = D2Game::ITEMS::Items::Drop::GetLevel(tServer.pUnit, LEVEL_None);
+    D2UnitStrc* pItem = D2Game::ITEMS::Items::Drop::CreateFromTemplate(tServer.pUnit, nClass, tServer.pGame, eD2ItemAnimMode_ns::Cursor,
+                                                                      bUnique ? QUALITY_UNIQUE : QUALITY_NORMAL, 1, 1, nLevel, 0, 0, 0);
+    if (pItem && bUnique) {
+        D2Common::ITEMS::Items::EditItemDataItemFlag(pItem, ITEMFLAG_IDENTIFIED, 1);
+    }
+    return pItem;
+}
+
+// A new item into a page of the server's inventory or into the belt; bWorn: with 1 durability left, bSockets: with as many empty sockets as it takes.
+Placed Give(const ServerPlayer& tServer, const char* szCode, const char* szWhere, bool bWorn, bool bSockets, bool bUnique) {
     int nPage = -1;
     for (const auto& t : kPages) {
         if (!strcmp(t.szName, szWhere)) {
@@ -1857,12 +1873,7 @@ Placed Give(const ServerPlayer& tServer, const char* szCode, const char* szWhere
         }
     }
     const bool bBelt = !strcmp(szWhere, "belt");
-    if (nClass < 0 || (nPage < 0 && !bBelt)) {
-        return kNoSuchItem;
-    }
-    const int nLevel = D2Game::ITEMS::Items::Drop::GetLevel(tServer.pUnit, LEVEL_None);
-    D2UnitStrc* pItem = D2Game::ITEMS::Items::Drop::CreateFromTemplate(tServer.pUnit, nClass, tServer.pGame, eD2ItemAnimMode_ns::Cursor,
-                                                                      QUALITY_NORMAL, 1, 1, nLevel, 0, 0, 0);
+    D2UnitStrc* pItem = nPage < 0 && !bBelt ? nullptr : NewItem(tServer, szCode, bUnique);
     if (!pItem) {
         return kNoSuchItem;
     }
@@ -1892,12 +1903,12 @@ Placed Give(const ServerPlayer& tServer, const char* szCode, const char* szWhere
     return kPlaced;
 }
 
-// give CODE [inv|trade|trade2|cube|stash|belt] [COUNT] [worn] [sockets]: new items of that code there, worn: in need of repair. fill CODE [inv|stash|cube]: as many as there is room for.
+// give CODE [inv|trade|trade2|cube|stash|belt] [COUNT] [worn] [sockets] [unique]: new items of that code there, worn: in need of repair; unique: that one, which a mod may have alone. fill CODE [inv|stash|cube]: as many as there is room for.
 Result StepGive(Run& r) {
     if (r.nPhase == 0) {
         char szCode[8] = "", szWhere[8] = "inv", szWord[16];
         int nCount = 1, nRead = 0;
-        bool bWorn = false, bSockets = false;
+        bool bWorn = false, bSockets = false, bUnique = false;
         const char* szRest = r.szStep;
         sscanf(szRest, "%*s%n", &nRead);  // past the verb
         sscanf(szRest += nRead, "%4s%n", szCode, &nRead);
@@ -1910,6 +1921,8 @@ Result StepGive(Run& r) {
                 bWorn = true;
             } else if (!strcmp(szWord, "sockets")) {
                 bSockets = true;
+            } else if (!strcmp(szWord, "unique")) {
+                bUnique = true;
             } else if (strspn(szWord, "0123456789") == strlen(szWord)) {
                 nCount = atoi(szWord);
             } else {
@@ -1927,7 +1940,7 @@ Result StepGive(Run& r) {
         ServerPlayer tServer;
         int nPlaced = 0;
         Placed ePlaced = kPlaced;
-        while (nPlaced < (bFill ? 200 : nCount) && (ePlaced = Give(tServer, szCode, szWhere, bWorn, bSockets)) == kPlaced) {
+        while (nPlaced < (bFill ? 200 : nCount) && (ePlaced = Give(tServer, szCode, szWhere, bWorn, bSockets, bUnique)) == kPlaced) {
             nPlaced++;
         }
         Log("%d \"%s\" put in %s", nPlaced, szCode, szWhere);
@@ -1968,6 +1981,289 @@ Result StepCursor(Run& r) {
         return kFailed;
     }
     return pHeld ? kPassed : r.nTicks > 100 ? kFailed : kRunning;
+}
+
+// ---- the realm's page 6 (UI/ExtraPages.h) in a local game: the game's own server, and in front of it one that knows the page ----
+
+namespace Pages = UI::ExtraPages;
+namespace CharmPage = D2Common::INVENTORY::CharmPage;
+
+enum PageAnswer { kPageGood, kPageRefuses, kPageSilent };
+
+struct PageMove {
+    uint32_t nSeq;
+    int nGUID, nPage, nX, nY;
+    int nSince;
+};
+
+struct PageServer {
+    bool bOn;
+    PageAnswer eAnswer;
+    int nLate;  // ticks before it looks at a message
+    std::vector<std::pair<int, std::vector<uint8_t>>> aComing;
+    std::vector<PageMove> aMoved;  // done, and its answer waits for the item's own message
+};
+PageServer g_tPage;
+
+void TellPage(const std::vector<uint8_t>& aPayload) {
+    std::vector<uint8_t> a = {Pages::Rules::kMessage, (uint8_t)Pages::Rules::kChannel, 0, (uint8_t)aPayload.size(), 0};
+    a.insert(a.end(), aPayload.begin(), aPayload.end());
+    Pages::HandleMessage(a.data(), (int)a.size());
+}
+
+void TellMoveDone(const PageMove& t, uint8_t nResult) {
+    std::vector<uint8_t> a = {(uint8_t)Pages::Rules::kIdMoveDone, 0, 0, 0, 0, 0, 0, 0, 0, 0, nResult, (uint8_t)t.nPage, (uint8_t)t.nX, (uint8_t)t.nY};
+    memcpy(&a[2], &t.nSeq, 4);
+    memcpy(&a[6], &t.nGUID, 4);
+    TellPage(a);
+}
+
+bool LiesAt(D2UnitStrc* pItem, int nPage, int nX, int nY) {
+    const Point tAt = PlaceOf(pItem);
+    return UnitGetMode(pItem) == eD2ItemAnimMode_ns::Container && (int)D2Common::ITEMS::Items::GetContainingInventoryPage(pItem) == nPage && tAt.nX == nX &&
+           tAt.nY == nY;
+}
+
+// Free and by the page's rules: a charm wholly in the gold part, anything wholly outside.
+bool MayLieAt(const ServerPlayer& tServer, D2UnitStrc* pItem, int nPage, int nX, int nY) {
+    D2UnitStrc* pThere = nullptr;
+    const int nRecord = D2Common::Units::GetInventoryRecordId(tServer.pUnit, (uint8_t)nPage, tServer.pGame->bExpansion);
+    if (!D2Common::INVENTORY::Inventory::CheckGridOccupancy(tServer.pUnit->pInventory, pItem, nX, nY, nRecord, &pThere, (uint8_t)nPage, 0) || pThere) {
+        return false;
+    }
+    if (nPage != CharmPage::kPage) {
+        return true;
+    }
+    char nWidth, nHeight;
+    D2Common::ITEMS::Items::GetItemsTxtWidthAndHeight(pItem, &nWidth, &nHeight, "PadTestCall.cpp", __LINE__);
+    return CharmPage::IsInCharmPart(nX, nY, nWidth, nHeight) ? D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Charm) != 0
+                                                             : nX >= CharmPage::kCharmColumns || nY >= CharmPage::kCharmRows;
+}
+
+bool PutOnServer(const ServerPlayer& tServer, D2UnitStrc* pItem, int nPage, int nX, int nY) {
+    D2Common::ITEMS::Items::SetItemDataPage(pItem, (eInventoryPage)nPage);
+    return D2Game::ITEMS::ItemMode::ItemToInventory((char*)"PadTestCall.cpp", __LINE__, tServer.pGame, tServer.pUnit, UnitGetId(pItem), nX, nY, 0, 1,
+                                                    nullptr) != 0;
+}
+
+uint8_t MoveOnServer(const PageMove& t) {
+    ServerPlayer tServer;
+    D2InventoryStrc* pInventory = tServer.pUnit->pInventory;
+    D2UnitStrc* pItem = D2Game::UNIT::SUnit::FindUnitFromTable(tServer.pGame, UNIT_ITEM, t.nGUID);
+    if (!pItem || UnitGetMode(pItem) != eD2ItemAnimMode_ns::Container) {
+        return Pages::Rules::kNotFound;
+    }
+    if (t.nPage != INVPAGE_INVENTORY && t.nPage != CharmPage::kPage) {
+        return Pages::Rules::kUnknownPage;
+    }
+    if (D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pInventory) || !MayLieAt(tServer, pItem, t.nPage, t.nX, t.nY)) {
+        return Pages::Rules::kDenied;
+    }
+    // The original takes from another page than the bag only while something is open. One message goes out for both steps, the last one's.
+    auto& nOpen = D2Common::Units::GetPlayerData(tServer.pUnit)->bCutscenePending;
+    const auto nWas = nOpen;
+    nOpen = 1;
+    uint32_t nWrong = 0;
+    const bool bDone = D2Game::ITEMS::ItemMode::TakeItemToCursor(tServer.pGame, tServer.pUnit, UnitGetId(pItem), &nWrong, 1, 0, nullptr, 0) &&
+                       PutOnServer(tServer, pItem, t.nPage, t.nX, t.nY);
+    nOpen = nWas;
+    if (!bDone) {
+        Log("PAGE: the server lost item %d on its way", t.nGUID);
+        g_tRun.nFailed++;
+        return Pages::Rules::kDenied;
+    }
+    return Pages::Rules::kMoved;
+}
+
+void PageServerGets(const uint8_t* pBytes, int nBytes) {
+    if (g_tPage.eAnswer != kPageSilent) {
+        g_tPage.aComing.emplace_back(GAME::Game::GetEntryIndex() + g_tPage.nLate, std::vector<uint8_t>(pBytes, pBytes + nBytes));
+    }
+}
+
+void StepPageServer() {
+    const int nNow = GAME::Game::GetEntryIndex();
+    while (!g_tPage.aComing.empty() && g_tPage.aComing.front().first <= nNow) {
+        std::vector<uint8_t> a = std::move(g_tPage.aComing.front().second);
+        g_tPage.aComing.erase(g_tPage.aComing.begin());
+        if (a[0] != Pages::Rules::kMessage) {
+            if (g_tPage.eAnswer == kPageGood) {  // a no to these has no answer
+                GAME::Msg::NET_D2GS_CLIENT_Send_Extern(a.data(), (int)a.size());
+            }
+            continue;
+        }
+        PageMove t = {0, 0, a[15], a[16], a[17], nNow};
+        memcpy(&t.nSeq, &a[7], 4);
+        memcpy(&t.nGUID, &a[11], 4);
+        const uint8_t nResult = g_tPage.eAnswer == kPageRefuses ? (uint8_t)Pages::Rules::kDenied : MoveOnServer(t);
+        if (nResult == Pages::Rules::kMoved) {
+            g_tPage.aMoved.push_back(t);
+        } else {
+            TellMoveDone(t, nResult);
+        }
+    }
+    while (!g_tPage.aMoved.empty()) {
+        const PageMove t = g_tPage.aMoved.front();
+        D2UnitStrc* pItem = UNIT::CUnit::UnitGetFromId(t.nGUID, UNIT_ITEM);
+        if (!pItem || !LiesAt(pItem, t.nPage, t.nX, t.nY)) {
+            if (nNow - t.nSince < 25) {
+                return;
+            }
+            Log("PAGE: item %d never came to page %d, %d,%d", t.nGUID, t.nPage, t.nX, t.nY);
+            g_tRun.nFailed++;
+        }
+        g_tPage.aMoved.erase(g_tPage.aMoved.begin());
+        TellMoveDone(t, Pages::Rules::kMoved);
+    }
+}
+
+// The items on page 6 and those of them outside the gold part, as the client has them or as the server has them.
+struct PageCount {
+    int nAll, nHidden;
+};
+PageCount CountPage(D2UnitStrc* pOwner) {
+    PageCount t = {};
+    for (D2UnitStrc* p = D2Common::INVENTORY::Inventory::GetFirstItem(pOwner->pInventory); p; p = D2Common::INVENTORY::Inventory::GetNextItem(p)) {
+        if (UnitGetMode(p) == eD2ItemAnimMode_ns::Container && (int)D2Common::ITEMS::Items::GetContainingInventoryPage(p) == CharmPage::kPage) {
+            t.nAll++;
+            t.nHidden += PlaceOf(p).nX >= CharmPage::kCharmColumns || PlaceOf(p).nY >= CharmPage::kCharmRows;
+        }
+    }
+    return t;
+}
+
+// page6 [refuse|silent|late N]: from now on this game has the page, and its server answers so: at once, no, never, or after N ticks.
+Result StepPage(Run& r) {
+    char szHow[8] = "";
+    int nLate = 0;
+    sscanf(r.szStep, "%*s %7s %d", szHow, &nLate);
+    g_tPage.eAnswer = !strcmp(szHow, "refuse") ? kPageRefuses : !strcmp(szHow, "silent") ? kPageSilent : kPageGood;
+    g_tPage.nLate = !strcmp(szHow, "late") ? nLate : 0;
+    if (*szHow && g_tPage.eAnswer == kPageGood && !g_tPage.nLate) {
+        Log("\"%s\" is no word of this step", szHow);
+        return kFailed;
+    }
+    if (!g_tPage.bOn) {
+        g_tPage.bOn = true;
+        Pages::SetTestServer(PageServerGets);
+        std::vector<uint8_t> aWelcome = {(uint8_t)Pages::Rules::kIdWelcome, 0, 1, 0, 0, 1, '1', '.', '0', '.', '0'};
+        aWelcome.resize(6 + Pages::Rules::kVersionBytes);
+        TellPage(aWelcome);
+        TellPage({(uint8_t)Pages::Rules::kIdLayout, 0, 0, 1, 1, CharmPage::kPage, CharmPage::kColumns, CharmPage::kRows, 0, 1, 0, 0, CharmPage::kCharmColumns,
+                  CharmPage::kCharmRows});
+    }
+    return Pages::IsReady() ? kPassed : kFailed;
+}
+
+// page6give CODE [N], page6give CODE at X Y, page6fill CODE: new items in the gold part. page6hide CODE [N]: outside it, as after a pickup with a full bag.
+// With "unique" at the end as in give.
+Result StepPageGive(Run& r) {
+    if (r.nPhase == 0) {
+        char szCode[8] = "";
+        int nCount = 1, nX = -1, nY = -1;
+        sscanf(r.szStep, "%*s %4s %d", szCode, &nCount);
+        const bool bAt = sscanf(r.szStep, "%*s %*s at %d %d", &nX, &nY) == 2;
+        const bool bHide = !strcmp(r.szVerb, "page6hide"), bFill = !strcmp(r.szVerb, "page6fill");
+        if (!g_tPage.bOn || D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(Player()->pInventory)) {
+            Log("page6 comes first, and nothing may be on the cursor");
+            return kFailed;
+        }
+        const int nBefore = CountPage(Player()).nAll;
+        ServerPlayer tServer;
+        int nPlaced = 0;
+        for (int i = bAt ? nY * CharmPage::kColumns + nX : 0; i < CharmPage::kColumns * CharmPage::kRows && (bFill || nPlaced < nCount); i++) {
+            const int nColumn = i % CharmPage::kColumns, nRow = i / CharmPage::kColumns;
+            const bool bGold = nColumn < CharmPage::kCharmColumns && nRow < CharmPage::kCharmRows;
+            if (bAt ? nPlaced != 0 || nColumn != nX || nRow != nY : bGold == bHide) {
+                continue;
+            }
+            D2UnitStrc* pItem = NewItem(tServer, szCode, strstr(r.szStep, " unique") != nullptr);
+            if (!pItem) {
+                Log("no item \"%s\"", szCode);
+                return kFailed;
+            }
+            if (MayLieAt(tServer, pItem, CharmPage::kPage, nColumn, nRow) && PutOnServer(tServer, pItem, CharmPage::kPage, nColumn, nRow)) {
+                nPlaced++;
+            } else {
+                if (bAt) {
+                    char nWidth, nHeight;
+                    D2Common::ITEMS::Items::GetItemsTxtWidthAndHeight(pItem, &nWidth, &nHeight, "PadTestCall.cpp", __LINE__);
+                    Log("%d by %d squares, %s, mode %d: it can't lie there", nWidth, nHeight,
+                        D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Charm) ? "a charm" : "no charm", (int)UnitGetMode(pItem));
+                }
+                D2Game::UNIT::SUnit::FreeServerUnit(tServer.pGame, pItem);
+            }
+        }
+        Log("%d \"%s\" put on page 6", nPlaced, szCode);
+        if (!nPlaced || (!bFill && nPlaced != nCount)) {
+            return kFailed;
+        }
+        r.nMode = nBefore + nPlaced;
+        NextPhase();
+        return kRunning;
+    }
+    return CountPage(Player()).nAll == r.nMode ? kPassed : r.nTicks > 100 ? kFailed : kRunning;
+}
+
+// page6click X Y [no]: what a click on that square does; no: it must not work. page6quick CODE [page] [no]: the first of that code in the bag, or on the
+// page, to the other side. page6take [no]: the first one outside the gold part, to the bag.
+Result StepPageMove(Run& r) {
+    const bool bNo = strlen(r.szStep) > 3 && !strcmp(r.szStep + strlen(r.szStep) - 3, " no");
+    bool bSent = false;
+    if (!strcmp(r.szVerb, "page6click")) {
+        int nX = -1, nY = -1;
+        sscanf(r.szStep, "%*s %d %d", &nX, &nY);
+        bSent = Pages::ClickSquare(nX, nY);
+    } else if (!strcmp(r.szVerb, "page6take")) {
+        bSent = Pages::TakeHidden();
+    } else {
+        char szWant[8] = "", szCode[8];
+        sscanf(r.szStep, "%*s %4s", szWant);
+        const int nPage = strstr(r.szStep, " page") ? CharmPage::kPage : (int)INVPAGE_INVENTORY;
+        D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetFirstItem(Player()->pInventory);
+        for (; pItem; pItem = D2Common::INVENTORY::Inventory::GetNextItem(pItem)) {
+            CodeOf(pItem, szCode);
+            if (!strcmp(szCode, szWant) && UnitGetMode(pItem) == eD2ItemAnimMode_ns::Container &&
+                (int)D2Common::ITEMS::Items::GetContainingInventoryPage(pItem) == nPage) {
+                break;
+            }
+        }
+        if (!pItem) {
+            Log("no \"%s\" there", szWant);
+            return kFailed;
+        }
+        bSent = Pages::QuickMove(pItem);
+    }
+    return bSent != bNo ? kPassed : kFailed;
+}
+
+// page6has N [HIDDEN] [CODE|none]: in the end that many items lie on the page, on both sides, and that one is on the pointer. Waits for what is under way.
+Result StepPageHas(Run& r) {
+    char szWant[8] = "", szHand[8] = "none", szServerHand[8] = "none";
+    int nAll = 0, nHidden = 0;
+    if (sscanf(r.szStep, "%*s %d %d %4s", &nAll, &nHidden, szWant) < 3) {
+        snprintf(szWant, sizeof(szWant), "none");
+    }
+    const PageCount tClient = CountPage(Player());
+    if (D2UnitStrc* pHand = D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(Player()->pInventory)) {
+        CodeOf(pHand, szHand);
+    }
+    PageCount tTheirs;
+    {
+        ServerPlayer tServer;
+        tTheirs = CountPage(tServer.pUnit);
+        if (D2UnitStrc* pHand = D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(tServer.pUnit->pInventory)) {
+            CodeOf(pHand, szServerHand);
+        }
+    }
+    const bool bGood = tClient.nAll == nAll && tClient.nHidden == nHidden && Pages::CountHidden() == nHidden && tTheirs.nAll == nAll && tTheirs.nHidden == nHidden &&
+                       !strcmp(szHand, szWant) && !strcmp(szServerHand, szWant);
+    if ((bGood && !Pages::IsUnderWay() && r.nTicks > 5) || r.nTicks > 300) {
+        Log("page 6 has %d items, %d of them hidden, \"%s\" on the pointer; the server %d, %d and \"%s\"", tClient.nAll, tClient.nHidden, szHand, tTheirs.nAll,
+            tTheirs.nHidden, szServerHand);
+        return bGood && !Pages::IsUnderWay() ? kPassed : kFailed;
+    }
+    return kRunning;
 }
 
 // waypoints: all of act 1's and Lut Gholein's, so that the panel has a second tab. waypoints all: every act's, so that it has all of them.
@@ -2743,6 +3039,8 @@ constexpr StepEntry kSteps[] = {
     {"gold", StepGold}, {"points", StepPoints}, {"life", StepLife},     {"give", StepGive},     {"fill", StepGive},
     {"cursor", StepCursor}, {"waypoints", StepWaypoints}, {"near", StepNear}, {"later", StepLater}, {"when", StepWhen}, {"owns", StepOwns},
     {"quest", StepQuest}, {"savelimits", StepSaveLimits},
+    {"page6", StepPage}, {"page6give", StepPageGive}, {"page6fill", StepPageGive}, {"page6hide", StepPageGive},
+    {"page6click", StepPageMove}, {"page6quick", StepPageMove}, {"page6take", StepPageMove}, {"page6has", StepPageHas},
     {"walk", StepWalk}, {"run", StepRun},       {"replace", StepReplace}, {"wall", StepWall},     {"goto", StepGoto},
     {"left", StepLeft}, {"right", StepRight},   {"swing", StepSwing},     {"drop", StepDrop},     {"pickup", StepPickup},
     {"npc", StepNpc},   {"object", StepObject}, {"cancel", StepCancel},   {"press", StepPress},   {"wait", StepWait},
@@ -2825,6 +3123,10 @@ void PadTestCall() {
         s_nGame++;
         g_sOwns.clear();
         g_nPtrX = -1;
+        if (g_tPage.bOn) {
+            Pages::SetTestServer(nullptr);
+            g_tPage = {};
+        }
         fprintf(stderr, "PadTrace t=%d game %d\n", GAME::Game::GetEntryIndex(), s_nGame);
     }
     s_nLastTick = GAME::Game::GetEntryIndex();
@@ -2841,6 +3143,9 @@ void PadTestCall() {
 
     KeepScene();
     ReadLives();
+    if (g_tPage.bOn) {
+        StepPageServer();
+    }
     if (s_pStep) {
         const Result eResult = s_pStep->pfnStep(g_tRun);
         g_tRun.nTicks++;
