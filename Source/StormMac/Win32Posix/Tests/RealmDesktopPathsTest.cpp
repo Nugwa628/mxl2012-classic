@@ -108,6 +108,30 @@ int SpawnChild(const char* szMode, std::vector<std::string> aEnv, std::string* p
     return WEXITSTATUS(nStatus);
 }
 
+// As Storm's SMemInitialize: before main, which has yet to name the folders.
+LSTATUS g_nEarly = -1;
+__attribute__((constructor(200))) void AskEarly() {
+    HKEY hKey = nullptr;
+    g_nEarly = RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Blizzard Entertainment\\Internal", 0, 0x20019, &hKey);
+}
+
+int EarlyChild() {
+    setenv("D2_INSTALL_DIR", getenv("TEST_LATE_DIR"), 1);
+    HKEY hKey = nullptr;
+    const bool bMade = RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\Late", 0, nullptr, 0, 0x20019, nullptr, &hKey, nullptr) == 0;
+    return g_nEarly == 2 && bMade && Win32Posix::SharedDir() == getenv("TEST_LATE_DIR") ? 10 : 20;
+}
+
+void TestNothingBeforeMain() {
+    const std::string sHome = g_sRoot + "/home_early", sXdg = g_sRoot + "/xdg_early", sLate = g_sRoot + "/late";
+    for (const std::string& d : {sHome, sXdg, sLate}) {
+        mkdir(d.c_str(), 0755);
+    }
+    CHECK(SpawnChild("early", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg, "TEST_LATE_DIR=" + sLate}) == 10);
+    CHECK(access((sLate + "/Registry.ini").c_str(), F_OK) == 0);
+    CHECK(rmdir(sXdg.c_str()) == 0 && rmdir(sHome.c_str()) == 0);  // nothing was put there
+}
+
 int DumpPathsChild(bool bLocate) {
     using namespace Win32Posix;
     int nLocated = 1;
@@ -467,6 +491,9 @@ int main(int argc, char** argv) {
     if (argc > 1 && strcmp(argv[1], "locate") == 0) {
         return DumpPathsChild(true);
     }
+    if (argc > 1 && strcmp(argv[1], "early") == 0) {
+        return EarlyChild();
+    }
     if (argc > 1 && strcmp(argv[1], "store") == 0) {
         return StoreChild();
     }
@@ -489,6 +516,7 @@ int main(int argc, char** argv) {
     g_sErr = g_sRoot + "/err.txt";
 
     TestSharedDirIdentity();
+    TestNothingBeforeMain();
     TestModDirPrecedenceAndReadOnly();
     TestFirstStartPickAndRemember();
     TestLongPathAndSymlinks();

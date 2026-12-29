@@ -14,6 +14,20 @@
 include_guard(GLOBAL)
 enable_testing()
 
+# No test sees the home folder of whoever runs it, however it was added: each has one of its own.
+function(d2_give_tests_a_home)
+    get_property(_tests DIRECTORY "${CMAKE_SOURCE_DIR}" PROPERTY TESTS)
+    foreach(_test IN LISTS _tests)
+        set(_home "${CMAKE_BINARY_DIR}/test-home/${_test}")
+        file(MAKE_DIRECTORY "${_home}")
+        set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT "HOME=${_home}" "XDG_DATA_HOME=${_home}/data"
+            "XDG_CONFIG_HOME=${_home}/config" "D2_REGISTRY=")
+    endforeach()
+endfunction()
+if(NOT D2_TEST_LAUNCHER AND NOT WIN32)
+    cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL d2_give_tests_a_home)
+endif()
+
 set(_d2_test_data_default "$ENV{RD_TEST_DATA_DIR}")
 if(NOT _d2_test_data_default)
     set(_d2_test_data_default "$ENV{D2_MPQ_DIR}")

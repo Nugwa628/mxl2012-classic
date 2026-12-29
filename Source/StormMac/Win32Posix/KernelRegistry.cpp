@@ -46,6 +46,16 @@ struct Registry {
     std::string sPath;
 };
 
+#if defined(__ANDROID__)
+constexpr bool g_bStarted = true;
+#else
+// Storm asks for a debug value in a static initialiser (constructor priority 200). The file would be looked for, and the data
+// folder settled, before main and before a test has named its own folder. Until the program's own start there are no keys.
+// volatile: clang runs a constructor like this one while it compiles.
+volatile bool g_bStarted;
+__attribute__((constructor)) void Start() { g_bStarted = true; }
+#endif
+
 Registry& Reg() {
     static Registry* pRegistry = [] {
         Registry* p = new Registry;
@@ -204,6 +214,9 @@ LSTATUS RegOpenKeyExA(HKEY hKey, LPCSTR lpSubKey, DWORD ulOptions, DWORD samDesi
     if (!phkResult) {
         return kInvalidParameter;
     }
+    if (!g_bStarted) {
+        return kFileNotFound;
+    }
     Registry& r = Reg();
     std::lock_guard<std::mutex> tGuard(r.tLock);
     std::string sPath = SubkeyPath(sBase, lpSubKey);
@@ -226,6 +239,9 @@ LSTATUS RegCreateKeyExA(HKEY hKey, LPCSTR lpSubKey, DWORD Reserved, LPSTR lpClas
     }
     if (!phkResult) {
         return kInvalidParameter;
+    }
+    if (!g_bStarted) {
+        return kAccessDenied;
     }
     Registry& r = Reg();
     std::lock_guard<std::mutex> tGuard(r.tLock);
