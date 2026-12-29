@@ -3398,11 +3398,11 @@ void __stdcall RefreshGameNameDisplay() {
     pszNameNode = gpChatPlayerNameListHead;
     int nUsedLen = 0;
     while (pszNameNode) {
-      if (nUsedLen >= 0x200) {
+      if (nUsedLen >= 0x1ff) {
         break;
       }
 
-      strncat(aszGameNames, pszNameNode->szName, 0x200 - nUsedLen);
+      strncat(aszGameNames, pszNameNode->szName, 0x1ff - nUsedLen);
       int nLen = (int)strlen(aszGameNames);
       pszNameNode = pszNameNode->pNext;
       nUsedLen = nLen;
