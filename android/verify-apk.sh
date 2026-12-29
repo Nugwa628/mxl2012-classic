@@ -176,7 +176,7 @@ print("\n".join(bad))
                 bad "${COUNT} leaked Rust/xplay dynamic symbol(s) in ${ENTRY}: $(head -n 5 <<< "${LEAKED_RUST}")"
             fi
             if [[ "${EXPECT_RUST}" -eq 1 ]]; then
-                if strings "${OUT}" | grep -q "stub: a scripted realm"; then
+                if grep -aFq "stub: a scripted realm" "${OUT}"; then
                     bad "${ENTRY} contains stub xp_build_info"
                 else
                     ok "${ENTRY} has no stub xp_build_info marker"
