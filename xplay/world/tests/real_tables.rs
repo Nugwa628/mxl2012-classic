@@ -285,18 +285,27 @@ impl RealTables {
         let n = native as usize;
         let c = classic as usize;
         assert!(c < self.classic_keys[&table].len(), "{ctx}: classic {c} out of bounds for {}", table.name());
-        if self.same_key(table, n, c) {
-            return;
+        match self.maps.to_classic(table, native) {
+            Classic::StandIn(expected) => assert_eq!(
+                classic,
+                expected,
+                "{ctx}: {} native {n} stand-in mismatch (expected {expected}, got {classic})",
+                table.name()
+            ),
+            Classic::Dropped | Classic::Unknown => panic!(
+                "{ctx}: {} native {n} ({:?}) was dropped/unknown in map but emitted classic {c} ({:?})",
+                table.name(),
+                self.native_keys[&table][n],
+                self.classic_keys[&table][c]
+            ),
+            Classic::Same(_) => assert!(
+                self.same_key(table, n, c),
+                "{ctx}: {} native {n} ({:?}) mapped to classic {c} ({:?}), names do not match",
+                table.name(),
+                self.native_keys[&table][n],
+                self.classic_keys[&table][c]
+            ),
         }
-        if self.maps.to_classic(table, native) == Classic::StandIn(classic) {
-            return;
-        }
-        panic!(
-            "{ctx}: {} native {n} ({:?}) mapped to classic {c} ({:?}), neither same name nor stand-in",
-            table.name(),
-            self.native_keys[&table][n],
-            self.classic_keys[&table][c]
-        );
     }
 
     fn world(&self) -> World<NoItems> {
@@ -714,7 +723,7 @@ fn every_skill_missile_object_overlay_pet_sound_and_class_translates_by_name() {
     let mut world = rt.world();
     setup_player(&mut world, 1);
 
-    // Skills via 0x21 (ItemOskill).
+    // Skills via 0x21 (ItemOskill: exact match only; StandIn and Dropped are skipped) and 0x4C (cast: exact or StandIn).
     for sk in 0..rt.native_keys[&Table::Skills].len() {
         let mut p = [0u8; 12];
         p[0] = 0x21;
@@ -725,12 +734,38 @@ fn every_skill_missile_object_overlay_pet_sound_and_class_translates_by_name() {
         let before = skipped_count(&world, 0x21);
         let out = send(&mut world, ServerMessage::Packet(&p));
         if out.is_empty() {
-            assert!(skipped_count(&world, 0x21) > before, "skill {sk} dropped without count");
-            assert_eq!(rt.maps.to_classic(Table::Skills, sk as u32), Classic::Dropped, "skill {sk} unexpectedly dropped");
+            assert!(skipped_count(&world, 0x21) > before, "skill {sk} dropped without count in 0x21");
+            assert!(
+                matches!(rt.maps.to_classic(Table::Skills, sk as u32), Classic::Dropped | Classic::StandIn(_)),
+                "skill {sk} unexpectedly dropped in 0x21"
+            );
         } else {
             assert_eq!(out.len(), 1);
             let got = u16::from_le_bytes([out[0][7], out[0][8]]);
+            assert!(
+                matches!(rt.maps.to_classic(Table::Skills, sk as u32), Classic::Same(_)),
+                "0x21 must not emit stand-in/dropped skill {sk} -> {got}"
+            );
             rt.assert_mapped(Table::Skills, sk as u32, got, "0x21");
+        }
+
+        let mut cast = [0u8; 16];
+        cast[0] = 0x4C;
+        cast[1] = 1;
+        cast[2..6].copy_from_slice(&10u32.to_le_bytes());
+        cast[6..8].copy_from_slice(&(sk as u16).to_le_bytes());
+        cast[8] = 1;
+        cast[9] = 0;
+        cast[10..14].copy_from_slice(&1u32.to_le_bytes());
+        let before = skipped_count(&world, 0x4C);
+        let out = send(&mut world, ServerMessage::Packet(&cast));
+        if out.is_empty() {
+            assert!(skipped_count(&world, 0x4C) > before, "skill {sk} dropped without count in 0x4C");
+            assert_eq!(rt.maps.to_classic(Table::Skills, sk as u32), Classic::Dropped, "skill {sk} unexpectedly dropped in 0x4C");
+        } else {
+            assert_eq!(out.len(), 1);
+            let got = u16::from_le_bytes([out[0][6], out[0][7]]);
+            rt.assert_mapped(Table::Skills, sk as u32, got, "0x4C");
         }
     }
 
