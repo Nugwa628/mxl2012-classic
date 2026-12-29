@@ -7262,10 +7262,11 @@ static void sCreateUnifiedTitleMenu(BOOL bIsExpansion) {
     // Keep MULTIPLAYER at its exact coordinate (400, 355) on both phone and desktop so existing Wi-Fi tests stay unchanged.
 #if D2_WIFI_PLAY
     sCreatePhoneButton(bIsExpansion ? 0x175 : 0x111, "MULTIPLAYER", sOnPressMultiplayer);
-#else
-    sCreatePhoneButton(bIsExpansion ? 0x175 : 0x111, "MULTIPLAYER", OnPressTcpIpOptions);
-#endif
     const int nRealmY = bIsExpansion ? 0x19d : 0x139;
+#else
+    // The desktop packages: the realm and single player. The original's TCP/IP game is not offered.
+    const int nRealmY = bIsExpansion ? 0x175 : 0x111;
+#endif
     sCreatePhoneButton(nRealmY, "ONLINE REALM", sOnPressOnlineRealm);
     sCreatePhoneButton(nRealmY + 0x28, "MODS", sOnPressMods);
     sCreatePhoneButton(nRealmY + 0x50, "FILES AND CHARACTERS", sOnPressFiles);
