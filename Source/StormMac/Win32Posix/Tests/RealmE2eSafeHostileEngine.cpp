@@ -71,45 +71,7 @@ int g_nFailures = 0;
 int g_nEscapedHalts = 0;
 int g_nTotalDispatches = 0;
 int g_aOpcodeDispatches[256] = {};
-int g_nSkippedF20 = 0;
-int g_nSkippedF21 = 0;
-int g_nSkippedF22a = 0;
-int g_nSkippedF22b = 0;
 D2DrlgActStrc* g_pSavedAct = nullptr;
-
-bool ReproOpenFindings() {
-    const char* sz = getenv("D2_E2E_SAFE_REPRO_OPEN_FINDINGS");
-    return sz && strcmp(sz, "1") == 0;
-}
-
-// Skip only the 4 e2e-play-owned open-finding reproducer vectors unless D2_E2E_SAFE_REPRO_OPEN_FINDINGS=1.
-bool ShouldSkipOpenFinding(const Bytes& aFrame) {
-    if (ReproOpenFindings() || aFrame.empty()) {
-        return false;
-    }
-    const uint8_t nId = aFrame[0];
-    if (nId == 0x5A && aFrame.size() >= 40) {
-        const bool bName1Nul = memchr(aFrame.data() + 8, 0, 16) != nullptr;
-        const bool bName2Nul = memchr(aFrame.data() + 24, 0, 16) != nullptr;
-        if (!bName1Nul || !bName2Nul) {
-            ++g_nSkippedF20;
-            return true;
-        }
-    }
-    if (nId == 0x27) {
-        ++g_nSkippedF21;
-        return true;
-    }
-    if (nId == 0x8A) {
-        ++g_nSkippedF22a;
-        return true;
-    }
-    if (nId == 0x8E && aFrame.size() > 1 && aFrame[1] > 1) {
-        ++g_nSkippedF22b;
-        return true;
-    }
-    return false;
-}
 
 void RemoveHome() {
     if (g_nHomeOwner == getpid()) {
@@ -180,6 +142,7 @@ constexpr int kWorldLevels = 137;
 constexpr int kWorldMaxLevel = 150;
 constexpr uint32_t kOwnGuid = 1;
 constexpr uint32_t kPeerGuid = 2;
+constexpr uint32_t kNewPeerGuid = 3;
 constexpr uint32_t kMonGuid = 10;
 constexpr uint32_t kObjGuid = 20;
 constexpr uint32_t kItemGuid = 30;
@@ -462,9 +425,6 @@ void DispatchGameFrame(const Bytes& aFrame) {
     if (aFrame[0] == 0x2B || aFrame[0] == 0xB3) {
         return;
     }
-    if (ShouldSkipOpenFinding(aFrame)) {
-        return;
-    }
     ExactBuf tBuf(aFrame);
     const char* szWrong = D2Net::SRC::RealmGame::WrongFrame(tBuf.p, (uint32_t)tBuf.n, aFrame[0] != 0xAF);
     if (szWrong) {
@@ -725,6 +685,55 @@ void TestCraftedItemBitstreams() {
     Check(g_aOpcodeDispatches[0x9C] > 0, "engine sweep dispatched valid 0x9C item (" + std::to_string(g_aOpcodeDispatches[0x9C]) + ")");
     Check(g_aOpcodeDispatches[0x9D] > 0, "engine sweep dispatched valid 0x9D item (" + std::to_string(g_aOpcodeDispatches[0x9D]) + ")");
     Check(g_nEscapedHalts == 0, "Item bitstream sweep caused 0 escaped halts");
+}
+
+Bytes NewPlayer(size_t nLetters) {
+    Bytes a(26, 0);
+    a[0] = 0x59;
+    memcpy(a.data() + 1, &kNewPeerGuid, 4);
+    memset(a.data() + 6, 'A', nLetters);
+    a[22] = 110;
+    a[24] = 105;
+    return a;
+}
+
+void RefusedByRule(const Bytes& a, const char* szRule, const std::string& sWhat) {
+    ResetWorld();
+    ExactBuf t(a);
+    Check(!D2Client::GAME::HostMessages::Accepts(t.p), sWhat + " is refused");
+    const char* szBy = D2Client::GAME::HostMessages::StoppedBy();
+    Check(szBy && !strcmp(szBy, szRule), sWhat + " is refused by " + szRule);
+}
+
+void TestFixedFindings() {
+    fprintf(stderr, "[engine] 5. Fixed findings F20, F21, F22 and F24...\n");
+    Bytes aEvent(40, 0);
+    aEvent[0] = 0x5A;
+    aEvent[1] = 2;
+    memset(aEvent.data() + 8, 'A', 32);
+    RefusedByRule(aEvent, "scmd.text", "F20 0x5A without an end of its names");
+    RefusedByRule({0x8E, 2, 7, 0, 0, 0, 9, 0, 0, 0}, "scmd.bodies", "F22b 0x8E with 2");
+    RefusedByRule(NewPlayer(16), "scmd.text", "F24 0x59 without an end of its name");
+    Check(g_aOpcodeDispatches[0x27] > 0, "F21 the sweep dispatched 0x27");
+    Check(g_aOpcodeDispatches[0x8A] > 0, "F22a the sweep dispatched 0x8A");
+
+    const auto Peer = [] { return D2Client::UNIT::CUnit::UnitGetFromId(kNewPeerGuid, UNIT_PLAYER); };
+    Bytes aGone{0x0A, UNIT_PLAYER, 0, 0, 0, 0};
+    memcpy(aGone.data() + 2, &kNewPeerGuid, 4);
+    ResetWorld();
+    DispatchGameFrame(NewPlayer(15));
+    Check(Peer() && !strcmp(D2Common::Units::GetPlayerName(Peer()), "AAAAAAAAAAAAAAA"), "F24 the longest name stays whole");
+    DispatchGameFrame(aGone);
+    Check(!Peer(), "F24 the honest player leaves");
+
+    // Past HostMessages, as if it had let the message through.
+    ResetWorld();
+    ExactBuf tEndless(NewPlayer(16));
+    D2Client::GAME::SCmd::SCmdNewPlayerUnit((char*)tEndless.p);
+    Check(Peer() && strnlen(D2Common::Units::GetPlayerName(Peer()), 16) == 15, "F24 a name without an end is cut to 15 letters");
+    DispatchGameFrame(aGone);
+    Check(!Peer(), "F24 its player leaves with whole quest records");
+    Check(g_nEscapedHalts == 0, "Fixed findings caused 0 escaped halts");
 }
 
 void TestHostile0xECDirect() {
@@ -1032,6 +1041,7 @@ int main() {
     TestCraftedItemBitstreams();
     TestHostile0xECDirect();
     TestBncsAndMcpDirectHandlers();
+    TestFixedFindings();
     int nDistinctOpcodes = 0;
     for (int i = 0; i < 256; ++i) {
         if (g_aOpcodeDispatches[i] > 0) ++nDistinctOpcodes;
@@ -1041,10 +1051,6 @@ int main() {
               ", distinct=" + std::to_string(nDistinctOpcodes) + ")");
     fprintf(stderr, "[engine] reach: total_dispatches=%d distinct_opcodes=%d 0x9C=%d 0x9D=%d 0xEC=%d\n",
             g_nTotalDispatches, nDistinctOpcodes, g_aOpcodeDispatches[0x9C], g_aOpcodeDispatches[0x9D], g_aOpcodeDispatches[0xEC]);
-    if (!ReproOpenFindings()) {
-        fprintf(stderr, "[engine] skipped e2e-play open findings (set D2_E2E_SAFE_REPRO_OPEN_FINDINGS=1 to run): F20(0x5A)=%d F21(0x27)=%d F22a(0x8A)=%d F22b(0x8E)=%d\n",
-                g_nSkippedF20, g_nSkippedF21, g_nSkippedF22a, g_nSkippedF22b);
-    }
     fprintf(stderr, "d2_realm_e2e_safe_hostile_engine_test: %d checks, %d failed\n", g_nChecks, g_nFailures);
     fflush(nullptr);
     RemoveHome();

@@ -2788,12 +2788,17 @@ void __fastcall SCmdHoradricCube(char * pBytes) {
 
 // 1.14d mac: 00078ac7
 void __fastcall SCmdNewPlayerUnit(char * pBytes) {
-    UNIT::CUnit::CreatePlayer(*(int32_t*)(pBytes + 1), (uint32_t)(uint8_t)pBytes[5], (uint32_t)*(uint16_t*)(pBytes + 0x16), (uint32_t)*(uint16_t*)(pBytes + 0x18), pBytes + 6);
+#if D2_BACKEND_POSIX
+    char szName[16];
+    Storm::Source::SSTR::SStrCopy(szName, pBytes + 6, sizeof(szName));
+#else
+    char* szName = pBytes + 6;
+#endif
+    UNIT::CUnit::CreatePlayer(*(int32_t*)(pBytes + 1), (uint32_t)(uint8_t)pBytes[5], (uint32_t)*(uint16_t*)(pBytes + 0x16), (uint32_t)*(uint16_t*)(pBytes + 0x18), szName);
 }
 
 // 1.14d mac: 00078b51
 void __fastcall SCmdPlayerJoined(D2SCmdNewClientStrc * pBytes) {
-    char cCur;
     char* pScan = pBytes->szGuildTag;
     pScan = pScan + strlen(pScan) + 1;
     Roster::AllocOrUpdatePlayer(pBytes->nPlayerGUID, (uint32_t)pBytes->nCharType, pBytes->szPlayerName, pBytes->nPlayerLevel, pBytes->nPartyId, pBytes->nUnused, (uint32_t)(uint16_t)pBytes->bInParty, pBytes->nGuildFlags, pBytes->szGuildTag, pBytes->szGuildTag + (int)(pScan - (pBytes->szGuildTag + 1) + 1));
@@ -3015,7 +3020,6 @@ void __fastcall SCmdSetItemState(D2SCmdSetItemBrokenStrc * pBytes) {
 
 // 1.14d mac: 0007941a
 void __fastcall SCmdLoadMonsterCofs(D2SCmdLoadMonsterCofsStrc * pBytes) {
-    uint32_t nEcxUnused;
     D2UnitStrc* pUnit = UNIT::Player::GetPlayerUnitUI();
     D2RoomStrc* pRoom = D2Common::Units::UnitGetRoom(pUnit);
     eD2LevelId eLevel = D2Common::DUNGEON::Dungeon::DrlgRoomGetLevelIdFromRoom(pRoom);
@@ -3130,15 +3134,12 @@ void __fastcall SCmdPong(char * pBytes) {
 // Server-side handler for client packet 0x9C (item action, ground/container/belt ops). Copies 63 dwords from pBytes into a local buffer, then dispatches on byte[1] (action subcode) to the appropriate D2Common item handler: add/pick/drop/put/swap ground, quantity update, shop, container swap, belt add/remove/swap, cursor transfer. Subcodes 5–9, 0x11, 0x13–0x17 are invalid and halt.
 // 1.14d mac: 00079aa3
 void __fastcall SCmdItemEx(uint8_t * pBytes) {
-    int nRemaining;
     uint8_t pBytesCopy[252];
     uint8_t* pWriteCursor = pBytesCopy;
     memcpy(pWriteCursor, pBytes, sizeof(pBytesCopy));
     switch (pBytesCopy[1]) {
       case 5:
-
       case 6:
-
       case 7:
 
       case 8:
@@ -3202,7 +3203,6 @@ void __fastcall SCmdItemEx(uint8_t * pBytes) {
 // Server-side handler for client packet 0x9D (item action, body/socket/weapon-switch ops). Copies 64 dwords + 1 byte from pBytes into a local buffer, then dispatches on byte[1] (action subcode) to the appropriate D2Common item handler: remove from container, equip, indirect/direct body swap, unequip, auto-unequip, socket insert, move to body loc, update stats, copy to cursor, weapon switch. Subcodes 0–4, 0xa–0x10, 0x12 are invalid and halt.
 // 1.14d mac: 00079c0c
 void __fastcall SCmdItemAction(uint8_t * pBytes) {
-    int nWordsRemaining;
     uint8_t pBytesCopy[257];
     uint8_t* pWriteCursor = pBytesCopy;
     memcpy(pWriteCursor, pBytes, sizeof(pBytesCopy));

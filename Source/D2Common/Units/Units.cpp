@@ -2025,7 +2025,11 @@ void __stdcall SetNameInPlayerData(D2UnitStrc * pUnit, char * szName) {
         exit(-1);
       }
 
+#if D2_BACKEND_POSIX
+      Storm::Source::SSTR::SStrCopy(pUnit->pUnitData.pUnitDataPlayer->szCharName, szName, sizeof(pUnit->pUnitData.pUnitDataPlayer->szCharName));
+#else
       Storm::Source::SSTR::SStrCopy(pUnit->pUnitData.pUnitDataPlayer->szCharName, szName, 0x7fffffff);
+#endif
       return;
     }
 }

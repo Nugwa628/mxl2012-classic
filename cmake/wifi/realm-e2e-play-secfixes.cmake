@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# d2_realm_e2e_play_secfixes_test: values a hostile realm server puts into 0x27, 0x5A, 0x8A and 0x8E.
+# d2_realm_e2e_play_secfixes_test: values a hostile realm server puts into 0x27, 0x59, 0x5A, 0x8A and 0x8E.
 if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND NOT CMAKE_HOST_WIN32)
     add_executable(d2_realm_e2e_play_secfixes_test EXCLUDE_FROM_ALL
         "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/RealmE2ePlaySecFixesTest.cpp"
@@ -15,6 +15,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN5D2Win3Src9D2WinFont20GetStringPixelWidthNEPti
         -Wl,--wrap=_ZN5D2Win3Src9D2WinFont14WordWrapStringEPtPii
         -Wl,--wrap=_ZN8D2Client2UI4Text24HandleEventMessagePacketEP19D2SCmdSystemMsgStrc
+        -Wl,--wrap=_ZN8D2Client4UNIT5CUnit12CreatePlayerEiiiiPc
         -Wl,--wrap=_ZN8D2Client4GAME6Roster16AllocRosterOtherEii
         -Wl,--wrap=_ZN8D2Client4GAME6Roster19FreeAllRosterPlayerEii)
     set_target_properties(d2_realm_e2e_play_secfixes_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)

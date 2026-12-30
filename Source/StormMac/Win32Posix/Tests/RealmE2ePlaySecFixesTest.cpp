@@ -22,6 +22,7 @@
 #include "Source/D2Common/DataTbls/ObjectTbls.h"
 #include "Source/D2Common/Items/Items.h"
 #include "Source/D2Common/Unit.h"
+#include "Source/D2Common/Units/Units.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/Fog/Memory.h"
 
@@ -35,6 +36,7 @@ namespace HostMessages = D2Client::GAME::HostMessages;
 int g_nFailures = 0;
 std::u16string g_sPrinted;
 Bytes g_aEventSeen;
+std::string g_sNewName;
 int g_nLinked = 0;
 int g_nUnlinked = 0;
 
@@ -66,6 +68,17 @@ Bytes Event(uint8_t nType, size_t nName1, size_t nName2) {
     a[2] = 1;
     memset(a.data() + 8, 'A', nName1);
     memset(a.data() + 24, 'B', nName2);
+    return a;
+}
+
+// The place behind the name holds no zero either.
+Bytes NewPlayer(size_t nLetters) {
+    Bytes a(26);
+    a[0] = 0x59;
+    a[1] = 2;
+    memset(a.data() + 6, 'A', nLetters);
+    a[22] = a[24] = 0x88;
+    a[23] = a[25] = 0x13;
     return a;
 }
 
@@ -125,6 +138,47 @@ void EventNamesInHostMessages() {
     Judge(Event(2, 16, 15), "scmd.text", "0x5A with no end of the first name");
     Judge(Event(2, 15, 16), "scmd.text", "0x5A with no end of the second name");
     Judge(Event(12, 16, 16), "scmd.text", "0x5A of a type that prints nothing, with no end");
+}
+
+void PlayerNamesInTheEngine() {
+    AsForeignHost();
+    D2UnitStrc tUnit = {};
+    tUnit.eUnitType = UNIT_PLAYER;
+    D2Common::Units::AllocPlayerData(&tUnit);
+    D2UnitDataPlayerStrc* pData = tUnit.pUnitData.pUnitDataPlayer;
+    const D2UnitDataPlayerStrc tBefore = *pData;
+    Bytes aName(NewPlayer(16));
+    aName.push_back(0);
+    Exact<uint8_t> t(aName);
+    D2Common::Units::SetNameInPlayerData(&tUnit, (char*)t.Get() + 6);
+    const bool bWhole = !memcmp((const char*)pData + sizeof(pData->szCharName), (const char*)&tBefore + sizeof(pData->szCharName), sizeof(tBefore) - sizeof(pData->szCharName));
+    Check(bWhole, "a name without an end leaves the quest records alone");
+    Check(strnlen(pData->szCharName, sizeof(pData->szCharName)) == 15, "and is cut to 15 letters");
+    D2Common::Units::SetNameInPlayerData(&tUnit, (char*)"BBBBBBBBBBBBBBB");
+    Check(!strcmp(pData->szCharName, "BBBBBBBBBBBBBBB"), "the longest honest name stays whole");
+    D2Common::Units::FreePlayerData(nullptr, &tUnit);
+}
+
+void PlayerNamesInTheHandler() {
+    Exact<uint8_t> t(NewPlayer(16));
+    D2Client::GAME::SCmd::SCmdNewPlayerUnit((char*)t.Get());
+    Check(g_sNewName == std::string(15, 'A'), "SCmd.cpp hands on a name that ends");
+    Exact<uint8_t> tHonest(NewPlayer(15));
+    D2Client::GAME::SCmd::SCmdNewPlayerUnit((char*)tHonest.Get());
+    Check(g_sNewName == std::string(15, 'A'), "and the longest honest one whole");
+}
+
+void PlayerNamesInHostMessages() {
+    AsForeignHost();
+    D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtCharStatsSize = 7;
+    const auto Nowhere = [](size_t nLetters) {
+        Bytes a = NewPlayer(nLetters);
+        memset(a.data() + 22, 0, 4);
+        return a;
+    };
+    Judge(Nowhere(0), nullptr, "0x59 without a name");
+    Judge(Nowhere(15), nullptr, "0x59 with the longest name");
+    Judge(Nowhere(16), "scmd.text", "0x59 with no end of the name");
 }
 
 std::vector<std::u16string> Lines(const std::u16string& s, int* pnCount, uint16_t* pnRate) {
@@ -246,6 +300,9 @@ const Case kCases[] = {
     {"F22b bodies in SCmd.cpp", BodiesInTheHandler},
     {"F22b bodies in HostMessages.cpp", BodiesInHostMessages},
     {"F22c units in rooms", UnitsInRooms},
+    {"F24 player names in Units.cpp", PlayerNamesInTheEngine},
+    {"F24 player names in SCmd.cpp", PlayerNamesInTheHandler},
+    {"F24 player names in HostMessages.cpp", PlayerNamesInHostMessages},
 };
 
 // Each in a process of its own: a checker ends it at the first bad read, and any report counts, also one that goes on.
@@ -307,6 +364,10 @@ D2TextLineStrc* __wrap__ZN5D2Win3Src9D2WinFont14WordWrapStringEPtPii(uint16_t* w
 }
 void __wrap__ZN8D2Client2UI4Text24HandleEventMessagePacketEP19D2SCmdSystemMsgStrc(D2SCmdSystemMsgStrc* p) {
     g_aEventSeen.assign((const uint8_t*)p, (const uint8_t*)p + 40);
+}
+D2UnitStrc* __wrap__ZN8D2Client4UNIT5CUnit12CreatePlayerEiiiiPc(int32_t, int32_t, int32_t, int32_t, char* szName) {
+    g_sNewName.assign(szName, strnlen(szName, 20));
+    return nullptr;
 }
 void __wrap__ZN8D2Client4GAME6Roster16AllocRosterOtherEii(int32_t nOwner, int32_t nBody) { g_nLinked += nOwner == 7 && nBody == 9; }
 void __wrap__ZN8D2Client4GAME6Roster19FreeAllRosterPlayerEii(int32_t nOwner, int32_t nBody) { g_nUnlinked += nOwner == 7 && nBody == 9; }

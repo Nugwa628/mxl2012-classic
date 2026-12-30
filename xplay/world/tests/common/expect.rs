@@ -749,6 +749,7 @@ pub fn valid(t: &Tables, id: u8, dice: &mut Dice<'_>) -> Vec<u8> {
     match id {
         0x16 => (0..usize::from(p[3])).for_each(|unit| p[4 + 9 * unit] &= 1),
         0x52 => p[1..].iter_mut().for_each(|quest| *quest %= 15),
+        0x59 => p[21] = 0,
         0x5A => (p[23], p[39]) = (0, 0),
         0x5B => {
             p.truncate(34);

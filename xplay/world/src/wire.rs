@@ -13,6 +13,11 @@ pub fn u32_at(p: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(*p.get(at..)?.first_chunk()?))
 }
 
+/// Whether the name of a 0x59 message ends inside its 16 bytes.
+pub fn player_name_ends(p: &[u8]) -> bool {
+    p.get(6..22).is_some_and(|name| name.contains(&0))
+}
+
 /// Whether both names of a 0x5A message end inside their 16 bytes. The engine reads each to its end.
 pub fn event_names_end(p: &[u8]) -> bool {
     [8..24, 24..40].into_iter().all(|name| p.get(name).is_some_and(|name| name.contains(&0)))

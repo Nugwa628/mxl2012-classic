@@ -205,6 +205,10 @@ fn create_player(cx: &mut Cx<'_>, p: &[u8]) -> Result<(), Fault> {
     let (Some(guid), Some(native_class)) = (wire::u32_at(p, 1), wire::u8_at(p, 5)) else {
         return Err(Fault::protocol("a short 0x59 message"));
     };
+    if !wire::player_name_ends(p) {
+        cx.skip(0x59, "scmd.text");
+        return Ok(());
+    }
     let classic = match cx.tables.maps().to_classic(Table::CharStats, native_class.into()) {
         Classic::Same(row) | Classic::StandIn(row) => row,
         Classic::Dropped => {

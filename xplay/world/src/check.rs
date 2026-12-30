@@ -160,6 +160,9 @@ pub(crate) fn wrong(p: &[u8], tables: &Tables, units: &Units) -> Option<&'static
             .then_some("scmd.monster_mods"),
         0x58 => (!matches!(wire::u8_at(p, 5)?, 0 | 1 | 4 | 5 | 6 | 7)).then_some("scmd.cube"),
         0x59 => {
+            if !wire::player_name_ends(p) {
+                return Some("scmd.text");
+            }
             let guid = wire::u32_at(p, 1)?;
             if units.own == Some(guid) {
                 return Some("scmd.own_player");
@@ -695,6 +698,7 @@ mod tests {
             (&[(0, &[0x51, OBJECT]), (8, &[1]), (12, &[7])], &[(12, &[8])], "scmd.object"),
             (&[(0, &[0x59, 9]), (5, &[classes - 1])], &[(5, &[classes])], "scmd.class"),
             (&[(0, &[0x59, 9])], &[(1, &none)], "scmd.guid"),
+            (&[(0, &[0x59, 9]), (6, &[b'A'; 15])], &[(6, &[b'A'; 16])], "scmd.text"),
             (&[(0, &[0x5A, 6]), (3, &objects), (7, &[MONSTER])], &[(7, &[OBJECT])], "scmd.object"),
             (&[(0, &[0x5A, 2]), (8, &[b'A'; 15])], &[(8, &[b'A'; 16])], "scmd.text"),
             (&[(0, &[0x5A, 2]), (24, &[b'A'; 15])], &[(24, &[b'A'; 16])], "scmd.text"),

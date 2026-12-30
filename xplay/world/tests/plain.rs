@@ -559,6 +559,22 @@ fn game_event_0x5a_with_a_name_that_does_not_end_is_dropped() {
 }
 
 #[test]
+fn new_player_0x59_with_a_name_that_does_not_end_is_dropped() {
+    let mut game = Game::new();
+    let player = |class_id: u8, name: &[u8; 16]| {
+        let (unit_id, name) = (60, name.to_vec());
+        ServerMessage::CreatePlayer(s2c::CreatePlayer { unit_id, class_id, name, x: 0x1388, y: 0x1388 }).encode()
+    };
+    let whole = player(0, b"AAAAAAAAAAAAAAA\0");
+    assert_eq!(game.server(&whole), vec![whole]);
+    // The second class is one that 1.14d shows as another.
+    for (dropped, class_id) in (1..).zip([0, 7]) {
+        assert!(game.server(&player(class_id, b"AAAAAAAAAAAAAAAA")).is_empty(), "class {class_id}");
+        assert_eq!(game.skipped(true, 0x59), dropped);
+    }
+}
+
+#[test]
 fn corpse_assign_0x8e_passes_only_with_0_or_1() {
     let mut game = Game::new();
     let assign = |assign: u8| [0x8E, assign, 7, 0, 0, 0, 9, 0, 0, 0];

@@ -553,6 +553,9 @@ const char* Wrong(const uint8_t* p) {
         case 0x58:
             return WrongCube(p);
         case 0x59:
+            if (!memchr(p + 6, 0, kNameBytes)) {
+                return "scmd.text";
+            }
             if (pPlayer && pPlayer->nUnitGUID == (uint32_t)I32(p + 1)) {
                 return "scmd.own_player";  // made anew, the player at play would be gone
             }
