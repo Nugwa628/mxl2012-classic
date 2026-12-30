@@ -838,11 +838,15 @@ final class ModPages {
         String sharedDir = sharedDir();
         endTyping();
         PatchSetup setup = PatchJob.setup(mScreen);
-        if (setup.state() == PatchSetup.State.IMPORTING) {
+        boolean ours = setup.state() == PatchSetup.State.IMPORTING;
+        if (ours) {
             setup.cancel();  // it is the downloaded one that goes
         }
         mScreen.work(() -> PhoneSetup.modDrop(dataDir, sharedDir), (screen, dropped) -> {
             PatchSetup patch = PatchJob.setup(screen);
+            if (ours && dropped) {
+                patch.abandoned();
+            }
             patch.resolved();
             patch.afterMod(true, screen.mods()::leaveAdd, screen.mods()::lookAgain);
         });
@@ -872,12 +876,12 @@ final class ModPages {
             if (file != null) {
                 // The server's page may have taken another mod meanwhile, which the import would delete.
                 if (hasIncoming() || (incomingState().equals(PhoneSetup.Incoming.COMING)
-                        && !PatchSetup.isOwnHalf(new File(dataDir()), PatchDownloader.DEFAULT_PATCH_SIZE))) {
+                        && !setup.isOwnHalf(new File(dataDir())))) {
                     setup.putOff();
                     showOtherMod();
                     return;
                 }
-                setup.downloaded();
+                setup.downloaded(file);
                 mScreen.importPatch(file);
                 return;
             }

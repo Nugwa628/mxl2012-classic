@@ -6,6 +6,7 @@ import android.util.Log;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -35,6 +36,7 @@ final class PatchJob {
             File dir = app.getNoBackupFilesDir();  // a new phone starts afresh
             File held = new File(dir, "patch-held");
             File due = new File(dir, "patch-due");
+            File record = new File(dir, "patch-import");
             sSetup = new PatchSetup(new PatchSetup.Phone() {
                 @Override
                 public boolean held() {
@@ -56,6 +58,30 @@ final class PatchJob {
                 public void note() {
                     set(due, true);
                     set(held, false);
+                }
+
+                @Override
+                public String importRecord() {
+                    try {
+                        return record.exists() ? new String(Files.readAllBytes(record.toPath()), StandardCharsets.UTF_8)
+                                : null;
+                    } catch (IOException e) {
+                        Log.w("PatchJob", "a half copy of the patch counts as another's", e);
+                        return null;
+                    }
+                }
+
+                @Override
+                public void setImportRecord(String line) {
+                    try {
+                        if (line == null) {
+                            Files.deleteIfExists(record.toPath());
+                        } else {
+                            Files.write(record.toPath(), line.getBytes(StandardCharsets.UTF_8));
+                        }
+                    } catch (IOException e) {
+                        Log.w("PatchJob", "a half copy of the patch may count as another's", e);
+                    }
                 }
 
                 @Override

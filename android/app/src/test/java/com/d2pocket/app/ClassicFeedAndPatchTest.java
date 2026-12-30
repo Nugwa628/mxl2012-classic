@@ -104,6 +104,7 @@ public final class ClassicFeedAndPatchTest {
         }
     }
 
+    private static final File PATCH = new File("Patch_D2.mpq");
     private static final PatchSetup.Found ABSENT = PatchSetup.Found.ABSENT;
 
     private static void setup() throws Exception {
@@ -131,7 +132,7 @@ public final class ClassicFeedAndPatchTest {
         check(!setup.check(false) && setup.state() == PatchSetup.State.IDLE && !phone.due, "no originals");
         setup = begun(phone);
         check(setup.state() == PatchSetup.State.RUNNING && phone.starts == 1 && !setup.check(true), "one at a time");
-        setup.downloaded();
+        setup.downloaded(PATCH);
         check(setup.state() == PatchSetup.State.IMPORTING && !phone.held && phone.due && phone.ends == 1,
                 "downloaded is not done");
         setup.installed("median");
@@ -159,7 +160,7 @@ public final class ClassicFeedAndPatchTest {
 
         FakePhone phone = new FakePhone();
         PatchSetup setup = begun(phone);
-        setup.downloaded();
+        setup.downloaded(PATCH);
         setup.failedImport("no room");
         check(setup.state() == PatchSetup.State.FAILED && setup.problem().equals("no room")
                 && setup.failure() == null, "modAdd failed: not done");
@@ -172,7 +173,7 @@ public final class ClassicFeedAndPatchTest {
             phone = new FakePhone();
             setup = begun(phone);
             if (atImport) {
-                setup.downloaded();
+                setup.downloaded(PATCH);
             }
             setup.cancel();
             check(setup.state() == PatchSetup.State.STOPPED && phone.held && phone.ends == 1, "cancel");
@@ -185,7 +186,7 @@ public final class ClassicFeedAndPatchTest {
             FakePhone phone = new FakePhone();
             PatchSetup setup = begun(phone);
             if (atImport) {
-                setup.downloaded();
+                setup.downloaded(PATCH);
             }
             // The process dies here: only what the phone keeps is left.
             PatchSetup next = new PatchSetup(phone);
@@ -301,7 +302,7 @@ public final class ClassicFeedAndPatchTest {
     private static void lostFolderPage() {
         FakePhone phone = new FakePhone();
         check(!new PatchSetup(phone).isLostImport(true, false, false), "nothing due: the folder's page");
-        begun(phone).downloaded();
+        begun(phone).downloaded(PATCH);
         PatchSetup next = new PatchSetup(phone);
         check(next.isLostImport(true, false, false), "due: recover");
         check(!next.isLostImport(false, false, false), "another page");
@@ -315,20 +316,66 @@ public final class ClassicFeedAndPatchTest {
         File data = folder();
         File source = new File(data, "Mods/.new/source");
         check(source.getParentFile().mkdirs(), "folders");
-        PatchSetup setup = new PatchSetup(new FakePhone());
+        File patch = new File(data, "downloaded");
+        Files.write(patch.toPath(), bytes("17 bytes of patch"));
+        check(patch.setLastModified(1700000000000L), "time");
+        String own = "File=patch_d2 17 " + patch.lastModified();
+        check(PatchSetup.recordOf(patch).equals(own), "the line the native side writes");
         List<String> mods = new ArrayList<>();
-        check(setup.look(data, mods, false, true, 17, SHA) == PatchSetup.Found.OTHER_INCOMING, "unknown stays");
-        Files.write(source.toPath(), bytes("Name=x\nDataLeftOut=0\nPatchSha=\nFile=patch_d2 17 5\n"));
-        check(setup.look(data, mods, false, true, 17, SHA) == ABSENT, "own half copy");
-        Files.write(source.toPath(), bytes("Name=x\nFile=patch_d2 18 5\n"));
-        check(setup.look(data, mods, false, true, 17, SHA) == PatchSetup.Found.OTHER_INCOMING, "another patch");
-        Files.write(source.toPath(), bytes("Name=x\nFile=patch_d2 17 5\nFile=d2exp 9 5\n"));
-        check(setup.look(data, mods, false, true, 17, SHA) == PatchSetup.Found.OTHER_INCOMING, "more than the patch");
+        String head = "Name=x\nDataLeftOut=0\nPatchSha=\n";
+
+        // Without a kept record nothing half here is ours, whatever its size and time.
+        FakePhone phone = new FakePhone();
+        Files.write(source.toPath(), bytes(head + own + "\n"));
+        check(new PatchSetup(phone).look(data, mods, false, true, 17, SHA) == PatchSetup.Found.OTHER_INCOMING,
+                "no record");
+
+        // The import of the download begins, and the process ends during it.
+        begun(phone).downloaded(patch);
+        check(own.equals(phone.record), "kept before the import");
+        PatchSetup next = new PatchSetup(phone);
+        check(next.check(true) && next.looked(next.look(data, mods, false, true, 17, SHA), false)
+                == PatchSetup.Next.DOWNLOAD, "own half copy is retried");
+
+        for (String other : new String[] {"File=patch_d2 17 " + (patch.lastModified() + 1), "File=patch_d2 18 "
+                + patch.lastModified(), own + "0", own + "\nFile=d2exp 9 5", ""}) {
+            Files.write(source.toPath(), bytes(head + other + "\n"));
+            for (boolean tap : new boolean[] {false, true}) {
+                phone.held = false;
+                PatchSetup setup = new PatchSetup(phone);
+                if (tap) {
+                    setup.tap();
+                } else {
+                    check(setup.check(true), "looks");
+                }
+                int starts = phone.starts;
+                setup.looked(setup.look(data, mods, false, true, 17, SHA), tap);
+                check(setup.state() == PatchSetup.State.DEFERRED && phone.starts == starts, "kept: " + other);
+            }
+        }
+        Files.delete(source.toPath());
+        check(!next.isOwnHalf(data), "no source");
+
+        next.look(data, mods, false, false, 17, SHA);
+        check(phone.record == null, "forgotten once nothing is half here");
+        phone = new FakePhone();
+        PatchSetup setup = begun(phone);
+        setup.downloaded(patch);
+        setup.installed("median");
+        check(phone.record == null, "forgotten once installed");
+
+        setup = begun(phone = new FakePhone());
+        setup.downloaded(patch);
+        setup.cancel();
+        check(own.equals(phone.record), "a cancel leaves the half copy, so its record stays");
+        setup.abandoned();
+        check(phone.record == null, "forgotten once it is removed");
     }
 
     private static final class FakePhone implements PatchSetup.Phone {
         boolean held;
         boolean due;
+        String record;
         int starts;
         int ends;
 
@@ -352,6 +399,16 @@ public final class ClassicFeedAndPatchTest {
         public void note() {
             due = true;
             held = false;
+        }
+
+        @Override
+        public String importRecord() {
+            return record;
+        }
+
+        @Override
+        public void setImportRecord(String line) {
+            record = line;
         }
 
         @Override

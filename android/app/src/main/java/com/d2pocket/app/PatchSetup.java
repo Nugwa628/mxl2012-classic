@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,6 +28,8 @@ final class PatchSetup {
         void hold();                    // and nothing is due any more
         boolean due();                  // one was begun or put off, and has not ended
         void note();                    // due from now on, and not held
+        String importRecord();          // of the download's import that may be half in .new; null for none
+        void setImportRecord(String record);
         void startDownload();
         void endDownload();
     }
@@ -109,11 +112,24 @@ final class PatchSetup {
         if (pending) {
             return isRight(new File(dataDir, "Mods/.new"), size, sha) ? Found.OWN_INCOMING : Found.OTHER_INCOMING;
         }
-        return coming && !isOwnHalf(dataDir, size) ? Found.OTHER_INCOMING : Found.ABSENT;
+        if (coming) {
+            return isOwnHalf(dataDir) ? Found.ABSENT : Found.OTHER_INCOMING;
+        }
+        mPhone.setImportRecord(null);  // nothing is half here any more
+        return Found.ABSENT;
     }
 
-    /** Whether the half copy in .new is of the patch alone, as its source file lists it: safe to write over. */
-    static boolean isOwnHalf(File dataDir, long size) {
+    /** The line that .new/source gets for the import of this file (WriteSource in ModLibrary.cpp). */
+    static String recordOf(File patch) {
+        return "File=patch_d2 " + patch.length() + " " + patch.lastModified();
+    }
+
+    /** Whether the half copy in .new is of the very file whose import the download began: safe to write over. */
+    boolean isOwnHalf(File dataDir) {
+        String own = mPhone.importRecord();
+        if (own == null) {
+            return false;
+        }
         List<String> files = new ArrayList<>();
         try {
             for (String line : Files.readAllLines(new File(dataDir, "Mods/.new/source").toPath())) {
@@ -124,7 +140,7 @@ final class PatchSetup {
         } catch (IOException e) {
             return false;  // not known as ours, so it stays
         }
-        return files.size() == 1 && files.get(0).startsWith("File=patch_d2 " + size + " ");
+        return files.equals(Collections.singletonList(own));
     }
 
     private static boolean isRight(File dir, long size, String sha) {
@@ -182,6 +198,11 @@ final class PatchSetup {
         return folderPage && !liveJob && !record && mayStartByItself() && due();
     }
 
+    /** The downloaded patch's import is gone from .new, with nothing left of it. */
+    void abandoned() {
+        mPhone.setImportRecord(null);
+    }
+
     /** The mod that was waiting is added or gone. */
     void resolved() {
         if (mState == State.DEFERRED) {
@@ -189,8 +210,10 @@ final class PatchSetup {
         }
     }
 
-    void downloaded() {
+    /** Before the import of the downloaded file starts. */
+    void downloaded(File patch) {
         if (mState == State.RUNNING) {
+            mPhone.setImportRecord(recordOf(patch));
             mState = State.IMPORTING;
             mPhone.endDownload();
         }
@@ -202,6 +225,7 @@ final class PatchSetup {
             mPhone.endDownload();
         }
         mState = State.DONE;
+        mPhone.setImportRecord(null);
         mPhone.hold();
     }
 
