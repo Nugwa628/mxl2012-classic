@@ -7,6 +7,25 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # NDK r27 injects -D_FORTIFY_SOURCE=2 even in Debug builds, and Bionic activates fortify at -O0;
 # disable it so decompiled string/memory operations do not abort under __BIONIC_FORTIFY.
 add_compile_options(-fsigned-char -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0)
+function(_d2_android_prefix_map _path _alias)
+    if(NOT _path)
+        return()
+    endif()
+    add_compile_options("-ffile-prefix-map=${_path}=${_alias}")
+    get_filename_component(_real "${_path}" REALPATH)
+    if(_real AND NOT _real STREQUAL _path)
+        add_compile_options("-ffile-prefix-map=${_real}=${_alias}")
+    endif()
+endfunction()
+get_filename_component(_d2_parent_dir "${CMAKE_SOURCE_DIR}/.." REALPATH)
+_d2_android_prefix_map("${_d2_parent_dir}" "..")
+_d2_android_prefix_map("${CMAKE_SOURCE_DIR}" ".")
+_d2_android_prefix_map("${CMAKE_BINARY_DIR}" "build")
+_d2_android_prefix_map("$ENV{ANDROID_SDK_ROOT}" "android-sdk")
+_d2_android_prefix_map("${ANDROID_NDK}" "ndk")
+_d2_android_prefix_map("${CMAKE_ANDROID_NDK}" "ndk")
+_d2_android_prefix_map("${CMAKE_SYSROOT}" "ndk")
+_d2_android_prefix_map("${D2_MBEDTLS_DIR}" "mbedtls")
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/Source/D2Headers/D2Arch.h>")
 # App display name and applicationId from the single source of truth (android/app-identity.properties).
 include("${CMAKE_SOURCE_DIR}/android/app-identity.cmake")
@@ -32,6 +51,10 @@ endif()
 find_package(Threads REQUIRED)
 # NDK toolchain sets CMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY, so bypass root path for SDL3_DIR.
 find_package(SDL3 CONFIG REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+if(SDL3_DIR)
+    get_filename_component(_d2_sdl3_prefix "${SDL3_DIR}/../../.." REALPATH)
+    _d2_android_prefix_map("${_d2_sdl3_prefix}" "sdl3")
+endif()
 
 set(D2_MODERN_MODULES
     D2Common D2CMP D2Lang D2Game D2Client Fog Storm D2Win D2gfx D2Sound D2Net D2Launch D2Hell

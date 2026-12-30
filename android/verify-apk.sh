@@ -483,5 +483,90 @@ PY
     done
 done
 
+# Scan every lib/*/*.so and classes*.dex for private host/workspace paths without flagging standard Android paths.
+BUILD_USER="$(id -un 2>/dev/null || printf '%s' "${USER:-}")"
+PRIV_PATH_RES="$(python3 - "${APK}" "${HOME:-}" "${REPO_ROOT}" "${ANDROID_SDK_ROOT}" "${BUILD_USER}" <<'PY'
+import re, sys, zipfile
+
+apk_path, home_dir, repo_root, sdk_root, build_user = sys.argv[1:6]
+PLACEHOLDER_USERS = {
+    "public", "default", "all users", "user", "username", "you", "yourname",
+    "your-name", "name", "me", "<user>", "%username%", "$user", "{user}",
+    "example", "foo", "someone",
+}
+STRING_RE = re.compile(rb"[\x20-\x7e]{6,}")
+WSTRING_RE = re.compile(rb"(?:[\x20-\x7e]\x00){6,}")
+ENTRY_RE = re.compile(r"^(?:lib/[^/]+/[^/]+\.so|classes[0-9]*\.dex)$")
+HOMEPATH_RE = re.compile(r"(?<![\w.~:/-])/(?:home|Users)/([A-Za-z0-9._-]+)(?:/[^\s\"'<>|*?]*)?")
+WINPATH_RE = re.compile(r"\b[A-Za-z]:[\\/]+Users[\\/]+([^\\/\s\"'<>|*?:]+)(?:[\\/][^\s\"'<>|*?]*)?", re.IGNORECASE)
+HOST_ROOT_RE = re.compile(
+    r"(?<![\w.~:/-])(?:"
+    r"/d2work(?:/[^\s\"'<>|*?]*)?"
+    r"|/storage/(?!(?:emulated|self)(?:/|$))[A-Za-z0-9._-]+(?:/[^\s\"'<>|*?]*)?"
+    r"|/mnt/(?!(?:asec|obb|expand|runtime|user|pass_through|installer|media_rw|sdcard|vendor|product)(?:/|$))[A-Za-z0-9._-]+(?:/[^\s\"'<>|*?]*)?"
+    r"|/media/[A-Za-z0-9._-]+(?:/[^\s\"'<>|*?]*)?"
+    r"|/root/[A-Za-z0-9._-]+(?:/[^\s\"'<>|*?]*)?"
+    r")"
+)
+USER_PATH_RE = re.compile(rf"(?<![\w.~:/-])/[A-Za-z0-9._-]+/{re.escape(build_user)}(?:/|$)") if build_user and len(build_user) >= 3 else None
+LITERALS = [p for p in (home_dir, repo_root, sdk_root) if p and len(p) > 1 and p != "/"]
+
+def iter_strings(data: bytes):
+    for m in STRING_RE.finditer(data):
+        yield m.group().decode("ascii")
+    for m in WSTRING_RE.finditer(data):
+        yield m.group().decode("utf-16-le")
+
+def sanitize(s: str) -> str:
+    if build_user and len(build_user) >= 3:
+        s = s.replace(f"/{build_user}", "/<user>")
+    return s
+
+scanned = 0
+findings = []
+with zipfile.ZipFile(apk_path, "r") as zf:
+    for info in zf.infolist():
+        name = info.filename
+        if not ENTRY_RE.match(name):
+            continue
+        scanned += 1
+        data = zf.read(info)
+        hits = set()
+        for s in iter_strings(data):
+            for m in HOMEPATH_RE.finditer(s):
+                if m.group(1).lower() not in PLACEHOLDER_USERS:
+                    hits.add(sanitize(m.group(0)))
+            for m in WINPATH_RE.finditer(s):
+                u = m.group(1)
+                if u.lower() not in PLACEHOLDER_USERS and not u.startswith(("<", "%", "$", "{")):
+                    hits.add(sanitize(m.group(0)))
+            for m in HOST_ROOT_RE.finditer(s):
+                hits.add(sanitize(m.group(0)))
+            if USER_PATH_RE:
+                for m in USER_PATH_RE.finditer(s):
+                    hits.add(sanitize(m.group(0)))
+            for lit in LITERALS:
+                if lit in s:
+                    hits.add(sanitize(lit))
+        if hits:
+            ordered = sorted(hits)
+            preview = ", ".join(ordered[:3])
+            extra = f" (+{len(ordered) - 3} more)" if len(ordered) > 3 else ""
+            findings.append(f"{name}: {len(ordered)} private path(s): {preview}{extra}")
+
+if scanned == 0:
+    print("ERR:no lib/*/*.so or classes*.dex entries found in APK")
+elif findings:
+    print("ERR:" + "; ".join(findings))
+else:
+    print(f"OK:{scanned}")
+PY
+)"
+if [[ "${PRIV_PATH_RES}" == OK:* ]]; then
+    ok "no private host paths in ${PRIV_PATH_RES#OK:} APK binary/dex entries"
+else
+    bad "private host paths detected in APK binaries: ${PRIV_PATH_RES#ERR:}"
+fi
+
 echo "=== Summary: ${PASS} passed, ${FAIL} failed ==="
 [[ "${FAIL}" -eq 0 ]]
