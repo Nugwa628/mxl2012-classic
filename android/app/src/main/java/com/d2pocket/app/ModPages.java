@@ -34,6 +34,7 @@ import android.widget.LinearLayout;
 import android.widget.Space;
 import android.widget.TextView;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDate;
@@ -228,8 +229,23 @@ final class ModPages {
         if (mPage == Page.MODS && mScreen.showsMods()) {
             mWay = Way.MODS;
         }
-        PatchJob.start(mScreen);
+        PatchJob.setup(mScreen).start();
         go(Page.PATCH);
+    }
+
+    /** The page of a download that started by itself. */
+    void showDownload() {
+        mWay = Way.FILES;
+        go(Page.PATCH);
+    }
+
+    /** The downloaded patch is in as a mod: it is added under the suggested name, without asking. */
+    void addDownloaded() {
+        open(Page.FOUND);
+        // Not when the screen is hidden, and the page has yet to be shown: then its button adds it.
+        if (mName != null) {
+            add();
+        }
     }
 
     boolean isChoice() {
@@ -270,8 +286,13 @@ final class ModPages {
                 open(Page.ADD);
                 break;
             case PATCH:
-                PatchJob.cancel();
-                leaveAdd();
+                PatchSetup setup = PatchJob.setup(mScreen);
+                if (setup.state() == PatchSetup.State.RUNNING) {
+                    setup.cancel();
+                    mScreen.showNow();
+                } else {
+                    leaveAdd();
+                }
                 break;
             case REFUSED:
             case NOTHING:
@@ -373,7 +394,7 @@ final class ModPages {
         return null;
     }
 
-    private boolean hasIncoming() {
+    boolean hasIncoming() {
         mIncoming = PhoneSetup.modIncoming(dataDir(), sharedDir());
         return mIncoming.state.equals(PhoneSetup.Incoming.FOUND) || mIncoming.state.equals(PhoneSetup.Incoming.ADDING);
     }
@@ -759,38 +780,50 @@ final class ModPages {
     // ---- the Median XL patch ----
 
     private void showPatch() {
-        PatchJob job = PatchJob.current();
-        if (job == null) {
+        PatchSetup setup = PatchJob.setup(mScreen);
+        if (setup.state() == PatchSetup.State.RUNNING) {
+            PatchJob job = PatchJob.current();
+            if (job.isRunning()) {
+                showDownloading(job);
+                return;
+            }
+            File file = job.file();
+            if (file != null) {
+                setup.succeeded();
+                mScreen.importPatch(file);
+                return;
+            }
+            setup.failed(job.failure());
+        }
+        boolean failed = setup.state() == PatchSetup.State.FAILED;
+        if (!failed && setup.state() != PatchSetup.State.STOPPED) {
             go(Page.MODS);  // the process was new
             return;
         }
-        if (job.isRunning()) {
-            long bytes = Math.max(0, job.bytes());
-            long total = PatchDownloader.DEFAULT_PATCH_SIZE;
-            PhoneSetup.Status status = new PhoneSetup.Status();
-            status.title = mScreen.getString(job.bytes() < 0 ? R.string.patch_preparing_title : R.string.patch_title);
-            status.note = mScreen.getString(R.string.patch_note);
-            status.current = PatchDownloader.DEFAULT_PATCH_FILENAME;
-            status.progress = mScreen.getString(R.string.patch_progress, bytes / 1000000, total / 1000000,
-                    (int) (bytes * 100 / total));
-            status.bytes = bytes;
-            status.totalBytes = total;
-            mScreen.showCopying(status, this::goBack);
-            return;
-        }
-        if (job.file() != null) {
-            PatchJob.cancel();
-            mScreen.importPatch(job.file());
-            return;
-        }
-        String text = mScreen.getString(whyNot(job.failure()));
-        if (!begin(R.string.patch_failed_title, text)) {
+        String text = mScreen.getString(failed ? whyNot(setup.failure()) : R.string.patch_stopped_text);
+        if (!begin(failed ? R.string.patch_failed_title : R.string.patch_stopped_title, text)) {
             return;
         }
         mScreen.addText(text);
+        mScreen.addDim(mScreen.getString(R.string.patch_own_file));
         mScreen.addButton(R.string.setup_back, false, this::goBack);
+        mScreen.addButton(R.string.mods_from_phone, false, () -> open(Page.PICK));
         mScreen.addButton(R.string.setup_try_again, true, this::downloadPatch);
         mScreen.end();
+    }
+
+    private void showDownloading(PatchJob job) {
+        long bytes = Math.max(0, job.bytes());
+        long total = PatchDownloader.DEFAULT_PATCH_SIZE;
+        PhoneSetup.Status status = new PhoneSetup.Status();
+        status.title = mScreen.getString(job.bytes() < 0 ? R.string.patch_preparing_title : R.string.patch_title);
+        status.note = mScreen.getString(R.string.patch_note);
+        status.current = PatchDownloader.DEFAULT_PATCH_FILENAME;
+        status.progress = mScreen.getString(R.string.patch_progress, bytes / 1000000, total / 1000000,
+                (int) (bytes * 100 / total));
+        status.bytes = bytes;
+        status.totalBytes = total;
+        mScreen.showCopying(status, this::goBack);
     }
 
     private static int whyNot(PatchDownloader.Failure.Kind kind) {

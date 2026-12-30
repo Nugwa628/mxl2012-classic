@@ -502,7 +502,7 @@ public class SetupActivity extends Activity {
     private void close(Consumer<SetupActivity> then) {
         mStatus = null;
         FolderJob.end(this);
-        PatchJob.cancel();
+        PatchJob.setup(this).dropped();
         PhoneSetup.stopSoon();
         sThen = then;
         if (!sWorking) {
@@ -608,6 +608,24 @@ public class SetupActivity extends Activity {
     void importPatch(File patch) {
         FolderJob.chooseMod(this, Uri.fromFile(patch), true);
         openFolder();
+    }
+
+    /** For when setup has just got the originals. True: the download's page has taken the screen. */
+    boolean startPatchByItself(boolean originals) {
+        PatchSetup setup = PatchJob.setup(this);
+        if (!originals || !setup.mayStartByItself()) {
+            return false;
+        }
+        mMods.refresh();
+        File base = new File(AppSupport.dataDir(this), PatchDownloader.DEFAULT_PATCH_FILENAME);
+        // Only a file of the patch's size is read for its SHA-256; a mod that waits for its name comes first.
+        boolean there = !mMods.needsPatch() || mMods.hasIncoming() || PatchDownloader.verifyInstalledPatch(base,
+                PatchDownloader.DEFAULT_PATCH_SIZE, PatchDownloader.DEFAULT_PATCH_SHA256);
+        if (!setup.startByItself(originals, there)) {
+            return false;
+        }
+        mMods.showDownload();
+        return true;
     }
 
     /** From the folder's pages back to the PC's. */
@@ -773,6 +791,10 @@ public class SetupActivity extends Activity {
         boolean copying = isCopying(mStatus);
         if (!copying) {
             mPage = Page.STATUS;  // the question went away
+        }
+        // Only when all the PC had to send has come: while it waits, the player may be there for something else.
+        if (!mMod && mStatus.state.equals(PhoneSetup.READY) && startPatchByItself(mStatus.haveAll)) {
+            return;
         }
         if (mPage == Page.STOP_COPYING) {
             showStopCopying(R.string.setup_stop_text, () -> {

@@ -132,6 +132,11 @@ final class FolderJob {
         return mMod;
     }
 
+    /** Whether it is the patch that the app downloaded, and nothing the player chose. */
+    boolean isDownload() {
+        return mSingle && FolderSource.isAppFile(mTree);
+    }
+
     /** Whether the player chose one file, and no folder. */
     boolean isSingle() {
         return mSingle;

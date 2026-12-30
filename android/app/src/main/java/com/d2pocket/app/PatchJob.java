@@ -2,6 +2,7 @@
 package com.d2pocket.app;
 
 import android.content.Context;
+import android.util.Log;
 
 import java.io.File;
 import java.io.IOException;
@@ -10,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** The download of the Median XL patch: one at a time, in the process, so the screen may come and go. */
 final class PatchJob {
     private static PatchJob sCurrent;
+    private static PatchSetup sSetup;
     private static final Object FOLDER_LOCK = new Object();  // a cancelled worker ends before the next one starts
 
     private final AtomicBoolean mCancelled = new AtomicBoolean();
@@ -23,6 +25,40 @@ final class PatchJob {
 
     static PatchJob current() {
         return sCurrent;
+    }
+
+    /** The process's one, over the download here. */
+    static PatchSetup setup(Context context) {
+        if (sSetup == null) {
+            Context app = context.getApplicationContext();
+            File held = new File(app.getNoBackupFilesDir(), "patch-held");  // a new phone starts afresh
+            sSetup = new PatchSetup(new PatchSetup.Phone() {
+                @Override
+                public boolean held() {
+                    return held.exists();
+                }
+
+                @Override
+                public void hold() {
+                    try {
+                        held.createNewFile();
+                    } catch (IOException e) {
+                        Log.w("PatchJob", "the next start of the app may download again", e);
+                    }
+                }
+
+                @Override
+                public void startDownload() {
+                    start(app);
+                }
+
+                @Override
+                public void endDownload() {
+                    cancel();
+                }
+            });
+        }
+        return sSetup;
     }
 
     static void start(Context context) {

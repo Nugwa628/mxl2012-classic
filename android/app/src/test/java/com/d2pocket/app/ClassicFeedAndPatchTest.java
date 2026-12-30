@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Offline, JDK only: javac -d OUT main/{Json,CdnHttp,ClassicFeed,PatchDownloader}.java this.java && java -cp OUT com.d2pocket.app.ClassicFeedAndPatchTest
+// Offline, JDK only: javac -d OUT main/{Json,CdnHttp,ClassicFeed,PatchDownloader,PatchSetup}.java this.java && java -cp OUT com.d2pocket.app.ClassicFeedAndPatchTest
 package com.d2pocket.app;
 
 import java.io.BufferedReader;
@@ -42,6 +42,7 @@ public final class ClassicFeedAndPatchTest {
         parsing();
         versions();
         paths();
+        setup();
         try (Site primary = new Site(); Site mirror = new Site()) {
             feedFetch(primary, mirror);
             downloads(primary, mirror);
@@ -100,6 +101,91 @@ public final class ClassicFeedAndPatchTest {
         for (String[] bad : new String[][] {{"../x", "Patch_D2.mpq"}, {"/x", "Patch_D2.mpq"}, {"a\\b", "Patch_D2.mpq"},
                 {"x", "../Patch_D2.mpq"}, {"x", "/etc/passwd"}, {"x", "a\\b"}}) {
             fails(PatchDownloader.Failure.Kind.INVALID, Arrays.asList("http://127.0.0.1:1/"), bad[0], dir, bad[1], 1, SHA);
+        }
+    }
+
+    private static void setup() {
+        // Without the originals nothing starts and nothing is settled; with them and no patch it does, once.
+        FakePhone phone = new FakePhone();
+        PatchSetup setup = new PatchSetup(phone);
+        check(!setup.startByItself(false, false) && setup.state() == PatchSetup.State.IDLE && !phone.held, "no originals");
+        check(setup.startByItself(true, false) && setup.state() == PatchSetup.State.RUNNING, "starts by itself");
+        check(phone.starts == 1 && !setup.startByItself(true, false) && phone.starts == 1, "one at a time");
+        setup.succeeded();
+        check(setup.state() == PatchSetup.State.DONE && phone.held && phone.ends == 1, "success");
+        check(!setup.startByItself(true, false) && !new PatchSetup(phone).startByItself(true, false),
+                "a removed mod does not come back by itself");
+
+        // A verified patch that is there settles it without a download.
+        phone = new FakePhone();
+        setup = new PatchSetup(phone);
+        check(!setup.startByItself(true, true) && setup.state() == PatchSetup.State.IDLE, "patch there");
+        check(phone.starts == 0 && phone.held && !setup.startByItself(true, false), "patch there is for good");
+
+        // No failure starts again, here or in the next process; the player's tap does.
+        for (PatchDownloader.Failure.Kind kind : PatchDownloader.Failure.Kind.values()) {
+            phone = new FakePhone();
+            setup = new PatchSetup(phone);
+            setup.startByItself(true, false);
+            setup.failed(kind);
+            check(setup.state() == PatchSetup.State.FAILED && setup.failure() == kind, kind + " failed");
+            for (int look = 0; look < 3; look++) {
+                check(!setup.startByItself(true, false), kind + " no loop");
+            }
+            check(!new PatchSetup(phone).startByItself(true, false) && phone.starts == 1, kind + " not after a restart");
+            setup.start();
+            check(setup.state() == PatchSetup.State.RUNNING && setup.failure() == null && phone.starts == 2, "retry");
+            setup.succeeded();
+            check(setup.state() == PatchSetup.State.DONE, "retry succeeds");
+        }
+
+        phone = new FakePhone();
+        setup = new PatchSetup(phone);
+        setup.startByItself(true, false);
+        setup.cancel();
+        check(setup.state() == PatchSetup.State.STOPPED && phone.ends == 1 && phone.held, "cancel");
+        check(!setup.startByItself(true, false) && !new PatchSetup(phone).startByItself(true, false), "cancel stays");
+        setup.failed(PatchDownloader.Failure.Kind.CANCELLED);
+        setup.succeeded();
+        check(setup.state() == PatchSetup.State.STOPPED && phone.ends == 1, "a late end changes nothing");
+        setup.start();
+        check(setup.state() == PatchSetup.State.RUNNING && phone.starts == 2, "retry after cancel");
+
+        // The player's own download needs no first look, and the screen that closes on it is no no.
+        phone = new FakePhone();
+        setup = new PatchSetup(phone);
+        setup.start();
+        setup.dropped();
+        check(setup.state() == PatchSetup.State.IDLE && phone.ends == 1 && !phone.held, "dropped");
+        check(setup.startByItself(true, false), "starts again after being dropped");
+        setup.failed(PatchDownloader.Failure.Kind.NETWORK);
+        setup.dropped();
+        check(setup.state() == PatchSetup.State.FAILED && phone.ends == 2, "dropped keeps a failure");
+    }
+
+    private static final class FakePhone implements PatchSetup.Phone {
+        boolean held;
+        int starts;
+        int ends;
+
+        @Override
+        public boolean held() {
+            return held;
+        }
+
+        @Override
+        public void hold() {
+            held = true;
+        }
+
+        @Override
+        public void startDownload() {
+            starts++;
+        }
+
+        @Override
+        public void endDownload() {
+            ends++;
         }
     }
 
