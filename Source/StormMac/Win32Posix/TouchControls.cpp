@@ -390,6 +390,8 @@ void ReadTouchIntent(Context eContext, uint64_t nNowMs, Intent* pIntent) {
         tLayout.bSlots = t.bSlots;
         tLayout.bNewStats = bView && t.tView.bNewStats;
         tLayout.bNewSkills = bView && t.tView.bNewSkills;
+        tLayout.bChat = bView && t.tView.bChat;
+        tLayout.bDevMenu = bView && t.tView.bDevMenu;
         tLayout.bMove = bView && t.tView.bMove;
         tLayout.bMoveOn = bView && t.tView.bMove && t.tView.bMoveOn;
         SetTouchLayout(t.pLogic, tLayout);

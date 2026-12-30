@@ -2494,7 +2494,7 @@ static void CheckItemsByPad(const TestPad& tPad, const Pad::Settings& tDefault) 
     TapPad(tPad, kRight);
     Check(t.nPlayers == 4, "and it does again in a single player game");
 
-    Begin("options: the twelve rows");
+    Begin("options: the eighteen rows");
     OpenTab(tPad, tDefault, kOptionsTab, 0);
     TapPad(tPad, kUp, 2);
     TapPad(tPad, kA);
@@ -2510,11 +2510,13 @@ static void CheckItemsByPad(const TestPad& tPad, const Pad::Settings& tDefault) 
     Check(IsItemSettings("names 1 filter 0 gold 1 scrolls 0 ammo 0 potions 0 stick 1 players 1 own 1 1 0 0 0 0 0 0 0 1 1 0 0 1 2 1"),
           "the last one is Reset, and takes back all of it with My own");
     OpenTab(tPad, tDefault, kOptionsTab, 0);
-    for (int i = 0; i < 11; i++) {
+    for (int i = 0; i < 17; i++) {
         TapPad(tPad, kA);
         TapPad(tPad, kDown);
     }
     Check(t.bLabelToggle && t.bAutoGold && !t.bHints && !t.bShowControls && !t.bTouchControls && t.bSwapSticks, "Item names and Pick up gold are not among them");
+    Check(!t.bOrbNumbers && !t.bAreaLevel && !t.bItemLevel && t.bClock && t.bShowFps, "the HUD switches flip");
+    Check(!t.bBeltRefill, "Belt auto-refill is only to read where the game does not offer it");
 }
 
 static void CheckItemsByTap(HWND hWnd, const Pad::Settings& tDefault) {

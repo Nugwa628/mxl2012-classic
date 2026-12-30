@@ -25,6 +25,7 @@
 #include "Source/D2Client/UI/UIWidgetClasses.h"
 #include "Source/D2Client/UI/UseItem.data.h"
 #include "Source/D2Client/UI/UseItem.h"
+#include "Source/D2Client/UI/VendorRefresh.h"
 #include "Source/D2Client/UI/WideLayout.h"
 #include "Source/D2Client/UI/npcmenu.data.h"
 #include "Source/D2Client/UI/npcmenu.h"
@@ -442,6 +443,8 @@ void AddCube(PanelList* pList, D2UnitStrc* pPlayer, D2UnitStrc* pHand) {
     Add(pList, {nLeft + 0x114, nBottom - 0x63, nLeft + 0x13b, nBottom - 0x3c}, Pad::kSnapButton, 5);  // close (sIsMouseOverTransmuteBtn)
 }
 
+constexpr int kRefreshButton = 8;  // the nId among the shop's buttons, past the native ones
+
 // The goods are for buying only: an item in the hand is sold at once by a click on them, so they are no place for it.
 void AddShop(PanelList* pList, D2UnitStrc* pHand) {
     if (pHand) {
@@ -450,6 +453,9 @@ void AddShop(PanelList* pList, D2UnitStrc* pHand) {
     const int iShop = pList->nItems, nTab = UI::Inv::PadGetShopTab();
     pList->nItems += UI::Inv::PadListShop(pList->aItems + iShop, Pad::kMaxSnapItems - iShop);
     pList->iFirst = iShop < pList->nItems ? iShop : pList->iFirst;  // a gambler's goods lie on a page without a tab: the buy button
+    if (UI::VendorRefresh::IsShown()) {
+        Add(pList, UI::VendorRefresh::ButtonRect(), Pad::kSnapButton, kRefreshButton);
+    }
     for (int i = iShop; i < pList->nItems; i++) {
         if (pList->aItems[i].eGroup == Pad::kSnapTab && pList->aItems[i].nId == nTab) {
             pList->iFirst = i;

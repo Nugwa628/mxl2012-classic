@@ -16,6 +16,8 @@
 #include "Source/D2Client/Game/RosterPets.h"
 #include "Source/D2Client/UI/EscMenu.h"
 #include "Source/D2Client/UI/Hireables.h"
+#include "Source/D2Client/UI/HudExtras.Rules.h"
+#include "Source/D2Client/UI/HudExtras.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/ui.h"
 #include "Source/D2Client/Unit/CUnit.h"
@@ -191,6 +193,9 @@
 #include "Source/Storm/Source/SMem.h"
 #include "Source/Storm/StormRoot.h"
 #include "Source/D2Headers/d2_platform.h"
+#if D2_BACKEND_POSIX
+#include "Source/StormMac/Win32Posix/Win32PosixPad.h"
+#endif
 #include "Source/D2Client/Game/Game.data.h"
 #include "Source/D2Client/UI/Automap.data.h"
 #include "Source/D2Client/UI/Help.data.h"
@@ -2300,6 +2305,14 @@ void __stdcall DrawLevelName() {
 
     eD2LevelId eLevel = D2Common::DUNGEON::Dungeon::DrlgRoomGetLevelIdFromRoom(pRoom);
     uint16_t* wMessage = ui::GetLevelNameByLevelId(eLevel);
+#if D2_BACKEND_POSIX
+    uint16_t awName[128];
+    if (::Win32Posix::Pad::GetSettings().bAreaLevel) {
+      const int32_t nAreaLevel = D2Common::DATATBLS::LvlTbls::LevelsGetMonLvlForDifficulty(eLevel, static_cast<eD2Difficulty>(GAME::Game::GetDificulity()), GAME::Game::CheckExpansion());
+      HudExtras::Rules::FormatAreaName(wMessage, nAreaLevel, awName, _countof(awName));
+      wMessage = awName;
+    }
+#endif
     BOOL bMultiLineCenter = 0;
     int32_t dwColor = 4;
     int nY = AUTOMAP_TextHeightOffset;
@@ -2925,6 +2938,7 @@ void __stdcall Draw() {
     if (bIsExpansion) {
       DrawExpansionTag();
     }
+    HudExtras::DrawAutomapClock();
 
     D2Win::Src::D2WinFont::SetAndReturnLastFont(nPrevFont);
 }

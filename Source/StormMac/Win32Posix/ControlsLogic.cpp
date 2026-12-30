@@ -838,6 +838,18 @@ void DescribeCommand(const Settings& tSettings, Command eCommand, ControlText* p
     case kCmdSkillList:
         Say("Choose skills");
         break;
+    case kCmdChat:
+        Say("Chat");
+        break;
+    case kCmdDevMenu:
+        Say("Developer menu");
+        break;
+    case kCmdBeltRefill:
+        Say("Belt refill on / off");
+        break;
+    case kCmdToggleStats:
+        Say("FPS and ping");
+        break;
     default:
         break;
     }

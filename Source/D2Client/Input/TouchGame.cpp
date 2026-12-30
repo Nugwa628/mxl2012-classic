@@ -12,6 +12,7 @@
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Input/ControlsGame.h"
 #include "Source/D2Client/Input/PagePlaces.h"
+#include "Source/D2Client/UI/DevMenu.h"
 #include "Source/D2Client/UI/Editbox/EditBoxWrapper.h"
 #include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/Hireables.h"
@@ -143,6 +144,9 @@ Pad::PadRect BeltRect() {
 
 // The edit box with the keyboard, as Chat::DrawChatInput and the gold dialog show it. False when none has it.
 bool GetTextEntryBox(Pad::PadRect* pBox) {
+    if (UI::DevMenu::TextBox(pBox)) {
+        return true;
+    }
     if (!IsTextEntryActive()) {
         return false;
     }
@@ -300,10 +304,12 @@ void PublishTouch(bool bPlaying) {
         tView.bNewStats = IsNewPointsButton(UI_NEWSTATS, &UI::ui::CanAllocStatPoint);
         tView.bNewSkills = IsNewPointsButton(UI_NEWSKILLS, &UI::ui::GetNewSkillPointsForClass);
         tView.bCarrying = IsCarrying();
+        tView.bChat = true;
+        tView.bDevMenu = UI::DevMenu::IsAvailable();
 #if D2_WIFI_PLAY
-        const uint64_t nBox = UI::WifiBoxes::ScreenNumber() ^ UI::RealmBoxes::ScreenNumber();
+        const uint64_t nBox = UI::WifiBoxes::ScreenNumber() ^ UI::RealmBoxes::ScreenNumber() ^ UI::DevMenu::ScreenNumber();
 #else
-        const uint64_t nBox = UI::RealmBoxes::ScreenNumber();
+        const uint64_t nBox = UI::RealmBoxes::ScreenNumber() ^ UI::DevMenu::ScreenNumber();
 #endif
         const bool bCharmsGrid = UI::ExtraPages::IsShown() && UI::ExtraPages::CurrentPage() == UI::ExtraPages::kPageGrid;
         tView.bMove = (UI::StashTabs::IsShown() || UI::QuickMove::IsOffered() || bCharmsGrid) && !nBox;
@@ -337,6 +343,14 @@ void StepTouch(Pad::Intent* pIntent, bool bPlaying, uint64_t nNowMs) {
         ForgetNewPoints(*pIntent);
     }
     const bool bMoveTapped = Pad::TakeTouchMove();
+    float fDragX = 0.0f, fDragY = 0.0f;
+    Pad::GetPointer(&fDragX, &fDragY);
+    if (UI::DevMenu::HandleTouchDrag(bPlaying && Pad::IsTouchPointerDown(), static_cast<int>(fDragX), static_cast<int>(fDragY))) {
+        UI::ExtraPages::HandleTouchDrag(false, 0, 0);
+        s_nPressedEmpty = -1;
+        s_bListOpen = bListOpen;
+        return;
+    }
     if (bPlaying && UI::StashTabs::IsShown()) {
         if (bMoveTapped) {
             UI::StashTabs::SetMove(!UI::StashTabs::IsMoveOn());

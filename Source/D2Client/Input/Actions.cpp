@@ -13,7 +13,10 @@
 #include "Source/D2Client/Game/Msg.h"
 #include "Source/D2Client/Game/Select.h"
 #include "Source/D2Client/Input/GroundPick.h"
+#include "Source/D2Client/UI/BeltRefill.h"
 #include "Source/D2Client/UI/CmdTbl.h"
+#include "Source/D2Client/UI/DevMenu.h"
+#include "Source/D2Client/UI/HudExtras.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/ShowItems.h"
 #include "Source/D2Client/UI/ui.h"
@@ -892,6 +895,22 @@ void PressCommand(D2UnitStrc* pPlayer, const Pad::Intent& tIntent, Pad::Command 
             break;
         case Pad::kCmdSkillList:
             CmdToggleSkillSelect();
+            break;
+        case Pad::kCmdChat:
+            CmdToggleChatBox();
+            break;
+        case Pad::kCmdDevMenu:
+            if (UI::DevMenu::IsAvailable()) {
+                UI::DevMenu::Toggle();
+            }
+            break;
+        case Pad::kCmdBeltRefill:
+            if (UI::BeltRefill::IsAvailable()) {
+                UI::BeltRefill::Toggle();
+            }
+            break;
+        case Pad::kCmdToggleStats:
+            UI::HudExtras::ToggleStats();
             break;
         case Pad::kCmdEscape:
             // Shown labels count as an open panel: the game would only hide them, and a held label button shows them again at once.

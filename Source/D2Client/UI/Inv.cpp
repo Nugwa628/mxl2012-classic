@@ -45,6 +45,7 @@
 #include "Source/D2Client/UI/QuickMove.h"
 #include "Source/D2Client/UI/StashCube.h"
 #include "Source/D2Client/UI/StashTabs.h"
+#include "Source/D2Client/UI/VendorRefresh.h"
 #endif
 #include "Source/D2Client/UI/Help.data.h"
 #include "Source/D2Client/UI/Inv.data.h"
@@ -1666,6 +1667,21 @@ static void __stdcall sFormatStackCountText(int32_t nStackCount, uint16_t * wszT
     D2Lang::Unicode::UNISYS::toUnicode(wszText, pwColorPrefix);
     D2Lang::Unicode::UNISYS::toUnicode(wszText, wszNumBuffer);
     D2Lang::Unicode::UNISYS::toUnicode(wszText, pwColorSuffix);
+}
+
+// The item level line, which the player can turn off; compact items (potions, gems, gold) have none.
+static void sAppendItemLevel(uint16_t * wszTooltip, D2UnitStrc * pItem, uint16_t * pwszNewLine) {
+#if D2_BACKEND_POSIX
+    if (!::Win32Posix::Pad::GetSettings().bItemLevel || D2Common::ITEMS::Items::CheckItemFlag(pItem, ITEMFLAG_COMPACT, __LINE__, __FILE__) || D2Lang::Unicode::UNISYS::strlen(wszTooltip) > 960) {
+      return;
+    }
+    char szText[32];
+    uint16_t wszText[64];
+    Storm::Source::SSTR::SStrPrintf(szText, sizeof(szText), "Item Level: %d", D2Common::ITEMS::Items::GetItemDataItemLevel(pItem));
+    D2Lang::toUnicode(wszText, szText, _countof(wszText));
+    D2Lang::Unicode::UNISYS::toUnicode(wszTooltip, ui::AppendAsWideChar(wszText, 0));
+    D2Lang::Unicode::UNISYS::toUnicode(wszTooltip, pwszNewLine);
+#endif
 }
 
 // Writes the item's required strength (ItemsTxt nReqStr + nReqAdjust) as label + value; empty when the sum is < 1. Callers gate it on the requirement being non-zero and colour it red when unmet.
@@ -3908,6 +3924,7 @@ void __stdcall DrawInventoryDrawShop() {
     }
 
     D2Win::Src::D2WinFont::SetAndReturnLastFont(nPrevFont);
+    VendorRefresh::Draw();
 }
 
 void __stdcall DrawNpcButtonTooltip() {
@@ -4047,6 +4064,13 @@ void __stdcall HandleShopLeftClick(D2UIMouseMsgStrc * pMsg) {
     gnInvUnusedClearedOnClick = 0;
     if (Cursor::GetCursorItem()) {
       pMsg->bHandled = 0;
+      return;
+    }
+
+    if (VendorRefresh::Click(nMouseX, nMouseY, false)) {
+      pMsg->bHandled = 1;
+      pMsg->dwResult = 0;
+      Storm::SMsgBreakHandlerChain(pMsg);
       return;
     }
 
@@ -6922,6 +6946,7 @@ void __fastcall ItemBuildSetItemTooltip(D2UnitStrc * pUnit) {
     }
 
     D2Lang::Unicode::UNISYS::strcpy(wszStatsBlock, ui::AppendAsWideChar(wszReqLevel, nReqLevelColor));
+    sAppendItemLevel(wszStatsBlock, pItemToDescribe, pwszNewLine);
     D2Lang::Unicode::UNISYS::toUnicode(wszStatsBlock, ui::AppendAsWideChar(wszReqStr, nReqStrColor));
     D2Lang::Unicode::UNISYS::toUnicode(wszStatsBlock, ui::AppendAsWideChar(wszReqDex, nReqDexColor));
 
@@ -7553,6 +7578,7 @@ void __stdcall LoadItemDesc(D2UnitStrc * pUnit, int32_t bUsePlayer) {
         D2Lang::Unicode::UNISYS::toUnicode(wszWorkBuf, ui::AppendAsWideChar(wszUnidentified, 1));
         D2Lang::Unicode::UNISYS::toUnicode(wszWorkBuf, ui::AppendAsWideChar(wszAttackSpeed, 0));
         D2Lang::Unicode::UNISYS::toUnicode(wszWorkBuf, ui::AppendAsWideChar(wszStackCount, nReqLevelColor));
+        sAppendItemLevel(wszWorkBuf, pItemToDescribe, pwszNewLine);
         D2Lang::Unicode::UNISYS::toUnicode(wszWorkBuf, ui::AppendAsWideChar(wszReqStr, nReqStrColor));
         D2Lang::Unicode::UNISYS::toUnicode(wszWorkBuf, ui::AppendAsWideChar(wszReqDex, nReqDexColor));
         D2Lang::Unicode::UNISYS::toUnicode(wszWorkBuf, ui::AppendAsWideChar(wszClassReq, nClassReqColor));
@@ -8931,6 +8957,13 @@ void __stdcall InputInventoryLeftClick(D2UIMouseMsgStrc * pMsg) {
     const int y = (int32_t)pMsg->uLParam.sMousePos.nMouseY;
     if (g_nCurrentInventoryPage != 0 && g_nCurrentInventoryPage != 1 && g_nCurrentInventoryPage != 3 && g_nCurrentInventoryPage != 2 && g_nCurrentInventoryPage != 4) {
       goto consume_click;
+    }
+
+    if (!Cursor::GetCursorItem() && VendorRefresh::Click(x, y, true)) {
+      pMsg->bHandled = 1;
+      pMsg->dwResult = 0;
+      Storm::SMsgBreakHandlerChain(pMsg);
+      return;
     }
 
     if (!Panel::CalcBeltSlotIndex(pMsg) && IsMouseOverCloseButton(x, y) && IsPlayerInventoryMode()) {

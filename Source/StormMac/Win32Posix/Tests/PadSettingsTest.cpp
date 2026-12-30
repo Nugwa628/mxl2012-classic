@@ -145,6 +145,10 @@ void TestDefaults() {
     CheckDefaultBind(tSettings, kCmdMercBelt2, kPadUp, kLayerLabels);
     CheckDefaultBind(tSettings, kCmdMercBelt3, kPadRight, kLayerLabels);
     CheckDefaultBind(tSettings, kCmdMercBelt4, kPadDown, kLayerLabels);
+    CheckDefaultBind(tSettings, kCmdChat, kPadView, kLayerLabels);
+    CheckDefaultBind(tSettings, kCmdDevMenu, kPadMenu, kLayerLabels);
+    CheckDefaultBind(tSettings, kCmdBeltRefill, kPadNone, kLayerBase);
+    CheckDefaultBind(tSettings, kCmdToggleStats, kPadNone, kLayerBase);
 
     CheckDefaultBind(tSettings, kCmdSkill13, kPadNone, kLayerBase);
     CheckDefaultBind(tSettings, kCmdSkill14, kPadNone, kLayerBase);
@@ -503,11 +507,13 @@ void TestIniOf021() {
     PAD_CHECK(WriteSettingsFile(tIni.szPath, tIn, ""));
     const std::string sText = ReadAll(sPath);
     std::string sOld = kIni021;
-    sOld.insert(sOld.find("[PadMenu]"), "Chat=None\r\nDevMenu=None\r\nBeltRefill=None\r\nToggleStats=None\r\n");
+    sOld.insert(sOld.find("[PadMenu]"), "Chat=Labels+View\r\nDevMenu=Labels+Menu\r\nBeltRefill=None\r\nToggleStats=None\r\n");
     PAD_CHECK(sText.compare(0, sOld.size(), sOld) == 0);
     PAD_CHECK(sText.substr(sOld.size()) ==
               "MenuSecond=LT\r\n"
-              "[Items]\r\nFilter=Off\r\nStickPicks=1\r\nRefillScrolls=0\r\nRefillAmmo=0\r\nRefillPotions=0\r\n"
+              "[Items]\r\nFilter=Off\r\nStickPicks=1\r\nRefillScrolls=0\r\nRefillAmmo=0\r\nRefillPotions=0\r\nBeltRefill=0\r\n"
+              "[Hud]\r\nOrbNumbers=1\r\nAreaLevel=1\r\nItemLevel=1\r\nClock=0\r\nFps=0\r\n"
+              "[Keys]\r\nDevMenu=F12\r\nBeltRefill=None\r\nStats=None\r\n"
               "[LootFilter]\r\nLowQuality=Hide\r\nNormal=Hide\r\nSuperior=Show\r\nSockets=Show\r\nMagic=Show\r\nRare=Show\r\n"
               "MagicJewelry=Show\r\nHealingPotions=All\r\nManaPotions=All\r\nThrowingPotions=Hide\r\nOtherPotions=Hide\r\nScrolls=Show\r\n"
               "Keys=Show\r\nAmmo=Hide\r\nGems=Normal\r\nGold=100\r\n"

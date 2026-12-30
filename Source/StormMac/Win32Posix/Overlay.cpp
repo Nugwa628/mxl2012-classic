@@ -1287,6 +1287,8 @@ int ForcedControls(Pad::OverlayView eView, Pad::TouchControl* pControls, int nMa
     tLayout.bSlots = true;
     tLayout.bNewStats = true;
     tLayout.bNewSkills = true;
+    tLayout.bChat = true;
+    tLayout.bDevMenu = true;
     int nGameWidth = 0;
     Pad::GetGameSize(&nGameWidth, &tLayout.nGameHeight);
     const uint64_t nNow = Pad::NowMs();

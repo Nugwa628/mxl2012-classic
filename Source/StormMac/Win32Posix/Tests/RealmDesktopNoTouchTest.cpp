@@ -157,22 +157,19 @@ int main() {
     CHECK(StepControlsScreen(tRest) == kControlsClose);
     CloseControlsScreen();
 
-    // RemapScreen Options tab has 9 rows (no Touch controls/size/opacity) and cursor wraps cleanly.
+    // RemapScreen Options tab has 15 rows (no Touch controls/size/opacity) and cursor wraps cleanly.
     Settings tOrig = GetSettings();
     OpenRemapScreen();
     StepRemapScreen(PressCmd(kCmdMenuPrevTab), 2000);  // Game -> Options
-    // Walk down 9 rows: 0=Players .. 7=ShowControls, 8=Reset, then wrap to kTabRow, then 0.
-    // Check that pressing Left on rows 0..7 never alters fTouchScale, fTouchOpacity, or bTouchControls.
-    for (int i = 0; i < 8; ++i) {
-        if (i == 6 || i == 7) {
-            // Skip mutating nothing; test adjusting row 8 (Reset) below.
-        }
+    // Walk down 15 rows: 0=Players .. 7=ShowControls, 8..13=Wave 1 HUD/Belt options, 14=Reset, then wrap to kTabRow, then 0.
+    // Check that pressing Down through rows 0..13 never alters fTouchScale, fTouchOpacity, or bTouchControls.
+    for (int i = 0; i < 14; ++i) {
         StepRemapScreen(PressCmd(kCmdMenuDown), 2100 + (uint64_t)i * 10);
     }
-    // After 8 downs from row 0 we must be on row 8 = Reset to defaults.
-    // Pressing Select on Reset opens confirm box; then Select (default Cancel) closes box; Back closes screen only if not in confirm.
+    // After 14 downs from row 0 we must be on row 14 = Reset to defaults.
+    // Pressing Select on Reset opens confirm box; then Back closes box; Back closes screen only if not in confirm.
     StepRemapScreen(PressCmd(kCmdMenuSelect), 2300);
-    // If we are on Reset (row 8), Back closes only the confirm dialog, keeping RemapScreen open!
+    // If we are on Reset (row 14), Back closes only the confirm dialog, keeping RemapScreen open!
     StepRemapScreen(PressCmd(kCmdMenuBack), 2310);
     CHECK(IsRemapScreenOpen());
     // One more Down goes to kTabRow, one more wraps back to row 0 (Players), and Back now closes RemapScreen!

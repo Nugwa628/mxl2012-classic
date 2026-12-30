@@ -149,6 +149,8 @@ constexpr DefaultBind kDefaultBindings[] = {
     {kCmdSkillTree, kPadRight, kLayerSecond},
     {kCmdQuests, kPadDown, kLayerSecond},
     {kCmdSkillList, kPadView, kLayerSecond},
+    {kCmdChat, kPadView, kLayerLabels},
+    {kCmdDevMenu, kPadMenu, kLayerLabels},
     {kCmdMercBelt1, kPadLeft, kLayerLabels},
     {kCmdMercBelt2, kPadUp, kLayerLabels},
     {kCmdMercBelt3, kPadRight, kLayerLabels},
@@ -508,6 +510,47 @@ void ReadWordKey(const char* szIniFile, const char* szSection, const char* szKey
     ++(*pnErrors);
 }
 
+struct KeyName {
+    uint8_t nKey;
+    char szName[5];
+};
+
+// Virtual keys: VK_F1 is 0x70, letters and digits are their ASCII codes.
+KeyName NameOfKey(uint8_t nKey) {
+    KeyName tName = {nKey, "None"};
+    if (nKey >= 0x70 && nKey <= 0x7B) {
+        snprintf(tName.szName, sizeof(tName.szName), "F%d", nKey - 0x6F);
+    } else if ((nKey >= 'A' && nKey <= 'Z') || (nKey >= '0' && nKey <= '9')) {
+        tName.szName[0] = static_cast<char>(nKey);
+        tName.szName[1] = '\0';
+    } else {
+        tName.nKey = 0;
+    }
+    return tName;
+}
+
+bool ParseKeyName(const char* szText, uint8_t* pnKey) {
+    for (int nKey = 0; nKey < 256; ++nKey) {
+        const KeyName tName = NameOfKey(static_cast<uint8_t>(nKey));
+        if (tName.nKey == nKey && strcasecmp(szText, tName.szName) == 0) {
+            *pnKey = static_cast<uint8_t>(nKey);
+            return true;
+        }
+    }
+    return false;
+}
+
+void ReadKeyKey(const char* szIniFile, const char* szSection, const char* szKey, uint8_t* pnTarget, int* pnErrors) {
+    char szValue[128];
+    if (!ReadIniKey(szIniFile, szSection, szKey, szValue, sizeof(szValue))) {
+        return;
+    }
+    if (!ParseKeyName(szValue, pnTarget)) {
+        LogInvalid(szSection, szKey, szValue);
+        ++(*pnErrors);
+    }
+}
+
 // The key in [Players] of a mod, of Diablo II ("") or of the running game (NULL); empty for what is no mod's id.
 std::string PlayersKey(const char* szModId) {
     const std::string sId = szModId ? szModId : ModId();
@@ -768,6 +811,15 @@ int ReadSettingsFile(const char* szIniFile, Settings* pSettings, const char* szM
     ReadBoolKey(szIniFile, "Items", "RefillScrolls", &pSettings->bRefillScrolls, &nErrors);
     ReadBoolKey(szIniFile, "Items", "RefillAmmo", &pSettings->bRefillAmmo, &nErrors);
     ReadBoolKey(szIniFile, "Items", "RefillPotions", &pSettings->bRefillPotions, &nErrors);
+    ReadBoolKey(szIniFile, "Items", "BeltRefill", &pSettings->bBeltRefill, &nErrors);
+    ReadBoolKey(szIniFile, "Hud", "OrbNumbers", &pSettings->bOrbNumbers, &nErrors);
+    ReadBoolKey(szIniFile, "Hud", "AreaLevel", &pSettings->bAreaLevel, &nErrors);
+    ReadBoolKey(szIniFile, "Hud", "ItemLevel", &pSettings->bItemLevel, &nErrors);
+    ReadBoolKey(szIniFile, "Hud", "Clock", &pSettings->bClock, &nErrors);
+    ReadBoolKey(szIniFile, "Hud", "Fps", &pSettings->bShowFps, &nErrors);
+    ReadKeyKey(szIniFile, "Keys", "DevMenu", &pSettings->nDevMenuKey, &nErrors);
+    ReadKeyKey(szIniFile, "Keys", "BeltRefill", &pSettings->nBeltRefillKey, &nErrors);
+    ReadKeyKey(szIniFile, "Keys", "Stats", &pSettings->nStatsKey, &nErrors);
     for (int i = 0; i < Loot::kLootKindCount; ++i) {
         const Loot::LootKindInfo& tKind = Loot::kLootKinds[i];
         ReadWordKey(szIniFile, "LootFilter", tKind.szKey, tKind.pValues, tKind.nValues, &pSettings->tOwnLoot.anLeast[i], &nErrors);
@@ -821,6 +873,15 @@ bool WriteSettingsFile(const char* szIniFile, const Settings& tSettings, const c
     SetBoolKey(&tIni, "Items", "RefillScrolls", tSettings.bRefillScrolls);
     SetBoolKey(&tIni, "Items", "RefillAmmo", tSettings.bRefillAmmo);
     SetBoolKey(&tIni, "Items", "RefillPotions", tSettings.bRefillPotions);
+    SetBoolKey(&tIni, "Items", "BeltRefill", tSettings.bBeltRefill);
+    SetBoolKey(&tIni, "Hud", "OrbNumbers", tSettings.bOrbNumbers);
+    SetBoolKey(&tIni, "Hud", "AreaLevel", tSettings.bAreaLevel);
+    SetBoolKey(&tIni, "Hud", "ItemLevel", tSettings.bItemLevel);
+    SetBoolKey(&tIni, "Hud", "Clock", tSettings.bClock);
+    SetBoolKey(&tIni, "Hud", "Fps", tSettings.bShowFps);
+    SetKey(&tIni, "Keys", "DevMenu", NameOfKey(tSettings.nDevMenuKey).szName);
+    SetKey(&tIni, "Keys", "BeltRefill", NameOfKey(tSettings.nBeltRefillKey).szName);
+    SetKey(&tIni, "Keys", "Stats", NameOfKey(tSettings.nStatsKey).szName);
     for (int i = 0; i < Loot::kLootKindCount; ++i) {
         const Loot::LootKindInfo& tKind = Loot::kLootKinds[i];
         SetKey(&tIni, "LootFilter", tKind.szKey, tKind.pValues[tSettings.tOwnLoot.anLeast[i]].szKey);
