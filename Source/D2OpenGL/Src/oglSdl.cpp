@@ -173,6 +173,18 @@ bool sSdlGlSizeTarget(SdlGlTarget & t, int nWidth, int nHeight) {
     f.pfnBindFramebuffer(kGlFramebuffer, t.hFramebuffer);
     f.pfnFramebufferRenderbuffer(kGlFramebuffer, kGlColorAttachment0, kGlRenderbuffer, t.hColor);
     GLenum nStatus = f.pfnCheckFramebufferStatus(kGlFramebuffer);
+    if (nStatus == kGlFramebufferComplete) {
+        // New storage is opaque: the renderer masks alpha writes off and a scene may start without a clear.
+        GLfloat afClear[4];
+        GLboolean abMask[4];
+        glGetFloatv(GL_COLOR_CLEAR_VALUE, afClear);
+        glGetBooleanv(GL_COLOR_WRITEMASK, abMask);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glClearColor(afClear[0], afClear[1], afClear[2], afClear[3]);
+        glColorMask(abMask[0], abMask[1], abMask[2], abMask[3]);
+    }
     f.pfnBindFramebuffer(kGlFramebuffer, 0);
     if (nStatus != kGlFramebufferComplete) {
         LogFileWriteStringToFile((char *)"OpenGLSDL: *** a %dx%d framebuffer is incomplete (%04x).", nWidth, nHeight,
@@ -303,10 +315,14 @@ void sSdlGlPresentScene() {
 
     f.pfnBindFramebuffer(kGlFramebuffer, 0);
     GLfloat afClear[4];
+    GLboolean abMask[4];
     glGetFloatv(GL_COLOR_CLEAR_VALUE, afClear);
+    glGetBooleanv(GL_COLOR_WRITEMASK, abMask);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glClearColor(afClear[0], afClear[1], afClear[2], afClear[3]);
+    glColorMask(abMask[0], abMask[1], abMask[2], abMask[3]);
 
     int nMode = Win32Posix_GetScaleMode();
     int nMultiple = Win32Posix_ScaleMultiple(nGameWidth, nGameHeight, nWidth, nHeight);

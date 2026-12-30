@@ -381,7 +381,7 @@ void OGL_DrawSolidSquare(POINT * pPoint, BYTE nSize, BYTE nPaletteIndex) {
 
 // 1.14d mac: 002e07d5
 void OGL_ClearScreen(BOOL bPartial) {
-    glClear(0x4000);
+    D2OpenGL::oglCore::OGL_ClearColorBuffer();
 }
 
 } // namespace D2OpenGL::oglEngine

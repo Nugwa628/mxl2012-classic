@@ -127,6 +127,8 @@ BOOL OGL_ResizeWindow(void * hWindow, int nResolutionMode); // 1.14d mac: 002dfb
 // Was named SetColorCombine after its Windows Glide counterpart (Game.exe 005094b0); this is the OpenGL renderer's own copy.
 void OGL_SetColorCombine(int nMode); // 1.14d mac: 002dfc65
 void OGL_SetBlendMode(int nBlendMode); // 1.14d mac: 002dfcf5
+// Clears to the clear colour, alpha included, then masks alpha writes off so the frame stays opaque.
+void OGL_ClearColorBuffer();
 // Sets GL min/mag filter to NEAREST (1) or LINEAR (2).
 // Named from the Mac body: no Windows 1.14d twin (inlined there or Mac-only); description checked against this decompilation.
 void OGL_SetTextureFilter(int nFilter); // 1.14d mac: 002dfdb0
