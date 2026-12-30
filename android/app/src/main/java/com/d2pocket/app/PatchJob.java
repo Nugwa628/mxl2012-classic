@@ -6,6 +6,7 @@ import android.util.Log;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The download of the Median XL patch: one at a time, in the process, so the screen may come and go. */
@@ -31,7 +32,10 @@ final class PatchJob {
     static PatchSetup setup(Context context) {
         if (sSetup == null) {
             Context app = context.getApplicationContext();
-            File held = new File(app.getNoBackupFilesDir(), "patch-held");  // a new phone starts afresh
+            File dir = app.getNoBackupFilesDir();  // a new phone starts afresh
+            File held = new File(dir, "patch-held");
+            File due = new File(dir, "patch-due");
+            File importing = new File(dir, "patch-importing");
             sSetup = new PatchSetup(new PatchSetup.Phone() {
                 @Override
                 public boolean held() {
@@ -40,11 +44,26 @@ final class PatchJob {
 
                 @Override
                 public void hold() {
-                    try {
-                        held.createNewFile();
-                    } catch (IOException e) {
-                        Log.w("PatchJob", "the next start of the app may download again", e);
-                    }
+                    set(held, true);
+                    set(due, false);
+                    set(importing, false);
+                }
+
+                @Override
+                public boolean due() {
+                    return due.exists();
+                }
+
+                @Override
+                public boolean importing() {
+                    return importing.exists();
+                }
+
+                @Override
+                public void note(boolean atImport) {
+                    set(due, true);
+                    set(importing, atImport);
+                    set(held, false);
                 }
 
                 @Override
@@ -72,6 +91,18 @@ final class PatchJob {
         Thread thread = new Thread(() -> job.run(dir), "patch");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    private static void set(File mark, boolean there) {
+        try {
+            if (there) {
+                mark.createNewFile();
+            } else {
+                Files.deleteIfExists(mark.toPath());
+            }
+        } catch (IOException e) {
+            Log.w("PatchJob", "the next start of the app may not know of the patch: " + mark.getName(), e);
+        }
     }
 
     static void cancel() {

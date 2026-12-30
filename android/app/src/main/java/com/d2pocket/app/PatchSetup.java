@@ -1,21 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.d2pocket.app;
 
-/** When the patch is downloaded: by itself once, when setup has the originals; after an end only on the player's tap. */
-final class PatchSetup {
-    enum State { IDLE, RUNNING, FAILED, STOPPED, DONE }
+import java.io.File;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
-    /** What this needs of the phone. */
+/**
+ * The way to the verified patch as a mod: a look at the files, the download, the import. Only an installed mod whose
+ * bytes are right settles it for good; a failure or a cancel holds it until the player's tap.
+ */
+final class PatchSetup {
+    enum State { IDLE, CHECKING, DEFERRED, RUNNING, IMPORTING, FAILED, STOPPED, DONE }
+
+    /** What the files say. */
+    enum Found { INSTALLED, OWN_INCOMING, OTHER_INCOMING, ABSENT }
+
+    enum Next { NOTHING, DOWNLOAD, IMPORT }
+
+    /** What this needs of the phone; all but the download outlives the process. */
     interface Phone {
-        boolean held();  // whether a download has ended here before, or none was needed
-        void hold();
+        boolean held();
+        void hold();                    // and nothing is due any more
+        boolean due();                  // one was begun or put off, and has not ended
+        boolean importing();            // it was at the import
+        void note(boolean importing);   // due from now on, and not held
         void startDownload();
         void endDownload();
     }
 
     private final Phone mPhone;
+    private final Set<String> mUnverified = ConcurrentHashMap.newKeySet();
     private State mState = State.IDLE;
     private PatchDownloader.Failure.Kind mFailure;
+    private String mProblem;
+    private boolean mResumeTaken;
 
     PatchSetup(Phone phone) {
         mPhone = phone;
@@ -25,63 +44,186 @@ final class PatchSetup {
         return mState;
     }
 
-    /** Why it is FAILED. */
+    /** Why the download failed; null when it was the import. */
     PatchDownloader.Failure.Kind failure() {
         return mFailure;
     }
 
-    /** Cheap, so it can be asked at every look, before what takes long. */
+    /** Why the import failed. */
+    String problem() {
+        return mProblem;
+    }
+
+    /** Cheap, so it can be asked at every look. */
     boolean mayStartByItself() {
         return mState == State.IDLE && !mPhone.held();
     }
 
-    /** True when it has started. A patch that is there settles it for good. */
-    boolean startByItself(boolean originals, boolean patchThere) {
-        if (!originals || !mayStartByItself()) {
+    boolean due() {
+        return !mPhone.held() && mPhone.due();
+    }
+
+    boolean importing() {
+        return mPhone.importing();
+    }
+
+    /** For the game's start: true once in a process when one is due, so that the game can still be chosen after it. */
+    boolean takeResume() {
+        if (mResumeTaken || !due()) {
             return false;
         }
-        if (patchThere) {
-            mPhone.hold();
-            return false;
-        }
-        start();
+        mResumeTaken = true;
         return true;
     }
 
-    /** The player's Download or Try again. */
-    void start() {
+    /** True: the files are to be looked at, and looked comes next. */
+    boolean check(boolean originals) {
+        if (!originals || !mayStartByItself()) {
+            return false;
+        }
+        mState = State.CHECKING;
+        return true;
+    }
+
+    /** The player's Download or Try again; looked comes next. */
+    void tap() {
+        if (mState != State.RUNNING) {
+            mState = State.CHECKING;
+            mFailure = null;
+            mProblem = null;
+        }
+    }
+
+    /** Reads whole archives, so not for the UI thread. mods: the installed ones. */
+    Found look(File dataDir, List<String> mods, boolean pending, boolean coming, long size, String sha) {
+        boolean installed = isRight(dataDir, size, sha);
+        for (String id : mods) {
+            if (isRight(new File(dataDir, "Mods/" + id), size, sha)) {
+                mUnverified.remove(id);
+                installed = true;
+            } else {
+                mUnverified.add(id);
+            }
+        }
+        if (installed) {
+            return Found.INSTALLED;
+        }
+        if (pending) {
+            return isRight(new File(dataDir, "Mods/.new"), size, sha) ? Found.OWN_INCOMING : Found.OTHER_INCOMING;
+        }
+        // A half copy is the download's own only when the process ended during its import.
+        return coming && !mPhone.importing() ? Found.OTHER_INCOMING : Found.ABSENT;
+    }
+
+    private static boolean isRight(File dir, long size, String sha) {
+        return PatchDownloader.verifyInstalledPatch(new File(dir, PatchDownloader.DEFAULT_PATCH_FILENAME), size, sha);
+    }
+
+    /** Whether the look found that this mod's archive is not the patch, whatever its mod.ini says. */
+    boolean isUnverified(String mod) {
+        return mUnverified.contains(mod);
+    }
+
+    Next looked(Found found, boolean byTap) {
+        if (mState != State.CHECKING) {
+            return Next.NOTHING;
+        }
+        if (found == Found.INSTALLED) {
+            installed();
+            return Next.NOTHING;
+        }
+        if (found == Found.OWN_INCOMING) {
+            mState = State.IMPORTING;
+            mPhone.note(true);
+            return Next.IMPORT;
+        }
+        if (found == Found.OTHER_INCOMING && !byTap) {
+            mState = State.DEFERRED;
+            mPhone.note(false);
+            return Next.NOTHING;
+        }
         mState = State.RUNNING;
-        mFailure = null;
+        mPhone.note(false);
         mPhone.startDownload();
+        return Next.DOWNLOAD;
+    }
+
+    /** The mod that was waiting is added or gone. */
+    void resolved() {
+        if (mState == State.DEFERRED) {
+            mState = State.IDLE;
+        }
+    }
+
+    void downloaded() {
+        if (mState == State.RUNNING) {
+            mState = State.IMPORTING;
+            mPhone.note(true);
+            mPhone.endDownload();
+        }
+    }
+
+    /** The mod library has the patch, and its bytes are right. */
+    void installed() {
+        if (mState == State.RUNNING) {
+            mPhone.endDownload();
+        }
+        mState = State.DONE;
+        mPhone.hold();
+    }
+
+    void installed(String mod) {
+        mUnverified.remove(mod);
+        installed();
     }
 
     /** The player's Cancel. */
     void cancel() {
-        end(State.STOPPED);
+        if (isUnderWay()) {
+            end(State.STOPPED);
+        }
     }
 
     void failed(PatchDownloader.Failure.Kind kind) {
-        mFailure = kind;
-        end(State.FAILED);
-    }
-
-    void succeeded() {
-        end(State.DONE);
-    }
-
-    /** The setup screen closes: nobody said no, so a download that is cut off here may start again. */
-    void dropped() {
         if (mState == State.RUNNING) {
-            mState = State.IDLE;
-            mPhone.endDownload();
+            mFailure = kind;
+            mProblem = null;
+            end(State.FAILED);
         }
+    }
+
+    void failedImport(String problem) {
+        if (mState == State.IMPORTING) {
+            mFailure = null;
+            mProblem = problem;
+            end(State.FAILED);
+        }
+    }
+
+    /** The setup screen closes: nobody said no, so what is cut off here stays due. */
+    void dropped() {
+        if (isUnderWay()) {
+            if (mState == State.RUNNING) {
+                mPhone.endDownload();
+            }
+            mState = State.IDLE;
+        }
+    }
+
+    /** Whether all characters of a folder came over, with nothing to tell of them. */
+    static boolean isCleanTransfer(boolean stopped, int characters, int taken, boolean warned) {
+        return !stopped && !warned && taken == characters;
+    }
+
+    private boolean isUnderWay() {
+        return mState == State.CHECKING || mState == State.RUNNING || mState == State.IMPORTING;
     }
 
     private void end(State state) {
         if (mState == State.RUNNING) {
-            mState = state;
-            mPhone.hold();
             mPhone.endDownload();
         }
+        mState = state;
+        mPhone.hold();
     }
 }

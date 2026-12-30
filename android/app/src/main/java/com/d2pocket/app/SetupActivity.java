@@ -610,22 +610,26 @@ public class SetupActivity extends Activity {
         openFolder();
     }
 
-    /** For when setup has just got the originals. True: the download's page has taken the screen. */
+    /** For when setup has the originals. True: the screen is taken, to look at the files first. */
     boolean startPatchByItself(boolean originals) {
-        PatchSetup setup = PatchJob.setup(this);
-        if (!originals || !setup.mayStartByItself()) {
+        if (!PatchJob.setup(this).check(originals)) {
             return false;
         }
-        mMods.refresh();
-        File base = new File(AppSupport.dataDir(this), PatchDownloader.DEFAULT_PATCH_FILENAME);
-        // Only a file of the patch's size is read for its SHA-256; a mod that waits for its name comes first.
-        boolean there = !mMods.needsPatch() || mMods.hasIncoming() || PatchDownloader.verifyInstalledPatch(base,
-                PatchDownloader.DEFAULT_PATCH_SIZE, PatchDownloader.DEFAULT_PATCH_SHA256);
-        if (!setup.startByItself(originals, there)) {
-            return false;
-        }
-        mMods.showDownload();
+        lookForPatch(false);
         return true;
+    }
+
+    /** After PatchSetup's check or tap: reads the archives off the UI thread, then goes on. */
+    void lookForPatch(boolean byTap) {
+        PatchSetup setup = PatchJob.setup(this);
+        File dataDir = new File(AppSupport.dataDir(this));
+        mMods.refresh();
+        List<String> mods = mMods.installedMods();
+        String incoming = mMods.incomingState();
+        boolean pending = incoming.equals(PhoneSetup.Incoming.FOUND) || incoming.equals(PhoneSetup.Incoming.ADDING);
+        boolean coming = incoming.equals(PhoneSetup.Incoming.COMING);
+        work(() -> setup.look(dataDir, mods, pending, coming, PatchDownloader.DEFAULT_PATCH_SIZE,
+                PatchDownloader.DEFAULT_PATCH_SHA256), (screen, found) -> screen.mods().patchLooked(found, byTap));
     }
 
     /** From the folder's pages back to the PC's. */
@@ -792,8 +796,10 @@ public class SetupActivity extends Activity {
         if (!copying) {
             mPage = Page.STATUS;  // the question went away
         }
-        // Only when all the PC had to send has come: while it waits, the player may be there for something else.
-        if (!mMod && mStatus.state.equals(PhoneSetup.READY) && startPatchByItself(mStatus.haveAll)) {
+        // When all the PC had to send has come; while it waits, only for one that was cut off or put off.
+        boolean waiting = mStatus.state.equals(PhoneSetup.WAITING) || mStatus.state.equals(PhoneSetup.NO_NETWORK);
+        if (!mMod && (mStatus.state.equals(PhoneSetup.READY) || (waiting && PatchJob.setup(this).due()))
+                && startPatchByItself(mStatus.haveAll)) {
             return;
         }
         if (mPage == Page.STOP_COPYING) {

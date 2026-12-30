@@ -106,6 +106,10 @@ public class D2PocketActivity extends SDLActivity {
         if (!OpenLock.tryHold(this) || !PhoneSetup.hasAllFiles(dataDir)) {
             return SetupActivity.PAGE_ANY;
         }
+        // A patch download that the app's end cut off goes on in the setup.
+        if (choice == null && PatchJob.setup(this).takeResume()) {
+            return SetupActivity.PAGE_ANY;
+        }
         return PhoneSetup.mayStart(dataDir, AppSupport.sharedDir(this), choice) ? null : SetupActivity.PAGE_CHOOSE;
     }
 

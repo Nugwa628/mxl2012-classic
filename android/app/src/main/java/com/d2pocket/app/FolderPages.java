@@ -88,7 +88,13 @@ final class FolderPages {
     private void drop() {
         FolderJob job = FolderJob.current();
         boolean mod = job != null && job.isMod();
+        boolean downloaded = job != null && job.isDownload();
         FolderJob.end(mScreen);
+        if (downloaded) {
+            PatchJob.setup(mScreen).cancel();
+            mScreen.mods().showPatchEnd();
+            return;
+        }
         if (mod) {
             mScreen.openMods(ModPages.Page.ADD);
         } else {
@@ -204,6 +210,10 @@ final class FolderPages {
             mScreen.showCopying(status, stop);
         } else if (status.state.equals(PhoneSetup.LOOKING) || job.isBusy()) {
             showLooking(job);
+        } else if (job.isDownload() && !status.state.equals(PhoneSetup.MOD_FOUND)) {
+            FolderJob.end(mScreen);
+            PatchJob.setup(mScreen).failedImport(status.text.isEmpty() ? status.title : status.text);
+            mScreen.mods().showPatchEnd();
         } else if (status.state.equals(PhoneSetup.MOD_FOUND)) {
             boolean downloaded = job.isDownload();
             FolderJob.end(mScreen);
@@ -355,9 +365,11 @@ final class FolderPages {
         String elsewhere = job.elsewhere().isEmpty() ? ""
                 : mScreen.getString(R.string.folder_elsewhere, someOf(job.elsewhere()));
         // What was not taken is told first; the download then waits for the player's tap.
-        boolean allTaken = job.outcomes().stream().allMatch(one -> one == FolderJob.Outcome.ADDED
-                || one == FolderJob.Outcome.REPLACED || one == FolderJob.Outcome.SKIPPED);
-        if (allTaken && mScreen.startPatchByItself(status.haveAll)) {
+        int taken = (int) job.outcomes().stream()
+                .filter(one -> one == FolderJob.Outcome.ADDED || one == FolderJob.Outcome.REPLACED).count();
+        boolean warned = !job.elsewhere().isEmpty() || !job.keptPatch().isEmpty();
+        if (PatchSetup.isCleanTransfer(job.wasStopped(), job.characters().size(), taken, warned)
+                && mScreen.startPatchByItself(status.haveAll)) {
             return;
         }
         if (!begin(title, text, note, elsewhere, job.keptPatch())) {

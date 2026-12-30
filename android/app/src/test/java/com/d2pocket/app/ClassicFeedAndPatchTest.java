@@ -104,67 +104,159 @@ public final class ClassicFeedAndPatchTest {
         }
     }
 
-    private static void setup() {
-        // Without the originals nothing starts and nothing is settled; with them and no patch it does, once.
+    private static final PatchSetup.Found ABSENT = PatchSetup.Found.ABSENT;
+
+    private static void setup() throws Exception {
+        installFlow();
+        failuresAndCancel();
+        restarts();
+        otherMod();
+        transfers();
+        digests();
+    }
+
+    private static PatchSetup begun(FakePhone phone) {
+        PatchSetup setup = new PatchSetup(phone);
+        check(setup.check(true) && setup.looked(ABSENT, false) == PatchSetup.Next.DOWNLOAD, "begins");
+        return setup;
+    }
+
+    private static void installFlow() {
         FakePhone phone = new FakePhone();
         PatchSetup setup = new PatchSetup(phone);
-        check(!setup.startByItself(false, false) && setup.state() == PatchSetup.State.IDLE && !phone.held, "no originals");
-        check(setup.startByItself(true, false) && setup.state() == PatchSetup.State.RUNNING, "starts by itself");
-        check(phone.starts == 1 && !setup.startByItself(true, false) && phone.starts == 1, "one at a time");
-        setup.succeeded();
-        check(setup.state() == PatchSetup.State.DONE && phone.held && phone.ends == 1, "success");
-        check(!setup.startByItself(true, false) && !new PatchSetup(phone).startByItself(true, false),
-                "a removed mod does not come back by itself");
+        check(!setup.check(false) && setup.state() == PatchSetup.State.IDLE && !phone.due, "no originals");
+        setup = begun(phone);
+        check(setup.state() == PatchSetup.State.RUNNING && phone.starts == 1 && !setup.check(true), "one at a time");
+        setup.downloaded();
+        check(setup.state() == PatchSetup.State.IMPORTING && !phone.held && phone.importing && phone.ends == 1,
+                "downloaded is not done");
+        setup.installed("median");
+        check(setup.state() == PatchSetup.State.DONE && phone.held && !phone.due, "installed");
+        check(!new PatchSetup(phone).check(true), "a removed mod does not come back by itself");
 
-        // A verified patch that is there settles it without a download.
         phone = new FakePhone();
         setup = new PatchSetup(phone);
-        check(!setup.startByItself(true, true) && setup.state() == PatchSetup.State.IDLE, "patch there");
-        check(phone.starts == 0 && phone.held && !setup.startByItself(true, false), "patch there is for good");
+        setup.check(true);
+        check(setup.looked(PatchSetup.Found.INSTALLED, false) == PatchSetup.Next.NOTHING && phone.held
+                && phone.starts == 0, "a right patch that is there");
+    }
 
-        // No failure starts again, here or in the next process; the player's tap does.
+    private static void failuresAndCancel() {
         for (PatchDownloader.Failure.Kind kind : PatchDownloader.Failure.Kind.values()) {
-            phone = new FakePhone();
-            setup = new PatchSetup(phone);
-            setup.startByItself(true, false);
+            FakePhone phone = new FakePhone();
+            PatchSetup setup = begun(phone);
             setup.failed(kind);
             check(setup.state() == PatchSetup.State.FAILED && setup.failure() == kind, kind + " failed");
-            for (int look = 0; look < 3; look++) {
-                check(!setup.startByItself(true, false), kind + " no loop");
-            }
-            check(!new PatchSetup(phone).startByItself(true, false) && phone.starts == 1, kind + " not after a restart");
-            setup.start();
-            check(setup.state() == PatchSetup.State.RUNNING && setup.failure() == null && phone.starts == 2, "retry");
-            setup.succeeded();
-            check(setup.state() == PatchSetup.State.DONE, "retry succeeds");
+            check(!setup.check(true) && !new PatchSetup(phone).check(true), kind + " no loop");
+            setup.tap();
+            check(setup.looked(ABSENT, true) == PatchSetup.Next.DOWNLOAD && !phone.held && phone.due, "retry");
+            check(new PatchSetup(phone).due(), "a retry that the process ends is due");
         }
 
-        phone = new FakePhone();
-        setup = new PatchSetup(phone);
-        setup.startByItself(true, false);
-        setup.cancel();
-        check(setup.state() == PatchSetup.State.STOPPED && phone.ends == 1 && phone.held, "cancel");
-        check(!setup.startByItself(true, false) && !new PatchSetup(phone).startByItself(true, false), "cancel stays");
-        setup.failed(PatchDownloader.Failure.Kind.CANCELLED);
-        setup.succeeded();
-        check(setup.state() == PatchSetup.State.STOPPED && phone.ends == 1, "a late end changes nothing");
-        setup.start();
-        check(setup.state() == PatchSetup.State.RUNNING && phone.starts == 2, "retry after cancel");
+        FakePhone phone = new FakePhone();
+        PatchSetup setup = begun(phone);
+        setup.downloaded();
+        setup.failedImport("no room");
+        check(setup.state() == PatchSetup.State.FAILED && setup.problem().equals("no room")
+                && setup.failure() == null, "modAdd failed: not done");
+        check(!setup.check(true), "and not by itself again");
+        setup.tap();
+        check(setup.looked(PatchSetup.Found.OWN_INCOMING, true) == PatchSetup.Next.IMPORT && phone.starts == 1,
+                "retry adds what is here");
 
-        // The player's own download needs no first look, and the screen that closes on it is no no.
-        phone = new FakePhone();
-        setup = new PatchSetup(phone);
-        setup.start();
+        for (boolean atImport : new boolean[] {false, true}) {
+            phone = new FakePhone();
+            setup = begun(phone);
+            if (atImport) {
+                setup.downloaded();
+            }
+            setup.cancel();
+            check(setup.state() == PatchSetup.State.STOPPED && phone.held && phone.ends == 1, "cancel");
+            check(!new PatchSetup(phone).check(true) && !new PatchSetup(phone).takeResume(), "cancel stays");
+        }
+    }
+
+    private static void restarts() {
+        for (boolean atImport : new boolean[] {false, true}) {
+            FakePhone phone = new FakePhone();
+            PatchSetup setup = begun(phone);
+            if (atImport) {
+                setup.downloaded();
+            }
+            // The process dies here: only what the phone keeps is left.
+            PatchSetup next = new PatchSetup(phone);
+            check(next.due() && next.importing() == atImport, "due after a restart");
+            check(next.takeResume() && !next.takeResume(), "the game's start goes to the setup once");
+            check(next.check(true) && next.looked(ABSENT, false) == PatchSetup.Next.DOWNLOAD, "resumes");
+        }
+        FakePhone phone = new FakePhone();
+        PatchSetup setup = begun(phone);
         setup.dropped();
-        check(setup.state() == PatchSetup.State.IDLE && phone.ends == 1 && !phone.held, "dropped");
-        check(setup.startByItself(true, false), "starts again after being dropped");
-        setup.failed(PatchDownloader.Failure.Kind.NETWORK);
+        check(setup.state() == PatchSetup.State.IDLE && !phone.held && phone.due && setup.check(true), "closed screen");
         setup.dropped();
-        check(setup.state() == PatchSetup.State.FAILED && phone.ends == 2, "dropped keeps a failure");
+        check(setup.check(true), "closed while looking");
+    }
+
+    private static void otherMod() {
+        FakePhone phone = new FakePhone();
+        PatchSetup setup = new PatchSetup(phone);
+        setup.check(true);
+        check(setup.looked(PatchSetup.Found.OTHER_INCOMING, false) == PatchSetup.Next.NOTHING, "put off");
+        check(setup.state() == PatchSetup.State.DEFERRED && !phone.held && phone.due && phone.starts == 0,
+                "not held");
+        check(!setup.check(true), "no looking again while it waits");
+        check(new PatchSetup(phone).check(true), "looked at again after a restart");
+        setup.resolved();
+        check(setup.check(true) && setup.looked(ABSENT, false) == PatchSetup.Next.DOWNLOAD, "then it starts");
+    }
+
+    private static void transfers() {
+        check(PatchSetup.isCleanTransfer(false, 0, 0, false), "no characters");
+        check(PatchSetup.isCleanTransfer(false, 2, 2, false), "all came");
+        check(!PatchSetup.isCleanTransfer(true, 2, 0, false), "stopped before the first");
+        check(!PatchSetup.isCleanTransfer(true, 2, 2, false), "stopped");
+        check(!PatchSetup.isCleanTransfer(false, 2, 1, false), "skipped, refused or declined");
+        check(!PatchSetup.isCleanTransfer(false, 0, 0, true), "a warning");
+    }
+
+    private static void digests() throws Exception {
+        byte[] good = bytes("the patch's bytes");
+        byte[] bad = bytes("the patch's byteZ");
+        String sha = sha(good);
+        List<String> mods = Arrays.asList("median");
+        File data = folder();
+        File mod = new File(data, "Mods/median/Patch_D2.mpq");
+        File incoming = new File(data, "Mods/.new/Patch_D2.mpq");
+        check(mod.getParentFile().mkdirs() && incoming.getParentFile().mkdirs(), "folders");
+        PatchSetup setup = new PatchSetup(new FakePhone());
+
+        Files.write(mod.toPath(), bad);
+        check(setup.look(data, mods, false, false, good.length, sha) == ABSENT && setup.isUnverified("median"),
+                "same size, other bytes");
+        Files.write(mod.toPath(), good);
+        check(setup.look(data, mods, false, false, good.length, sha) == PatchSetup.Found.INSTALLED
+                && !setup.isUnverified("median"), "right bytes");
+        Files.delete(mod.toPath());
+
+        Files.write(new File(data, "Patch_D2.mpq").toPath(), good);
+        check(setup.look(data, mods, false, false, good.length, sha) == PatchSetup.Found.INSTALLED, "base");
+        Files.delete(new File(data, "Patch_D2.mpq").toPath());
+
+        Files.write(incoming.toPath(), bad);
+        check(setup.look(data, mods, true, false, good.length, sha) == PatchSetup.Found.OTHER_INCOMING, "other mod");
+        check(setup.look(data, mods, false, true, good.length, sha) == PatchSetup.Found.OTHER_INCOMING,
+                "another's half copy");
+        Files.write(incoming.toPath(), good);
+        check(setup.look(data, mods, true, false, good.length, sha) == PatchSetup.Found.OWN_INCOMING, "own, waiting");
+        FakePhone phone = new FakePhone();
+        phone.importing = true;
+        check(new PatchSetup(phone).look(data, mods, false, true, good.length, sha) == ABSENT, "own half copy");
     }
 
     private static final class FakePhone implements PatchSetup.Phone {
         boolean held;
+        boolean due;
+        boolean importing;
         int starts;
         int ends;
 
@@ -176,6 +268,25 @@ public final class ClassicFeedAndPatchTest {
         @Override
         public void hold() {
             held = true;
+            due = false;
+            importing = false;
+        }
+
+        @Override
+        public boolean due() {
+            return due;
+        }
+
+        @Override
+        public boolean importing() {
+            return importing;
+        }
+
+        @Override
+        public void note(boolean atImport) {
+            due = true;
+            importing = atImport;
+            held = false;
         }
 
         @Override
