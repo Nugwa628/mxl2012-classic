@@ -32,6 +32,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -243,6 +244,8 @@ public class SetupActivity extends Activity {
         super.onStart();
         mVisible = true;
         mShowFocus = hasController();
+        UpdateNotice.listen(this::updateAnswered);
+        UpdateNotice.checkOnce();
         enter();
     }
 
@@ -282,6 +285,7 @@ public class SetupActivity extends Activity {
     protected void onStop() {
         super.onStop();
         mVisible = false;
+        UpdateNotice.listen(null);
         mHandler.removeCallbacks(mPoll);
         if (mStatus != null && !isFinishing() && !isChangingConfigurations()) {
             PhoneSetup.setForeground(false);
@@ -498,6 +502,7 @@ public class SetupActivity extends Activity {
     private void close(Consumer<SetupActivity> then) {
         mStatus = null;
         FolderJob.end(this);
+        PatchJob.cancel();
         PhoneSetup.stopSoon();
         sThen = then;
         if (!sWorking) {
@@ -558,6 +563,11 @@ public class SetupActivity extends Activity {
         finish();
     }
 
+    /** Whether a mods page is on the screen, and not one of the server's. */
+    boolean showsMods() {
+        return mPage == Page.MODS;
+    }
+
     ModPages mods() {
         return mMods;
     }
@@ -592,6 +602,12 @@ public class SetupActivity extends Activity {
         mPage = Page.FOLDER;
         mHandler.removeCallbacks(mPoll);
         mPoll.run();
+    }
+
+    /** The downloaded patch comes in as a picked patch_d2.mpq does. */
+    void importPatch(File patch) {
+        FolderJob.chooseMod(this, Uri.fromFile(patch), true);
+        openFolder();
     }
 
     /** From the folder's pages back to the PC's. */
@@ -796,6 +812,7 @@ public class SetupActivity extends Activity {
             addModButtons();
         } else {
             addAbout();
+            addPatch();
             addFromPhone();
             if (mStatus.haveAll) {
                 addPlay();
@@ -822,7 +839,7 @@ public class SetupActivity extends Activity {
             end();
         }
         setTextIfNew(mCurrent, status.current);
-        setTextIfNew(mCount, getString(R.string.setup_count, status.done, status.count));
+        setTextIfNew(mCount, status.count > 0 ? getString(R.string.setup_count, status.done, status.count) : "");
         setTextIfNew(mAmount, status.progress);
         mBar.setPart(status.totalBytes > 0 ? (float) status.bytes / status.totalBytes : 0);
     }
@@ -845,6 +862,7 @@ public class SetupActivity extends Activity {
             addModButtons();
         } else {
             addAbout();
+            addPatch();
             if (!state.equals(PhoneSetup.READY)) {
                 addFromPhone();
             }
@@ -883,7 +901,9 @@ public class SetupActivity extends Activity {
 
     /** Clears the screen for these words; false when they are what it shows already. */
     boolean begin(String title, String... rest) {
-        String shown = mPage + "\n" + title + "\n" + String.join("\n", rest);
+        ClassicFeed update = showsBanner() ? UpdateNotice.banner(this) : null;
+        String shown = mPage + "\n" + title + "\n" + String.join("\n", rest)
+                + (update == null ? "" : "\n" + update.android.versionCode);
         if (shown.equals(mShown)) {
             return false;
         }
@@ -921,7 +941,55 @@ public class SetupActivity extends Activity {
         bottom.leftMargin = bottom.rightMargin = -SetupButton.margin(this);
         mRoot.addView(mBottom, bottom);
         mRoot.setClipToPadding(false);
+        if (update != null) {
+            addBanner(update);
+        }
         return true;
+    }
+
+    /** Not where a name is typed or something is being asked. */
+    private boolean showsBanner() {
+        return !sWorking && (mPage == Page.STATUS || mPage == Page.ABOUT || (mPage == Page.MODS && mMods.isChoice()));
+    }
+
+    private void addBanner(ClassicFeed update) {
+        LinearLayout card = card();
+        card.addView(text(getString(R.string.update_available, update.android.versionName), 16, TITLE));
+        LinearLayout buttons = columns(true);
+        mBody.removeView(buttons);
+        card.addView(buttons, matchWrap(6));
+        addBannerButton(buttons, R.string.update_page, () -> openWeb(update.downloadPageUrl()));
+        if (ClassicFeed.isHttps(update.apkUrl())) {
+            addBannerButton(buttons, R.string.update_apk, () -> openWeb(update.apkUrl()));
+        }
+        addBannerButton(buttons, R.string.update_dismiss, () -> {
+            UpdateNotice.dismiss(this, update.android.versionCode);
+            showAgain();
+        });
+        LinearLayout.LayoutParams params = matchWrap(0);
+        params.bottomMargin = dp(10);
+        mBody.addView(card, params);
+    }
+
+    private void addBannerButton(LinearLayout row, int words, Runnable action) {
+        SetupButton button = new SetupButton(this, getString(words), false);
+        button.setOnClickListener(view -> action.run());
+        row.addView(button);
+        addItem(button, (on, ring) -> button.setRing(ring));
+    }
+
+    private void openWeb(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, getString(R.string.update_no_browser, url), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void updateAnswered() {
+        if (mVisible && !mShown.isEmpty() && !mMods.isTyping()) {
+            showAgain();
+        }
     }
 
     void end() {
@@ -1071,6 +1139,13 @@ public class SetupActivity extends Activity {
     private void addModButtons() {
         addButton(R.string.setup_back, false, mMods::leaveAdd);
         addButton(R.string.mods_from_phone, false, () -> mMods.open(ModPages.Page.PICK));
+        addPatch();
+    }
+
+    private void addPatch() {
+        if (mMods.needsPatch()) {
+            addButton(R.string.patch_download, false, mMods::downloadPatch);
+        }
     }
 
     private void addAbout() {

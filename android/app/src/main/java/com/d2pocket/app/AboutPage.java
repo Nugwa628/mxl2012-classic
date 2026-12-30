@@ -76,13 +76,17 @@ final class AboutPage {
 
     private void showOverview() {
         String title = mScreen.getString(R.string.about_title, mScreen.getString(R.string.app_name));
-        if (!mScreen.begin(title, mView.name(), BuildConfig.VERSION_NAME, BuildConfig.APPLICATION_ID)) {
+        String update = updateLine();
+        if (!mScreen.begin(title, mView.name(), BuildConfig.VERSION_NAME, BuildConfig.APPLICATION_ID, update)) {
             return;
         }
         LinearLayout card = mScreen.card();
         card.addView(mScreen.text(
                 mScreen.getString(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
                 16, SetupActivity.TEXT));
+        if (!update.isEmpty()) {
+            card.addView(mScreen.text(update, 14, SetupActivity.TEXT), mScreen.matchWrap(4));
+        }
         card.addView(mScreen.text(
                 mScreen.getString(R.string.about_app_id, BuildConfig.APPLICATION_ID),
                 14, SetupActivity.DIM), mScreen.matchWrap(4));
@@ -100,11 +104,30 @@ final class AboutPage {
         mScreen.addDim(mScreen.getString(R.string.about_data_note, mScreen.getString(R.string.app_name)));
 
         mScreen.addButton(R.string.setup_back, false, this::goBack);
+        mScreen.addButton(R.string.update_check, false, () -> {
+            UpdateNotice.checkNow(mScreen);
+            mScreen.showNow();
+        });
         mScreen.addButton(R.string.about_third_party, false, () -> open(View.THIRD_PARTY));
         mScreen.addButton(R.string.about_notices, false, () -> open(View.NOTICES));
         mScreen.addButton(R.string.about_license, false, () -> open(View.LICENSE));
         mScreen.addButton(R.string.about_source_offer, true, () -> open(View.SOURCE_OFFER));
         mScreen.end();
+    }
+
+    private String updateLine() {
+        switch (UpdateNotice.state()) {
+            case ASKING:
+                return mScreen.getString(R.string.update_checking);
+            case FAILED:
+                return mScreen.getString(R.string.update_failed);
+            case ANSWERED:
+                ClassicFeed update = UpdateNotice.update();
+                return update == null ? mScreen.getString(R.string.update_none)
+                        : mScreen.getString(R.string.update_available, update.android.versionName);
+            default:
+                return "";
+        }
     }
 
     private void showDocument(int titleId, String assetName) {

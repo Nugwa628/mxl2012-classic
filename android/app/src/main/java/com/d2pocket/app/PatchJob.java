@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.d2pocket.app;
+
+import android.content.Context;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** The download of the Median XL patch: one at a time, in the process, so the screen may come and go. */
+final class PatchJob {
+    private static PatchJob sCurrent;
+
+    private final AtomicBoolean mCancelled = new AtomicBoolean();
+    private volatile boolean mRunning = true;
+    private volatile long mBytes = -1;  // -1: nothing is coming yet
+    private volatile File mFile;
+    private volatile PatchDownloader.Failure.Kind mFailure;
+
+    private PatchJob() {
+    }
+
+    static PatchJob current() {
+        return sCurrent;
+    }
+
+    static void start(Context context) {
+        if (sCurrent != null && sCurrent.mRunning) {
+            return;
+        }
+        File cache = context.getExternalCacheDir();
+        File dir = new File(cache != null ? cache : context.getCacheDir(), "median-patch");
+        PatchJob job = new PatchJob();
+        sCurrent = job;
+        Thread thread = new Thread(() -> job.run(dir), "patch");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    static void cancel() {
+        if (sCurrent != null) {
+            sCurrent.mCancelled.set(true);
+            sCurrent = null;
+        }
+    }
+
+    private void run(File dir) {
+        try {
+            File file = new File(dir, PatchDownloader.DEFAULT_PATCH_FILENAME);
+            // One that came in before and was not added yet.
+            if (!PatchDownloader.verifyInstalledPatch(file, PatchDownloader.DEFAULT_PATCH_SIZE,
+                    PatchDownloader.DEFAULT_PATCH_SHA256, mCancelled)) {
+                ClassicFeed feed = null;
+                try {
+                    feed = ClassicFeed.fetch(ClassicFeed.SITE_ROOTS);
+                } catch (IOException e) {
+                    // The pinned path does without the feed.
+                }
+                file = PatchDownloader.download(ClassicFeed.SITE_ROOTS, PatchDownloader.pathFor(feed), dir,
+                        PatchDownloader.DEFAULT_PATCH_FILENAME, PatchDownloader.DEFAULT_PATCH_SIZE,
+                        PatchDownloader.DEFAULT_PATCH_SHA256, (done, total) -> mBytes = done, mCancelled);
+            }
+            mFile = file;
+        } catch (PatchDownloader.Failure e) {
+            mFailure = e.kind;
+        } finally {
+            mRunning = false;
+        }
+    }
+
+    boolean isRunning() {
+        return mRunning;
+    }
+
+    long bytes() {
+        return mBytes;
+    }
+
+    /** The verified file once it is over; null when it failed. */
+    File file() {
+        return mFile;
+    }
+
+    PatchDownloader.Failure.Kind failure() {
+        return mFailure;
+    }
+}

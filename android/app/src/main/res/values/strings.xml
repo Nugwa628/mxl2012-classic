@@ -202,4 +202,25 @@
     <string name="about_notices">Notices</string>
     <string name="about_third_party">Third-party licences</string>
     <string name="about_unreadable">Could not read %1$s.</string>
+
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_page">Download page</string>
+    <string name="update_apk">Download APK</string>
+    <string name="update_dismiss">Dismiss</string>
+    <string name="update_no_browser">No browser was found. Open %1$s</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_none">No newer version was found.</string>
+    <string name="update_failed">Could not check for updates.</string>
+
+    <string name="patch_download">Download Median XL 2012 Patch (v005)</string>
+    <string name="patch_preparing_title">Getting ready to download…</string>
+    <string name="patch_title">Downloading Median XL 2012…</string>
+    <string name="patch_note">The file is checked before it is used.</string>
+    <string name="patch_progress">%1$d of %2$d MB (%3$d%%)</string>
+    <string name="patch_failed_title">The patch was not downloaded</string>
+    <string name="patch_failed_network">The download server could not be reached or the connection broke. Check the internet connection, then try again.</string>
+    <string name="patch_failed_mismatch">The downloaded file is not the expected patch (size or SHA-256 differs), so it was deleted. Try again later.</string>
+    <string name="patch_failed_space">There is not enough room on your phone. Free at least 350 MB, then try again.</string>
+    <string name="patch_failed_storage">Your phone could not save the file. Try again.</string>
 </resources>

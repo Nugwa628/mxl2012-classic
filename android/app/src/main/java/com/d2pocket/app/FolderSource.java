@@ -13,6 +13,7 @@ import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayDeque;
@@ -75,6 +76,11 @@ final class FolderSource {
 
     private Uri uri(String id) {
         return mSingle ? mTree : DocumentsContract.buildDocumentUriUsingTree(mTree, id);
+    }
+
+    /** A download of the app itself; Android's picker gives content addresses only. */
+    static boolean isAppFile(Uri picked) {
+        return ContentResolver.SCHEME_FILE.equals(picked.getScheme());
     }
 
     /** Whether it is the app's own folder, or one in it. */
@@ -158,6 +164,13 @@ final class FolderSource {
     }
 
     private Entry readFile(String id, CancellationSignal signal) throws IOException {
+        if (isAppFile(mTree)) {
+            File file = new File(mTree.getPath());
+            if (!file.isFile()) {
+                throw new IOException("gone");
+            }
+            return new Entry(id, "", 0, file.getName(), file.length(), file.lastModified());
+        }
         try (Cursor cursor = mResolver.query(uri(id), COLUMNS, null, null, null, signal)) {
             if (cursor == null || !cursor.moveToFirst() || cursor.getString(1) == null) {
                 throw new IOException("no answer");

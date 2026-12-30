@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Writes the Classic (1.14d) CDN release manifest and channel feeds (schemaVersion 1).
+
+Every path in the output is relative to the CDN site root (https://files.wyrd.games/median-xl-2012/,
+mirror https://dl.wyrd.games/median-xl-2012/); upload the content of --out-dir to that root.
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+PRODUCT = "median-xl-2012-classic"
+NAME = "Median XL 2012 Classic (1.14d)"
+SOURCE_URL = "https://github.com/Nugwa628/mxl2012-classic"
+CHANNELS = ("stable", "test")
+REQUIRED_BASE_MPQS = ["d2char.mpq", "d2data.mpq", "d2exp.mpq", "d2music.mpq",
+                      "d2sfx.mpq", "d2speech.mpq", "d2xmusic.mpq", "d2xtalk.mpq"]
+PATCH_ID = "median-v005"
+PATCH_FILENAME = "Patch_D2.mpq"
+PATCH_PATH = "classic/patches/median-v005/Patch_D2.mpq"
+PATCH_SIZE = 168375551
+PATCH_SHA256 = "5a9da6ea9aa0cf229a011407a1ece89f56652fb7079c4328ffb4e6b7696b1f9b"
+MPQ_MAGIC = (b"MPQ\x1a", b"MPQ\x1b")
+DESKTOP = ("windows-x64", "linux-x64", "macos-arm64", "macos-x64")
+EXE_CANDIDATES = {
+    "windows": ("mxl2012-pocket.exe",),
+    "linux": ("diablo2", "mxl2012-pocket"),
+    "macos": ("diablo2", "mxl2012-pocket"),
+}
+CHUNK = 1 << 20
+
+
+class FeedError(Exception):
+    pass
+
+
+def hash_stream(stream):
+    """(size, sha256, has MPQ magic on a 512-byte boundary of the first 4096 bytes)."""
+    digest = hashlib.sha256()
+    head = stream.read(4096)
+    mpq = any(head[o:o + 4] in MPQ_MAGIC for o in range(0, len(head), 512))
+    size = 0
+    chunk = head
+    while chunk:
+        digest.update(chunk)
+        size += len(chunk)
+        chunk = stream.read(CHUNK)
+    return size, digest.hexdigest(), mpq
+
+
+def hash_file(path):
+    with open(path, "rb") as f:
+        size, sha, _ = hash_stream(f)
+    return size, sha
+
+
+def member_problem(info):
+    name = info.orig_filename
+    if "\0" in name:
+        return "NUL byte in name"
+    if "\\" in name:
+        return "backslash in name"
+    if name.startswith("/") or re.match(r"[A-Za-z]:", name):
+        return "absolute path"
+    parts = name[:-1].split("/") if name.endswith("/") else name.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return "path traversal or empty path component"
+    if stat.S_ISLNK(info.external_attr >> 16):
+        return "symlink"
+    if info.flag_bits & 0x1:
+        return "encrypted entry"
+    if name.rstrip("/. ").lower().endswith(".mpq"):
+        return "MPQ file name"
+    return None
+
+
+def inspect_archive(path):
+    """Validates every member; returns [{path, size, sha256, mode}] for the files, sorted by path."""
+    if not path.is_file():
+        raise FeedError(f"{path.name}: artifact not found")
+    files, seen = [], set()
+    try:
+        with zipfile.ZipFile(path) as zf:
+            for info in zf.infolist():
+                problem = member_problem(info)
+                if problem:
+                    raise FeedError(f"{path.name}: refused member {info.orig_filename!r}: {problem}")
+                key = info.filename.rstrip("/").lower()
+                if key in seen:
+                    raise FeedError(f"{path.name}: refused duplicate member {info.filename!r}")
+                seen.add(key)
+                with zf.open(info) as stream:
+                    size, sha, mpq = hash_stream(stream)
+                if mpq:
+                    raise FeedError(f"{path.name}: refused member {info.filename!r}: MPQ magic bytes")
+                if not info.is_dir():
+                    files.append({"path": info.filename, "size": size, "sha256": sha,
+                                  "mode": info.external_attr >> 16})
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:
+        raise FeedError(f"{path.name}: not a readable zip: {e}") from None
+    return sorted(files, key=lambda f: f["path"])
+
+
+def detect_exe(files, system, override, archive):
+    names = {f["path"] for f in files}
+    if override:
+        if override not in names:
+            raise FeedError(f"{archive}: executable {override!r} is not in the archive")
+        return override
+    found = [n for n in EXE_CANDIDATES[system] if n in names]
+    if len(found) != 1:
+        wanted = " or ".join(EXE_CANDIDATES[system])
+        raise FeedError(f"{archive}: expected exactly one of {wanted}, found {found or 'none'} (use --{system}-exe)")
+    return found[0]
+
+
+def desktop_platform(platform, source, archive_path, override):
+    system = platform.split("-")[0]
+    files = inspect_archive(source)
+    exe = detect_exe(files, system, override, source.name)
+    listed = []
+    for f in files:
+        entry = {"path": f["path"], "size": f["size"], "sha256": f["sha256"]}
+        if system != "windows" and (f["mode"] & 0o111 or f["path"] == exe):
+            entry["executable"] = True
+        listed.append(entry)
+    size, sha = hash_file(source)
+    return {"archivePath": archive_path, "size": size, "sha256": sha, "exe": exe, "files": listed}
+
+
+def find_tool(name):
+    sdk = os.environ.get("ANDROID_SDK_ROOT")
+    if sdk:
+        def version(p):
+            return [int(n) for n in re.findall(r"\d+", p.parent.name)]
+        found = sorted((p for p in Path(sdk, "build-tools").glob(f"*/{name}") if p.is_file()), key=version)
+        if found:
+            return str(found[-1])
+    path = shutil.which(name)
+    if not path:
+        raise FeedError(f"{name} not found: set ANDROID_SDK_ROOT, put it on PATH, or pass the --android-* overrides")
+    return path
+
+
+def run_tool(name, *args):
+    r = subprocess.run([find_tool(name), *args], capture_output=True, text=True, errors="replace")
+    if r.returncode:
+        raise FeedError(f"{name} failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[:400]}")
+    return r.stdout
+
+
+def android_platform(args, source, apk_path):
+    files = inspect_archive(source)
+    code, name = args.android_version_code, args.android_version_name
+    if code is None or name is None:
+        badging = run_tool("aapt2", "dump", "badging", str(source))
+        line = next((ln for ln in badging.splitlines() if ln.startswith("package:")), "")
+        found_code = re.search(r" versionCode='(\d+)'", line)
+        found_name = re.search(r" versionName='([^']+)'", line)
+        if (code is None and not found_code) or (name is None and not found_name):
+            raise FeedError(f"{source.name}: aapt2 reports no versionCode/versionName")
+        code = int(found_code.group(1)) if code is None else code
+        name = found_name.group(1) if name is None else name
+    cert = args.android_signing_cert_sha256
+    if cert is None:
+        out = run_tool("apksigner", "verify", "--print-certs", str(source))
+        digests = {m.group(1) for ln in out.splitlines() if not ln.startswith("Source Stamp")
+                   for m in [re.search(r"certificate SHA-256 digest: ([0-9a-f]{64})$", ln.strip())] if m}
+        if len(digests) != 1:
+            raise FeedError(f"{source.name}: expected one signing certificate, apksigner reports {len(digests)}")
+        cert = digests.pop()
+    if args.android_abis is not None:
+        abis = [a for a in args.android_abis.split(",") if a]
+    else:
+        abis = sorted({m.group(1) for f in files for m in [re.match(r"lib/([^/]+)/[^/]+\.so$", f["path"])] if m})
+    if not abis:
+        raise FeedError(f"{source.name}: no lib/<abi>/*.so in the APK")
+    if code < 1:
+        raise FeedError("Android versionCode must be positive")
+    size, sha = hash_file(source)
+    return {"versionCode": code, "versionName": name, "apkPath": apk_path, "size": size, "sha256": sha,
+            "abis": abis, "signingCertSha256": cert}
+
+
+def dump(data):
+    return (json.dumps(data, indent=2) + "\n").encode("utf-8")
+
+
+def write_atomic(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_bytes(data)
+    os.replace(temp, path)
+
+
+def copy_artifact(source, target, sha):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(target.name + ".tmp")
+    shutil.copyfile(source, temp)
+    if hash_file(temp)[1] != sha:
+        temp.unlink()
+        raise FeedError(f"{source.name}: changed while being copied")
+    os.replace(temp, target)
+
+
+def check(value, pattern, what):
+    if not re.fullmatch(pattern, value):
+        raise FeedError(f"invalid {what}: {value!r}")
+
+
+def validate(args):
+    safe = r"(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*"
+    check(args.version, safe, "--version")
+    check(args.tag, safe, "--tag")
+    check(args.client_rev, r"[0-9a-f]{40}", "--client-rev")
+    check(args.d2_proto_rev, r"[0-9a-f]{40}", "--d2-proto-rev")
+    check(args.realm_trust, r"(?!0{64})[0-9a-f]{64}", "--realm-trust")
+    check(args.realm_host, r"[A-Za-z0-9.-]+(:\d{1,5})?", "--realm-host")
+    check(args.source_url, r"https://\S+", "--source-url")
+    check(args.release_notes_url, r"https://\S+", "--release-notes-url")
+    check(args.patch_id, safe, "--patch-id")
+    check(args.patch_filename, safe, "--patch-filename")
+    check(args.patch_path, rf"{safe}(/{safe})*", "--patch-path")
+    check(args.patch_sha256, r"[0-9a-f]{64}", "--patch-sha256")
+    check(args.published_at, r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "--published-at")
+    if args.android_signing_cert_sha256 is not None:
+        check(args.android_signing_cert_sha256, r"[0-9a-f]{64}", "--android-signing-cert-sha256")
+    channels = args.channels.split(",")
+    if len(set(channels)) != len(channels) or any(c not in CHANNELS for c in channels):
+        raise FeedError(f"invalid --channels {args.channels!r}: use {', '.join(CHANNELS)}")
+    return channels
+
+
+def generate(args):
+    args.tag = args.tag or args.version
+    args.release_notes_url = args.release_notes_url or f"{args.source_url}/releases/tag/{args.tag}"
+    args.published_at = args.published_at or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    channels = validate(args)
+
+    if args.patch_file:
+        if not args.patch_file.is_file():
+            raise FeedError("--patch-file not found")
+        size, sha = hash_file(args.patch_file)
+        if (size, sha) != (args.patch_size, args.patch_sha256):
+            raise FeedError(f"--patch-file does not match: size {size} sha256 {sha}, "
+                            f"expected size {args.patch_size} sha256 {args.patch_sha256}")
+
+    release = f"classic/releases/{args.version}"
+    platforms, artifacts = {}, []
+    for platform in DESKTOP:
+        source = getattr(args, platform.replace("-", "_") + "_zip" if platform.startswith("macos")
+                         else platform.split("-")[0] + "_zip")
+        if not source:
+            continue
+        target = f"{release}/mxl2012-classic-{args.version}-{platform}.zip"
+        override = getattr(args, platform.split("-")[0] + "_exe")
+        platforms[platform] = desktop_platform(platform, source, target, override)
+        artifacts.append((source, target, platforms[platform]["sha256"]))
+    if args.android_apk:
+        target = f"{release}/mxl2012-classic-{args.version}-android.apk"
+        platforms["android-universal"] = android_platform(args, args.android_apk, target)
+        artifacts.append((args.android_apk, target, platforms["android-universal"]["sha256"]))
+    if not platforms:
+        raise FeedError("no artifacts: pass at least one --*-zip or --android-apk")
+
+    patch = {"id": args.patch_id, "filename": args.patch_filename, "path": args.patch_path,
+             "size": args.patch_size, "sha256": args.patch_sha256}
+    manifest = dump({
+        "schemaVersion": 1, "product": PRODUCT, "name": NAME, "version": args.version, "tag": args.tag,
+        "publishedAt": args.published_at, "sourceUrl": args.source_url, "releaseNotesUrl": args.release_notes_url,
+        "revisions": {"client": args.client_rev, "d2Proto": args.d2_proto_rev},
+        "realm": {"host": args.realm_host, "trustSha256": args.realm_trust},
+        "requiredBaseMpqs": REQUIRED_BASE_MPQS, "patch": patch, "platforms": platforms,
+    })
+    manifest_path = f"{release}/manifest.json"
+
+    if args.copy_artifacts:
+        for source, target, sha in artifacts:
+            copy_artifact(source, args.out_dir / target, sha)
+    write_atomic(args.out_dir / manifest_path, manifest)
+    if args.copy_artifacts:
+        sums = [(sha, Path(target).name) for _, target, sha in artifacts]
+        sums.append((hashlib.sha256(manifest).hexdigest(), "manifest.json"))
+        write_atomic(args.out_dir / release / "SHA256SUMS.txt",
+                     "".join(f"{sha}  {name}\n" for sha, name in sums).encode("ascii"))
+
+    # Feeds go last: they point at everything written above.
+    for channel in channels:
+        feed = {"schemaVersion": 1, "product": PRODUCT, "channel": channel, "version": args.version,
+                "publishedAt": args.published_at, "manifest": manifest_path,
+                "manifestSha256": hashlib.sha256(manifest).hexdigest(),
+                "releaseNotesUrl": args.release_notes_url, "patch": patch}
+        apk = platforms.get("android-universal")
+        if apk:
+            feed["android"] = {"versionCode": apk["versionCode"], "versionName": apk["versionName"],
+                               "path": apk["apkPath"], "size": apk["size"], "sha256": apk["sha256"],
+                               "downloadPageUrl": args.release_notes_url}
+        write_atomic(args.out_dir / f"classic/channels/{channel}.json", dump(feed))
+    return sorted(platforms), channels
+
+
+def parser():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", required=True)
+    ap.add_argument("--tag")
+    ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--channels", default="stable,test")
+    ap.add_argument("--client-rev", required=True)
+    ap.add_argument("--d2-proto-rev", required=True)
+    ap.add_argument("--source-url", default=SOURCE_URL)
+    ap.add_argument("--release-notes-url")
+    ap.add_argument("--realm-host", default=os.environ.get("D2_REALM_HOST", ""), help="host:port (or D2_REALM_HOST)")
+    ap.add_argument("--realm-trust", required=True)
+    for name in ("windows-zip", "linux-zip", "android-apk", "macos-arm64-zip", "macos-x64-zip", "patch-file"):
+        ap.add_argument(f"--{name}", type=Path)
+    for name in ("windows-exe", "linux-exe", "macos-exe", "android-version-name",
+                 "android-signing-cert-sha256", "android-abis", "published-at"):
+        ap.add_argument(f"--{name}")
+    ap.add_argument("--android-version-code", type=int)
+    ap.add_argument("--patch-id", default=PATCH_ID)
+    ap.add_argument("--patch-filename", default=PATCH_FILENAME)
+    ap.add_argument("--patch-path", default=PATCH_PATH)
+    ap.add_argument("--patch-size", type=int, default=PATCH_SIZE)
+    ap.add_argument("--patch-sha256", default=PATCH_SHA256)
+    ap.add_argument("--copy-artifacts", action="store_true")
+    return ap
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        platforms, channels = generate(args)
+    except (FeedError, OSError) as e:
+        print(f"gen-classic-feeds: {e}", file=sys.stderr)
+        return 1
+    print(f"gen-classic-feeds: {args.version}: platforms {', '.join(platforms)}; channels {', '.join(channels)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
