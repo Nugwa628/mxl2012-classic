@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The menus' side of the realm library, and a fake one for tests.
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Net/Src/RealmLog.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "xplay/include/d2_xplay_client.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
 #if D2_BACKEND_POSIX
 #include <sys/stat.h>
-#include "Source/StormMac/Win32Posix/DesktopDialogs.h"
 #if defined(_WIN32)
 #include <direct.h>
 #include <fcntl.h>
@@ -42,12 +42,14 @@ static const char kReleaseBuildMarker[]
 #endif
 
 namespace Win32Posix {
-std::string AppSupportDir();  // KernelPaths.cpp: the folder for this player's data of all programs
+std::string AppSupportDir();
 }
 
 namespace D2Launch::Src::RealmBackend {
 
 namespace {
+
+constexpr const char kLastUsernameFile[] = "last_username.txt";
 
 FakeBackend& DefaultFake() {
     static FakeBackend s_tDefault;
@@ -63,7 +65,7 @@ void SetEngineLink(const EngineLink& tLink) {
     gtEngineLink = tLink;
 }
 
-// Before a channel closes: an old reader would take the next opening's frames (ABI.md, 3).
+// Stop engine readers before closing channels so an old reader never consumes the next opening's frames.
 static void LetEngineGo() {
     if (gtEngineLink.pfnLetGo) {
         gtEngineLink.pfnLetGo();
@@ -109,71 +111,26 @@ void FakeBackend::CloseSession() {
 #endif
 }
 
-bool FakeBackend::PickOwnerFile(std::string* psPathOut) {
-    m_nPickFileCalls++;
-    if (m_sPickedOwnerFile.empty()) {
-        return false;
-    }
-    if (psPathOut) {
-        *psPathOut = m_sPickedOwnerFile;
-    }
-    return true;
-}
-
-bool FakeBackend::HasSavedLogin(std::string* psAccountOut) const {
-    if (!m_bHasSavedLogin) {
-        return false;
-    }
-    if (psAccountOut) {
-        *psAccountOut = m_sSavedAccount;
-    }
-    return true;
-}
-
-void FakeBackend::StartSavedLogin() {
+void FakeBackend::StartSignIn(const std::string& sAccount, const std::string& sPassword) {
+    m_nSignInCalls++;
+    m_sLastAccount = sAccount;
     m_bPending = true;
     m_nPollsLeft = m_nDelayPolls;
-    m_sLastAccount = m_sSavedAccount;
-    m_aAuditLog.push_back("saved_login");
+    m_aAuditLog.push_back("sign_in account=" + sAccount + " secret=" + RealmWords::RedactForLog(sPassword));
+}
+
+void FakeBackend::StartCreateAccount(const std::string& sAccount, const std::string& sPassword) {
+    m_nCreateCalls++;
+    m_sLastAccount = sAccount;
+    m_bPending = true;
+    m_nPollsLeft = m_nDelayPolls;
+    m_aAuditLog.push_back("create_account account=" + sAccount + " secret=" + RealmWords::RedactForLog(sPassword));
 }
 
 void FakeBackend::SignOut() {
-    m_bHasSavedLogin = false;
-    m_sSavedAccount.clear();
     m_bPending = false;
     m_bInGame = false;
-}
-
-void FakeBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) {
-    (void)pCodeBytes;
-    (void)sDeviceLabel;
-    m_nLinkCalls++;
-    m_bPending = true;
-    m_nPollsLeft = m_nDelayPolls;
-    // Never log code bytes; log only action and length.
-    m_aAuditLog.push_back("link_start bytes=" + std::to_string(nCodeLen));
-}
-
-void FakeBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
-                                    const std::string& sDeviceLabel) {
-    (void)pCodeBytes;
-    (void)sDeviceLabel;
-    m_nInviteCalls++;
-    m_sLastAccount = sAccount;
-    m_bPending = true;
-    m_nPollsLeft = m_nDelayPolls;
-    m_aAuditLog.push_back("invite_start bytes=" + std::to_string(nCodeLen) + " account=" + sAccount);
-}
-
-void FakeBackend::StartOwnerFile(const std::string& sFilePath, const std::string& sAccount, const std::string& sPassword) {
-    (void)sFilePath;
-    (void)sPassword;
-    m_nOwnerCalls++;
-    m_sLastAccount = sAccount;
-    m_bPending = true;
-    m_nPollsLeft = m_nDelayPolls;
-    // Never log file path or password.
-    m_aAuditLog.push_back("owner_start account=" + sAccount + " secret=" + RealmWords::RedactForLog(sPassword));
+    m_sAccount.clear();
 }
 
 void FakeBackend::Cancel() {
@@ -200,15 +157,13 @@ AuthResult FakeBackend::Poll() {
         tRes.sAccount = m_sLastAccount.empty() ? "Wanderer" : m_sLastAccount;
         tRes.aCharacters = m_aChars;
         m_sAccount = tRes.sAccount;
+        m_sLastUsername = tRes.sAccount;
     }
     return tRes;
 }
 
 RealmWords::RealmError FakeBackend::SelectCharacter(const RealmCharacter& tChar) {
-    if (RealmWords::IsWarlockClass(tChar.nClassId)) {
-        return RealmWords::RealmError::NotAllowed;
-    }
-    if (tChar.bDead) {
+    if (RealmWords::IsWarlockClass(tChar.nClassId) || tChar.bDead) {
         return RealmWords::RealmError::NotAllowed;
     }
     m_bInGame = true;
@@ -235,8 +190,6 @@ void FakeBackend::LeaveRealmGame() {
     m_nInGameXpReason = XP_REASON_NONE;
 }
 
-// ---- XplayBackend (speaks xplay/include/d2_xplay_client.h) ----
-
 XpApi XpApi::DefaultLinked() {
     XpApi t{};
 #if D2_BACKEND_POSIX || (defined(D2_XPLAY_LINKED) && D2_XPLAY_LINKED)
@@ -244,10 +197,9 @@ XpApi XpApi::DefaultLinked() {
     t.build_info = xp_build_info;
     t.open = xp_open;
     t.close = xp_close;
-    t.sign_in_methods = xp_sign_in_methods;
     t.sign_in = xp_sign_in;
+    t.create_account = xp_create_account;
     t.signed_in = xp_signed_in;
-    t.saved_login = xp_saved_login;
     t.sign_out = xp_sign_out;
     t.get_channel = xp_get_channel;
     t.close_channel = xp_close_channel;
@@ -260,32 +212,9 @@ XplayBackend::XplayBackend(XpApi tApi, XplayConfig tConfig)
 
 XplayBackend::~XplayBackend() {
     if (m_bOpen && m_tApi.close) {
-        // At exit() a reader may still wait: it gets XP_E_STATE (ABI.md, 3). The flag stays on, so no thread turns to a socket.
+        // Keep RealmLink active across process exit so waiting readers see XP_E_STATE rather than falling back to sockets.
         m_tApi.close();
     }
-}
-
-std::string XplayBackend::EncodeCrockford(const uint8_t* pBytes, size_t nLen) {
-    static constexpr const char kAlphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    std::string sOut;
-    if (!pBytes || nLen == 0) {
-        return sOut;
-    }
-    sOut.reserve((nLen * 8 + 4) / 5);
-    uint32_t nBits = 0;
-    int nBitCount = 0;
-    for (size_t i = 0; i < nLen; ++i) {
-        nBits = (nBits << 8) | pBytes[i];
-        nBitCount += 8;
-        while (nBitCount >= 5) {
-            nBitCount -= 5;
-            sOut.push_back(kAlphabet[(nBits >> nBitCount) & 31u]);
-        }
-    }
-    if (nBitCount > 0) {
-        sOut.push_back(kAlphabet[(nBits << (5 - nBitCount)) & 31u]);
-    }
-    return sOut;
 }
 
 bool XplayBackend::EnsureOpen() {
@@ -308,7 +237,7 @@ bool XplayBackend::EnsureOpen() {
     tCfg.trust = m_tConfig.aTrust.empty() ? nullptr : m_tConfig.aTrust.data();
     tCfg.trust_size = static_cast<uint32_t>(m_tConfig.aTrust.size());
     tCfg.trust_kind = m_tConfig.nTrustKind;
-    tCfg.data_dir = m_tConfig.sDataDir.c_str();
+    tCfg.data_dir = m_tConfig.sDataDir.empty() ? nullptr : m_tConfig.sDataDir.c_str();
     tCfg.client_version = m_tConfig.sClientVersion.c_str();
     const int32_t rc = m_tApi.open(&tCfg);
     if (rc == XP_OK || rc == XP_E_STATE) {
@@ -345,8 +274,8 @@ void XplayBackend::CloseSession() {
 #endif
 }
 
-uint32_t XplayBackend::SignInMethods() const {
-    return m_tApi.sign_in_methods ? m_tApi.sign_in_methods() : 0u;
+std::string XplayBackend::LastUsername() const {
+    return LoadLastUsername(m_tConfig.sDataDir);
 }
 
 void XplayBackend::PrepareSignInChannel() {
@@ -368,33 +297,6 @@ void XplayBackend::FailImmediately(int32_t nXpReason, RealmWords::RealmError eEr
     m_eImmediateError = eError;
 }
 
-bool XplayBackend::PickOwnerFile(std::string* psPathOut) {
-    // Never auto-probes on menu entry: only the button's dialog names a file, and it is not opened here.
-#if D2_BACKEND_POSIX && !defined(__ANDROID__)
-    const auto pfnPickFile = DesktopDialogs::g_tCalls.pfnPickFile;
-    return pfnPickFile && psPathOut && pfnPickFile("Choose your login file", psPathOut);
-#else
-    (void)psPathOut;
-    return false;
-#endif
-}
-
-bool XplayBackend::HasSavedLogin(std::string* psAccountOut) const {
-    if (!m_bOpen || !m_tApi.saved_login) {
-        return false;
-    }
-    xp_login_info tInfo{};
-    tInfo.struct_size = sizeof(tInfo);
-    if (m_tApi.saved_login(&tInfo) != XP_OK) {
-        return false;
-    }
-    if (psAccountOut) {
-        tInfo.account[sizeof(tInfo.account) - 1] = '\0';
-        *psAccountOut = tInfo.account;
-    }
-    return true;
-}
-
 std::string XplayBackend::BuildInfo() const {
     if (m_tApi.build_info) {
         const char* sz = m_tApi.build_info();
@@ -403,8 +305,9 @@ std::string XplayBackend::BuildInfo() const {
     return "";
 }
 
-void XplayBackend::StartSavedLogin() {
-    if (!EnsureOpen() || !m_tApi.sign_in) {
+void XplayBackend::StartCredentials(const std::string& sAccount, const std::string& sPassword, bool bCreate) {
+    const auto pfn = bCreate ? m_tApi.create_account : m_tApi.sign_in;
+    if (!EnsureOpen() || !pfn) {
         if (m_nLastOpenError == XP_E_NO_REALM) {
             FailImmediately(XP_REASON_NONE, RealmWords::RealmError::NoRealm);
         } else {
@@ -413,186 +316,25 @@ void XplayBackend::StartSavedLogin() {
         return;
     }
     PrepareSignInChannel();
-    xp_sign_in_request tReq{};
-    tReq.struct_size = sizeof(tReq);
-    tReq.method = XP_SIGN_IN_SAVED;
-    const int32_t rc = m_tApi.sign_in(&tReq);
+    xp_credentials tCred{};
+    tCred.struct_size = sizeof(tCred);
+    tCred.reserved = 0;
+    tCred.account = sAccount.c_str();
+    tCred.password = sPassword.c_str();
+    const int32_t rc = pfn(&tCred);
     if (rc == XP_OK) {
         m_eStage = AuthStage::BnetOpening;
     } else {
-        FailImmediately(XP_REASON_INTERNAL);
+        FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_INVALID_NAME : XP_REASON_INTERNAL);
     }
 }
 
-void XplayBackend::StartLinkCode(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sDeviceLabel) {
-    if (!EnsureOpen() || !m_tApi.sign_in) {
-        if (m_nLastOpenError == XP_E_NO_REALM) {
-            FailImmediately(XP_REASON_NONE, RealmWords::RealmError::NoRealm);
-        } else {
-            FailImmediately(XP_REASON_INTERNAL);
-        }
-        return;
-    }
-    PrepareSignInChannel();
-    std::string sCode = EncodeCrockford(pCodeBytes, nCodeLen);
-    xp_sign_in_request tReq{};
-    tReq.struct_size = sizeof(tReq);
-    tReq.method = XP_SIGN_IN_LINK_CODE;
-    tReq.code = sCode.c_str();
-    tReq.device_label = sDeviceLabel.empty() ? nullptr : sDeviceLabel.c_str();
-    const int32_t rc = m_tApi.sign_in(&tReq);
-    RealmWords::SecureClearString(sCode);
-    if (rc == XP_OK) {
-        m_eStage = AuthStage::BnetOpening;
-    } else {
-        FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_BAD_CODE : XP_REASON_INTERNAL);
-    }
+void XplayBackend::StartSignIn(const std::string& sAccount, const std::string& sPassword) {
+    StartCredentials(sAccount, sPassword, false);
 }
 
-void XplayBackend::StartInviteRedeem(const uint8_t* pCodeBytes, size_t nCodeLen, const std::string& sAccount,
-                                     const std::string& sDeviceLabel) {
-    if (!EnsureOpen() || !m_tApi.sign_in) {
-        if (m_nLastOpenError == XP_E_NO_REALM) {
-            FailImmediately(XP_REASON_NONE, RealmWords::RealmError::NoRealm);
-        } else {
-            FailImmediately(XP_REASON_INTERNAL);
-        }
-        return;
-    }
-    PrepareSignInChannel();
-    std::string sCode = EncodeCrockford(pCodeBytes, nCodeLen);
-    xp_sign_in_request tReq{};
-    tReq.struct_size = sizeof(tReq);
-    tReq.method = XP_SIGN_IN_INVITE;
-    tReq.code = sCode.c_str();
-    tReq.account = sAccount.c_str();
-    tReq.device_label = sDeviceLabel.empty() ? nullptr : sDeviceLabel.c_str();
-    const int32_t rc = m_tApi.sign_in(&tReq);
-    RealmWords::SecureClearString(sCode);
-    if (rc == XP_OK) {
-        m_eStage = AuthStage::BnetOpening;
-    } else {
-        FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_BAD_CODE : XP_REASON_INTERNAL);
-    }
-}
-
-bool ReadOwnerFileUnbuffered(const std::string& sFilePath, std::vector<uint8_t>* pOut) {
-    if (!pOut || sFilePath.empty()) {
-        return false;
-    }
-    pOut->clear();
-#if D2_BACKEND_POSIX
-#if defined(_WIN32)
-    const int fd = ::_open(sFilePath.c_str(), _O_RDONLY | _O_BINARY);
-    if (fd < 0) {
-        return false;
-    }
-    struct _stat64 st{};
-    if (::_fstat64(fd, &st) != 0 || !(st.st_mode & _S_IFREG) || st.st_size <= 0 || st.st_size > 65536) {
-        ::_close(fd);
-        return false;
-    }
-    std::vector<uint8_t> aBuf(static_cast<size_t>(st.st_size));
-    size_t nTotal = 0;
-    while (nTotal < aBuf.size()) {
-        const int nRead = ::_read(fd, aBuf.data() + nTotal, static_cast<unsigned>(aBuf.size() - nTotal));
-        if (nRead <= 0) {
-            RealmWords::SecureZero(aBuf.data(), aBuf.size());
-            ::_close(fd);
-            return false;
-        }
-        nTotal += static_cast<size_t>(nRead);
-    }
-    uint8_t bExtra = 0;
-    const int nExtra = ::_read(fd, &bExtra, 1);
-    ::_close(fd);
-    if (nExtra != 0) {
-        RealmWords::SecureZero(aBuf.data(), aBuf.size());
-        return false;
-    }
-    *pOut = std::move(aBuf);
-    return true;
-#else
-    const int fd = ::open(sFilePath.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        return false;
-    }
-    struct stat st{};
-    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 65536) {
-        ::close(fd);
-        return false;
-    }
-    std::vector<uint8_t> aBuf(static_cast<size_t>(st.st_size));
-    size_t nTotal = 0;
-    while (nTotal < aBuf.size()) {
-        const ssize_t nRead = ::read(fd, aBuf.data() + nTotal, aBuf.size() - nTotal);
-        if (nRead < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            RealmWords::SecureZero(aBuf.data(), aBuf.size());
-            ::close(fd);
-            return false;
-        }
-        if (nRead == 0) {
-            RealmWords::SecureZero(aBuf.data(), aBuf.size());
-            ::close(fd);
-            return false;
-        }
-        nTotal += static_cast<size_t>(nRead);
-    }
-    uint8_t bExtra = 0;
-    ssize_t nExtra = 0;
-    do {
-        nExtra = ::read(fd, &bExtra, 1);
-    } while (nExtra < 0 && errno == EINTR);
-    ::close(fd);
-    if (nExtra != 0) {
-        RealmWords::SecureZero(aBuf.data(), aBuf.size());
-        return false;
-    }
-    *pOut = std::move(aBuf);
-    return true;
-#endif
-#else
-    (void)sFilePath;
-    return false;
-#endif
-}
-
-void XplayBackend::StartOwnerFile(const std::string& sFilePath, const std::string& sAccount, const std::string& sPassword) {
-    if (!EnsureOpen() || !m_tApi.sign_in) {
-        if (m_nLastOpenError == XP_E_NO_REALM) {
-            FailImmediately(XP_REASON_NONE, RealmWords::RealmError::NoRealm);
-        } else {
-            FailImmediately(XP_REASON_INTERNAL);
-        }
-        return;
-    }
-    if (!SupportsSignInMethod(XP_SIGN_IN_OWNER_FILE)) {
-        FailImmediately(XP_REASON_NOT_ALLOWED);
-        return;
-    }
-    PrepareSignInChannel();
-    std::vector<uint8_t> aFileBytes;
-    if (!ReadOwnerFileUnbuffered(sFilePath, &aFileBytes)) {
-        FailImmediately(XP_REASON_OWNER_FILE_BROKEN);
-        return;
-    }
-    xp_sign_in_request tReq{};
-    tReq.struct_size = sizeof(tReq);
-    tReq.method = XP_SIGN_IN_OWNER_FILE;
-    tReq.account = sAccount.c_str();
-    tReq.password = sPassword.c_str();
-    tReq.owner_file = aFileBytes.data();
-    tReq.owner_file_size = static_cast<uint32_t>(aFileBytes.size());
-    const int32_t rc = m_tApi.sign_in(&tReq);
-    RealmWords::SecureZero(aFileBytes.data(), aFileBytes.size());
-    if (rc == XP_OK) {
-        m_eStage = AuthStage::BnetOpening;
-    } else {
-        FailImmediately(rc == XP_E_ARGUMENT ? XP_REASON_OWNER_FILE_BROKEN : XP_REASON_INTERNAL);
-    }
+void XplayBackend::StartCreateAccount(const std::string& sAccount, const std::string& sPassword) {
+    StartCredentials(sAccount, sPassword, true);
 }
 
 void XplayBackend::SignOut() {
@@ -674,6 +416,9 @@ AuthResult XplayBackend::Poll() {
             tRes.nXpReason = XP_REASON_INTERNAL;
             tRes.eError = RealmWords::RealmErrorFromXpReason(tRes.nXpReason);
             return tRes;
+        }
+        if (!m_sAccount.empty() && !m_tConfig.sDataDir.empty()) {
+            SaveLastUsername(m_tConfig.sDataDir, m_sAccount);
         }
         tRes.sAccount = m_sAccount;
         tRes.bEngineTookOver = true;
@@ -842,6 +587,117 @@ bool EnsurePrivateLoginDir(const std::string& sDir) {
 #endif
 #else
     (void)sDir;
+    return false;
+#endif
+}
+
+std::string LoadLastUsername(const std::string& sDataDir) {
+    if (sDataDir.empty()) {
+        return "";
+    }
+#if D2_BACKEND_POSIX
+    const std::string sPath =
+        (sDataDir.back() == '/' || sDataDir.back() == '\\') ? (sDataDir + kLastUsernameFile) : (sDataDir + "/" + kLastUsernameFile);
+#if defined(_WIN32)
+    const int fd = ::_open(sPath.c_str(), _O_RDONLY | _O_BINARY);
+    if (fd < 0) {
+        return "";
+    }
+    struct _stat64 st{};
+    if (::_fstat64(fd, &st) != 0 || !(st.st_mode & _S_IFREG) || st.st_size <= 0 || st.st_size > 64) {
+        ::_close(fd);
+        return "";
+    }
+    char aBuf[65] = {};
+    const int nRead = ::_read(fd, aBuf, static_cast<unsigned>(st.st_size));
+    ::_close(fd);
+    if (nRead <= 0) {
+        return "";
+    }
+    std::string sName(aBuf, static_cast<size_t>(nRead));
+#else
+    const int fd = ::open(sPath.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        return "";
+    }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 64) {
+        ::close(fd);
+        return "";
+    }
+    char aBuf[65] = {};
+    size_t nTotal = 0;
+    while (nTotal < static_cast<size_t>(st.st_size)) {
+        const ssize_t nRead = ::read(fd, aBuf + nTotal, static_cast<size_t>(st.st_size) - nTotal);
+        if (nRead < 0) {
+            if (errno == EINTR) continue;
+            ::close(fd);
+            return "";
+        }
+        if (nRead == 0) break;
+        nTotal += static_cast<size_t>(nRead);
+    }
+    ::close(fd);
+    std::string sName(aBuf, nTotal);
+#endif
+    while (!sName.empty() && (sName.back() == '\n' || sName.back() == '\r')) {
+        sName.pop_back();
+    }
+    return RealmWords::IsValidSignInAccountName(sName) ? sName : "";
+#else
+    return "";
+#endif
+}
+
+bool SaveLastUsername(const std::string& sDataDir, const std::string& sUsername) {
+    if (sDataDir.empty() || !RealmWords::IsValidSignInAccountName(sUsername) || !EnsurePrivateLoginDir(sDataDir)) {
+        return false;
+    }
+#if D2_BACKEND_POSIX
+    const std::string sPrefix =
+        (sDataDir.back() == '/' || sDataDir.back() == '\\') ? sDataDir : (sDataDir + "/");
+    const std::string sFinal = sPrefix + kLastUsernameFile;
+    const std::string sPayload = sUsername + "\n";
+#if defined(_WIN32)
+    const int fd = ::_open(sFinal.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
+    if (fd < 0) {
+        return false;
+    }
+    const int nWritten = ::_write(fd, sPayload.data(), static_cast<unsigned>(sPayload.size()));
+    ::_close(fd);
+    return nWritten == static_cast<int>(sPayload.size());
+#else
+    struct stat st{};
+    if (::lstat(sFinal.c_str(), &st) == 0 && !S_ISREG(st.st_mode)) {
+        return false;
+    }
+    static std::atomic<uint32_t> s_nSeq{0};
+    const std::string sTmp = sPrefix + ".last_username." + std::to_string(static_cast<unsigned long>(::getpid())) +
+                             "." + std::to_string(++s_nSeq);
+    const int fd = ::open(sTmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        return false;
+    }
+    size_t nWritten = 0;
+    while (nWritten < sPayload.size()) {
+        const ssize_t n = ::write(fd, sPayload.data() + nWritten, sPayload.size() - nWritten);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ::close(fd);
+            ::unlink(sTmp.c_str());
+            return false;
+        }
+        nWritten += static_cast<size_t>(n);
+    }
+    ::close(fd);
+    if ((::rename)(sTmp.c_str(), sFinal.c_str()) != 0) {
+        ::unlink(sTmp.c_str());
+        return false;
+    }
+    return true;
+#endif
+#else
+    (void)sUsername;
     return false;
 #endif
 }
