@@ -46,7 +46,11 @@ Lines BuildLines() {
     if (tSettings.bClock) {
         const time_t nNow = time(nullptr);
         tm tLocal = {};
+#ifdef _WIN32
+        const bool bKnown = localtime_s(&tLocal, &nNow) == 0;
+#else
         const bool bKnown = localtime_r(&nNow, &tLocal) != nullptr;
+#endif
         char szClock[8];
         Rules::FormatClock(bKnown ? tLocal.tm_hour : -1, tLocal.tm_min, szClock, sizeof(szClock));
         Add(&tLines, szClock);
