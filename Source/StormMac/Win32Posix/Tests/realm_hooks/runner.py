@@ -42,10 +42,8 @@ TITLE_SPLASH_XY = (465, 307)
 TITLE_SINGLE_PLAYER_XY = (400, 307)
 TITLE_MULTIPLAYER_XY = (400, 355)
 TITLE_ONLINE_REALM_XY = (400, 396)
-REALM_CHOOSER_LINK_XY = (400, 185)
-REALM_CHOOSER_SAVED_XY = (330, 112)
-REALM_CHOOSER_OWNER_XY = (400, 350)
-REALM_CHOOSER_PHONE_OWNER_XY = (400, 398)
+REALM_USER_FIELD_XY = (485, 173)
+REALM_PASS_FIELD_XY = (485, 231)
 REALM_BACK_XY = (84, 557)
 REALM_NEXT_XY = (644, 557)
 CHAR_STUBBY_XY = (170, 150)
@@ -106,6 +104,24 @@ def is_asan_binary(program: pathlib.Path) -> bool:
     except OSError:
         return False
     return False
+
+
+def has_wifi_play(program: pathlib.Path) -> bool:
+    # Without Mbed TLS (D2_WIFI_PLAY=0), MULTIPLAYER is omitted and ONLINE REALM sits at y=355 instead of y=396.
+    try:
+        overlap = b""
+        with program.open("rb") as fp:
+            while chunk := fp.read(1 << 20):
+                if b"\x00MULTIPLAYER\x00" in (overlap + chunk):
+                    return True
+                overlap = chunk[-16:]
+    except OSError:
+        return True
+    return False
+
+
+def online_realm_xy(sess: RealmSession) -> tuple[int, int]:
+    return getattr(sess, "online_realm_xy", TITLE_ONLINE_REALM_XY)
 
 
 def max_parallel_games(binary: pathlib.Path, requested: int = 2) -> int:
@@ -376,6 +392,7 @@ class RealmSession:
         self.xplay_dir = self.run_dir / "xplay_data"
         self.registry_path = self.run_dir / "Registry.ini"
         self.is_asan = is_asan_binary(self.binary)
+        self.online_realm_xy = TITLE_ONLINE_REALM_XY if has_wifi_play(self.binary) else TITLE_MULTIPLAYER_XY
         self.forced_stop = False
 
     def start(self, seed: int = 12345, extra_args: tuple[str, ...] = ()) -> None:
@@ -675,16 +692,30 @@ class RealmSession:
         self.stop(clean_exit=False)
 
 
+def submit_signin_form(
+    sess: RealmSession,
+    *,
+    saved: bool = False,
+    username: str = "Tester",
+    password: str = "secret123",
+    press_next: bool = True,
+    next_wait: float = 0.2,
+    slow: float = 1.0,
+) -> None:
+    if not saved:
+        sess.click(REALM_USER_FIELD_XY, 0.2 * slow)
+        sess.say(f"+0 type {username}")
+        time.sleep(0.3 * slow)
+    sess.click(REALM_PASS_FIELD_XY, 0.2 * slow)
+    sess.say(f"+0 type {password}")
+    time.sleep(0.3 * slow)
+    if press_next:
+        sess.click(REALM_NEXT_XY, next_wait * slow)
+
+
 def _signin_to_chars(sess: RealmSession, *, saved: bool = False) -> None:
-    sess.click(TITLE_ONLINE_REALM_XY, 0.5)
-    if saved:
-        sess.click(REALM_CHOOSER_SAVED_XY, 0.2)
-    else:
-        sess.click(REALM_CHOOSER_LINK_XY, 0.4)
-        time.sleep(0.4)
-        sess.say("+0 type K7M4P2W9")
-        time.sleep(0.3)
-        sess.click(REALM_NEXT_XY, 0.2)
+    sess.click(online_realm_xy(sess), 0.5)
+    submit_signin_form(sess, saved=saved)
     sess.wait_channel_state("bnet", 2, timeout=20.0)
     sess.wait_channel_state("realm", 2, timeout=20.0)
     time.sleep(0.8)
@@ -1068,7 +1099,7 @@ def run_play_loop(
                 if i == cycles - 1:
                     shots["title_end"] = str(sess.shot(out_dir / "play_title_end.png", as_png=True))
                     sess.script(base_stub)
-                    sess.click(TITLE_ONLINE_REALM_XY, 0.5)
+                    sess.click(online_realm_xy(sess), 0.5)
                     if not sess.active():
                         faults.append("title menu did not open Online Realm after final round")
                     sess.click(REALM_BACK_XY, 0.5)
@@ -1140,13 +1171,9 @@ def run_strace_realm_check(
         title_img = sess.reach_title_menu(out_dir / "strace_01_title.png")
         shots["title"] = str(title_img)
 
-        sess.click(TITLE_ONLINE_REALM_XY, 0.5)
+        sess.click(online_realm_xy(sess), 0.5)
         picture(2, "chooser")
-        sess.click(REALM_CHOOSER_LINK_XY, 0.4)
-        time.sleep(0.4)
-        sess.say("+0 type K7M4P2W9")
-        time.sleep(0.3)
-        sess.click(REALM_NEXT_XY, 1.5)
+        submit_signin_form(sess, next_wait=1.5)
         picture(3, "chars")
         sess.click(CHAR_STUBBY_XY, 0.2)
         sess.click(CHAR_OK_XY, 1.8)

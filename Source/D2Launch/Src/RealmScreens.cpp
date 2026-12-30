@@ -167,9 +167,12 @@ void DrawPanel(const Box& tBox) {
 void DrawInputBox(const Box& tBox, const std::string& sShown, bool bFocused, bool bPlaceholder) {
     Fill(tBox, Palette(6, 6, 8), 245);
     Frame(tBox, bFocused ? Palette(255, 233, 168) : Palette(110, 88, 52), bFocused ? 3 : 2);
-    DrawLine(tBox.nX + 12, tBox.nY + (tBox.nHeight - 20) / 2, kTextFont, bPlaceholder ? kGrey : kGold, kLeft, sShown);
+    const int nInnerWidth = std::max(0, tBox.nWidth - 24);
+    const std::string sDraw =
+        bPlaceholder ? sShown : RW::FitInputTail(sShown, nInnerWidth, [](const std::string& s) { return TextWidth(kTextFont, s); });
+    DrawLine(tBox.nX + 12, tBox.nY + (tBox.nHeight - 20) / 2, kTextFont, bPlaceholder ? kGrey : kGold, kLeft, sDraw);
     if (bFocused) {
-        const int nCaretX = tBox.nX + 12 + (bPlaceholder ? 0 : TextWidth(kTextFont, sShown)) + 2;
+        const int nCaretX = tBox.nX + 12 + (bPlaceholder ? 0 : TextWidth(kTextFont, sDraw)) + 2;
         if (nCaretX < tBox.nX + tBox.nWidth - 8) {
             Fill({nCaretX, tBox.nY + 10, 2, tBox.nHeight - 20}, Palette(255, 233, 168), 255);
         }

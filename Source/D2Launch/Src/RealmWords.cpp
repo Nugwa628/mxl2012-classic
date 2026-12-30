@@ -636,6 +636,26 @@ std::vector<std::string> WrapLines(const std::string& sText, int nMaxWidth,
     return aLines;
 }
 
+std::string FitInputTail(const std::string& sText, int nMaxWidth,
+                         const std::function<int(const std::string&)>& fnWidth) {
+    if (sText.empty() || nMaxWidth <= 0) {
+        return "";
+    }
+    if (fnWidth(sText) <= nMaxWidth) {
+        return sText;
+    }
+    for (size_t i = 1; i < sText.size(); ++i) {
+        if ((static_cast<unsigned char>(sText[i]) & 0xC0) == 0x80) {
+            continue;
+        }
+        std::string sTail = sText.substr(i);
+        if (fnWidth(sTail) <= nMaxWidth) {
+            return sTail;
+        }
+    }
+    return "";
+}
+
 bool RectsOverlap(const Rect& a, const Rect& b) {
     return a.nX < b.nX + b.nWidth && b.nX < a.nX + a.nWidth && a.nY < b.nY + b.nHeight && b.nY < a.nY + a.nHeight;
 }

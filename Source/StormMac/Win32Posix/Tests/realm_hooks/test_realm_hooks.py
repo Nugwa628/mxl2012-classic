@@ -401,12 +401,22 @@ class SanitizerFilterTests(unittest.TestCase):
         # Another target or another wanted type on the same line is another fault.
         for was, other in (("Bnclient::BnSend::BnetLoadAndReturn", "Other::Fn"), ("void *(*)()", "int (*)(int)")):
             self.assertFalse(sanitizer.classify_sanitizer_log(log_ok.replace(was, other), blame_fn=OLD_LINE)["ok"], other)
-        # Our own RealmScreens.cpp:477 draw call goes in known_ours_casts; moved line 476 fails.
-        ours_ok = "Source/D2Launch/Src/RealmScreens.cpp:477:5: runtime error: call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'\n"
+        # Our own RealmScreens.cpp draw call goes in known_ours_casts; any line shift fails immediately.
+        screens_src = runner.DEFAULT_REPO_DIR / "Source/D2Launch/Src/RealmScreens.cpp"
+        draw_bg_lines = [
+            lineno
+            for lineno, line in enumerate(screens_src.read_text(encoding="utf-8").splitlines(), 1)
+            if "gScreen.pfnDrawBackground(pControl);" in line
+        ]
+        self.assertEqual(len(draw_bg_lines), 1, draw_bg_lines)
+        draw_bg_line = draw_bg_lines[0]
+        ours_msg = "call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'"
+        self.assertIn(("Source/D2Launch/Src/RealmScreens.cpp", draw_bg_line, ours_msg), sanitizer.OURS_KNOWN_CASTS)
+        ours_ok = f"Source/D2Launch/Src/RealmScreens.cpp:{draw_bg_line}:5: runtime error: {ours_msg}\n"
         rep_ours = sanitizer.classify_sanitizer_log(ours_ok, blame_fn=lambda f, l: (False, "c" * 40))
         self.assertTrue(rep_ours["ok"], rep_ours)
         self.assertEqual(rep_ours["known_ours_casts_count"], 1)
-        ours_moved = ours_ok.replace(":477:", ":476:")
+        ours_moved = ours_ok.replace(f":{draw_bg_line}:", f":{draw_bg_line - 1}:")
         self.assertFalse(sanitizer.classify_sanitizer_log(ours_moved, blame_fn=lambda f, l: (False, "c" * 40))["ok"])
         ours_other = ours_ok.replace("D2WinImage::Draw", "D2WinButton::Draw")
         self.assertFalse(sanitizer.classify_sanitizer_log(ours_other, blame_fn=NEW_LINE)["ok"])
@@ -452,12 +462,12 @@ class SanitizerFilterTests(unittest.TestCase):
 
     def test_real_git_blame_distinguishes_old_and_new_lines(self) -> None:
         repo = runner.DEFAULT_REPO_DIR
-        checker = sanitizer.make_git_blame_checker(repo, built_commit="de7c79800", baseline_commit="a33ad3943")
+        checker = sanitizer.make_git_blame_checker(repo, built_commit="HEAD", baseline_commit="a33ad3943")
         old_ok, old_sha = checker("Source/D2Win/Src/D2WinFont.cpp", 404)
         self.assertTrue(old_ok, f"expected old line in a33ad3943, got sha={old_sha}")
         new_ok, new_sha = checker("Source/D2Client/Game/Game.cpp", 2718)
         self.assertFalse(new_ok, f"expected new line in old file after a33ad3943, got sha={new_sha}")
-        # Verify all 9 audited sites are indeed old on de7c79800.
+        # Verify all 9 audited sites are indeed old on HEAD.
         for f, ln, _kind in sanitizer.AUDITED_OLD_SITES:
             ok, sha = checker(f, ln)
             self.assertTrue(ok, f"audited site {f}:{ln} must be old in a33ad3943, got sha={sha}")
@@ -782,6 +792,27 @@ class WholeRunTests(FastCase):
             stack.enter_context(mock.patch.object(runner, "is_esc_menu", lambda _p: True))
             stack.enter_context(mock.patch.object(strace_check, "analyze_strace_file", lambda _p: good_trace))
             return runner.run_strace_realm_check(self.tmp, self.tmp, self.tmp, runner.RunInfo())
+
+    def test_submit_signin_form_drives_username_password_fields(self) -> None:
+        events: list[object] = []
+        self.sess.on_input = events.append
+        runner.submit_signin_form(self.sess, saved=False, username="Hero", password="pw", press_next=True)
+        self.assertEqual(
+            events,
+            [runner.REALM_USER_FIELD_XY, "+0 type Hero", runner.REALM_PASS_FIELD_XY, "+0 type pw", runner.REALM_NEXT_XY],
+        )
+        events.clear()
+        runner.submit_signin_form(self.sess, saved=True, password="pw", press_next=False)
+        self.assertEqual(events, [runner.REALM_PASS_FIELD_XY, "+0 type pw"])
+        self.assertFalse(hasattr(runner, "REALM_CHOOSER_LINK_XY"))
+        with_wifi = self.tmp / "with_wifi"
+        no_wifi = self.tmp / "no_wifi"
+        with_wifi.write_bytes(b"xx\x00MULTIPLAYER\x00yy")
+        no_wifi.write_bytes(b"xx\x00ONLINE REALM\x00yy")
+        self.assertTrue(runner.has_wifi_play(with_wifi))
+        self.assertFalse(runner.has_wifi_play(no_wifi))
+        self.assertEqual(runner.RealmSession(binary=with_wifi, mpq_dir=self.tmp, run_dir=self.tmp).online_realm_xy, runner.TITLE_ONLINE_REALM_XY)
+        self.assertEqual(runner.RealmSession(binary=no_wifi, mpq_dir=self.tmp, run_dir=self.tmp).online_realm_xy, runner.TITLE_MULTIPLAYER_XY)
 
     def test_plain_run_wants_save_and_exit_and_the_title(self) -> None:
         self.assertTrue((res := self.strace_run(leaves=True, title=True))["ok"], res)

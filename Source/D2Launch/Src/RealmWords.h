@@ -110,6 +110,7 @@ std::vector<std::string> LicencesAndSourceParagraphs(const std::string& sSourceU
 bool IsRenderableAscii(const std::string& sText);
 bool ContainsTouchOrPhoneWord(const std::string& sText);
 std::vector<std::string> WrapLines(const std::string& sText, int nMaxWidth, const std::function<int(const std::string&)>& fnWidth);
+std::string FitInputTail(const std::string& sText, int nMaxWidth, const std::function<int(const std::string&)>& fnWidth);
 
 struct Rect {
     int nX = 0;

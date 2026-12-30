@@ -78,13 +78,11 @@ class CutRun:
             if f.is_file():
                 f.unlink()
         self.sess.script(BASE)
-        self.sess.click(runner.TITLE_ONLINE_REALM_XY, 0.5)
+        self.sess.click(runner.online_realm_xy(self.sess), 0.5)
         if not self.sess.active():
             raise RuntimeError("ONLINE REALM did not open")
         self.sess.script(script)
-        self.sess.click(runner.REALM_CHOOSER_LINK_XY, 0.8)
-        self.sess.say("+0 type K7M4P2W9")
-        time.sleep(0.4)
+        runner.submit_signin_form(self.sess, press_next=False)
         self.shoot_before()
         self.sess.click(runner.REALM_NEXT_XY, 0.2)
 

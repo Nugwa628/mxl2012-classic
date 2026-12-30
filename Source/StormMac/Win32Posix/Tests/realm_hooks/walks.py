@@ -18,7 +18,12 @@ if str(HERE) not in sys.path:
 import runner
 
 SPLASH, SINGLE, MULTI, REALM = (465, 307), (400, 307), (400, 355), (400, 396)
-USER_FIELD, PASS_FIELD, NEXT, BACK = (485, 173), (485, 231), (644, 557), (84, 557)
+USER_FIELD, PASS_FIELD, NEXT, BACK = (
+    runner.REALM_USER_FIELD_XY,
+    runner.REALM_PASS_FIELD_XY,
+    runner.REALM_NEXT_XY,
+    runner.REALM_BACK_XY,
+)
 STUBBY, HEXER, OK, EXIT, NEWCHAR, BOXOK = (170, 150), (350, 220), (690, 555), (98, 555), (117, 490), (400, 322)
 CREATE, JOIN, QUIT, GAMENAME, GO, FIRSTGAME, LEAVE = (592, 460), (711, 460), (733, 480), (520, 151), (680, 419), (480, 230), (400, 260)
 LOBBYOK, REFUSEDOK = (400, 322), (400, 322)
@@ -57,6 +62,7 @@ class Walk:
             registry_text=reg_text,
             extra_env=dict(env or {}),
         )
+        self.realm = self.s.online_realm_xy
         self.s.start()
         try:
             self.s.reach_title_menu(self.d / "00title.png")
@@ -112,12 +118,7 @@ class Walk:
 
     def signin(self, saved: bool = False) -> None:
         self.click(getattr(self, "realm", REALM), 0.5)
-        if not saved:
-            self.click(USER_FIELD, 0.2)
-            self.type("Tester")
-        self.click(PASS_FIELD, 0.2)
-        self.type("secret123")
-        self.click(NEXT, 0.2)
+        runner.submit_signin_form(self.s, saved=saved, slow=self.slow)
         self.state("bnet", 2, "sign-in")
 
     def chars(self, saved: bool = False) -> None:
@@ -289,7 +290,7 @@ def exit_offline(w: Walk) -> None:
 
 
 def chooser_back(w: Walk) -> None:
-    w.click(REALM, 0.5)
+    w.click(w.realm, 0.5)
     w.check(w.active(), "the flag is on")
     w.click(BACK, 0.5)
     w.title()
@@ -570,7 +571,7 @@ def phone_twice(w: Walk) -> None:
         w.shot("chars")
         w.click(EXIT, 0.8)
         w.title()
-        w.click(REALM, 0.6)
+        w.click(w.realm, 0.6)
         w.shot("chooser")
         w.check(w.active(), "the chooser once more")
         w.click(BACK, 0.6)
@@ -579,7 +580,7 @@ def phone_twice(w: Walk) -> None:
 
 def old_reason(w: Walk) -> None:
     w.script("delay=20 sign_in=WRONG_PASSWORD")
-    w.click(REALM, 0.5)
+    w.click(w.realm, 0.5)
     w.click(USER_FIELD, 0.2)
     w.type("Tester")
     w.click(PASS_FIELD, 0.2)

@@ -59,7 +59,7 @@ REALM_PATH_UPSTREAM_CASTS: frozenset[tuple[str, int, str]] = frozenset({
 OURS_KNOWN_CASTS: frozenset[tuple[str, int, str]] = frozenset({
     (
         "Source/D2Launch/Src/RealmScreens.cpp",
-        477,
+        455,
         "call to function D2Win::Src::D2WinImage::Draw(D2WinImage*) through pointer to incorrect function type 'int (*)(D2ControlStrc *)'",
     ),
 })

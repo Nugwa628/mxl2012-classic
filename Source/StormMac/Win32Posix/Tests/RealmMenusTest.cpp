@@ -347,6 +347,72 @@ static void TestSharedLayoutsAndFlows() {
     Check(tWrongPwFollow.ePrimary == RW::ScreenAction::RetryCurrent, "WRONG_PASSWORD offers retry");
 }
 
+static void TestInputTailClipping() {
+    auto fnCharWidth = [](const std::string& s) {
+        int nPx = 0;
+        for (size_t i = 0; i < s.size();) {
+            const unsigned char c = static_cast<unsigned char>(s[i]);
+            if (c < 0x80) {
+                nPx += (c == 'W' || c == 'M') ? 18 : 10;
+                i += 1;
+            } else {
+                nPx += 16;
+                i += (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
+            }
+        }
+        return nPx;
+    };
+
+    const RW::SignInLayout tSignIn = RW::BuildSignInLayout(RW::Platform::Desktop);
+    const RW::CreateAccountLayout tCreate = RW::BuildCreateAccountLayout(RW::Platform::Desktop);
+    const int nSignInBudget = tSignIn.rcAccountField.nWidth - 24;
+    const int nCreateBudget = tCreate.rcPasswordField.nWidth - 24;
+
+    Check(RW::FitInputTail("", nSignInBudget, fnCharWidth).empty(), "FitInputTail empty input stays empty");
+    Check(RW::FitInputTail("Wanderer", 0, fnCharWidth).empty(), "FitInputTail zero budget yields empty");
+    Check(RW::FitInputTail("Wanderer", nSignInBudget, fnCharWidth) == "Wanderer", "short username fits without clipping");
+
+    // 64-char masked password fits inside both sign-in and create-account password boxes with caret visible.
+    RW::SecretInput tLongPass(64);
+    for (int i = 0; i < 64; ++i) {
+        tLongPass.Type('p');
+    }
+    const std::string sMasked = tLongPass.Masked();
+    for (const RW::Rect& rc : {tSignIn.rcPasswordField, tCreate.rcPasswordField}) {
+        const int nBudget = rc.nWidth - 24;
+        const std::string sTail = RW::FitInputTail(sMasked, nBudget, fnCharWidth);
+        const int nW = fnCharWidth(sTail);
+        const int nCaretX = rc.nX + 12 + nW + 2;
+        Check(!sTail.empty() && nW <= nBudget, "64-char masked password clips to inner budget", std::to_string(nW));
+        Check(sMasked.size() >= sTail.size() && sMasked.compare(sMasked.size() - sTail.size(), sTail.size(), sTail) == 0,
+              "clipped password is a trailing suffix");
+        Check(nCaretX < rc.nX + rc.nWidth - 8, "caret stays visible inside password field");
+    }
+
+    // 31-char wide username (WWWW...) fits inside sign-in account field with caret visible.
+    const std::string sWideUser = std::string(30, 'W') + "Z";
+    const std::string sUserTail = RW::FitInputTail(sWideUser, nSignInBudget, fnCharWidth);
+    const int nUserW = fnCharWidth(sUserTail);
+    const int nUserCaretX = tSignIn.rcAccountField.nX + 12 + nUserW + 2;
+    Check(!sUserTail.empty() && sUserTail.back() == 'Z' && nUserW <= nSignInBudget,
+          "31-char wide username clips to trailing suffix within budget", sUserTail);
+    Check(nUserCaretX < tSignIn.rcAccountField.nX + tSignIn.rcAccountField.nWidth - 8,
+          "caret stays visible inside username field");
+
+    // UTF-8 multibyte input never splits a 2-, 3-, or 4-byte codepoint at the clip boundary.
+    const std::string sUtf8 = "J\xC3\xBCrgen\xE2\x82\xAC\xE6\x97\xA5\xF0\x9F\x98\x80tail";
+    for (int nBudget = 1; nBudget <= fnCharWidth(sUtf8) + 8; ++nBudget) {
+        const std::string sTail = RW::FitInputTail(sUtf8, nBudget, fnCharWidth);
+        Check(fnCharWidth(sTail) <= nBudget, "UTF-8 tail fits budget", std::to_string(nBudget));
+        if (!sTail.empty()) {
+            const unsigned char cLead = static_cast<unsigned char>(sTail[0]);
+            Check((cLead & 0xC0) != 0x80, "UTF-8 tail never begins on a continuation byte", std::to_string(nBudget));
+        }
+    }
+    Check(fnCharWidth(RW::FitInputTail(sMasked, nCreateBudget, fnCharWidth)) <= nCreateBudget,
+          "create password field budget honored");
+}
+
 static void TestBuildConfigAndLastUsername() {
     std::vector<uint8_t> aFp;
     const std::string sGoodHex = "0123456789abcdefABCDEF01234567890123456789abcdefABCDEF0123456789";
@@ -977,6 +1043,7 @@ int main() {
     TestWarlockPolicy();
     TestRefusalWords();
     TestSharedLayoutsAndFlows();
+    TestInputTailClipping();
     TestBuildConfigAndLastUsername();
     TestXplayCAbiBackend();
 #if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST

@@ -13,13 +13,18 @@
 #include <cstring>
 #include <utility>
 #if D2_BACKEND_POSIX
-#include <sys/stat.h>
 #if defined(_WIN32)
-#include <direct.h>
-#include <fcntl.h>
-#include <io.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winioctl.h>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #endif
@@ -50,6 +55,61 @@ namespace D2Launch::Src::RealmBackend {
 namespace {
 
 constexpr const char kLastUsernameFile[] = "last_username.txt";
+
+#if D2_BACKEND_POSIX && defined(_WIN32)
+constexpr DWORD kWinShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
+bool Utf8ToWidePath(const std::string& sUtf8, std::wstring* psOut) {
+    if (sUtf8.empty() || sUtf8.find('\0') != std::string::npos) {
+        return false;
+    }
+    const int nChars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sUtf8.data(), static_cast<int>(sUtf8.size()),
+                                           static_cast<wchar_t*>(nullptr), 0);
+    if (nChars <= 0) {
+        return false;
+    }
+    std::wstring sWide(static_cast<size_t>(nChars), L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sUtf8.data(), static_cast<int>(sUtf8.size()), &sWide[0], nChars) != nChars) {
+        return false;
+    }
+    std::replace(sWide.begin(), sWide.end(), L'/', L'\\');
+    if (sWide.size() >= 248 && sWide.compare(0, 4, L"\\\\?\\") != 0) {
+        if (sWide.size() >= 2 && sWide[1] == L':') {
+            sWide = L"\\\\?\\" + sWide;
+        } else if (sWide.compare(0, 2, L"\\\\") == 0) {
+            sWide = L"\\\\?\\UNC\\" + sWide.substr(2);
+        }
+    }
+    *psOut = std::move(sWide);
+    return true;
+}
+
+struct WinPathKind {
+    bool bDir = false;
+    bool bLink = false;
+    bool bReparse = false;
+    uint64_t nSize = 0;
+};
+
+bool InspectWinHandle(HANDLE h, WinPathKind* pt) {
+    BY_HANDLE_FILE_INFORMATION tInfo{};
+    if (!GetFileInformationByHandle(h, &tInfo)) {
+        return false;
+    }
+    FILE_ATTRIBUTE_TAG_INFO tTag{};
+    if (GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tTag, sizeof(tTag))) {
+        pt->bDir = (tTag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        pt->bReparse = (tTag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+        pt->bLink = pt->bReparse && IsReparseTagNameSurrogate(tTag.ReparseTag);
+    } else {
+        pt->bDir = (tInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        pt->bReparse = (tInfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+        pt->bLink = pt->bReparse;
+    }
+    pt->nSize = (static_cast<uint64_t>(tInfo.nFileSizeHigh) << 32) | tInfo.nFileSizeLow;
+    return true;
+}
+#endif
 
 FakeBackend& DefaultFake() {
     static FakeBackend s_tDefault;
@@ -561,12 +621,29 @@ bool EnsurePrivateLoginDir(const std::string& sDir) {
 #if defined(_WIN32)
     for (size_t i = 1; i < sDir.size(); ++i) {
         if (sDir[i] == '/' || sDir[i] == '\\') {
-            ::_mkdir(sDir.substr(0, i).c_str());
+            if ((i == 2 && sDir[1] == ':') || (i == 1 && (sDir[0] == '/' || sDir[0] == '\\'))) {
+                continue;
+            }
+            std::wstring sPart;
+            if (Utf8ToWidePath(sDir.substr(0, i), &sPart)) {
+                CreateDirectoryW(sPart.c_str(), nullptr);
+            }
         }
     }
-    ::_mkdir(sDir.c_str());
-    struct _stat64 st{};
-    return ::_stat64(sDir.c_str(), &st) == 0 && (st.st_mode & _S_IFDIR) != 0;
+    std::wstring sWideDir;
+    if (!Utf8ToWidePath(sDir, &sWideDir)) {
+        return false;
+    }
+    CreateDirectoryW(sWideDir.c_str(), nullptr);
+    HANDLE hDir = CreateFileW(sWideDir.c_str(), FILE_READ_ATTRIBUTES, kWinShareAll, nullptr, OPEN_EXISTING,
+                              FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (hDir == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    WinPathKind tKind{};
+    const bool bOk = InspectWinHandle(hDir, &tKind);
+    CloseHandle(hDir);
+    return bOk && tKind.bDir && !tKind.bLink;
 #else
     for (size_t i = 1; i < sDir.size(); ++i) {
         if (sDir[i] == '/') {
@@ -599,22 +676,49 @@ std::string LoadLastUsername(const std::string& sDataDir) {
     const std::string sPath =
         (sDataDir.back() == '/' || sDataDir.back() == '\\') ? (sDataDir + kLastUsernameFile) : (sDataDir + "/" + kLastUsernameFile);
 #if defined(_WIN32)
-    const int fd = ::_open(sPath.c_str(), _O_RDONLY | _O_BINARY);
-    if (fd < 0) {
+    std::wstring sWidePath;
+    if (!Utf8ToWidePath(sPath, &sWidePath)) {
         return "";
     }
-    struct _stat64 st{};
-    if (::_fstat64(fd, &st) != 0 || !(st.st_mode & _S_IFREG) || st.st_size <= 0 || st.st_size > 64) {
-        ::_close(fd);
+    HANDLE hFile = CreateFileW(sWidePath.c_str(), GENERIC_READ, kWinShareAll, nullptr, OPEN_EXISTING,
+                               FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        return "";
+    }
+    WinPathKind tKind{};
+    if (!InspectWinHandle(hFile, &tKind) || tKind.bDir || tKind.bLink) {
+        CloseHandle(hFile);
+        return "";
+    }
+    if (tKind.bReparse) {
+        CloseHandle(hFile);
+        hFile = CreateFileW(sWidePath.c_str(), GENERIC_READ, kWinShareAll, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (hFile == INVALID_HANDLE_VALUE || !InspectWinHandle(hFile, &tKind) || tKind.bDir || tKind.bLink) {
+            if (hFile != INVALID_HANDLE_VALUE) {
+                CloseHandle(hFile);
+            }
+            return "";
+        }
+    }
+    if (tKind.nSize == 0 || tKind.nSize > 64) {
+        CloseHandle(hFile);
         return "";
     }
     char aBuf[65] = {};
-    const int nRead = ::_read(fd, aBuf, static_cast<unsigned>(st.st_size));
-    ::_close(fd);
-    if (nRead <= 0) {
-        return "";
+    size_t nTotal = 0;
+    while (nTotal < static_cast<size_t>(tKind.nSize)) {
+        DWORD nRead = 0;
+        if (!ReadFile(hFile, aBuf + nTotal, static_cast<DWORD>(tKind.nSize - nTotal), &nRead, nullptr)) {
+            CloseHandle(hFile);
+            return "";
+        }
+        if (nRead == 0) {
+            break;
+        }
+        nTotal += static_cast<size_t>(nRead);
     }
-    std::string sName(aBuf, static_cast<size_t>(nRead));
+    CloseHandle(hFile);
+    std::string sName(aBuf, nTotal);
 #else
     const int fd = ::open(sPath.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) {
@@ -659,13 +763,50 @@ bool SaveLastUsername(const std::string& sDataDir, const std::string& sUsername)
     const std::string sFinal = sPrefix + kLastUsernameFile;
     const std::string sPayload = sUsername + "\n";
 #if defined(_WIN32)
-    const int fd = ::_open(sFinal.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
-    if (fd < 0) {
+    std::wstring sWideFinal;
+    if (!Utf8ToWidePath(sFinal, &sWideFinal)) {
         return false;
     }
-    const int nWritten = ::_write(fd, sPayload.data(), static_cast<unsigned>(sPayload.size()));
-    ::_close(fd);
-    return nWritten == static_cast<int>(sPayload.size());
+    HANDLE hExisting = CreateFileW(sWideFinal.c_str(), FILE_READ_ATTRIBUTES, kWinShareAll, nullptr, OPEN_EXISTING,
+                                   FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (hExisting != INVALID_HANDLE_VALUE) {
+        WinPathKind tKind{};
+        const bool bOk = InspectWinHandle(hExisting, &tKind);
+        CloseHandle(hExisting);
+        if (!bOk || tKind.bDir || tKind.bLink) {
+            return false;
+        }
+    }
+    static std::atomic<uint32_t> s_nSeq{0};
+    const std::string sTmp = sPrefix + ".last_username." + std::to_string(static_cast<unsigned long>(GetCurrentProcessId())) +
+                             "." + std::to_string(++s_nSeq);
+    std::wstring sWideTmp;
+    if (!Utf8ToWidePath(sTmp, &sWideTmp)) {
+        return false;
+    }
+    HANDLE hTmp = CreateFileW(sWideTmp.c_str(), GENERIC_WRITE, kWinShareAll, nullptr, CREATE_NEW,
+                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (hTmp == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    size_t nWritten = 0;
+    while (nWritten < sPayload.size()) {
+        DWORD nChunk = 0;
+        if (!WriteFile(hTmp, sPayload.data() + nWritten, static_cast<DWORD>(sPayload.size() - nWritten), &nChunk, nullptr) ||
+            nChunk == 0) {
+            CloseHandle(hTmp);
+            DeleteFileW(sWideTmp.c_str());
+            return false;
+        }
+        nWritten += static_cast<size_t>(nChunk);
+    }
+    const bool bFlushed = FlushFileBuffers(hTmp) != FALSE;
+    CloseHandle(hTmp);
+    if (!bFlushed || !MoveFileExW(sWideTmp.c_str(), sWideFinal.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(sWideTmp.c_str());
+        return false;
+    }
+    return true;
 #else
     struct stat st{};
     if (::lstat(sFinal.c_str(), &st) == 0 && !S_ISREG(st.st_mode)) {
