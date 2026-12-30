@@ -87,7 +87,7 @@ def member_problem(info):
     return None
 
 
-def inspect_archive(path):
+def inspect_archive(path, case_insensitive=True):
     """Validates every member; returns [{path, size, sha256, mode}] for the files, sorted by path."""
     if not path.is_file():
         raise FeedError(f"{path.name}: artifact not found")
@@ -98,7 +98,7 @@ def inspect_archive(path):
                 problem = member_problem(info)
                 if problem:
                     raise FeedError(f"{path.name}: refused member {info.orig_filename!r}: {problem}")
-                key = info.filename.rstrip("/").lower()
+                key = info.filename.rstrip("/").lower() if case_insensitive else info.filename.rstrip("/")
                 if key in seen:
                     raise FeedError(f"{path.name}: refused duplicate member {info.filename!r}")
                 seen.add(key)
@@ -163,7 +163,9 @@ def run_tool(name, *args):
 
 
 def android_platform(args, source, apk_path):
-    files = inspect_archive(source)
+    # Android APKs are read case-sensitively by AssetManager and aapt2 resource
+    # optimization emits case-differing short names such as res/ZR.png and res/zr.png.
+    files = inspect_archive(source, case_insensitive=False)
     code, name = args.android_version_code, args.android_version_name
     if code is None or name is None:
         badging = run_tool("aapt2", "dump", "badging", str(source))

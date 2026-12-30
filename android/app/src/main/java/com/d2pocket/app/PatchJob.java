@@ -63,6 +63,9 @@ final class PatchJob {
             // One that came in before and was not added yet.
             if (!PatchDownloader.verifyInstalledPatch(file, PatchDownloader.DEFAULT_PATCH_SIZE,
                     PatchDownloader.DEFAULT_PATCH_SHA256, mCancelled)) {
+                if (mCancelled.get()) {
+                    return;
+                }
                 ClassicFeed feed = null;
                 try {
                     feed = ClassicFeed.fetch(ClassicFeed.SITE_ROOTS);

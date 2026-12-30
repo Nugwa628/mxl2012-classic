@@ -243,6 +243,24 @@ class Outputs(Base):
         self.assertEqual(stat.S_IMODE((channel / "stable.json").stat().st_mode), 0o644)
         self.assertEqual([p.name for p in self.out.rglob(".*.tmp")], [])
 
+    def test_apk_allows_case_differing_aapt2_names_while_desktop_refuses(self):
+        self.apk = make_zip(self.dir / "aapt2.apk", {
+            "lib/arm64-v8a/libmain.so": b"arm",
+            "lib/x86_64/libmain.so": b"x64",
+            "res/ZR.png": b"upper",
+            "res/zr.png": b"lower",
+        })
+        code, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+        self.windows = make_zip(self.dir / "dup.zip", {
+            "mxl2012-pocket.exe": b"exe",
+            "Readme.txt": b"a",
+            "readme.txt": b"b",
+        })
+        code, err = self.run_gen()
+        self.assertEqual(code, 1)
+        self.assertIn("duplicate member", err)
+
 
 class PatchFile(Base):
     OTHER = ("--patch-id", "test-patch", "--patch-path", "classic/patches/test-patch/Patch_D2.mpq",
