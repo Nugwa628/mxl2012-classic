@@ -372,13 +372,11 @@ fn sends(channel: u16, payload: &[u8]) -> Result<(), CallError> {
 
 #[test]
 fn the_dev_menu_s_requests() {
-    let good: [&[u8]; 9] = [
+    let good: [&[u8]; 7] = [
         &[1, 0, 5, 0],
         &[1, 1, 0xFF, 0xFF],
         &[2, 7, 0],
         &[3, 99],
-        &[4, 0xFF, 3, 1, 2, 3, 4],
-        &[4, 0, 0, 0, 0, 0, 0],
         &[5],
         &[6],
         &[7, 1, 0],
@@ -389,7 +387,16 @@ fn the_dev_menu_s_requests() {
         assert_eq!(sends(8, &cat(&[payload, &[0]])), Err(CallError::Refused), "{payload:?}");
         assert_eq!(sends(8, &payload[..payload.len() - 1]), Err(CallError::Refused), "{payload:?}");
     }
-    for payload in [&[][..], &[0], &[8], &[0x80, 1, 0, 0], &[4, 0, 4, 0, 0, 0, 0]] {
+    // SetStat (0x04) is deliberately refused even when well-formed.
+    for payload in [
+        &[][..],
+        &[0],
+        &[8],
+        &[0x80, 1, 0, 0],
+        &[4, 0xFF, 3, 1, 2, 3, 4],
+        &[4, 0, 0, 0, 0, 0, 0],
+        &[4, 0, 4, 0, 0, 0, 0],
+    ] {
         assert_eq!(sends(8, payload), Err(CallError::Refused), "{payload:?}");
     }
 }

@@ -160,6 +160,7 @@ uint8_t MenuKey() {
 void __stdcall OnKey(D2UIMouseMsgStrc* pMsg) {
     Take(pMsg);
     const uint32_t nKey = static_cast<uint32_t>(pMsg->nWParam);
+    const bool bRepeat = (pMsg->uLParam.nLParam & (1u << 30)) != 0;
     const int nVisible = CurrentLayout().nVisibleRows;
     if (nKey == 0x1b) {
         gModel.Back();
@@ -168,11 +169,9 @@ void __stdcall OnKey(D2UIMouseMsgStrc* pMsg) {
     } else if (nKey == 0x8) {
         gModel.Backspace(nVisible);
     } else if (nKey == 0xd) {
-        if (gModel.bAsking) {
-            Send(gModel.Confirm());
-        } else {
-            Send(gModel.Activate());
-        }
+        Send(gModel.OnEnter(bRepeat));
+    } else if (gModel.bAsking && (nKey == 0x25 || nKey == 0x27)) {
+        gModel.bOnCancel = nKey == 0x27;
     } else if (nKey == 0x26 || nKey == 0x28) {
         gModel.Move(nKey == 0x28 ? 1 : -1, nVisible);
     } else if (nKey == 0x21 || nKey == 0x22) {
@@ -245,9 +244,26 @@ std::vector<uint16_t> Wide(const std::string& sText) {
 int TextWidth(const std::string& sText) { return D2Win::Src::D2WinFont::DrawText0(Wide(sText).data()); }
 
 std::string Fit(std::string sText, int nMaxW) {
-    while (!sText.empty() && TextWidth(sText) > nMaxW) {
-        sText.pop_back();
+    if (nMaxW <= 0 || sText.empty()) {
+        return {};
     }
+    constexpr size_t kMaxMeasure = 256;
+    if (sText.size() > kMaxMeasure) {
+        sText.resize(kMaxMeasure);
+    }
+    if (TextWidth(sText) <= nMaxW) {
+        return sText;
+    }
+    size_t nLo = 0, nHi = sText.size();
+    while (nLo < nHi) {
+        const size_t nMid = nLo + (nHi - nLo + 1) / 2;
+        if (TextWidth(sText.substr(0, nMid)) <= nMaxW) {
+            nLo = nMid;
+        } else {
+            nHi = nMid - 1;
+        }
+    }
+    sText.resize(nLo);
     return sText;
 }
 

@@ -329,6 +329,21 @@ struct Model {
         return ModWire::EncodeCompleteQuests();
     }
 
+    // Enter: ignore key autorepeat; when asking, honor bOnCancel instead of confirming.
+    std::optional<ModWire::Frame> OnEnter(bool bRepeat) {
+        if (!bOpen || bRepeat) {
+            return std::nullopt;
+        }
+        if (bAsking) {
+            if (bOnCancel) {
+                Back();
+                return std::nullopt;
+            }
+            return Confirm();
+        }
+        return Activate();
+    }
+
     // Escape: the question first, then the panel.
     void Back() {
         if (bAsking) {

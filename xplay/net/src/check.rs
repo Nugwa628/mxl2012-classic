@@ -335,7 +335,10 @@ fn mod_frame(rest: &[u8]) -> Result<(), CallError> {
     }
     let allowed = match ModChannel::from_local(u16::from_le_bytes([c0, c1])) {
         Some(ModChannel::PlayerPages) => payload.len() == 13 && payload.starts_with(&[2, 0]),
-        Some(ModChannel::DevMenu) => dev_menu::decode_request(payload).is_ok(),
+        Some(ModChannel::DevMenu) => matches!(
+            dev_menu::decode_request(payload),
+            Ok(req) if !matches!(req, dev_menu::Request::SetStat { .. })
+        ),
         Some(ModChannel::VendorRefresh) => vendor_refresh::decode_request(payload).is_some(),
         Some(ModChannel::BeltRefill) => belt_refill::decode_request(payload).is_some(),
         _ => false,

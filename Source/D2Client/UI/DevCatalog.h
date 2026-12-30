@@ -14,6 +14,7 @@ constexpr int kFormat = 4;
 constexpr const char* kHash = "88e531b8d1f1e9cb";
 constexpr int kSockProperty = 133;
 constexpr size_t kMaxBytes = 8 * 1024 * 1024;
+constexpr size_t kMaxLabelBytes = 128;
 
 enum class Status { NotFound, VersionMismatch, Malformed, Loaded };
 

@@ -511,13 +511,15 @@ void Mods() {
     Fresh("delay=1 dev_menu=1 vendor_refresh=1 belt_refill=1");
     ToGame();
     CHECK(xp_has_dev_menu() && xp_has_vendor_refresh() && xp_has_belt_refill());
-    for (const Bytes& a : {Bytes{1, 0, 5, 0}, Bytes{2, 7, 0}, Bytes{3, 9}, Bytes{4, 0xff, 3, 0, 0, 0, 0}, Bytes{5}, Bytes{6}, Bytes{7, 1, 0}}) {
+    for (const Bytes& a : {Bytes{1, 0, 5, 0}, Bytes{2, 7, 0}, Bytes{3, 9}, Bytes{5}, Bytes{6}, Bytes{7, 1, 0}}) {
         SAME(Send(XP_CHANNEL_GAME, ModFrame(8, a)), XP_OK);
         Bytes tBad = a;
         tBad.push_back(0);
         SAME(Send(XP_CHANNEL_GAME, ModFrame(8, tBad)), XP_E_REFUSED);
     }
-    for (const Bytes& a : {Bytes{}, Bytes{0}, Bytes{8}, Bytes{4, 0, 4, 0, 0, 0, 0}}) SAME(Send(XP_CHANNEL_GAME, ModFrame(8, a)), XP_E_REFUSED);
+    for (const Bytes& a : {Bytes{}, Bytes{0}, Bytes{8}, Bytes{4, 0xff, 3, 0, 0, 0, 0}, Bytes{4, 0, 0, 0, 0, 0, 0}, Bytes{4, 0, 4, 0, 0, 0, 0}}) {
+        SAME(Send(XP_CHANNEL_GAME, ModFrame(8, a)), XP_E_REFUSED);
+    }
     for (const Bytes& a : {Bytes{1, 1, 0, 0}, Bytes{2, 1, 0, 0, 0}}) SAME(Send(XP_CHANNEL_GAME, ModFrame(9, a)), XP_E_REFUSED);
     for (const Bytes& a : {Bytes{1}, Bytes{1, 2}, Bytes{2, 0}, Bytes{3}}) SAME(Send(XP_CHANNEL_GAME, ModFrame(10, a)), XP_E_REFUSED);
     SAME(Send(XP_CHANNEL_GAME, ModFrame(7, {2})), XP_E_REFUSED);

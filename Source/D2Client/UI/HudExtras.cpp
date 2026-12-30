@@ -89,11 +89,31 @@ int ListObstacles(Rules::Rect* pRects) {
     return nRects;
 }
 
+// Draws the lines right-aligned below any touch controls unless a right panel covers that corner.
+// Returns the Y offset below the last drawn line, or nBaseline if skipped.
+int DrawBlock(Lines* pLines, int nBaseline) {
+    const uint32_t eBorderType = Path::DrawGetTypeOfBorder();
+    if (pLines->nLines == 0 || eBorderType == 1 || eBorderType == 3) {
+        return nBaseline;
+    }
+    int nWidest = 0;
+    for (int i = 0; i < pLines->nLines; i++) {
+        const int nWidth = D2Win::Src::D2WinFont::DrawText0(pLines->awLine[i]);
+        nWidest = nWidth > nWidest ? nWidth : nWidest;
+    }
+    const int nRight = SpellSel::WindowSizeX - kMargin;
+    const Rules::Rect tBlock = {nRight - nWidest, nBaseline - kLineHeight, nRight, nBaseline + (pLines->nLines - 1) * kLineHeight};
+    Rules::Rect aObstacles[Pad::kMaxTouchControls];
+    const int nObstacles = ListObstacles(aObstacles);
+    const int nDrawY = nBaseline + Rules::PlaceBelowObstacles(tBlock, aObstacles, nObstacles);
+    DrawLines(pLines, nDrawY);
+    return nDrawY + pLines->nLines * kLineHeight;
+}
+
 }  // namespace
 
 void Draw() {
-    const uint32_t eBorderType = Path::DrawGetTypeOfBorder();
-    if (ui::GetUIFlag(UI_AUTOMAP) || eBorderType == 1 || eBorderType == 3) {  // the automap has its own, a right panel lies here
+    if (ui::GetUIFlag(UI_AUTOMAP)) {  // the automap draws its own right column
         return;
     }
     Lines tLines = BuildLines();
@@ -101,16 +121,7 @@ void Draw() {
         return;
     }
     const int nPrevFont = D2Win::Src::D2WinFont::SetAndReturnLastFont(kFont16);
-    int nWidest = 0;
-    for (int i = 0; i < tLines.nLines; i++) {
-        const int nWidth = D2Win::Src::D2WinFont::DrawText0(tLines.awLine[i]);
-        nWidest = nWidth > nWidest ? nWidth : nWidest;
-    }
-    const int nRight = SpellSel::WindowSizeX - kMargin;
-    const Rules::Rect tBlock = {nRight - nWidest, kBaseline - kLineHeight, nRight, kBaseline + (tLines.nLines - 1) * kLineHeight};
-    Rules::Rect aObstacles[Pad::kMaxTouchControls];
-    const int nObstacles = ListObstacles(aObstacles);
-    DrawLines(&tLines, kBaseline + Rules::PlaceBelowObstacles(tBlock, aObstacles, nObstacles));
+    DrawBlock(&tLines, kBaseline);
     D2Win::Src::D2WinFont::SetAndReturnLastFont(nPrevFont);
 }
 
@@ -122,11 +133,10 @@ void ToggleStats() {
     }
 }
 
-// The automap has selected its font; its right column goes on below the last line.
+// The automap has selected its font; its right column goes on below the last line, honoring touch obstacles and right panels.
 void DrawAutomapClock() {
     Lines tLines = BuildLines();
-    DrawLines(&tLines, Automap::AUTOMAP_TextHeightOffset);
-    Automap::AUTOMAP_TextHeightOffset += tLines.nLines * kLineHeight;
+    Automap::AUTOMAP_TextHeightOffset = DrawBlock(&tLines, Automap::AUTOMAP_TextHeightOffset);
 }
 
 }  // namespace D2Client::UI::HudExtras

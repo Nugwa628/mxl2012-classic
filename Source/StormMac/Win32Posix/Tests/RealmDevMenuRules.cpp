@@ -50,9 +50,17 @@ void TestParse() {
     PAD_CHECK(t.aUbers[1].nHow == 1 && t.aUbers[1].nEntry == 111 && t.aLevels[2].nId == 111);
 
     for (const char* szHeader : {"#devmenu\t3\t88e531b8d1f1e9cb\t133\n", "#devmenu\t4\t0000000000000000\t133\n",
-                                 "#devmenu\t4\t88e531b8d1f1e9cb\t132\n", "#devmenu\t4\t88e531b8d1f1e9cb\n"}) {
+                                 "#devmenu\t4\t88e531b8d1f1e9cb\t132\n", "#devmenu\t4\t88e531b8d1f1e9cb\n",
+                                 "#devmenu\t4294967300\t88e531b8d1f1e9cb\t133\n",
+                                 "#devmenu\t4\t88e531b8d1f1e9cb\t4294967429\n",
+                                 "#devmenu\t4\t88e531b8d1f1e9cb\t133\textra\n"}) {
         PAD_CHECK(Catalog::Parse(szHeader + kBody).eStatus == Catalog::Status::VersionMismatch);
     }
+    const std::string sHuge(2000, 'X');
+    const Catalog::Catalog tBounded = Catalog::Parse(kHeader + "I\tU\tvip\t7\t0\t0\t" + sHuge + "\t" + sHuge + "\nL\t1\t0\t0\t0\t" + sHuge + "\n");
+    PAD_CHECK(tBounded.eStatus == Catalog::Status::Loaded);
+    PAD_CHECK(tBounded.aItems[0].sName.size() == Catalog::kMaxLabelBytes && tBounded.aItems[0].sTag.size() == Catalog::kMaxLabelBytes);
+    PAD_CHECK(tBounded.aLevels[0].sName.size() == Catalog::kMaxLabelBytes);
     PAD_CHECK(Catalog::Parse(kBody).eStatus == Catalog::Status::Malformed);
     PAD_CHECK(Catalog::Parse("").eStatus == Catalog::Status::Malformed);
     PAD_CHECK(Catalog::Parse(kHeader).eStatus == Catalog::Status::Malformed);
@@ -145,8 +153,14 @@ void TestModel() {
     PAD_CHECK(m.Activate()->aData[1] == 1);
     m.SetTab(Menu::Tab::Quests, 12);
     PAD_CHECK(!m.Activate() && m.bAsking && !m.Activate());
-    m.Back();
-    PAD_CHECK(m.bOpen && !m.bAsking && !m.Confirm());
+    // Held-Enter autorepeat must never confirm; Enter on Cancel must disarm without sending.
+    PAD_CHECK(!m.OnEnter(true) && m.bAsking);
+    m.bOnCancel = true;
+    PAD_CHECK(!m.OnEnter(false) && !m.bAsking && m.bOpen);
+    // Fresh Enter opens modal; non-repeat Enter on Confirm sends 0x06.
+    PAD_CHECK(!m.OnEnter(false) && m.bAsking && !m.bOnCancel);
+    const auto tQuests = m.OnEnter(false);
+    PAD_CHECK(tQuests && tQuests->nLen == 1 && tQuests->aData[0] == 6 && !m.bAsking);
     m.Back();
     PAD_CHECK(!m.bOpen);
 

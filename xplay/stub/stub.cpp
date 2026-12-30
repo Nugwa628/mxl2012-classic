@@ -285,9 +285,9 @@ bool GoodModRequest(uint32_t nChannel, const uint8_t* p, uint32_t n) {
     if (nChannel == XP_PAGES_CHANNEL) return n == 13 && p[0] == 2 && p[1] == 0;
     if (!n) return false;
     if (nChannel == XP_DEVMENU_CHANNEL) {
-        constexpr uint32_t kLengths[] = {0, 4, 3, 2, 7, 1, 1, 3};
-        if (p[0] >= sizeof(kLengths) / sizeof(kLengths[0]) || n != kLengths[p[0]]) return false;
-        return p[0] != 4 || (p[1] | p[2] << 8) <= 1023;
+        // SetStat (0x04) is deliberately refused at the outbound boundary.
+        constexpr uint32_t kLengths[] = {0, 4, 3, 2, 0, 1, 1, 3};
+        return p[0] < sizeof(kLengths) / sizeof(kLengths[0]) && kLengths[p[0]] != 0 && n == kLengths[p[0]];
     }
     if (nChannel == XP_VENDOR_REFRESH_CHANNEL) return n == 5 && p[0] == 1;
     if (nChannel == XP_BELT_REFILL_CHANNEL) return (n == 2 && p[0] == 1 && p[1] <= 1) || (n == 1 && p[0] == 2);
