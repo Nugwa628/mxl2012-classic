@@ -116,6 +116,7 @@ public final class ClassicFeedAndPatchTest {
         afterTheOffer();
         lostFolderPage();
         halfCopies();
+        completedCopies();
         transfers();
         digests();
     }
@@ -251,8 +252,77 @@ public final class ClassicFeedAndPatchTest {
         check(setup.look(data, mods, true, false, good.length, sha) == PatchSetup.Found.OTHER_INCOMING, "other mod");
         check(setup.look(data, mods, false, true, good.length, sha) == PatchSetup.Found.OTHER_INCOMING,
                 "another's half copy");
-        Files.write(incoming.toPath(), good);
-        check(setup.look(data, mods, true, false, good.length, sha) == PatchSetup.Found.OWN_INCOMING, "own, waiting");
+    }
+
+    private static void completedCopies() throws Exception {
+        byte[] good = bytes("the patch's bytes");
+        String sha = sha(good);
+        List<String> mods = new ArrayList<>();
+        File data = folder();
+        File source = new File(data, "Mods/.new/source");
+        check(source.getParentFile().mkdirs(), "folders");
+        Files.write(new File(data, "Mods/.new/Patch_D2.mpq").toPath(), good);
+        File patch = new File(data, "downloaded");
+        Files.write(patch.toPath(), good);
+        check(patch.setLastModified(1700000000000L), "time");
+        String own = PatchSetup.recordOf(patch);
+        String head = "Name=x\nDataLeftOut=0\nPatchSha=" + sha + "\n";
+        File extra = new File(data, "Mods/.new/d2exp.mpq");
+
+        // {kept record, .new/source's files, a second archive on disk}
+        Object[][] others = {
+                {own, own + "\nFile=d2exp 9 5", true},
+                {own, own + "\nFile=d2exp 9 5", false},
+                {own, own, true},
+                {null, own, false},
+                {own + "0", own, false},
+                {own, own + "0", false},
+                {own, null, false},
+        };
+        for (Object[] other : others) {
+            Files.deleteIfExists(source.toPath());
+            Files.deleteIfExists(extra.toPath());
+            if (other[1] != null) {
+                Files.write(source.toPath(), bytes(head + other[1] + "\n"));
+            }
+            if ((Boolean) other[2]) {
+                Files.write(extra.toPath(), bytes("expansion"));
+            }
+            for (boolean tap : new boolean[] {false, true}) {
+                FakePhone phone = new FakePhone();
+                phone.record = (String) other[0];
+                PatchSetup setup = new PatchSetup(phone);
+                if (tap) {
+                    setup.tap();
+                } else {
+                    check(setup.check(true), "looks");
+                }
+                PatchSetup.Found found = setup.look(data, mods, true, false, good.length, sha);
+                String what = Arrays.toString(other) + " tap=" + tap;
+                check(found == PatchSetup.Found.OTHER_INCOMING, "not ours: " + what);
+                check(setup.looked(found, tap) == (tap ? PatchSetup.Next.RESOLVE : PatchSetup.Next.NOTHING)
+                        && setup.state() == PatchSetup.State.DEFERRED && phone.starts == 0, "not imported: " + what);
+            }
+        }
+
+        // The download's own import, whole, after the process ended before it was added.
+        Files.deleteIfExists(extra.toPath());
+        Files.write(source.toPath(), bytes(head + own + "\n"));
+        for (boolean tap : new boolean[] {false, true}) {
+            FakePhone phone = new FakePhone();
+            begun(phone).downloaded(patch);
+            PatchSetup next = new PatchSetup(phone);
+            if (tap) {
+                next.tap();
+            } else {
+                check(next.check(true), "looks");
+            }
+            PatchSetup.Found found = next.look(data, mods, true, false, good.length, sha);
+            check(found == PatchSetup.Found.OWN_INCOMING && next.looked(found, tap) == PatchSetup.Next.IMPORT,
+                    "own, waiting");
+            next.installed("median");
+            check(next.state() == PatchSetup.State.DONE && phone.record == null, "installs");
+        }
     }
 
     private static void tapWithOtherMod() {
@@ -354,7 +424,7 @@ public final class ClassicFeedAndPatchTest {
             }
         }
         Files.delete(source.toPath());
-        check(!next.isOwnHalf(data), "no source");
+        check(!next.isOwnSource(data), "no source");
 
         next.look(data, mods, false, false, 17, SHA);
         check(phone.record == null, "forgotten once nothing is half here");

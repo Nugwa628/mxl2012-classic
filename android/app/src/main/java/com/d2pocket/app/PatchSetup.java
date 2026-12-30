@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -110,10 +111,11 @@ final class PatchSetup {
             return Found.INSTALLED;
         }
         if (pending) {
-            return isRight(new File(dataDir, "Mods/.new"), size, sha) ? Found.OWN_INCOMING : Found.OTHER_INCOMING;
+            return isOwnSource(dataDir) && isRight(new File(dataDir, "Mods/.new"), size, sha)
+                    ? Found.OWN_INCOMING : Found.OTHER_INCOMING;
         }
         if (coming) {
-            return isOwnHalf(dataDir) ? Found.ABSENT : Found.OTHER_INCOMING;
+            return isOwnSource(dataDir) ? Found.ABSENT : Found.OTHER_INCOMING;
         }
         mPhone.setImportRecord(null);  // nothing is half here any more
         return Found.ABSENT;
@@ -124,11 +126,21 @@ final class PatchSetup {
         return "File=patch_d2 " + patch.length() + " " + patch.lastModified();
     }
 
-    /** Whether the half copy in .new is of the very file whose import the download began: safe to write over. */
-    boolean isOwnHalf(File dataDir) {
+    /** Whether .new holds, whole or half, only the very file whose import the download began. */
+    boolean isOwnSource(File dataDir) {
         String own = mPhone.importRecord();
         if (own == null) {
             return false;
+        }
+        String[] here = new File(dataDir, "Mods/.new").list();
+        if (here == null) {
+            return false;
+        }
+        for (String name : here) {
+            if (name.toLowerCase(Locale.ROOT).endsWith(".mpq")
+                    && !name.equalsIgnoreCase(PatchDownloader.DEFAULT_PATCH_FILENAME)) {
+                return false;  // an import would add or delete it
+            }
         }
         List<String> files = new ArrayList<>();
         try {

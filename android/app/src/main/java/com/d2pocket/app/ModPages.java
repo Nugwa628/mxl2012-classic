@@ -876,7 +876,7 @@ final class ModPages {
             if (file != null) {
                 // The server's page may have taken another mod meanwhile, which the import would delete.
                 if (hasIncoming() || (incomingState().equals(PhoneSetup.Incoming.COMING)
-                        && !setup.isOwnHalf(new File(dataDir())))) {
+                        && !setup.isOwnSource(new File(dataDir())))) {
                     setup.putOff();
                     showOtherMod();
                     return;
