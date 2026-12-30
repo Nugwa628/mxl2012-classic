@@ -64,15 +64,6 @@ pub unsafe fn bytes<'a>(bytes: *const u8, size: u32, allowed: RangeInclusive<usi
     Ok(unsafe { std::slice::from_raw_parts(bytes, size) })
 }
 
-/// As [`bytes`], copied.
-///
-/// # Safety
-/// As [`bytes`].
-pub unsafe fn secret_bytes(pointer: *const u8, size: u32, allowed: RangeInclusive<usize>) -> Result<Secret, CallError> {
-    // SAFETY: the caller's promise.
-    unsafe { bytes(pointer, size, allowed) }.map(|bytes| Secret::new(bytes.to_vec()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

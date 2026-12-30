@@ -15,10 +15,9 @@ use std::{fs, thread};
 
 use d2_xplay_client::*;
 use xplay_core::abi::*;
-use xplay_fakes::Server;
+use xplay_fakes::{PASSWORD, Server};
 
 const LONG: Duration = Duration::from_secs(20);
-const CODE: &CStr = c"ABCD-EFGH-JKMN-PQRS";
 
 fn count(of: &str) -> usize {
     fs::read_dir(format!("/proc/self/{of}")).unwrap().count()
@@ -74,9 +73,9 @@ fn log() -> Vec<String> {
     .collect()
 }
 
-fn go(server: &Server, folder: &CStr, how: u32) {
+fn go(server: &Server, folder: &CStr, new: bool) {
     let node = realm::node();
-    let gate = realm::gateway(server, &node, node.addr());
+    let gate = realm::gateway_with(server, &node, node.addr(), new, realm::lobby);
     let (host, trust) = (CString::new(server.addr().to_string()).unwrap(), server.fingerprint());
     let config = Config {
         struct_size: size_of::<Config>() as u32,
@@ -89,26 +88,19 @@ fn go(server: &Server, folder: &CStr, how: u32) {
         data_dir: folder.as_ptr(),
         client_version: c"1.0".as_ptr(),
     };
-    let request = SignInRequest {
-        struct_size: size_of::<SignInRequest>() as u32,
-        method: how,
-        code: if how == SIGN_IN_INVITE { CODE.as_ptr() } else { null() },
-        account: if how == SIGN_IN_INVITE { c"Guest".as_ptr() } else { null() },
-        password: null(),
-        device_label: null(),
-        owner_file: null(),
-        owner_file_size: 0,
+    let password = CString::new(PASSWORD).unwrap();
+    let credentials = Credentials {
+        struct_size: size_of::<Credentials>() as u32,
         reserved: 0,
-        owner_machine: null(),
-        owner_volume: null(),
+        account: c"Guest".as_ptr(),
+        password: password.as_ptr(),
     };
     assert_eq!(unsafe { xp_open(&config) }, 0);
-    assert_eq!(unsafe { xp_sign_in(&request) }, 0);
+    assert_eq!(unsafe { if new { xp_create_account(&credentials) } else { xp_sign_in(&credentials) } }, 0);
     until(Channel::Bnet, State::Open);
-    let mut login =
-        LoginInfo { struct_size: size_of::<LoginInfo>() as u32, principal: 0, method: 0, reserved: 0, account: [0; 32] };
+    let mut login = LoginInfo { struct_size: size_of::<LoginInfo>() as u32, reserved: 9, account: [9; 32] };
     assert_eq!(unsafe { xp_signed_in(&mut login) }, 0);
-    assert_eq!((&login.account[..6], login.principal), (&b"Guest\0"[..], PRINCIPAL_INVITED));
+    assert_eq!((&login.account[..6], login.reserved), (&b"Guest\0"[..], 0));
     assert_eq!(xp_open_channel(Channel::Realm as i32), 0);
     until(Channel::Realm, State::Open);
     assert_eq!(read(Channel::Realm)[0], 0x19);
@@ -136,16 +128,16 @@ fn go(server: &Server, folder: &CStr, how: u32) {
     }
     send(&[0x69]);
     assert_eq!(xp_close_channel(Channel::Game as i32), 0);
-    if how == SIGN_IN_SAVED {
+    if !new {
         assert_eq!(xp_sign_out(), 0);
-        assert_eq!(unsafe { xp_saved_login(&mut login) }, CallError::Empty as i32);
+        assert_eq!(unsafe { xp_signed_in(&mut login) }, CallError::State as i32);
     }
     assert_eq!(xp_close(), 0);
     realm::good(node, gate);
 }
 
 #[test]
-fn twice_from_an_invite_to_the_sign_out() {
+fn from_a_new_account_to_the_sign_out_and_once_more() {
     let folder = std::env::temp_dir().join(format!("xplay-whole-{}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     fs::DirBuilder::new().mode(0o700).create(&folder).unwrap();
@@ -153,12 +145,13 @@ fn twice_from_an_invite_to_the_sign_out() {
     let before = (count("task"), count("fd"));
     {
         let server = Server::start();
-        go(&server, &path, SIGN_IN_INVITE);
-        go(&server, &path, SIGN_IN_SAVED);
+        go(&server, &path, true);
+        go(&server, &path, false);
     }
     let lines = log();
     assert!(lines.iter().any(|line| line == "realm open"), "{lines:?}");
-    assert!(!lines.iter().any(|line| line.contains(CODE.to_str().unwrap())), "{lines:?}");
+    let secret = PASSWORD.to_lowercase();
+    assert!(!lines.iter().any(|line| line.to_lowercase().contains(&secret)), "{lines:?}");
     // The transport's threads end a moment after their endpoint. The made-up server goes only after 30 seconds if the player's last
     // word was lost.
     let start = Instant::now();
@@ -166,6 +159,6 @@ fn twice_from_an_invite_to_the_sign_out() {
         assert!(start.elapsed() < 3 * LONG, "{:?} instead of {before:?}: {:?}", (count("task"), count("fd")), open_files());
         thread::sleep(Duration::from_millis(10));
     }
-    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0, "a sign-out leaves no file");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0, "nothing is kept on the disk");
     fs::remove_dir_all(&folder).unwrap();
 }

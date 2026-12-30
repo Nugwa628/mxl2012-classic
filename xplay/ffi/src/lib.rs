@@ -17,21 +17,18 @@ mod translate;
 
 use std::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
 use xplay_core::abi::*;
-use xplay_core::login::LoginStore;
-use xplay_net::{FileStore, Realm, Trust, check};
+use xplay_net::{Credentials as Login, Realm, SignIn, Trust, check};
 
 use channels::{Channels, Received};
-use client::{Client, OwnerFile, SignIn, login_info};
+use client::{Client, login_info};
 use log::Log;
 use network::Network;
 
 const MOST_TRUST: usize = 65536;
-const MOST_OWNER_FILE: usize = 65536;
 
 /// They outlive a client: a reader may still wait when it goes, and `opened` never starts anew.
 static CHANNELS: LazyLock<Arc<Channels>> = LazyLock::new(Arc::default);
@@ -136,7 +133,7 @@ pub unsafe extern "C" fn xp_open(config: *const Config) -> i32 {
             return Err(CallError::Abi);
         }
         // SAFETY: the caller's promise, here and for each pointer in it; the size says that the structure is whole.
-        let (host, name, trust, folder) = unsafe {
+        let (host, name, trust) = unsafe {
             has_size(config)?;
             let c = &*config;
             let host = text::text(c.host, 0..=255)?;
@@ -149,18 +146,18 @@ pub unsafe extern "C" fn xp_open(config: *const Config) -> i32 {
                 TRUST_CA => Trust::Ca(text::bytes(c.trust, c.trust_size, 1..=MOST_TRUST)?.to_vec()),
                 _ => return Err(CallError::Argument),
             };
-            let folder = text::text(c.data_dir, 1..=4096)?;
+            // Nothing is kept on the disk.
+            text::optional(c.data_dir, 1..=4096)?;
             text::text(c.client_version, 1..=32)?;
-            (host, name, trust, folder)
+            (host, name, trust)
         };
         if slot().is_some() {
             return Err(CallError::State);
         }
         let realm = Realm::new(&host, name.as_deref(), trust)?;
-        let store: Arc<dyn LoginStore> = Arc::new(FileStore::new(Path::new(&folder), &realm));
         let network = Box::new(Network::new(realm, translate::world, Arc::clone(&LOG)));
         CHANNELS.unshut();
-        *slot() = Some(Arc::new(Client::new(Arc::clone(&CHANNELS), Arc::clone(&LOG), network, store)));
+        *slot() = Some(Arc::new(Client::new(Arc::clone(&CHANNELS), Arc::clone(&LOG), network)));
         LOG.line("open");
         Ok(())
     })
@@ -179,59 +176,39 @@ pub extern "C" fn xp_close() -> i32 {
     })
 }
 
-/// Bit n for method n. The owner's file is in it only where the library can use one.
-#[unsafe(no_mangle)]
-pub extern "C" fn xp_sign_in_methods() -> u32 {
-    let owner = if cfg!(any(feature = "owner-file", feature = "rig-proof")) { 1 << SIGN_IN_OWNER_FILE } else { 0 };
-    1 << SIGN_IN_SAVED | 1 << SIGN_IN_INVITE | 1 << SIGN_IN_LINK_CODE | owner
+/// # Safety
+/// `credentials` is null or as the header says.
+unsafe fn login(credentials: *const Credentials, longest_name: usize) -> Result<Login, CallError> {
+    // SAFETY: the caller's promise, here and for each pointer in it.
+    unsafe {
+        has_size(credentials)?;
+        let c = &*credentials;
+        if c.reserved != 0 {
+            return Err(CallError::Argument);
+        }
+        Ok(Login { account: text::text(c.account, 1..=longest_name)?, password: text::secret(c.password, 1..=64)? })
+    }
 }
 
 /// # Safety
-/// `request` is null or as the header says.
+/// `credentials` is null or as the header says.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xp_sign_in(request: *const SignInRequest) -> i32 {
+pub unsafe extern "C" fn xp_sign_in(credentials: *const Credentials) -> i32 {
     call(|| {
-        // SAFETY: the caller's promise, here and for each pointer in it.
-        let how = unsafe {
-            has_size(request)?;
-            let r = &*request;
-            let label = text::optional(r.device_label, 0..=32)?.unwrap_or_default();
-            if r.reserved != 0 {
-                return Err(CallError::Argument);
-            }
-            match r.method {
-                SIGN_IN_SAVED => SignIn::Saved,
-                SIGN_IN_INVITE => {
-                    let (code, account) = (text::secret(r.code, 1..=40)?, text::text(r.account, 1..=15)?);
-                    SignIn::Invite { code, account, label }
-                }
-                SIGN_IN_LINK_CODE => SignIn::LinkCode { code: text::secret(r.code, 1..=40)?, label },
-                SIGN_IN_OWNER_FILE => SignIn::Owner {
-                    account: text::text(r.account, 1..=31)?,
-                    password: text::secret(r.password, 1..=64)?,
-                    file: OwnerFile {
-                        bytes: text::secret_bytes(r.owner_file, r.owner_file_size, 1..=MOST_OWNER_FILE)?,
-                        machine: text::optional(r.owner_machine, 1..=255)?,
-                        volume: text::optional(r.owner_volume, 1..=255)?,
-                    },
-                },
-                _ => return Err(CallError::Argument),
-            }
-        };
-        client()?.sign_in(how)
+        // SAFETY: the caller's promise.
+        let login = unsafe { login(credentials, 31) }?;
+        client()?.sign_in(SignIn::Existing(login))
     })
 }
 
 /// # Safety
-/// `out` is null or as the header says.
-unsafe fn put_login(out: *mut LoginInfo, login: impl FnOnce() -> Result<client::Login, CallError>) -> i32 {
+/// `credentials` is null or as the header says.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xp_create_account(credentials: *const Credentials) -> i32 {
     call(|| {
         // SAFETY: the caller's promise.
-        unsafe { has_size(out) }?;
-        let info = login_info(&login()?);
-        // SAFETY: not null, and of this size.
-        unsafe { out.write(info) };
-        Ok(())
+        let login = unsafe { login(credentials, 15) }?;
+        client()?.sign_in(SignIn::New(login))
     })
 }
 
@@ -239,23 +216,22 @@ unsafe fn put_login(out: *mut LoginInfo, login: impl FnOnce() -> Result<client::
 /// `out` is null or as the header says.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xp_signed_in(out: *mut LoginInfo) -> i32 {
-    // SAFETY: the caller's promise.
-    unsafe { put_login(out, || client()?.signed_in().ok_or(CallError::State)) }
-}
-
-/// # Safety
-/// `out` is null or as the header says.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xp_saved_login(out: *mut LoginInfo) -> i32 {
-    // SAFETY: the caller's promise.
-    unsafe { put_login(out, || client()?.saved_login().ok_or(CallError::Empty)) }
+    call(|| {
+        // SAFETY: the caller's promise.
+        unsafe { has_size(out) }?;
+        let info = login_info(&client()?.signed_in().ok_or(CallError::State)?);
+        // SAFETY: not null, and of this size.
+        unsafe { out.write(info) };
+        Ok(())
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn xp_sign_out() -> i32 {
     call(|| {
         let _life = only_one()?;
-        client()?.sign_out()
+        client()?.sign_out();
+        Ok(())
     })
 }
 
@@ -364,18 +340,4 @@ pub unsafe extern "C" fn xp_next_log(buffer: *mut c_char, capacity: u32, size: *
 #[unsafe(no_mangle)]
 pub extern "C" fn xp_has_player_pages() -> i32 {
     i32::from(catch_unwind(|| client().is_ok_and(|client| client.has_pages())).unwrap_or(false))
-}
-
-#[cfg(test)]
-mod tests {
-    use xplay_core::login::Secret;
-
-    use super::*;
-
-    #[test]
-    fn the_owners_file_is_offered_where_it_can_be_used() {
-        let made_up = Secret::new(b"RIGP".to_vec());
-        let refused = matches!(xplay_net::owner_proof(&made_up, None, None), Err(ended) if ended.reason == Reason::NotAllowed);
-        assert_eq!(xp_sign_in_methods() & 1 << SIGN_IN_OWNER_FILE == 0, refused);
-    }
 }

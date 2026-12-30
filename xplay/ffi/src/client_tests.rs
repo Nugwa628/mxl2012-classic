@@ -5,9 +5,10 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use xplay_core::abi::{PRINCIPAL_INVITED, SIGN_IN_INVITE};
+use xplay_core::abi::Reason;
+use xplay_core::login::Secret;
 use xplay_core::translate::{Fault, ModChannel, Output, ServerMessage, Skipped, Translator};
-use xplay_net::{Ended, Stop};
+use xplay_net::{Credentials, Ended, Stop};
 
 use super::*;
 use crate::line::{Reading, Sending, Turn};
@@ -44,8 +45,6 @@ struct Fake {
     networks: Mutex<u32>,
     /// Another beat for the game.
     beat: Mutex<Option<Duration>>,
-    /// What each sign-in saves its login with.
-    stores: Mutex<Vec<Arc<dyn LoginStore>>>,
     /// A sign-in goes no further until this has gone.
     hold: Mutex<Option<mpsc::Receiver<()>>>,
     /// Each connecting thread starts another one that runs for this long after the stop.
@@ -213,21 +212,17 @@ impl FakeRealm {
 }
 
 impl Realm for FakeRealm {
-    /// Saves as the real one does: before the code goes out, and when the realm took it.
-    fn sign_in(&self, _: SignIn, store: Arc<dyn LoginStore>) -> Dial<(Login, Line)> {
+    fn sign_in(&self, how: SignIn) -> Dial<(String, Line)> {
         let fake = Arc::clone(&self.0);
-        lock(&fake.stores).push(Arc::clone(&store));
         let hold = lock(&fake.hold).take();
         if let Some(hold) = hold {
             lock(&fake.seen).push((Channel::Bnet, Phase::Finish));
             let _ = hold.recv();
         }
         Box::new(move |stop, _| {
-            store.save(Slot::Pending, &saved()).map_err(|reason| Ended::new(reason, "saving"))?;
-            let reached = fake.reach(Channel::Bnet, Phase::Dial, stop);
-            store.save(Slot::Current, &saved()).map_err(|reason| Ended::new(reason, "saving"))?;
-            reached?;
-            Ok((login(), Self::line(fake, Channel::Bnet)))
+            fake.reach(Channel::Bnet, Phase::Dial, stop)?;
+            let (SignIn::Existing(login) | SignIn::New(login)) = how;
+            Ok((login.account, Self::line(fake, Channel::Bnet)))
         })
     }
 
@@ -258,49 +253,24 @@ impl Realm for FakeRealm {
     fn forget(&self) {}
 }
 
-#[derive(Default)]
-struct Store(Mutex<HashMap<Slot, SavedLogin>>, AtomicBool);
-
-impl LoginStore for Store {
-    fn load(&self, slot: Slot) -> Result<Option<SavedLogin>, Reason> {
-        if self.1.load(Ordering::SeqCst) { Err(Reason::Storage) } else { Ok(lock(&self.0).get(&slot).cloned()) }
-    }
-
-    fn save(&self, slot: Slot, login: &SavedLogin) -> Result<(), Reason> {
-        lock(&self.0).insert(slot, login.clone());
-        Ok(())
-    }
-
-    fn forget(&self, slot: Slot) -> Result<(), Reason> {
-        lock(&self.0).remove(&slot);
-        if self.1.load(Ordering::SeqCst) { Err(Reason::Storage) } else { Ok(()) }
-    }
-}
-
-fn saved() -> SavedLogin {
-    let device_key = Secret::new(vec![1; 32]);
-    SavedLogin { account: "Guest".into(), principal: PRINCIPAL_INVITED, method: SIGN_IN_INVITE, device_key }
-}
-
-fn login() -> Login {
-    Login { principal: PRINCIPAL_INVITED, method: SIGN_IN_INVITE, account: "Guest".into() }
+fn guest() -> SignIn {
+    SignIn::Existing(Credentials { account: "Guest".into(), password: Secret::new(b"word".to_vec()) })
 }
 
 struct Test {
     client: Client,
     channels: Arc<Channels>,
     fake: Arc<Fake>,
-    store: Arc<Store>,
     log: Arc<Log>,
 }
 
 impl Test {
     fn new(plan: &[(Channel, Phase, Act)]) -> Self {
-        let (channels, fake, log, store) = (Arc::default(), Arc::<Fake>::default(), Arc::default(), Arc::<Store>::default());
+        let (channels, fake, log) = (Arc::default(), Arc::<Fake>::default(), Arc::default());
         lock(&fake.plan).extend(plan.iter().map(|&(channel, phase, act)| ((channel, phase), act)));
         let realm = Box::new(FakeRealm(Arc::clone(&fake), Arc::clone(&log)));
-        let client = Client::new(Arc::clone(&channels), Arc::clone(&log), realm, Arc::clone(&store) as _);
-        Self { client, channels, fake, store, log }
+        let client = Client::new(Arc::clone(&channels), Arc::clone(&log), realm);
+        Self { client, channels, fake, log }
     }
 
     fn wait(&self, what: &str, ready: impl Fn() -> bool) {
@@ -318,7 +288,7 @@ impl Test {
     /// Starts to open the channels up to this one.
     fn start(&self, channel: Channel) {
         if channel != Channel::Game {
-            self.client.sign_in(SignIn::Saved).unwrap();
+            self.client.sign_in(guest()).unwrap();
         }
         if channel == Channel::Realm {
             self.wait("sign-in", || self.state(Channel::Bnet) == State::Open);
@@ -369,8 +339,8 @@ fn from_the_sign_in_to_the_characters() {
     assert_eq!(test.client.open_channel(Channel::Realm), Err(CallError::State));
     assert_eq!(test.client.open_channel(Channel::Bnet), Err(CallError::Argument));
     test.open(Channel::Bnet);
-    assert_eq!(test.client.signed_in(), Some(login()));
-    assert_eq!(test.client.sign_in(SignIn::Saved), Err(CallError::State));
+    assert_eq!(test.client.signed_in(), Some("Guest".into()));
+    assert_eq!(test.client.sign_in(guest()), Err(CallError::State));
     test.client.open_channel(Channel::Realm).unwrap();
     test.wait("realm", || test.state(Channel::Realm) == State::Open);
     for channel in [Channel::Bnet, Channel::Realm] {
@@ -476,45 +446,24 @@ fn what_was_taken_before_a_close_still_goes_out() {
 }
 
 #[test]
-fn signing_out_leaves_no_key_behind() {
+fn signing_out_ends_all_and_lets_the_next_one_in() {
     let test = Test::new(&[(Channel::Bnet, Phase::Dial, Act::Hang)]);
+    test.client.sign_out();
     test.start(Channel::Bnet);
     test.wait("the sign-in", || !lock(&test.fake.seen).is_empty());
-    assert!(lock(&test.store.0).contains_key(&Slot::Pending));
-    // The sign-in wakes up by this and would save its key now.
-    assert_eq!(test.client.sign_out(), Ok(()));
+    test.client.sign_out();
     assert!(test.client.threads.wait(Duration::ZERO));
-    assert!(lock(&test.store.0).is_empty());
-    assert_eq!(test.client.saved_login(), None);
-    // The next one saves again.
+    assert_eq!((test.state(Channel::Bnet), test.client.signed_in()), (State::Closed, None));
     lock(&test.fake.plan).clear();
-    test.open(Channel::Bnet);
-    assert_eq!(test.client.saved_login(), Some(login()));
-    test.store.1.store(true, Ordering::SeqCst);
-    assert_eq!(test.client.saved_login(), None);
-    assert_eq!(test.client.sign_out(), Err(CallError::Internal));
-    assert!(lock(&test.store.0).is_empty());
-}
-
-#[test]
-fn no_sign_in_from_before_a_sign_out_saves_after_it() {
-    let test = Test::new(&[]);
-    for _ in 0..2 {
-        test.open(Channel::Bnet);
-        test.channels.close(Channel::Bnet);
+    test.open(Channel::Realm);
+    test.open(Channel::Game);
+    test.client.sign_out();
+    for channel in [Channel::Bnet, Channel::Realm, Channel::Game] {
+        assert_eq!(test.state(channel), State::Closed, "{channel:?}");
     }
-    test.client.sign_out().unwrap();
+    assert_eq!(test.client.signed_in(), None);
     test.open(Channel::Bnet);
-    test.client.sign_out().unwrap();
-    test.open(Channel::Bnet);
-    lock(&test.store.0).clear();
-    let saved = lock(&test.fake.stores).iter().map(|store| store.save(Slot::Current, &saved())).collect::<Vec<_>>();
-    assert_eq!(saved, [Err(Reason::Storage), Err(Reason::Storage), Err(Reason::Storage), Ok(())]);
-    // The next one may save, but the last one can't remove its key.
-    test.channels.close(Channel::Bnet);
-    test.open(Channel::Bnet);
-    let forgotten = lock(&test.fake.stores).iter().map(|store| store.forget(Slot::Pending)).collect::<Vec<_>>();
-    assert_eq!(forgotten, [Err(Reason::Storage), Err(Reason::Storage), Err(Reason::Storage), Err(Reason::Storage), Ok(())]);
+    assert_eq!(test.client.signed_in(), Some("Guest".into()));
     test.close();
 }
 
@@ -524,7 +473,7 @@ fn an_end_waits_for_a_sign_in_that_just_begins() {
     let (go, hold) = mpsc::channel();
     *lock(&test.fake.hold) = Some(hold);
     std::thread::scope(|scope| {
-        let begins = scope.spawn(|| test.client.sign_in(SignIn::Saved));
+        let begins = scope.spawn(|| test.client.sign_in(guest()));
         test.wait("the beginning", || !lock(&test.fake.seen).is_empty());
         let ends = scope.spawn(|| test.client.close());
         std::thread::sleep(Duration::from_millis(50));
@@ -536,7 +485,7 @@ fn an_end_waits_for_a_sign_in_that_just_begins() {
     assert!(test.client.threads.wait(Duration::ZERO));
     // The channels serve the next client; this one does nothing any more.
     test.channels.unshut();
-    assert_eq!(test.client.sign_in(SignIn::Saved), Err(CallError::State));
+    assert_eq!(test.client.sign_in(guest()), Err(CallError::State));
     assert_eq!(test.client.open_channel(Channel::Game), Err(CallError::State));
 }
 

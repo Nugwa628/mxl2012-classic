@@ -2,11 +2,10 @@
 //! real codecs.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use d2_bnet::device_auth::SignedInAs;
-use xplay_core::abi::{CallError, Channel, PRINCIPAL_INVITED, SIGN_IN_INVITE, State};
-use xplay_core::login::{SavedLogin, Secret, Slot};
-use xplay_fakes::{FakeNode, Gate, Link, Lobby, Offer, Relay, Server, choose_on_gateway};
-use xplay_net::{FileStore, Trust};
+use xplay_core::abi::{CallError, Channel, State};
+use xplay_core::login::Secret;
+use xplay_fakes::{FakeNode, Gate, Link, Lobby, Offer, PASSWORD, Relay, Server, choose_on_gateway};
+use xplay_net::{self as net, Credentials, Trust};
 
 use self::realm::{WALK, gateway, gateway_with, good, goodbye, items, joining, node, tables};
 use super::*;
@@ -19,26 +18,20 @@ mod realm;
 
 const LONG: Duration = Duration::from_secs(20);
 
-/// One player from the saved login on.
+/// One player from the sign-in on.
 struct Way {
     client: Client,
     channels: Arc<Channels>,
     log: Arc<Log>,
-    folder: std::path::PathBuf,
 }
 
 impl Way {
     fn new(server: &Server, at: std::net::SocketAddr) -> Self {
-        let folder = std::env::temp_dir().join(format!("xplay-way-{}-{}", std::process::id(), at.port()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&folder).unwrap();
         let realm = net::Realm::new(&at.to_string(), None, Trust::Fingerprint(server.fingerprint())).unwrap();
-        let store = Arc::new(FileStore::new(&folder, &realm));
-        store.save(Slot::Current, &login()).unwrap();
         let (channels, log) = (Arc::<Channels>::default(), Arc::<Log>::default());
         let network = Box::new(Network::new(realm, translate::world, Arc::clone(&log)));
-        let client = Client::new(Arc::clone(&channels), Arc::clone(&log), network, store);
-        Self { client, channels, log, folder }
+        let client = Client::new(Arc::clone(&channels), Arc::clone(&log), network);
+        Self { client, channels, log }
     }
 
     fn until(&self, channel: Channel, state: State) {
@@ -76,9 +69,9 @@ impl Way {
 
     /// To a joined game, as the engine goes there.
     fn join(&self) {
-        self.client.sign_in(SignIn::Saved).unwrap();
+        self.client.sign_in(guest()).unwrap();
         self.until(Channel::Bnet, State::Open);
-        assert_eq!(self.client.signed_in().unwrap().account, "Guest");
+        assert_eq!(self.client.signed_in().unwrap(), "Guest");
         self.client.open_channel(Channel::Realm).unwrap();
         self.until(Channel::Realm, State::Open);
         assert_eq!(self.read(Channel::Realm)[0], 0x19);
@@ -103,12 +96,6 @@ impl Way {
         let start = Instant::now();
         self.client.close();
         assert!(start.elapsed() < Duration::from_secs(2), "a thread is left");
-    }
-}
-
-impl Drop for Way {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
 
@@ -202,15 +189,14 @@ fn after_a_change_of_network_the_server_sees_another_address() {
 
 fn let_in(gate: &mut Gate) {
     gate.greet();
-    gate.device();
-    gate.let_in(SignedInAs::InvitedClassic, "Guest");
+    assert_eq!(gate.let_in(), "Guest");
 }
 
 /// After a game the engine opens another realm stream and only names the hero, without a list.
 #[test]
 fn a_second_realm_stream_without_a_list_leads_into_a_game() {
     let (server, node) = (Server::start(), node());
-    let gate = gateway_with(&server, &node, node.addr(), |gate| {
+    let gate = gateway_with(&server, &node, node.addr(), false, |gate| {
         let mut first = Lobby::accept(gate);
         choose_on_gateway(&mut first);
         assert!(first.read().is_none());
@@ -221,7 +207,7 @@ fn a_second_realm_stream_without_a_list_leads_into_a_game() {
         second
     });
     let way = Way::new(&server, server.addr());
-    way.client.sign_in(SignIn::Saved).unwrap();
+    way.client.sign_in(guest()).unwrap();
     way.until(Channel::Bnet, State::Open);
     way.client.open_channel(Channel::Realm).unwrap();
     way.until(Channel::Realm, State::Open);
@@ -261,10 +247,10 @@ fn a_new_sign_in_comes_after_the_end_of_the_last_one() {
         gone
     });
     let way = Way::new(&server, server.addr());
-    way.client.sign_in(SignIn::Saved).unwrap();
+    way.client.sign_in(guest()).unwrap();
     way.until(Channel::Bnet, State::Open);
     way.channels.close(Channel::Bnet);
-    way.client.sign_in(SignIn::Saved).unwrap();
+    way.client.sign_in(guest()).unwrap();
     way.until(Channel::Bnet, State::Open);
     way.close();
     assert!(gate.join().unwrap(), "both were there at once");
@@ -284,8 +270,7 @@ fn a_sign_in_that_ends_late_changes_nothing() {
     });
     let realm = net::Realm::new(&server.addr().to_string(), None, Trust::Fingerprint(server.fingerprint())).unwrap();
     let network = Network::new(realm, translate::world, Arc::default());
-    let store: Arc<dyn LoginStore> = Arc::new(Saved);
-    let (first, second) = (network.sign_in(SignIn::Saved, Arc::clone(&store)), network.sign_in(SignIn::Saved, store));
+    let (first, second) = (network.sign_in(guest()), network.sign_in(guest()));
     let (_, line) = second(&Stop::new(), Instant::now() + LONG).ok().unwrap();
     let there = || lock(&network.state).player.as_ref().map(Arc::as_ptr);
     let player = there();
@@ -308,8 +293,9 @@ fn the_last_player_s_socket_ends_on_the_connecting_thread() {
     });
     let realm = net::Realm::new(&server.addr().to_string(), None, Trust::Fingerprint(server.fingerprint())).unwrap();
     let network = Network::new(realm, translate::world, Arc::default());
-    let (_, line) = network.sign_in(SignIn::Saved, Arc::new(Saved))(&Stop::new(), Instant::now() + LONG).ok().unwrap();
-    let (seat, dialer) = lock(&network.state).player.as_ref().map(|player| (player.seat.clone(), player.dialer.clone())).unwrap();
+    let (_, line) = network.sign_in(guest())(&Stop::new(), Instant::now() + LONG).ok().unwrap();
+    let (key, dialer) =
+        lock(&network.state).player.as_ref().map(|player| (Arc::clone(&player.key), player.dialer.clone())).unwrap();
     drop(line);
     gate.join().unwrap();
     let endpoint = Endpoint {
@@ -322,8 +308,8 @@ fn the_last_player_s_socket_ends_on_the_connecting_thread() {
         hero: net::Hero { name: "Hero".into(), class: 3 },
     };
     let socket = Arc::downgrade(dialer.endpoint());
-    lock(&network.state).join = Some(Join { endpoint, seat, dialer });
-    let next = network.sign_in(SignIn::Saved, Arc::new(Saved));
+    lock(&network.state).join = Some(Join { endpoint, key, dialer });
+    let next = network.sign_in(guest());
     assert!(lock(&network.state).join.is_none());
     assert_eq!(socket.strong_count(), 1);
     let stop = Stop::new();
@@ -332,25 +318,8 @@ fn the_last_player_s_socket_ends_on_the_connecting_thread() {
     assert_eq!(socket.strong_count(), 0);
 }
 
-struct Saved;
-
-impl LoginStore for Saved {
-    fn load(&self, slot: Slot) -> Result<Option<SavedLogin>, Reason> {
-        Ok((slot == Slot::Current).then(login))
-    }
-
-    fn save(&self, _: Slot, _: &SavedLogin) -> Result<(), Reason> {
-        Ok(())
-    }
-
-    fn forget(&self, _: Slot) -> Result<(), Reason> {
-        Ok(())
-    }
-}
-
-fn login() -> SavedLogin {
-    let device_key = Secret::new(vec![1; 32]);
-    SavedLogin { account: "Guest".into(), principal: PRINCIPAL_INVITED, method: SIGN_IN_INVITE, device_key }
+fn guest() -> SignIn {
+    SignIn::Existing(Credentials { account: "Guest".into(), password: Secret::new(PASSWORD.into()) })
 }
 
 #[test]
@@ -367,7 +336,7 @@ fn a_join_is_not_for_the_next_player() {
         let_in(&mut gate);
         gate.gone();
     });
-    way.client.sign_in(SignIn::Saved).unwrap();
+    way.client.sign_in(guest()).unwrap();
     way.until(Channel::Bnet, State::Open);
     way.client.open_channel(Channel::Game).unwrap();
     way.until(Channel::Game, State::Ended);
@@ -385,7 +354,7 @@ fn a_sign_out_takes_the_join_with_it() {
     let way = Way::new(&server, server.addr());
     let gate = gateway(&server, &node, node.addr());
     way.join();
-    way.client.sign_out().unwrap();
+    way.client.sign_out();
     way.client.open_channel(Channel::Game).unwrap();
     way.until(Channel::Game, State::Ended);
     assert_eq!(way.channels.info(Channel::Game).reason, Reason::NoEndpoint);

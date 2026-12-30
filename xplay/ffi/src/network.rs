@@ -6,13 +6,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use xplay_core::abi::Reason;
-use xplay_core::login::LoginStore;
 use xplay_core::rows::RowTables;
 use xplay_core::translate::ServerMessage;
-use xplay_net::{self as net, ChatReader, ChatWriter, Dialer, Ended, Endpoint, Game, GameReader, GameWriter, Gateway};
-use xplay_net::{Player, Realm, RealmReader, RealmWriter, SeatKey, Stop, owner_proof};
+use xplay_net::{ChatReader, ChatWriter, Dialer, Ended, Endpoint, Game, GameReader, GameWriter, Gateway};
+use xplay_net::{Player, Realm, RealmReader, RealmWriter, SessionKey, SignIn, Stop};
 
-use crate::client::{self, Login, SignIn};
+use crate::client;
 use crate::line::{Dial, Line, Reading, Sending, Turn};
 use crate::log::Log;
 use crate::play::{self, FromServer, ToServer};
@@ -26,14 +25,14 @@ const LEAVING: Duration = Duration::from_millis(1500);
 /// A joined game and what it is played with. It needs no chat server any more.
 struct Join {
     endpoint: Endpoint,
-    seat: SeatKey,
+    key: Arc<SessionKey>,
     dialer: Dialer,
 }
 
 impl Join {
     fn of(player: &Player) -> Option<Self> {
         let endpoint = player.take_endpoint()?;
-        Some(Self { endpoint, seat: player.seat.clone(), dialer: player.dialer.clone() })
+        Some(Self { endpoint, key: Arc::clone(&player.key), dialer: player.dialer.clone() })
     }
 }
 
@@ -163,19 +162,6 @@ impl ToServer for GameOut {
     }
 }
 
-/// Some of it takes time, so it is done on the connecting thread.
-fn request(how: SignIn) -> Result<net::SignIn, Ended> {
-    Ok(match how {
-        SignIn::Saved => net::SignIn::Saved,
-        SignIn::Invite { code, account, label } => net::SignIn::Invite { code, account, label },
-        SignIn::LinkCode { code, label } => net::SignIn::LinkCode { code, label },
-        SignIn::Owner { account, password, file } => {
-            let proof = owner_proof(&file.bytes, file.machine.as_deref(), file.volume.as_deref())?;
-            net::SignIn::Owner { account, password, proof }
-        }
-    })
-}
-
 fn wait_for_the_last<T>(last: &Weak<T>, stop: &Stop) -> Result<(), Ended> {
     let until = Instant::now() + LEAVING;
     while last.strong_count() > 0 && Instant::now() < until {
@@ -191,7 +177,7 @@ impl Network {
 }
 
 impl client::Realm for Network {
-    fn sign_in(&self, how: SignIn, store: Arc<dyn LoginStore>) -> Dial<(Login, Line)> {
+    fn sign_in(&self, how: SignIn) -> Dial<(String, Line)> {
         let (realm, state) = (Arc::clone(&self.realm), Arc::clone(&self.state));
         let (old, last, turn) = {
             let mut state = lock(&state);
@@ -206,10 +192,9 @@ impl client::Realm for Network {
         Box::new(move |stop, until| {
             // Here and not above: the end of a socket takes a moment.
             drop(old);
-            let how = request(how)?;
             wait_for_the_last(&last, stop)?;
-            let Gateway { reader, writer, player } = Gateway::sign_in(&realm, how, &*store, stop, until)?;
-            let login = Login { principal: player.principal, method: player.method, account: player.account.clone() };
+            let Gateway { reader, writer, player } = Gateway::sign_in(&realm, how, stop, until)?;
+            let account = player.account.clone();
             let player = Arc::new(player);
             {
                 let mut state = lock(&state);
@@ -230,7 +215,7 @@ impl client::Realm for Network {
                 state.player = Some(Arc::clone(&player));
             }
             let reader = ChatIn { reader, frame: Vec::new(), _leaves: Leaves { state, player } };
-            Ok((login, Line { reader: Box::new(reader), sender: Box::new(ChatOut(writer)), beat: REST }))
+            Ok((account, Line { reader: Box::new(reader), sender: Box::new(ChatOut(writer)), beat: REST }))
         })
     }
 
@@ -252,12 +237,12 @@ impl client::Realm for Network {
         };
         let (translate, log) = (self.translate, Arc::clone(&self.log));
         Box::new(move |stop, until| {
-            let Some(Join { endpoint, seat, dialer }) = join else {
+            let Some(Join { endpoint, key, dialer }) = join else {
                 return Err(Ended::new(Reason::NoEndpoint, "no game was joined"));
             };
             // First what can fail here: the server takes a ticket only once.
             let translator = translate(&tables, &log)?;
-            let Game { reader, writer, login, has_pages } = Game::open(endpoint, &seat, &dialer, stop, until)?;
+            let Game { reader, writer, login, has_pages } = Game::open(endpoint, &key, &dialer, stop, until)?;
             let has_pages = Arc::new(AtomicBool::new(has_pages));
             let from = Box::new(GameIn { reader, log: Arc::clone(&log) });
             let line = play::line(from, Box::new(GameOut(writer)), translator(login), Arc::clone(&has_pages), log);

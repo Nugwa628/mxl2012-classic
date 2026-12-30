@@ -6,14 +6,13 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use xplay_core::abi::{CallError, PRINCIPAL_INVITED, Reason, SIGN_IN_INVITE};
-use xplay_core::login::{LoginStore, SavedLogin, Slot};
+use xplay_core::abi::CallError;
 use xplay_core::rows::RowTables;
 use xplay_core::translate::{ModChannel, ServerMessage};
 use xplay_net::check::{Pass, bnet_frame, realm_frame};
-use xplay_net::{Ended, Login as NetLogin, Stop};
+use xplay_net::{Ended, Login, SignIn, Stop};
 
-use crate::client::{self, Client, Login, SignIn};
+use crate::client::{self, Client};
 use crate::line::{Dial, Line, Reading, Sending, Turn};
 use crate::log::Log;
 use crate::play::{self, FromServer, ToServer};
@@ -28,22 +27,6 @@ pub enum GameInput {
     Packet(Vec<u8>),
     PlayerPages(Vec<u8>),
     WideStates(Vec<u8>),
-}
-
-struct MemoryStore;
-
-impl LoginStore for MemoryStore {
-    fn load(&self, _: Slot) -> Result<Option<SavedLogin>, Reason> {
-        Ok(None)
-    }
-
-    fn save(&self, _: Slot, _: &SavedLogin) -> Result<(), Reason> {
-        Ok(())
-    }
-
-    fn forget(&self, _: Slot) -> Result<(), Reason> {
-        Ok(())
-    }
 }
 
 struct MemoryFrameReader {
@@ -143,21 +126,16 @@ impl MemoryRealm {
 }
 
 impl client::Realm for MemoryRealm {
-    fn sign_in(&self, _: SignIn, _: Arc<dyn LoginStore>) -> Dial<(Login, Line)> {
+    fn sign_in(&self, _: SignIn) -> Dial<(String, Line)> {
         let frames = Self::take(&self.bnet);
         Box::new(move |stop, _| {
             stop.check()?;
-            let login = Login {
-                principal: PRINCIPAL_INVITED,
-                method: SIGN_IN_INVITE,
-                account: "FuzzUser".into(),
-            };
             let line = Line {
                 reader: Box::new(MemoryFrameReader { frames, is_bnet: true }),
                 sender: Box::new(MemorySinkSender),
                 beat: BEAT,
             };
-            Ok((login, line))
+            Ok(("FuzzUser".into(), line))
         })
     }
 
@@ -186,7 +164,7 @@ impl client::Realm for MemoryRealm {
             if let Some(dst) = name.get_mut(..8) {
                 dst.copy_from_slice(b"FuzzHero");
             }
-            let login = NetLogin { token: 1, game_id: 1, class: 3, name };
+            let login = Login { token: 1, game_id: 1, class: 3, name };
             let translator = ready(login);
             let pages_flag = Arc::new(AtomicBool::new(has_pages));
             let line = play::line(
@@ -229,7 +207,6 @@ pub fn open_memory_client(
             Arc::clone(&CHANNELS),
             Arc::clone(&LOG),
             Box::new(realm),
-            Arc::new(MemoryStore),
         )));
         LOG.line("open (memory fuzz)");
         Ok(())

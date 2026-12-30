@@ -6,15 +6,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use d2_bnet::device_auth::SignedInAs;
 use d2_bnet::wire::{Body, Ipv4};
 use d2_bnet::{mcp_client as hero, mcp_server as lobby};
-use d2_tickets::Principal;
 use d2_transport::JoinReach;
 use xplay_core::abi::TableKind;
 use xplay_core::maps::{MapBundle, Table};
 use xplay_fakes::{
-    FakeNode, GAME_ID, GAME_TOKEN, Gate, Lobby, Offer, PAGES_ID, PATIENCE, Seat, Server, choose_on_gateway, device_grant,
+    FakeNode, GAME_ID, GAME_TOKEN, Gate, Lobby, Offer, PAGES_ID, PATIENCE, Seat, Server, choose_on_gateway, classic_grant,
 };
 
 /// The items' made-up tables.
@@ -59,13 +57,15 @@ pub fn joining() -> [(Vec<u8>, u8); 2] {
     [(frame(7, &hero::CharLogon { name: "hero".into() }), 7), (frame(4, &join), 4)]
 }
 
-/// A gateway that signs the player in and lets the hero join the game at `to` on `node`. It goes on until the player leaves.
+/// A gateway that signs Guest in and lets the hero join the game at `to` on `node`. It goes on until the player leaves.
 pub fn gateway(server: &Server, node: &Arc<FakeNode>, to: SocketAddr) -> JoinHandle<()> {
-    gateway_with(server, node, to, |gate| {
-        let mut realm = Lobby::accept(gate);
-        choose_on_gateway(&mut realm);
-        realm
-    })
+    gateway_with(server, node, to, false, lobby)
+}
+
+pub fn lobby(gate: &Gate) -> Lobby {
+    let mut realm = Lobby::accept(gate);
+    choose_on_gateway(&mut realm);
+    realm
 }
 
 /// The same, with its own way to the stream on which the hero is chosen.
@@ -73,17 +73,21 @@ pub fn gateway_with(
     server: &Server,
     node: &Arc<FakeNode>,
     to: SocketAddr,
+    new: bool,
     choose: impl FnOnce(&Gate) -> Lobby + Send + 'static,
 ) -> JoinHandle<()> {
     let node = Arc::clone(node);
     server.serve(move |next| {
         let mut gate = next();
         gate.greet();
-        let key = *gate.device().proof().unwrap().0;
-        gate.let_in(SignedInAs::InvitedClassic, "Guest");
+        if new {
+            assert_eq!(gate.asked_to_create(), "Guest");
+            gate.say_created(0, None);
+        }
+        assert_eq!(gate.let_in(), "Guest");
         let mut realm = choose(&gate);
         let request_id = realm.take::<hero::JoinGame>(4).request_id;
-        let ticket = node.ticket("Hero", device_grant(Principal::InvitedClassic, key));
+        let ticket = node.ticket("Hero", classic_grant(gate.session_key));
         let endpoint = lobby::JoinGameEndpoint::new(request_id, vec![to], node.fingerprint(), JoinReach::Direct);
         realm.send(0xE4, &lobby::JoinGameEndpoint { ticket, ..endpoint });
         let game_server_ip = Ipv4([0; 4]);
