@@ -30,8 +30,12 @@ presents by converting the 8-bit back buffer through the palette into an ARGB888
 texture, scaled into the client area `Win32Posix_GetViewport` gives (aspect kept, nearest), with
 vsync when the settings ask. D2gfx picks it as mode 2 on the modern Mac (`D2GFX.cpp`,
 `Main.cpp`); D2OpenGL takes mode 5 once it is linked in (`D2_RENDERER_OPENGL`), with `-opengl` on
-the Mac and by default on Linux, where D2Uni is `-nogl` and the fallback when no OpenGL 2.1
-context opens.
+the Mac and by default on the Linux and Windows desktop, where D2Uni is `-nogl` (which overrides
+`OPENGL=1`) and the fallback when no OpenGL 2.1 context opens; `-opengl` there does not fall back.
+
+On that desktop a game is widescreen (1068x600, `InGameSize.h`) by default and the menus stay
+800x600. `-nowide` or `-4:3` selects 800x600 (4:3); `-wide` asks for widescreen and does not imply
+`-w`.
 
 Every POSIX difference in the shared files is an `#if D2_BACKEND_POSIX` branch, so the PowerPC
 preprocessed output is unchanged byte for byte:

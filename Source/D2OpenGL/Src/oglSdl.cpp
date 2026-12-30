@@ -10,15 +10,15 @@
 // path, reached from here, asked for a 0x0 mode and failed), and the game window is D2gfx's,
 // sized by D2gfx for the resolution (D2GfxCreateWindow, ResizeWindow).
 //
-// Windowed (-w, SetOption 8 non-zero) the game window is a plain SDL window at 640x480 or
-// 800x600. Full screen (the default) the resolution is recorded as the display mode, as the
-// Windows renderers set it: Win32Posix never switches the hardware, it shows the game's popup,
-// which now covers that reported screen, as an SDL desktop-fullscreen window, and the client
-// keeps the game's size. Either way the GL context is an SDL one on the game window (OpenGL 2.1
+// Windowed (-w, SetOption 8 non-zero) the game window is a plain SDL window at 640x480,
+// 800x600 or the wide 1068x600 (InGameSize.h). Full screen (the default) the resolution is recorded
+// as the display mode, as the Windows renderers set it: Win32Posix never switches the hardware, it
+// shows the game's popup, which now covers that reported screen, as an SDL desktop-fullscreen
+// window, and the client keeps the game's size. Either way the GL context is an SDL one on the game window (OpenGL 2.1
 // in the compatibility profile, the renderer being fixed-function), and a frame is presented
 // with SDL_GL_SwapWindow.
 //
-// The renderer draws 640x480 or 800x600 under its own gluOrtho2D, into a framebuffer object
+// The renderer draws at one of those sizes under its own gluOrtho2D, into a framebuffer object
 // of that size, so the frame is the game's pixels whatever the window. At the swap that
 // frame is scaled into where Win32Posix puts the client in the window's drawable
 // (Win32Posix_GetViewport: centred, high-DPI pixels, letterboxed), as Win32Posix's scaling
@@ -613,7 +613,7 @@ bool sSdlGlSetFixed(GLenum eCap, bool bOn) {
     }
 }
 
-// Full screen: the resolution (0 640x480, otherwise 800x600) as the reported display mode.
+// Full screen: the resolution mode's size as the reported display mode.
 // Win32Posix records it and never switches the hardware; the game's popup of that size then
 // covers the reported screen and is shown desktop-fullscreen.
 BOOL sSdlGlSetFullscreenMode(int nResolution) {
@@ -621,8 +621,10 @@ BOOL sSdlGlSetFullscreenMode(int nResolution) {
     memset(&tMode, 0, sizeof(tMode));
     tMode.dmSize = sizeof(tMode);
     tMode.dmFields = kDmPelsWidth | kDmPelsHeight;
-    tMode.dmPelsWidth = nResolution == 0 ? 640 : 800;
-    tMode.dmPelsHeight = nResolution == 0 ? 480 : 600;
+    int nWidth = 0, nHeight = 0;
+    D2gfx::D2GFX::GetWindowSizeByResolutionMode(nResolution, &nWidth, &nHeight);
+    tMode.dmPelsWidth = (DWORD)nWidth;
+    tMode.dmPelsHeight = (DWORD)nHeight;
     LONG nResult = ChangeDisplaySettingsA(&tMode, kCdsFullscreen);
     if (nResult) {
         LogFileWriteStringToFile((char *)"OpenGLSDLSetMode: *** ChangeDisplaySettings (%dx%d) failed. (%d)",
@@ -717,7 +719,8 @@ BOOL OGL_MacOpenWindow(int nResolution) {
                               gtSdlGlScene.hFramebuffer ? "" : " (no framebuffer: linear)");
     // What OGL_MacSetRenderer records for an accelerated renderer, and the open resolution.
     DAT_00552b20 = 1;
-    DAT_003ce7e8 = nResolution;
+    // Mode 2 is recorded as 1: oglMac's cutscene and texture budget know only 640x480 and 800x600.
+    DAT_003ce7e8 = nResolution == 2 ? 1 : nResolution;
     return 1;
 }
 
@@ -759,19 +762,6 @@ void OGL_MacSwapBuffers() {
 }
 
 namespace {
-
-// Whether the command line holds szArg as a word of its own, in any case.
-bool sSdlGlHasArg(const char * szArg) {
-    const char * szLine = GetCommandLineA();
-    const size_t nArg = strlen(szArg);
-    for (const char * p = szLine; p && *p; p++) {
-        if ((p == szLine || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '"') && SDL_strncasecmp(p, szArg, nArg) == 0 &&
-            (p[nArg] == '\0' || p[nArg] == ' ' || p[nArg] == '\t' || p[nArg] == '"')) {
-            return true;
-        }
-    }
-    return false;
-}
 
 // Opens a hidden window with the context OGL_MacOpenWindow asks for and reads its version. On
 // failure szWhy says why, and the return is false.
@@ -820,10 +810,11 @@ bool sSdlGlProbe(char * szWhy, size_t nWhy, char * szWhat, size_t nWhat) {
 }  // namespace
 
 BOOL OGL_SdlPreferOpenGL(BOOL bAsked) {
-    if (bAsked) {
+    const SdlGlChoice eChoice = OGL_SdlChoice(bAsked, GetCommandLineA());
+    if (eChoice == SdlGlChoice::OpenGL) {
         return 1;
     }
-    if (sSdlGlHasArg("-nogl")) {
+    if (eChoice == SdlGlChoice::Software) {
         LogFileWriteStringToFile((char *)"OpenGLSDL: -nogl: rendering with D2Uni.");
         return 0;
     }

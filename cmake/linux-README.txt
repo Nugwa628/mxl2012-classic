@@ -7,8 +7,10 @@ the game on SDL3 and the Win32Posix layer, and the dedicated server.
   diablo2         the game. Renders with D2OpenGL (an OpenGL 2.1 compatibility context)
                   by default; where no such context opens (no GL, or one older than 2.1)
                   it says so and renders in software (D2Uni) instead. -nogl asks for
-                  software rendering, -opengl for OpenGL without falling back. -w runs
-                  in a window.
+                  software rendering (also over OPENGL=1), -opengl for OpenGL without
+                  falling back. A game is drawn widescreen (1068x600) and the menus at
+                  800x600; -nowide or -4:3 plays at 800x600 (4:3), -wide asks for
+                  widescreen. -w runs in a window.
   d2host          the dedicated game server, headless: no window, no sound, no SDL.
   include/, lib/  the game server as a library with a C API (redivivus/server.h,
                   libredivivus_server.so and .a, lib/pkgconfig): a host brings its own realm.

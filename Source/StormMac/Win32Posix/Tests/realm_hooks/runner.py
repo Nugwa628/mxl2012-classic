@@ -437,7 +437,7 @@ class RealmSession:
             env["UBSAN_OPTIONS"] = "halt_on_error=0:print_stacktrace=1"
         env.update(self.extra_env)
 
-        cmd = [str(self.binary), "-nogl", "-ns", "-seed", str(seed), *extra_args]
+        cmd = [str(self.binary), "-nogl", "-nowide", "-ns", "-seed", str(seed), *extra_args]
         if self.strace_path is not None:
             self.strace_path.parent.mkdir(parents=True, exist_ok=True)
             self.strace_path.unlink(missing_ok=True)

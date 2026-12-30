@@ -522,9 +522,9 @@ void __stdcall ShowOSCursor() {
 #endif
 
 #if D2_BACKEND_POSIX
-// Whether mode 2 is the wide one (InGameSize.h). D2Uni only: D2OpenGL draws mode 2 at 800x600.
+// Whether mode 2 is the wide one (InGameSize.h).
 static bool sIsInGameWide() {
-    return eRendererMode == RENDERER_Unused2 && InGameSize::IsWide();
+    return InGameSize::RendererDrawsWide(eRendererMode) && InGameSize::IsWide();
 }
 
 // The wide build's window follows every mode change, windowed or not and whatever its size was:
@@ -533,6 +533,11 @@ static void sFitClientToResolutionMode(int32_t nResolutionMode) {
     int nWidth;
     int nHeight;
     GetWindowSizeByResolutionMode(nResolutionMode, &nWidth, &nHeight);
+    // Full-screen OpenGL: SetWindowPos would leave full screen until the renderer reports the new mode.
+    if (bD2GFX_Windowed != 1 && eRendererMode == RENDERED_Unused5) {
+        Win32Posix_SetClientSize(hwndD2GFX_Window, nWidth, nHeight);
+        return;
+    }
     SetWindowPos(hwndD2GFX_Window, HWND_NOTOPMOST, 0, 0, nWidth, nHeight, 0x16);
 }
 #endif
@@ -997,10 +1002,18 @@ BOOL __stdcall BeginCutScene() {
     }
 
 #if D2_BACKEND_POSIX
-    // The movie's surface is 640x480, 4:3 as the menus are but not the wide game; EndCutScene
-    // resizes to the mode it goes back to.
+    // A movie is 4:3, not the wide game; EndCutScene resizes to the mode it goes back to.
     if (gnD2GFXResolutionMode == 2 && sIsInGameWide()) {
-      sFitClientToResolutionMode(0);
+      if (eRendererMode == RENDERED_Unused5) {
+        // D2OpenGL draws the movie as an 800x600 quad in its own surface, so the surface follows.
+        sFitClientToResolutionMode(1);
+        if (!RENDERER_CurrentRenderedFunctions->nfpResizeWindow(hwndD2GFX_Window, 1)) {
+          Fog::Src::LogManager::LogFileWriteStringToFile("Failed to resize the OpenGL surface for a cutscene.");
+          return 0;
+        }
+      } else {
+        sFitClientToResolutionMode(0); // D2Uni's movie surface is 640x480.
+      }
     }
 #endif
     BOOL bResult = RENDERER_CurrentRenderedFunctions->nfpBeginCutScene();
@@ -1175,6 +1188,7 @@ void __stdcall EndCutScene(int32_t nResolution) {
 
     nSceneState = EndCutSceneReturnSceneState();
     if (!nSceneState) {
+      // Before wide becomes macOS's default: check this unforced resize rebuilds a wide OpenGL surface.
       bResizeOk = ResizeWindow(nResolution, 0);
       if (!bResizeOk) {
         Fog::Src::LogManager::LogFileWriteStringToFile("Failed to resize window after cutscenes... this is fatal!");

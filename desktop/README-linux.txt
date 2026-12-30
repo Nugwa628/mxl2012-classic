@@ -12,6 +12,16 @@ No installer is needed.
    The next start remembers both folders and opens straight into the game.
    To switch to a different mod folder later, choose MODS in the title menu.
 
+Display
+-------
+The game is drawn with OpenGL, and in software if no OpenGL 2.1 context opens.
+In game the picture is widescreen (1068x600); the menus are 800x600.
+Options for ./diablo2:
+  -nogl            software rendering (also over OPENGL=1)
+  -opengl          OpenGL only, without falling back to software
+  -nowide or -4:3  classic 800x600 (4:3) in game
+  -wide            widescreen in game (the default)
+
 System requirements
 -------------------
 - Linux x86_64 with glibc 2.38 or newer (GLIBC_2.38) and libstdc++ (GLIBCXX_3.4.30)
