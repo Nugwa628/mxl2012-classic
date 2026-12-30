@@ -7,6 +7,7 @@
 #include "Source/D2OpenGL/Src/globals.h"
 #include "Source/D2OpenGL/Src/oglCore.h"
 #include "Source/D2OpenGL/Src/oglMac.h"
+#include "Source/D2OpenGL/Src/oglSdl.h"
 #include "Source/D2OpenGL/Src/oglVertex.h"
 #include "Source/D2gfx/Src/D2GFX.h"
 #include "Source/Fog/Src/LogManager.h"
@@ -57,8 +58,25 @@ void Quad(int nX, float fAlpha, float fGrey) {
     ::glEnd();
 }
 
-// One frame of the renderer's blends; returns the pixels of its screenshot with alpha below 255, or -1.
-int Frame(BOOL bClear) {
+struct FrameResult {
+    int nSeeThrough;
+    Uint8 nProbeR, nProbeG, nProbeB, nProbeA;
+};
+
+void SeedNonOpaqueFramebuffer() {
+    ::glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    ::glClearColor(0.5f, 0.25f, 0.125f, 0.25f);
+    ::glClear(GL_COLOR_BUFFER_BIT);
+    ::glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+}
+
+bool CloseByte(Uint8 nGot, Uint8 nWant) {
+    int nDiff = (int)nGot - (int)nWant;
+    return nDiff >= -2 && nDiff <= 2;
+}
+
+// One frame of the renderer's blends; records pixels with alpha below 255 and an untouched probe pixel.
+FrameResult Frame(BOOL bClear) {
     namespace Core = D2OpenGL::oglCore;
     Core::OGL_BeginScene(bClear, 0, 0, 0);
     Core::OGL_SetBlendMode(4);
@@ -74,21 +92,23 @@ int Frame(BOOL bClear) {
     gbShotWanted = true;
     D2OpenGL::oglMac::OGL_MacSwapBuffers();
 
+    FrameResult tResult = {-1, 0, 0, 0, 0};
     SDL_Surface * pShot = SDL_LoadBMP(kShot);
     if (!pShot) {
-        return -1;
+        return tResult;
     }
-    int nSeeThrough = 0;
+    tResult.nSeeThrough = 0;
     for (int y = 0; y < pShot->h; ++y) {
         for (int x = 0; x < pShot->w; ++x) {
             Uint8 r, g, b, a;
             SDL_ReadSurfacePixel(pShot, x, y, &r, &g, &b, &a);
-            nSeeThrough += a != 255;
+            tResult.nSeeThrough += a != 255;
         }
     }
+    SDL_ReadSurfacePixel(pShot, 400, 240, &tResult.nProbeR, &tResult.nProbeG, &tResult.nProbeB, &tResult.nProbeA);
     SDL_DestroySurface(pShot);
     remove(kShot);
-    return nSeeThrough;
+    return tResult;
 }
 
 }  // namespace
@@ -111,14 +131,42 @@ int main() {
     printf("GL_RENDERER %s\n", (const char *)::glGetString(GL_RENDERER));
 
     int nFailures = 0;
-    const auto fnCheck = [&nFailures](const char * szWhat, int nSeeThrough) {
-        printf("%s %s: %d pixels with alpha < 255\n", nSeeThrough ? "FAIL" : "ok  ", szWhat, nSeeThrough);
-        nFailures += nSeeThrough != 0;
+    const auto fnCheck = [&nFailures](const char * szWhat, FrameResult tRes) {
+        printf("%s %s: %d pixels with alpha < 255\n", tRes.nSeeThrough ? "FAIL" : "ok  ", szWhat, tRes.nSeeThrough);
+        nFailures += tRes.nSeeThrough != 0;
+    };
+    const auto fnCheckPreservedRgb = [&nFailures](const char * szWhat, FrameResult tRes) {
+        bool bRgbOk = CloseByte(tRes.nProbeR, 128) && CloseByte(tRes.nProbeG, 64) && CloseByte(tRes.nProbeB, 32) &&
+                      tRes.nProbeA == 255;
+        bool bOk = tRes.nSeeThrough == 0 && bRgbOk;
+        printf("%s %s: %d pixels with alpha < 255, probe=(%u,%u,%u,%u)\n", bOk ? "ok  " : "FAIL", szWhat,
+               tRes.nSeeThrough, tRes.nProbeR, tRes.nProbeG, tRes.nProbeB, tRes.nProbeA);
+        nFailures += !bOk;
     };
     fnCheck("fresh framebuffer, no clear", Frame(FALSE));
     fnCheck("cleared scene", Frame(TRUE));
     ::glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     fnCheck("alpha writes left on, no clear", Frame(FALSE));
+
+    SeedNonOpaqueFramebuffer();
+    fnCheckPreservedRgb("FBO seeded non-opaque alpha, no clear", Frame(FALSE));
+
+    D2OpenGL::oglMac::OGL_MacCloseWindow();
+    D2OpenGL::oglMac::OGL_SdlSetFboEnabled(false);
+    if (!D2OpenGL::oglMac::OGL_MacOpenWindow(0)) {
+        printf("FAIL no-FBO fallback reopen (%s)\n", SDL_GetError());
+        nFailures += 1;
+    } else {
+        ::glMatrixMode(GL_PROJECTION);
+        ::gluOrtho2D(0.0, kWidth, 0.0, kHeight);
+        ::glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        GLint nAlphaBits = 0;
+        ::glGetIntegerv(GL_ALPHA_BITS, &nAlphaBits);
+        printf("no-FBO default framebuffer GL_ALPHA_BITS=%d\n", (int)nAlphaBits);
+        SeedNonOpaqueFramebuffer();
+        fnCheckPreservedRgb("no-FBO fallback seeded non-opaque alpha, no clear", Frame(FALSE));
+    }
+    D2OpenGL::oglMac::OGL_SdlSetFboEnabled(true);
 
     D2OpenGL::oglMac::OGL_MacCloseWindow();
     SDL_DestroyWindow(gpWindow);

@@ -383,6 +383,10 @@ BOOL OGL_BeginScene(BOOL bClear, BYTE nRed, BYTE nGreen, BYTE nBlue) {
     if (bClear) {
       OGL_ClearColorBuffer();
     } else {
+      // Swapping a non-FBO window can leave destination alpha undefined; clear alpha
+      // alone to 1.0 (preserving RGB) before masking alpha writes off for draws.
+      glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+      glClear(0x4000);
       glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     }
 

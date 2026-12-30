@@ -113,6 +113,7 @@ struct SdlGlTarget {
 SdlGlFbo gtSdlGlFbo;
 SdlGlTarget gtSdlGlScene;     // the renderer's frame, at its own size
 SdlGlTarget gtSdlGlPrescaled; // sharp: the frame at a whole multiple
+bool gbSdlGlFboEnabled = true;
 
 SDL_Window * gpSdlGlWindow;   // the game window the context is on
 SDL_GLContext ghSdlGlContext;
@@ -130,6 +131,10 @@ template <typename Fn> void sSdlGlProc(Fn * ppfn, const char * szName, const cha
 // The entry points, once for the context; false when the GL has no framebuffer objects.
 bool sSdlGlLoadFbo() {
     SdlGlFbo & f = gtSdlGlFbo;
+    if (!gbSdlGlFboEnabled) {
+        f.bReady = false;
+        return false;
+    }
     sSdlGlProc(&f.pfnGenFramebuffers, "glGenFramebuffers", "glGenFramebuffersEXT");
     sSdlGlProc(&f.pfnDeleteFramebuffers, "glDeleteFramebuffers", "glDeleteFramebuffersEXT");
     sSdlGlProc(&f.pfnBindFramebuffer, "glBindFramebuffer", "glBindFramebufferEXT");
@@ -824,6 +829,10 @@ bool sSdlGlProbe(char * szWhy, size_t nWhy, char * szWhat, size_t nWhat) {
 }
 
 }  // namespace
+
+void OGL_SdlSetFboEnabled(bool bEnabled) {
+    gbSdlGlFboEnabled = bEnabled;
+}
 
 BOOL OGL_SdlPreferOpenGL(BOOL bAsked) {
     const SdlGlChoice eChoice = OGL_SdlChoice(bAsked, GetCommandLineA());
