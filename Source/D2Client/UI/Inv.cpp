@@ -8748,6 +8748,11 @@ void __stdcall InputInventoryRightClick(D2UIMouseMsgStrc * pMsg) {
       ConsumeInputEvent(pMsg);
       return;
     }
+    // Ctrl sends a bag item to the stash; it must not be used as well.
+    if ((GetAsyncKeyState(0x11 /* VK_CONTROL */) & 0x8000) && !Cursor::GetCursorItem() && StashTabs::SendAt(nMouseX, nMouseY)) {
+      ConsumeInputEvent(pMsg);
+      return;
+    }
 #endif
     if (nMouseX < pInventoryScreenCoordinates.nLeft || nMouseX >= pInventoryScreenCoordinates.nRight || nMouseY < pInventoryScreenCoordinates.nTop || nMouseY > pInventoryScreenCoordinates.nBottom) {
       return;

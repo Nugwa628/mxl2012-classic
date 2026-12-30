@@ -95,6 +95,8 @@ struct Library {
     }
 } s_tLib;
 
+int32_t s_nSharedStash = 0;
+
 }  // namespace
 
 extern "C" {
@@ -156,6 +158,7 @@ int32_t XP_CALL xp_next_log(char*, uint32_t, uint32_t* pn) noexcept {
     *pn = 0;
     return XP_E_EMPTY;
 }
+int32_t XP_CALL xp_has_shared_stash(void) noexcept { return s_nSharedStash; }
 }
 
 namespace {
@@ -296,15 +299,22 @@ void TestRules() {
     for (size_t nPayload = 0; nPayload <= 507; nPayload++) {
         Check(Rule(Mod(6, nPayload)) == (nPayload <= 224 ? "" : "realm.mod"), "mod message with payload " + std::to_string(nPayload));
     }
-    for (int n : {0, 5, 7, 11, 0x106, 0x108, 0x600, 0xffff}) {
+    for (int n : {0, 5, 7, 12, 0x106, 0x108, 0x600, 0xffff}) {
         Check(Rule(Mod((uint16_t)n, 10)) == "realm.mod", "mod message on channel " + std::to_string(n));
     }
-    for (uint16_t nChannel : {8, 9, 10}) {
+    for (uint16_t nChannel : {8, 9, 10, 11}) {
         for (size_t nPayload = 0; nPayload <= 507; nPayload++) {
             Check(Rule(Mod(nChannel, nPayload)) == (nPayload >= 1 && nPayload <= 224 ? "" : "realm.mod"),
                   "channel " + std::to_string(nChannel) + " with payload " + std::to_string(nPayload));
         }
     }
+    s_nSharedStash = 1;
+    for (size_t n = 1; n <= 512; n++) {
+        Bytes t(n, 0);
+        t[0] = 0x2b;
+        Check(Rule(t) == (n == 16 ? "" : "realm.length"), "shared stash 2B only with its own size, " + std::to_string(n));
+    }
+    s_nSharedStash = 0;
     for (int nOff : {-1, 1}) {
         Bytes t = Mod(6, 10);
         t.resize(t.size() + (size_t)nOff);

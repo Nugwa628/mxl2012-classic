@@ -103,7 +103,7 @@ The linked Rust realm transport and translator library is licensed under
 ## Third-Party Rust Crates
 
 <!-- BEGIN RUST CRATE NOTICES -->
-Total crates in dependency graph: 17 workspace/local, 158 third-party.
+Total crates in dependency graph: 18 workspace/local, 158 third-party.
 
 ### Local / Realm Crates
 - `d2-bits` 0.1.0 — AGPL-3.0-or-later
@@ -122,6 +122,7 @@ Total crates in dependency graph: 17 workspace/local, 158 third-party.
 - `xplay-items` 0.1.0 — AGPL-3.0-or-later
 - `xplay-net` 0.1.0 — AGPL-3.0-or-later
 - `xplay-pages` 0.1.0 — AGPL-3.0-or-later
+- `xplay-stash` 0.1.0 — AGPL-3.0-or-later
 - `xplay-world` 0.1.0 — AGPL-3.0-or-later
 
 ### Third-Party Crates

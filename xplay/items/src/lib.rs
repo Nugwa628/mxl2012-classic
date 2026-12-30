@@ -5,6 +5,7 @@
 //! - [`game::Items`]: the same as the realm library's `ItemTranslator`, with a clock and a count of what was left out.
 //! - [`reverse`]: the client's item packets, client to realm.
 //! - [`save`]: items in the save form.
+//! - The shared stash: [`game::Items`] is also the realm library's `StashItems`.
 //! - [`codec`], [`convert`]: one record, and one record in the other side's numbers.
 //! - [`tables::LegacyTables`]: the 1.14d tables, handed over as rows or packed as `xp_set_tables` brings them.
 //! - [`maps`]: what the shared id maps lack.
@@ -20,6 +21,7 @@ pub mod packet;
 pub mod reverse;
 mod rows;
 pub mod save;
+mod stash;
 pub mod stream;
 pub mod tables;
 

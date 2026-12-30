@@ -2,6 +2,8 @@
 //! The frame of the two item messages: `9C action length component guid(4) bits` and
 //! `9D action length component guid(4) owner_type owner_guid(4) bits`.
 
+use xplay_core::stash::is_synthetic;
+
 use crate::codec::{Item, Place, flag};
 use crate::error::Error;
 
@@ -13,8 +15,8 @@ pub const LONGEST: usize = 252;
 pub const IN_SOCKET: u8 = 0x13;
 
 const UNIT_PLAYER: u8 = 0;
-const UNIT_MONSTER: u8 = 1;
-const UNIT_ITEM: u8 = 4;
+pub(crate) const UNIT_MONSTER: u8 = 1;
+pub(crate) const UNIT_ITEM: u8 = 4;
 
 const MODES: u32 = 7;
 const BODY_SLOTS: u32 = 13;
@@ -46,6 +48,12 @@ pub(crate) enum Effect {
     /// Makes it from this packet.
     Remakes,
     Removes,
+}
+
+/// Whether an item message names a synthetic stash guid, as its item or as the item that holds it.
+pub(crate) fn names_synthetic(packet: &[u8]) -> bool {
+    let holder = packet.first() == Some(&ITEM_OWNED) && packet.get(8) == Some(&UNIT_ITEM);
+    guid_of(packet).is_some_and(is_synthetic) || holder && packet.get(9..13).and_then(int).is_some_and(is_synthetic)
 }
 
 /// Whether a message is one of the two.
@@ -86,12 +94,13 @@ impl<'a> Frame<'a> {
         if !known {
             return Err(Error::BadAction { opcode, action });
         }
-        if guid == u32::MAX {
+        // Synthetic stash ids exist only between this library and the engine; u32::MAX is one of them.
+        if is_synthetic(guid) {
             return Err(Error::BadGuid);
         }
         match owner {
             None | Some((UNIT_PLAYER | UNIT_MONSTER, _)) => {}
-            Some((UNIT_ITEM, parent)) if parent != guid && matches!(action, 5 | IN_SOCKET) => {}
+            Some((UNIT_ITEM, parent)) if parent != guid && !is_synthetic(parent) && matches!(action, 5 | IN_SOCKET) => {}
             Some(_) => return Err(Error::BadOwner),
         }
         Ok(Self { opcode, action, component, guid, owner, bits: packet.get(start..).ok_or(short)? })

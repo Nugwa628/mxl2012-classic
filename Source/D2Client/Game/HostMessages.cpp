@@ -504,7 +504,8 @@ const char* Wrong(const uint8_t* p) {
             return p[1] == UNIT_OBJECT || UI::Text::GetOverheadGlobalPointer() ? nullptr : "scmd.text";
         case 0x28:
             return WrongNpc(p);
-        case 0x2b:  // the stash of Wi-Fi play
+        case 0x2b:  // the stash of Wi-Fi play, and of a realm that shares it
+            return IsRealm() && xp_has_shared_stash() != 1 ? "scmd.unused" : nullptr;
         case 0xae:  // the watcher of the company's own servers
             return IsRealm() ? "scmd.unused" : nullptr;
         case 0x3f: {

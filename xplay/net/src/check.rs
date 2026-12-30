@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use d2_gs::d2gs_messages::{FrameLen, c2s_frame_len};
-use d2_mod::net::builtin_wire::{belt_refill, dev_menu, vendor_refresh};
+use d2_mod::net::builtin_wire::{belt_refill, dev_menu, stash_send, vendor_refresh};
 use xplay_core::abi::{CallError, Channel, PAGES_HEADER, PAGES_MAX_PAYLOAD};
+use xplay_core::stash::{SHARED_PAGES, is_synthetic};
 use xplay_core::translate::{Fault, ModChannel};
 
 /// What to do with a frame of the realm that is not broken.
@@ -334,16 +335,28 @@ fn mod_frame(rest: &[u8]) -> Result<(), CallError> {
         return Err(CallError::Argument);
     }
     let allowed = match ModChannel::from_local(u16::from_le_bytes([c0, c1])) {
-        Some(ModChannel::PlayerPages) => payload.len() == 13 && payload.starts_with(&[2, 0]),
+        Some(ModChannel::PlayerPages) => movable(payload),
         Some(ModChannel::DevMenu) => matches!(
             dev_menu::decode_request(payload),
             Ok(req) if !matches!(req, dev_menu::Request::SetStat { .. })
         ),
         Some(ModChannel::VendorRefresh) => vendor_refresh::decode_request(payload).is_some(),
         Some(ModChannel::BeltRefill) => belt_refill::decode_request(payload).is_some(),
+        Some(ModChannel::StashSend) => stash_send::parse_request(payload).is_some_and(sendable),
         _ => false,
     };
     if allowed { Ok(()) } else { Err(CallError::Refused) }
+}
+
+/// Move: id 2, sequence, the item's guid at byte 6, the target; a synthetic guid names nothing the server knows.
+fn movable(payload: &[u8]) -> bool {
+    let guid = payload.get(6..10).and_then(|bytes| bytes.try_into().ok()).map(u32::from_le_bytes);
+    payload.len() == 13 && payload.starts_with(&[2, 0]) && guid.is_some_and(|guid| !is_synthetic(guid))
+}
+
+/// Tab 255 is the materials. A synthetic guid names an item that the server doesn't know.
+fn sendable(request: stash_send::Request) -> bool {
+    (usize::from(request.tab) < SHARED_PAGES || request.tab == u8::MAX) && !is_synthetic(request.guid)
 }
 
 /// Whether a server's message of an optional mod may reach the engine.
@@ -353,6 +366,7 @@ pub fn from_mod(channel: ModChannel, payload: &[u8]) -> bool {
             ModChannel::DevMenu => dev_menu::decode_reply(payload).is_some(),
             ModChannel::VendorRefresh => vendor_refresh::decode_reply(payload).is_some(),
             ModChannel::BeltRefill => belt_refill::decode_status(payload).is_some(),
+            ModChannel::StashSend => stash_send::parse_reply(payload).is_some(),
             ModChannel::WideStates | ModChannel::PlayerPages => false,
         }
 }
@@ -361,8 +375,11 @@ pub fn from_mod(channel: ModChannel, payload: &[u8]) -> bool {
 pub fn optional_mod(frame: &[u8]) -> Option<ModChannel> {
     let &[0xEC, low, high, ..] = frame else { return None };
     let channel = ModChannel::from_local(u16::from_le_bytes([low, high]))?;
-    matches!(channel, ModChannel::DevMenu | ModChannel::VendorRefresh | ModChannel::BeltRefill).then_some(channel)
+    matches!(channel, ModChannel::DevMenu | ModChannel::VendorRefresh | ModChannel::BeltRefill | ModChannel::StashSend)
+        .then_some(channel)
 }
 
+#[cfg(test)]
+mod stash_tests;
 #[cfg(test)]
 mod tests;

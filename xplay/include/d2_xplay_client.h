@@ -270,6 +270,16 @@ XP_API int32_t XP_CALL xp_has_dev_menu(void) XP_NOEXCEPT;
 XP_API int32_t XP_CALL xp_has_vendor_refresh(void) XP_NOEXCEPT;
 XP_API int32_t XP_CALL xp_has_belt_refill(void) XP_NOEXCEPT;
 
+/* ---- the realm shared stash. The library turns the server's stash into the offline stash's messages: C2S 4F 0x100+, S2C 2B and
+ *      items on store page 5. 2B comes only when xp_has_shared_stash() is 1.
+ *      stash-send is framed as the mods above, payloads: d2-mod builtin_wire stash_send. ---- */
+#define XP_STASHSEND_CHANNEL       11
+
+/* 1: the game that is OPEN has it. Else 0. Fixed for the whole game. */
+XP_API int32_t XP_CALL xp_has_stash_send(void) XP_NOEXCEPT;
+/* 1: the game that is OPEN has the shared stash and its first snapshot has come. Else 0. */
+XP_API int32_t XP_CALL xp_has_shared_stash(void) XP_NOEXCEPT;
+
 #ifdef __cplusplus
 }
 #endif

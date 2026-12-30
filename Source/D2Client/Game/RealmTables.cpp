@@ -295,7 +295,13 @@ bool SendItems(const D2DataTableTxtStrc* pData) {
 
         PutU16(p + 4, nFlags);
         p[6] = (uint8_t)pItem->bComponent;
-        p[7] = 0;
+        const uint8_t nWidth = (uint8_t)pItem->bInvWidth;
+        const uint8_t nHeight = (uint8_t)pItem->bInvHeight;
+        // Both 0 is a row that fits no grid, such as Median's cm1 to cm3.
+        if (nWidth > 15 || nHeight > 15 || (nWidth == 0) != (nHeight == 0)) {
+            return Fail(XP_TABLE_ITEMS, "invalid item size");
+        }
+        p[7] = (uint8_t)(nWidth | (nHeight << 4));
     }
     return Push(XP_TABLE_ITEMS, XP_ROW_ITEMS, nRows, aBuf.data());
 }

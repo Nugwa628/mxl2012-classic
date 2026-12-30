@@ -14,9 +14,9 @@ struct Handler {
     void (*pfnMessage)(const uint8_t* pPayload, int nPayload);  // null: nothing takes it yet
     void (*pfnReset)();
 };
-extern const Handler kHandlers[3];
+extern const Handler kHandlers[4];
 
-// The channels of the dev menu, the vendor refresh and the belt refill.
+// The channels of the dev menu, the vendor refresh, the belt refill and stash-send.
 bool IsOptional(uint16_t nChannel);
 // The open game of a realm has the mod of this channel.
 bool Has(uint16_t nChannel);

@@ -8,10 +8,11 @@ use std::thread;
 use d2_gs::d2gs::GameLogon;
 use d2_gs::d2gs_compression::Codebook;
 use d2_gs::d2r::{
-    BAG_ROWS, ClientModEntry, ModHandshake, ModManifest, ModManifestEntry, ModReject, ProofChallenge, ProofResult, ProofStatus,
-    WIDE_STATES, encode_mod_message,
+    BAG_ROWS, CAP_REALM_PROOF, CAP_SHARED_STASH, ClientModEntry, EXTENDED_CAPABILITIES, ModHandshake, ModManifest,
+    ModManifestEntry, ModReject, Profile, ProofChallenge, ProofResult, ProofStatus, WIDE_STATES, encode_mod_message,
 };
 use d2_gs::seat_proof::{SeatChallenge, SeatProof};
+use d2_gs::stash::{Action, Request, Slot, Tab, rewards_frame};
 use d2_tickets::{ProofBinding, SeatGrant, SessionKey};
 use d2_transport::JoinReach;
 use d2_transport::quic::{PunchDirection, encode_punch_packet, verify_punch_packet};
@@ -310,7 +311,7 @@ fn only_the_realm_s_whole_profile_will_do() {
         hello[at] ^= value;
         hello
     };
-    // Magic, kind, status, protocol, build, save version, capabilities (wide stats, warlock, the shared stash), layout.
+    // Magic, kind, status, protocol, build, save version, capabilities (wide stats, warlock), layout.
     let cases = [
         (with(0, 1), Reason::Protocol),
         (with(4, 2), Reason::Protocol),
@@ -320,11 +321,19 @@ fn only_the_realm_s_whole_profile_will_do() {
         (with(12, 1), Reason::ClientTooOld),
         (with(17, 8), Reason::ClientTooOld),
         (with(16, 8), Reason::ClientTooOld),
-        (with(16, 64), Reason::ClientTooOld),
         (with(20, 1), Reason::ClientTooOld),
         ([0xaf; 24], Reason::Protocol),
     ];
-    for (hello, reason) in cases {
+    // The shared stash is the one other profile, and only as it is.
+    let stash = stash_offer().profile.hello().unwrap();
+    let stash_with = |at: usize, value: u8| {
+        let mut hello = stash;
+        hello[at] ^= value;
+        (hello, Reason::ClientTooOld)
+    };
+    let changed =
+        [stash_with(8, 1), stash_with(12, 1), stash_with(16, 8), stash_with(17, 4), stash_with(17, 8), stash_with(20, 1)];
+    for (hello, reason) in cases.into_iter().chain(changed) {
         let node = FakeNode::start(move |seat| {
             seat.preface()?;
             seat.stream.write_all(&hello)?;
@@ -947,14 +956,15 @@ fn the_profile_is_the_realm_s() {
     assert_eq!(Offer::default().profile, open::PROFILE);
 }
 
-const OPTIONAL_MODS: [(&str, ModChannel); 3] = [
+const OPTIONAL_MODS: [(&str, ModChannel); 4] = [
     ("median-xl-2012-dev-menu", ModChannel::DevMenu),
     ("median-xl-2012-vendor-refresh", ModChannel::VendorRefresh),
     ("median-xl-2012-belt-refill", ModChannel::BeltRefill),
+    ("median-xl-2012-stash-send", ModChannel::StashSend),
 ];
 
 /// The pages, the wide states and the chosen optional mods, on channels of their own in each offer.
-fn offering(chosen: [bool; 3], first: u16) -> Offer {
+fn offering(chosen: [bool; 4], first: u16) -> Offer {
     let mut offer = Offer::default();
     let optional = OPTIONAL_MODS.iter().zip(chosen).filter(|(_, on)| *on).enumerate();
     offer.manifest.mods.extend(optional.map(|(n, ((id, _), _))| entry(first + n as u16 * 41, id, "0.1.0", true)));
@@ -964,7 +974,7 @@ fn offering(chosen: [bool; 3], first: u16) -> Offer {
 #[test]
 fn every_mod_is_routed_both_ways_whatever_its_number() {
     let node = FakeNode::start(|seat| {
-        seat.join(&offering([true; 3], 3000))?;
+        seat.join(&offering([true; 4], 3000))?;
         for (id, _) in
             OPTIONAL_MODS.into_iter().chain([(PAGES_ID, ModChannel::PlayerPages), (WIDE_STATES, ModChannel::WideStates)])
         {
@@ -974,7 +984,7 @@ fn every_mod_is_routed_both_ways_whatever_its_number() {
         Ok(())
     });
     let (mut game, _player) = opened(&node);
-    assert_eq!(game.mods, Mods { dev_menu: true, vendor_refresh: true, belt_refill: true });
+    assert_eq!(game.mods, Mods { dev_menu: true, vendor_refresh: true, belt_refill: true, stash_send: true });
     let all = OPTIONAL_MODS.map(|(_, c)| c).into_iter().chain([ModChannel::PlayerPages, ModChannel::WideStates]);
     for channel in all {
         game.writer.send_mod(channel, b"?", &Stop::new(), limit()).unwrap();
@@ -990,8 +1000,8 @@ fn each_optional_mod_is_on_by_itself() {
         let chosen = std::array::from_fn(|n| n == on);
         let node = FakeNode::start(move |seat| seat.join(&offering(chosen, 20)).map(drop));
         let (mut game, _player) = opened(&node);
-        let [dev_menu, vendor_refresh, belt_refill] = chosen;
-        assert_eq!(game.mods, Mods { dev_menu, vendor_refresh, belt_refill });
+        let [dev_menu, vendor_refresh, belt_refill, stash_send] = chosen;
+        assert_eq!(game.mods, Mods { dev_menu, vendor_refresh, belt_refill, stash_send });
         assert!(game.has_pages);
         for (n, (_, channel)) in OPTIONAL_MODS.iter().enumerate() {
             let sent = game.writer.send_mod(*channel, b"?", &Stop::new(), limit());
@@ -1014,4 +1024,121 @@ fn a_newer_version_of_an_optional_mod_is_refused() {
         assert_eq!(Player::new().refused(&node).reason, Reason::Mods);
         assert!(answers.recv().unwrap().refusal_reason.unwrap().contains(id));
     }
+}
+
+/// The offer of a server that shares the stash with this seat.
+fn stash_offer() -> Offer {
+    let capabilities = EXTENDED_CAPABILITIES | CAP_REALM_PROOF | CAP_SHARED_STASH;
+    Offer { profile: Profile::new(95032, capabilities), ..Offer::default() }
+}
+
+/// One frame of each kind that a server sends: a chunk, its end, a full chunk, a result, rewards.
+fn stash_frames() -> Vec<Vec<u8>> {
+    let request = Request { nonce: 1, generation: 1, action: Action::DepositAll };
+    let full = [&[0xe5, 255, 1][..], &[7; 255]].concat();
+    vec![vec![0xe5, 3, 1, 1, 2, 3], vec![0xe5, 0, 0], full, request.result(1, true).unwrap(), rewards_frame(1, 2, 0).unwrap()]
+}
+
+fn stash_request(action: Action) -> [u8; 29] {
+    Request { nonce: 1, generation: 1, action }.encode().unwrap().try_into().unwrap()
+}
+
+#[test]
+fn both_profiles_are_taken_and_tell_of_the_stash() {
+    for (offer, shared) in [(Offer::default(), false), (stash_offer(), true)] {
+        let node = FakeNode::start(move |seat| seat.join(&offer).map(drop));
+        let (game, _player) = opened(&node);
+        assert_eq!(game.has_shared_stash(), shared);
+        good(node);
+    }
+}
+
+#[test]
+fn an_agreed_shared_stash_is_handed_out_whole() {
+    let node = FakeNode::start(|seat| {
+        seat.join(&stash_offer())?;
+        seat.send(&[stash_frames().concat(), vec![5]].concat())
+    });
+    let (mut game, _player) = opened(&node);
+    for frame in stash_frames() {
+        assert_eq!(game.try_next(), Ok(ServerMessage::Stash(&frame)));
+    }
+    assert_eq!(game.packet(), [5]);
+    good(node);
+}
+
+#[test]
+fn a_shared_stash_that_was_not_agreed_on_ends_the_game() {
+    for frame in stash_frames() {
+        let node = FakeNode::start(move |seat| {
+            seat.join(&Offer::default())?;
+            seat.send(&frame)?;
+            while seat.stream.read(&mut [0; 64])? > 0 {}
+            Ok(())
+        });
+        let (mut game, _player) = opened(&node);
+        assert_eq!(game.end().reason, Reason::Protocol);
+        drop(game);
+        good_or_gone(node);
+    }
+}
+
+#[test]
+fn only_a_stash_request_goes_out() {
+    let asked = stash_request(Action::DepositAll);
+    let node = FakeNode::start(move |seat| {
+        seat.join(&stash_offer())?;
+        let mut came = [0; 29];
+        seat.stream.read_exact(&mut came)?;
+        assert_eq!(came, asked, "what was refused before it did not go out");
+        Ok(())
+    });
+    let (mut game, _player) = opened(&node);
+    let padded = |head: &[u8]| {
+        let mut frame = [0; 29];
+        frame[..head.len()].copy_from_slice(head);
+        frame
+    };
+    let result = Request { nonce: 1, generation: 1, action: Action::DepositAll }.result(1, true).unwrap();
+    let reward = stash_request(Action::Reward { state: 218, enabled: true });
+    let deposit = stash_request(Action::Deposit { from: Slot { tab: Tab::Backpack, x: 0, y: 0 } });
+    let mut upload = deposit;
+    upload[0] = 0xe5;
+    for refused in [padded(&[0xe5, 26, 1]), padded(&result), reward, upload] {
+        let sent = game.writer.send_stash_request(&refused, &Stop::new(), limit());
+        assert_eq!(sent.map_err(|ended| ended.reason), Err(Reason::Internal), "{refused:x?}");
+    }
+    game.writer.send_stash_request(&asked, &Stop::new(), limit()).unwrap();
+    good(node);
+}
+
+#[test]
+fn no_stash_request_goes_out_without_the_capability() {
+    let node = FakeNode::start(|seat| {
+        seat.join(&Offer::default())?;
+        assert_eq!(seat.read()?, WALK);
+        Ok(())
+    });
+    let (mut game, _player) = opened(&node);
+    let sent = game.writer.send_stash_request(&stash_request(Action::DepositAll), &Stop::new(), limit());
+    assert_eq!(sent.map_err(|ended| ended.reason), Err(Reason::Internal));
+    game.send(&WALK);
+    good(node);
+}
+
+#[test]
+fn the_stash_tabs_mod_is_taken_and_its_messages_go_nowhere() {
+    const TABS: &str = "median-xl-2012-stash-tabs";
+    let node = FakeNode::start(|seat| {
+        let mut offer = Offer::default();
+        offer.manifest.mods.push(entry(900, TABS, "0.1.0", true));
+        seat.join(&offer)?;
+        seat.send_mod(TABS, b"layout")?;
+        seat.send(&[5])
+    });
+    let (mut game, _player) = opened(&node);
+    assert_eq!(game.mods, Mods::default());
+    assert_eq!(game.packet(), [5]);
+    assert_eq!(game.reader.left_out(), 1);
+    good(node);
 }

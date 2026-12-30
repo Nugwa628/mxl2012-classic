@@ -110,6 +110,10 @@ impl ToServer for MemoryGameToServer {
         stop.check()
     }
 
+    fn send_stash_request(&mut self, _: &[u8; 29], stop: &Stop, _: Instant) -> Result<(), Ended> {
+        stop.check()
+    }
+
     fn finish(&mut self, stop: &Stop, _: Instant) -> Result<(), Ended> {
         stop.check()
     }
@@ -171,18 +175,18 @@ impl client::Realm for MemoryRealm {
             }
             let login = Login { token: 1, game_id: 1, class: 3, name };
             let translator = ready(login);
-            let pages_flag = Arc::new(AtomicBool::new(has_pages));
             // Every optional mod, so that their paths are fuzzed too.
-            let mods = Mods { dev_menu: true, vendor_refresh: true, belt_refill: true };
+            let mods = Mods { dev_menu: true, vendor_refresh: true, belt_refill: true, stash_send: false };
+            let features = Features { pages: Arc::new(AtomicBool::new(has_pages)), mods, ..Features::default() };
             let line = play::line(
                 Box::new(MemoryGameFromServer { frames, current: Vec::new() }),
                 Box::new(MemoryGameToServer),
                 translator,
-                Arc::clone(&pages_flag),
-                mods,
+                features.clone(),
+                false,
                 log,
             );
-            Ok((Features { pages: pages_flag, mods }, line))
+            Ok((features, line))
         })
     }
 

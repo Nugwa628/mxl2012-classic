@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use d2_gs::d2gs_compression::Inbound;
 use d2_gs::d2gs_messages::{FrameLen, s2c_frame_len_for_profile};
 use d2_gs::d2r::{MAX_MOD_MESSAGE_PAYLOAD, MOD_MESSAGE, encode_mod_message, frame_len as event_len};
+use d2_gs::stash::{Action, CHUNK as STASH_CHUNK, CONTROL as STASH_CONTROL, Request, frame_len as stash_len};
 use d2_tables::DataProfile;
 use d2_transport::quic::{LISTENER_BUSY_ERROR_CODE, QuicConn, QuicStream};
 use xplay_core::abi::Reason;
@@ -55,6 +56,13 @@ pub struct Game {
     pub mods: Mods,
 }
 
+impl Game {
+    /// The server's profile has the shared stash: its frames arrive, and requests for it may go out.
+    pub fn has_shared_stash(&self) -> bool {
+        self.writer.shared_stash
+    }
+}
+
 /// The mods' numbers, new in each game.
 #[derive(Clone, Copy, Debug, Default)]
 struct Channels {
@@ -63,6 +71,7 @@ struct Channels {
     dev_menu: Option<u16>,
     vendor_refresh: Option<u16>,
     belt_refill: Option<u16>,
+    stash_send: Option<u16>,
 }
 
 impl Channels {
@@ -73,12 +82,14 @@ impl Channels {
             ModChannel::DevMenu => self.dev_menu,
             ModChannel::VendorRefresh => self.vendor_refresh,
             ModChannel::BeltRefill => self.belt_refill,
+            ModChannel::StashSend => self.stash_send,
         }
     }
 
     fn of(&self, number: u16) -> Option<ModChannel> {
-        use ModChannel::{BeltRefill, DevMenu, PlayerPages, VendorRefresh, WideStates};
-        [WideStates, PlayerPages, DevMenu, VendorRefresh, BeltRefill].into_iter().find(|&c| self.number(c) == Some(number))
+        use ModChannel::{BeltRefill, DevMenu, PlayerPages, StashSend, VendorRefresh, WideStates};
+        let all = [WideStates, PlayerPages, DevMenu, VendorRefresh, BeltRefill, StashSend];
+        all.into_iter().find(|&c| self.number(c) == Some(number))
     }
 }
 
@@ -210,6 +221,8 @@ pub(crate) fn measure_first(bytes: &[u8]) -> Result<Option<usize>, Ended> {
             }
             Some(MOD_HEADER + size)
         }
+        // Before the events' sizer, which doesn't know these two.
+        [STASH_CHUNK | STASH_CONTROL, ..] => stash_len(bytes).map_err(|_| protocol("a broken shared stash frame"))?,
         [EVENTS..=0xff, ..] => event_len(bytes).map_err(|_| protocol("a message that this client doesn't know"))?,
         // The common sizer takes only these three bytes and would read the rest as messages of the game.
         [WARDEN, low, high, ..] if u16::from_le_bytes([low, high]) > LONGEST_WARDEN => {
@@ -235,6 +248,7 @@ pub(crate) fn measure_first(bytes: &[u8]) -> Result<Option<usize>, Ended> {
 enum Found {
     Packet(Range<usize>),
     Mod(ModChannel, Range<usize>),
+    Stash(Range<usize>),
 }
 
 pub struct GameReader {
@@ -243,12 +257,13 @@ pub struct GameReader {
     came: Vec<u8>,
     at: usize,
     channels: Channels,
+    shared_stash: bool,
     left_out: u64,
 }
 
 impl GameReader {
-    fn new(wire: Wire, channels: Channels) -> Self {
-        Self { wire: Inbound::new(wire), came: Vec::new(), at: 0, channels, left_out: 0 }
+    fn new(wire: Wire, channels: Channels, shared_stash: bool) -> Self {
+        Self { wire: Inbound::new(wire), came: Vec::new(), at: 0, channels, shared_stash, left_out: 0 }
     }
 
     /// The next whole message, or `None` at the deadline; what came of a message by then waits for the next call.
@@ -274,6 +289,7 @@ impl GameReader {
         Ok(Some(match found {
             Found::Packet(range) => ServerMessage::Packet(bytes(range)),
             Found::Mod(channel, range) => ServerMessage::Mod { channel, payload: bytes(range) },
+            Found::Stash(range) => ServerMessage::Stash(bytes(range)),
         }))
     }
 
@@ -308,6 +324,13 @@ impl GameReader {
                     return Ok(None);
                 };
                 return Ok(Some(Found::Mod(channel, range.start + MOD_HEADER..range.end)));
+            }
+            [STASH_CHUNK | STASH_CONTROL, ..] => {
+                return if self.shared_stash {
+                    Ok(Some(Found::Stash(range)))
+                } else {
+                    Err(protocol("shared stash traffic that was not agreed on"))
+                };
             }
             [COMPRESSION, mode, ..] => {
                 let message = message.to_vec();
@@ -363,6 +386,7 @@ impl GameReader {
 pub struct GameWriter {
     wire: Wire,
     channels: Channels,
+    shared_stash: bool,
 }
 
 impl GameWriter {
@@ -377,6 +401,18 @@ impl GameWriter {
         let number = self.channels.number(channel).ok_or_else(|| internal("this game has no such mod"))?;
         let message = encode_mod_message(number, payload).map_err(|_| internal("a mod's message that is too long"))?;
         self.send(&message, stop, until)
+    }
+
+    /// A `0xE6` REQUEST that moves items or gold. Uploads and rewards are never sent.
+    pub fn send_stash_request(&mut self, frame: &[u8; 29], stop: &Stop, until: Instant) -> Result<(), Ended> {
+        let internal = |what| Ended::new(Reason::Internal, what);
+        if !self.shared_stash {
+            return Err(internal("this game has no shared stash"));
+        }
+        match Request::decode(frame) {
+            Ok(request) if !matches!(request.action, Action::Reward { .. }) => self.send(frame, stop, until),
+            _ => Err(internal("not a shared stash request")),
+        }
     }
 
     /// Nothing follows. Waits a moment for the server to take what was sent and to end the game itself. The reader sees that end too.

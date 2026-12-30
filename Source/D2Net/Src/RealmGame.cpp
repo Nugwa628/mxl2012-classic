@@ -152,13 +152,14 @@ const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted) {
             return "realm.mod";
         }
         const uint32_t nChannel = U16(pBytes + 1);
-        const bool bOptional = nChannel == XP_DEVMENU_CHANNEL || nChannel == XP_VENDOR_REFRESH_CHANNEL || nChannel == XP_BELT_REFILL_CHANNEL;
+        const bool bOptional = nChannel == XP_DEVMENU_CHANNEL || nChannel == XP_VENDOR_REFRESH_CHANNEL || nChannel == XP_BELT_REFILL_CHANNEL ||
+                               nChannel == XP_STASHSEND_CHANNEL;
         return nChannel == XP_PAGES_CHANNEL || (bOptional && nBytes > XP_PAGES_HEADER) ? nullptr : "realm.mod";
     }
     if (nId == kStart) {
         return nBytes != 2 || pBytes[1] ? "realm.start" : bStarted ? "realm.second_start" : nullptr;
     }
-    if (nId >= kFirstUnknown || nId == kOwnStash || nId == kSaveFile) {
+    if (nId >= kFirstUnknown || (nId == kOwnStash && xp_has_shared_stash() != 1) || nId == kSaveFile) {
         return "realm.id";
     }
     if ((nId == 0x9c || nId == 0x9d) && nBytes > kMostItem) {

@@ -90,8 +90,16 @@ pub fn item_rows() -> Vec<ItemRow> {
     ];
     rows.extend(maps::codes().map(|(legacy, _)| (legacy, f::COMPACT, vec![9])));
     rows.extend((1..=12).map(|n| (rune(n), if n == OPEN_RUNE { f::HAS_INVENTORY } else { f::COMPACT }, vec![74])));
-    let row = |(at, (code, flags, types)): (usize, (_, _, _))| ItemRow { class_id: at as u16, code, component: 5, flags, types };
+    let row = |(at, (code, flags, types)): (usize, (_, _, _))| ItemRow { class_id: at as u16, code, component: 5, flags, types, size: size(code) };
     rows.into_iter().enumerate().map(row).collect()
+}
+
+fn size(code: [u8; 4]) -> (u8, u8) {
+    match code {
+        SWORD => (1, 3),
+        ARMOR => (2, 3),
+        _ => (1, 1),
+    }
 }
 
 /// The rows as `xp_set_tables` brings them.
@@ -104,7 +112,7 @@ pub fn pack_item(row: &ItemRow) -> Vec<u8> {
     let mut types = [0; 32];
     row.types.iter().for_each(|&t| types[usize::from(t / 8)] |= 1 << (t % 8));
     let [low, high] = row.flags.to_le_bytes();
-    row.code.into_iter().chain([low, high, row.component, 0]).chain(types).collect()
+    row.code.into_iter().chain([low, high, row.component, row.size.0 | row.size.1 << 4]).chain(types).collect()
 }
 
 pub fn pack_rune(row: &RuneRow) -> Vec<u8> {

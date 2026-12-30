@@ -1,4 +1,4 @@
-// The bytes of the dev menu, the vendor refresh and the belt refill (ModWire.Rules.h), and the Great Runes' letters.
+// The bytes of the dev menu, the vendor refresh, the belt refill and stash-send (ModWire.Rules.h), and the Great Runes' letters.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Source/D2Client/UI/ModWire.Rules.h"
 #include "Source/D2Common/DataTbls/ItemTbls.h"
@@ -97,6 +97,38 @@ void TestBeltRefill() {
     PAD_CHECK(tSilent.Step(false, 5, &f) && Is(f, {2}) && !tSilent.Step(false, 5000, &f));  // opted out by default
 }
 
+void TestStashSend() {
+    PAD_CHECK(Is(Wire::EncodeStashSendRequest(0x01020304, 4), {1, 4, 3, 2, 1, 4}));
+    PAD_CHECK(Is(Wire::EncodeStashSendRequest(0xFEFFFFFFu, 255), {1, 0xff, 0xff, 0xff, 0xfe, 255}));
+    for (int nTab = 0; nTab < 256; nTab++) {
+        PAD_CHECK(Wire::IsStashSendTab(static_cast<uint8_t>(nTab)) == (nTab <= 4 || nTab == 255));
+    }
+
+    Wire::StashSendReply t;
+    const Bytes a = {2, 8, 4, 3, 2, 1, 255, 4, 'f', 'u', 'l', 'l'};
+    PAD_CHECK(Wire::DecodeStashSendReply(a.data(), 12, &t) && t.nStatus == 8 && t.nItemGuid == 0x01020304 && t.nTab == 255 && t.sMessage == "full");
+    for (int n = 0; n < 12; n++) {
+        PAD_CHECK(!Wire::DecodeStashSendReply(a.data(), n, &t));
+    }
+    PAD_CHECK(!Wire::DecodeStashSendReply(nullptr, 12, &t));
+    Bytes aBad = a;
+    aBad.push_back(0);
+    PAD_CHECK(!Wire::DecodeStashSendReply(aBad.data(), 13, &t));
+    aBad = a;
+    aBad[0] = 1;
+    PAD_CHECK(!Wire::DecodeStashSendReply(aBad.data(), 12, &t));
+    for (int nStatus = 0; nStatus < 256; nStatus++) {
+        const Bytes aEmpty = {2, static_cast<uint8_t>(nStatus), 7, 0, 0, 0, 2, 0};
+        PAD_CHECK(Wire::DecodeStashSendReply(aEmpty.data(), 8, &t) && t.nStatus == nStatus && t.sMessage.empty());
+    }
+    Bytes aLong = {2, 0, 7, 0, 0, 0, 2, 216};
+    aLong.resize(224, 'x');
+    PAD_CHECK(Wire::DecodeStashSendReply(aLong.data(), 224, &t) && t.sMessage.size() == 216);
+    aLong[7] = 217;
+    aLong.resize(225, 'x');
+    PAD_CHECK(!Wire::DecodeStashSendReply(aLong.data(), 225, &t));
+}
+
 // The runeword name's buffer holds the longest letters, "Shaad", through the game's own conversion (Inv.cpp sFormatRunewordName).
 void TestRuneLetters() {
     static const char* const aszLetters[] = {"Sha", "Lah", "Kur", "Ix",  "Thur", "Nas",  "Ath",  "Kra",  "Vith", "Yul",  "Thai", "Rha",
@@ -125,6 +157,7 @@ int main() {
     TestDevMenu();
     TestVendorRefresh();
     TestBeltRefill();
+    TestStashSend();
     TestRuneLetters();
     printf("%d checks, %d failed\n", g_nPadChecks, g_nPadFailures);
     fflush(nullptr);

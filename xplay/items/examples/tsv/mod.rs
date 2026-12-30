@@ -66,6 +66,7 @@ pub fn read(path: &str) -> Res<Rows> {
                 component: component.parse()?,
                 flags: u16::from_str_radix(flags, 16)?,
                 types: types.split(',').filter(|t| *t != "-").map(str::parse).collect::<Result<_, _>>()?,
+                size: (0, 0),
             }),
             ["rune", row, string_id, itypes, etypes, codes, complete] => {
                 let codes: Vec<_> =

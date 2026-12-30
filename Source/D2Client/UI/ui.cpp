@@ -4321,7 +4321,7 @@ static int32_t sSharedGoldRoom(int32_t nTransactionType) {
     const int32_t nCarried = D2Common::Stats::StatsEx::StatsGetCurrentStat(pPlayer, UNITSTAT_gold, 0);
     const int32_t nShared = (int32_t)StashTabs::SharedGold();
     const int32_t nFrom = nTransactionType == 3 ? nCarried : nShared;
-    const int32_t nRoom = nTransactionType == 3 ? (int32_t)StashFile::kMaxGold - nShared : D2Common::Units::GetInventoryGoldLimit(pPlayer) - nCarried;
+    const int32_t nRoom = nTransactionType == 3 ? (int32_t)StashTabs::SharedGoldMax() - nShared : D2Common::Units::GetInventoryGoldLimit(pPlayer) - nCarried;
     return nRoom < 0 ? 0 : nFrom < nRoom ? nFrom : nRoom;
 }
 #endif

@@ -15,6 +15,7 @@
 //! | | `component` | `nComponent` |
 //! | | `flags` | [`item_flag`] bits; the type bits as `ITEMSIsA` answers for the class |
 //! | | `types` | every item type for which `ITEMSIsA` is true, itself included |
+//! | | `size` | `nInvWidth`, `nInvHeight` |
 //! | [`RuneRow`] | `row` | index in the runes table; all rows, in order |
 //! | | `string_id` | the string number of the row's name, 0 if the loader found none |
 //! | | `itypes`, `etypes` | included and excluded types, 0 for none |
@@ -70,6 +71,8 @@ pub struct ItemRow {
     pub component: u8,
     pub flags: u16,
     pub types: Vec<u16>,
+    /// Width and height in cells; (0, 0) fits no grid.
+    pub size: (u8, u8),
 }
 
 impl ItemRow {
@@ -254,6 +257,11 @@ impl LegacyTables {
 
     pub fn maps(&self) -> &MapBundle {
         &self.maps
+    }
+
+    /// The row of the engine's item number.
+    pub fn item_by_number(&self, number: u16) -> Option<&ItemRow> {
+        self.items.get(usize::from(number)).filter(|row| row.class_id == number)
     }
 
     pub fn sizes(&self) -> TableSizes {

@@ -466,10 +466,14 @@ proptest! {
     fn no_random_mod_frame_passes_but_a_request(channel in 0u16..12, payload in bytes(240)) {
         let want = match ModChannel::from_local(channel) {
             _ if payload.len() > PAGES_MAX_PAYLOAD => Err(CallError::Argument),
-            Some(ModChannel::PlayerPages) => (payload.len() == 13 && payload.starts_with(&[2, 0])).then_some(()).ok_or(CallError::Refused),
+            Some(ModChannel::PlayerPages) => (payload.len() == 13 && payload.starts_with(&[2, 0]) && payload[9] != 0xFF).then_some(()).ok_or(CallError::Refused),
             Some(ModChannel::DevMenu) => dev_menu::decode_request(&payload).map(drop).map_err(|_| CallError::Refused),
             Some(ModChannel::VendorRefresh) => vendor_refresh::decode_request(&payload).map(drop).ok_or(CallError::Refused),
             Some(ModChannel::BeltRefill) => belt_refill::decode_request(&payload).map(drop).ok_or(CallError::Refused),
+            Some(ModChannel::StashSend) => stash_send::parse_request(&payload)
+                .filter(|r| (usize::from(r.tab) < 5 || r.tab == u8::MAX) && r.guid < 0xFF00_0000)
+                .map(drop)
+                .ok_or(CallError::Refused),
             _ => Err(CallError::Refused),
         };
         prop_assert_eq!(sends(channel, &payload), want);

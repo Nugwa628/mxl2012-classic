@@ -7,6 +7,7 @@ use std::sync::Arc;
 use d2_gs::d2gs_messages::{FrameLen, c2s_frame_len, s2c_frame_len_for_profile};
 use d2_tables::DataProfile;
 use xplay_core::abi::Reason;
+use xplay_core::stash::{Purse, StashItems, is_synthetic};
 use xplay_core::translate::{Fault, ItemTranslator, ModChannel, Output, ServerMessage, Skipped, Translator};
 
 use crate::rules::{Family, Rule, client_rule, server_rule};
@@ -90,11 +91,17 @@ pub struct World<I> {
     units: Units,
     counts: Counts,
     connected: bool,
+    gold: u32,
+    /// `None` until the server told it; the server sends only what is not zero, so gold starts at zero.
+    level: Option<u8>,
 }
+
+const STAT_LEVEL: u16 = 12;
+const STAT_GOLD: u16 = 14;
 
 impl<I: ItemTranslator> World<I> {
     pub fn new(tables: Arc<Tables>, items: I, join: Join) -> Self {
-        Self { tables, items, join, units: Units::default(), counts: Counts::default(), connected: false }
+        Self { tables, items, join, units: Units::default(), counts: Counts::default(), connected: false, gold: 0, level: None }
     }
 
     fn packet(&mut self, p: &[u8], out: &mut Output) -> Result<(), Fault> {
@@ -105,6 +112,11 @@ impl<I: ItemTranslator> World<I> {
         }
         if rule != Rule::Stop && !has_its_length(p) {
             return Err(Fault::protocol("a server message of a wrong length"));
+        }
+        if let [0x0A, crate::units::ITEM, a, b, c, d, ..] = *p
+            && is_synthetic(u32::from_le_bytes([a, b, c, d]))
+        {
+            return Err(Fault::protocol("a removal of a shared stash item"));
         }
         // What the items hold leaves first, so the wire's order stays.
         if !self.items.may_pass(out)? {
@@ -137,15 +149,37 @@ impl<I: ItemTranslator> World<I> {
             Rule::Stop => return Err(Fault::protocol("a server message without a length")),
         }
         self.units.observe_server(p);
+        self.observe_purse(p);
         if id == 0xB0 {
             self.units = Units::default();
+            (self.gold, self.level) = (0, None);
             self.items.reset();
         }
         Ok(())
     }
+
+    /// The own carried gold and level: `0x19`, `0x1D..=0x1F`, and `0x20` for the own unit.
+    fn observe_purse(&mut self, p: &[u8]) {
+        let (stat, value) = match p.first() {
+            Some(0x19) => {
+                self.gold = self.gold.saturating_add(wire::u8_at(p, 1).map_or(0, u32::from));
+                return;
+            }
+            Some(0x1D) => (wire::u16_at(p, 1), wire::u8_at(p, 3).map(u32::from)),
+            Some(0x1E) => (wire::u16_at(p, 1), wire::u16_at(p, 3).map(u32::from)),
+            Some(0x1F) => (wire::u16_at(p, 1), wire::u32_at(p, 3)),
+            Some(0x20) if wire::u32_at(p, 1) == self.units.own => (wire::u16_at(p, 5), wire::u32_at(p, 7)),
+            _ => return,
+        };
+        match (stat, value) {
+            (Some(STAT_GOLD), Some(gold)) => self.gold = gold,
+            (Some(STAT_LEVEL), Some(level)) => self.level = u8::try_from(level).ok(),
+            _ => {}
+        }
+    }
 }
 
-impl<I: ItemTranslator> Translator for World<I> {
+impl<I: ItemTranslator + StashItems> Translator for World<I> {
     fn server_message(&mut self, message: ServerMessage<'_>, out: &mut Output) -> Result<(), Fault> {
         match message {
             ServerMessage::Packet(p) => self.packet(p, out),
@@ -165,9 +199,15 @@ impl<I: ItemTranslator> Translator for World<I> {
             }
             // ffi has another reader for it. Here only what the items hold leaves first, so an answer comes after its items.
             ServerMessage::Mod {
-                channel: ModChannel::PlayerPages | ModChannel::DevMenu | ModChannel::VendorRefresh | ModChannel::BeltRefill,
+                channel:
+                    ModChannel::PlayerPages
+                    | ModChannel::DevMenu
+                    | ModChannel::VendorRefresh
+                    | ModChannel::BeltRefill
+                    | ModChannel::StashSend,
                 ..
-            } => {
+            }
+            | ServerMessage::Stash(_) => {
                 if !self.items.may_pass(out)? {
                     return Err(Fault { reason: Reason::Internal, what: "the items held another message back" });
                 }
@@ -202,5 +242,13 @@ impl<I: ItemTranslator> Translator for World<I> {
     fn skipped(&self) -> Vec<Skipped> {
         let own = self.counts.0.iter().map(|(&(from_server, id, why), &count)| Skipped { from_server, id, why, count });
         own.chain(self.items.skipped()).collect()
+    }
+
+    fn stash_items(&mut self) -> &mut dyn StashItems {
+        &mut self.items
+    }
+
+    fn purse(&self) -> Option<Purse> {
+        self.level.map(|level| Purse { gold: self.gold, level })
     }
 }

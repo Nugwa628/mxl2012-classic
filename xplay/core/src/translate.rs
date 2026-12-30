@@ -6,8 +6,11 @@
 
 use std::fmt;
 
-use crate::abi::{BELT_REFILL_CHANNEL, DEVMENU_CHANNEL, MAX_GAME_FRAME, PAGES_CHANNEL, Reason, VENDOR_REFRESH_CHANNEL};
+use crate::abi::{
+    BELT_REFILL_CHANNEL, DEVMENU_CHANNEL, MAX_GAME_FRAME, PAGES_CHANNEL, Reason, STASHSEND_CHANNEL, VENDOR_REFRESH_CHANNEL,
+};
 use crate::frames::{BadLength, Frames};
+use crate::stash::{NoStash, Purse, StashItems};
 
 /// Longest message to the server (the engine's own limit is 0x204).
 pub const MAX_NATIVE_FRAME: usize = 0x204;
@@ -25,6 +28,8 @@ pub enum ModChannel {
     VendorRefresh,
     /// `belt-refill`.
     BeltRefill,
+    /// `stash-send`. Handled by the stash adapter, never by a [`Translator`].
+    StashSend,
 }
 
 impl ModChannel {
@@ -36,6 +41,7 @@ impl ModChannel {
             Self::DevMenu => Some(DEVMENU_CHANNEL),
             Self::VendorRefresh => Some(VENDOR_REFRESH_CHANNEL),
             Self::BeltRefill => Some(BELT_REFILL_CHANNEL),
+            Self::StashSend => Some(STASHSEND_CHANNEL),
         }
     }
 
@@ -45,6 +51,7 @@ impl ModChannel {
             DEVMENU_CHANNEL => Some(Self::DevMenu),
             VENDOR_REFRESH_CHANNEL => Some(Self::VendorRefresh),
             BELT_REFILL_CHANNEL => Some(Self::BeltRefill),
+            STASHSEND_CHANNEL => Some(Self::StashSend),
             _ => None,
         }
     }
@@ -56,6 +63,7 @@ pub struct Mods {
     pub dev_menu: bool,
     pub vendor_refresh: bool,
     pub belt_refill: bool,
+    pub stash_send: bool,
 }
 
 impl Mods {
@@ -64,6 +72,7 @@ impl Mods {
             ModChannel::DevMenu => self.dev_menu,
             ModChannel::VendorRefresh => self.vendor_refresh,
             ModChannel::BeltRefill => self.belt_refill,
+            ModChannel::StashSend => self.stash_send,
             ModChannel::WideStates | ModChannel::PlayerPages => false,
         }
     }
@@ -74,6 +83,8 @@ impl Mods {
 pub enum ServerMessage<'a> {
     Packet(&'a [u8]),
     Mod { channel: ModChannel, payload: &'a [u8] },
+    /// A whole `0xE5` or `0xE6` shared stash frame.
+    Stash(&'a [u8]),
 }
 
 /// Where a translation goes. Both sides are possible for both directions: a refused request is answered to the engine at
@@ -147,6 +158,15 @@ pub trait Translator: Send {
     /// Nothing more comes for now: hands out what was held back too long (a runeword without its runes). `now_ms` only grows.
     fn idle(&mut self, now_ms: u64, out: &mut Output) -> Result<(), Fault>;
     fn skipped(&self) -> Vec<Skipped>;
+    /// The items as the stash adapter sees them.
+    fn stash_items(&mut self) -> &mut dyn StashItems {
+        // NoStash has no size, so this takes no memory.
+        Box::leak(Box::new(NoStash))
+    }
+    /// The own gold and level, once the server has told them.
+    fn purse(&self) -> Option<Purse> {
+        None
+    }
 }
 
 /// The items' part of a [`Translator`]: 0x9C and 0x9D from the server, and what else names an item.

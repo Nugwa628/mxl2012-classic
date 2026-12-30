@@ -11,8 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use d2_gs::d2r::{
-    CAP_REALM_PROOF, ClientModEntry, EXTENDED_CAPABILITIES, ModHandshake, ModManifest, ModReject, PROFILE_LEN, Profile,
-    ProofResult, ProofStatus, WIDE_STATES, WIDE_STATES_VERSION, version_satisfies_min,
+    CAP_REALM_PROOF, CAP_SHARED_STASH, ClientModEntry, EXTENDED_CAPABILITIES, ModHandshake, ModManifest, ModReject, PROFILE_LEN,
+    Profile, ProofResult, ProofStatus, WIDE_STATES, WIDE_STATES_VERSION, version_satisfies_min,
 };
 use d2_gs::seat_proof::{SeatChallenge, SeatProof};
 use d2_tickets::{ProofBinding, SeatTicketBody, SessionKey};
@@ -29,8 +29,9 @@ use crate::dial::wait_beside;
 use crate::frames::Call;
 use crate::{Dialer, Ended, Endpoint, Stop};
 
-/// The realm's profile. A server with any other one speaks another language about items and stats.
+/// The realm's profile without the shared stash. Any profile but these two speaks another language about items and stats.
 pub(super) const PROFILE: Profile = Profile::new(95032, EXTENDED_CAPABILITIES | CAP_REALM_PROOF);
+const STASH_PROFILE: Profile = Profile::new(95032, EXTENDED_CAPABILITIES | CAP_REALM_PROOF | CAP_SHARED_STASH);
 const HELLO: &[u8] = b"D2RX\x01\x00";
 
 /// The realm's data package; it has no messages of its own.
@@ -39,8 +40,11 @@ const PAGES: &str = "median-xl-2012-player-pages";
 const DEV_MENU: &str = "median-xl-2012-dev-menu";
 const VENDOR_REFRESH: &str = "median-xl-2012-vendor-refresh";
 const BELT_REFILL: &str = "median-xl-2012-belt-refill";
+const STASH_SEND: &str = "median-xl-2012-stash-send";
+/// Known so that the game is not refused; its messages are dropped and none is sent.
+const STASH_TABS: &str = "median-xl-2012-stash-tabs";
 /// The mods that this client can play with, and their versions.
-const KNOWN: [(&str, &str); 7] = [
+const KNOWN: [(&str, &str); 9] = [
     (WIDE_STATES, WIDE_STATES_VERSION),
     ("core-bag-rows", "1.0.0"),
     (DATA, "0.1.0"),
@@ -48,6 +52,8 @@ const KNOWN: [(&str, &str); 7] = [
     (DEV_MENU, "0.1.0"),
     (VENDOR_REFRESH, "0.1.0"),
     (BELT_REFILL, "0.1.0"),
+    (STASH_SEND, "0.1.0"),
+    (STASH_TABS, "0.1.0"),
 ];
 
 /// The first class that 1.14d doesn't have.
@@ -121,7 +127,8 @@ impl Way<'_> {
         self.send(bytes.map_err(|_| Ended::new(Reason::Internal, "making the first message"))?.expose())
     }
 
-    fn agree_on_profile(&mut self) -> Result<(), Ended> {
+    /// True when the server's profile has the shared stash.
+    fn agree_on_profile(&mut self) -> Result<bool, Ended> {
         let hello = self.block().map_err(|ended| match ended {
             // Without a word: so an older server refuses a ticket.
             Ended { reason: Reason::Closed, .. } => Ended { reason: Reason::Ticket, ..ended },
@@ -131,15 +138,19 @@ impl Way<'_> {
             return Err(protocol("the game server's profile makes no sense"));
         }
         let other = |_| Ended::new(Reason::ClientTooOld, "the game server has another profile than this client");
-        let selection = PROFILE.select(&hello).map_err(other)?;
+        let (profile, selection) = match PROFILE.select(&hello) {
+            Ok(selection) => (PROFILE, selection),
+            Err(_) => (STASH_PROFILE, STASH_PROFILE.select(&hello).map_err(other)?),
+        };
         self.send(&selection)?;
         let result = self.block()?;
-        PROFILE.accepted(&result).map_err(|error| match (error.kind(), result.get(5)) {
+        profile.accepted(&result).map_err(|error| match (error.kind(), result.get(5)) {
             (ErrorKind::ConnectionRefused, Some(&status)) => {
                 Ended::new(Reason::ClientTooOld, "the game server refused the profile").with_detail(status.into())
             }
             _ => protocol("the game server's answer to the profile makes no sense"),
-        })
+        })?;
+        Ok(profile.supports(CAP_SHARED_STASH))
     }
 
     /// The ticket names `key` and this server, or [`check`] would have ended it.
@@ -201,6 +212,7 @@ pub(super) fn answer(manifest: &ModManifest) -> (ModHandshake, Channels) {
             DEV_MENU => channels.dev_menu = Some(entry.channel_id),
             VENDOR_REFRESH => channels.vendor_refresh = Some(entry.channel_id),
             BELT_REFILL => channels.belt_refill = Some(entry.channel_id),
+            STASH_SEND => channels.stash_send = Some(entry.channel_id),
             _ => {}
         }
         answer.mods.push(ClientModEntry { mod_id: entry.mod_id.clone(), version: version.to_owned() });
@@ -298,12 +310,12 @@ impl Game {
         let mut way = Way { wire: Wire::new(conn.clone(), stream, dialer.clone()), call };
         let opened = (|| {
             way.show_ticket(&endpoint.ticket)?;
-            way.agree_on_profile()?;
+            let shared_stash = way.agree_on_profile()?;
             way.prove(key, &endpoint.ticket)?;
             let channels = way.agree_on_mods()?;
-            let writer = GameWriter { wire: way.wire.twin()?, channels };
+            let writer = GameWriter { wire: way.wire.twin()?, channels, shared_stash };
             let call = way.call();
-            let mut reader = GameReader::new(way.wire.twin()?, channels);
+            let mut reader = GameReader::new(way.wire.twin()?, channels, shared_stash);
             reader.greeting(call)?;
             Ok(Self {
                 reader,
@@ -319,6 +331,7 @@ impl Game {
                     dev_menu: channels.dev_menu.is_some(),
                     vendor_refresh: channels.vendor_refresh.is_some(),
                     belt_refill: channels.belt_refill.is_some(),
+                    stash_send: channels.stash_send.is_some(),
                 },
             })
         })();

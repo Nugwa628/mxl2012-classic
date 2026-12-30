@@ -1,5 +1,5 @@
-//! One game: the server's connection on one side, the engine on the other, the translator, the charm page and the optional
-//! mods between them.
+//! One game: the server's connection on one side, the engine on the other, the translator, the charm page, the shared
+//! stash and the optional mods between them.
 //!
 //! Both threads work under one lock, so the translator sees the messages of either side one at a time, and the engine gets
 //! them in the order of the wire. Nothing is sent to the server under that lock: a server that reads nothing until it is read
@@ -13,17 +13,32 @@ use std::time::{Duration, Instant};
 
 use xplay_core::abi::{PAGES_CHANNEL, PAGES_HEADER, Reason};
 use xplay_core::pages::{Pages, PagesOutput};
+use xplay_core::stash::StashOutput;
 use xplay_core::translate::{Fault, ModChannel, Mods, Output, ServerMessage, Translator};
 use xplay_net::{Ended, Stop, check};
 use xplay_pages::PlayerPages;
+use xplay_stash::{Adapter, EngineIntercept};
 
 use crate::channels::SEND_ROOM;
+use crate::client::Features;
 use crate::line::{Line, Reading, Sending, Turn};
 use crate::log::Log;
 
 const MOD: u8 = 0xEC;
 /// The engine stands in the world.
 const ENTERED: u8 = 0x6B;
+/// Which unit is the player's own.
+const OWN_UNIT: u8 = 0x0B;
+const UNIT_PLAYER: u8 = 0;
+/// `0x77` with this action closes the engine's stash, and the engine sends no `0x4F` 0x12 then.
+const PANEL: u8 = 0x77;
+const CLOSE_STASH_PANEL: u8 = 0x11;
+/// A unit's mode message, and the two modes of a dead player.
+const UNIT_MODE: u8 = 0x0D;
+const DYING: u8 = 8;
+const DEAD: u8 = 9;
+/// The server's messages that change what the player's items are.
+const ITEM_CHANGES: [u8; 3] = [0x0A, 0x9C, 0x9D];
 /// How often the translator may hand out what it held back.
 const BEAT: Duration = Duration::from_millis(50);
 /// Half of what the log keeps, so that a game's end leaves the lines before it.
@@ -40,18 +55,22 @@ pub trait ToServer: Send {
     fn send(&mut self, message: &[u8], stop: &Stop, until: Instant) -> Result<(), Ended>;
     /// A payload for a mod's channel, whatever its number is in this game.
     fn send_mod(&mut self, channel: ModChannel, payload: &[u8], stop: &Stop, until: Instant) -> Result<(), Ended>;
+    /// An `0xE6` REQUEST for the shared stash.
+    fn send_stash_request(&mut self, frame: &[u8; 29], stop: &Stop, until: Instant) -> Result<(), Ended>;
     fn finish(&mut self, stop: &Stop, until: Instant) -> Result<(), Ended>;
 }
 
 enum Outgoing {
     Message(Vec<u8>),
     Mod(ModChannel, Vec<u8>),
+    Stash([u8; 29]),
 }
 
 impl Outgoing {
     fn size(&self) -> usize {
         match self {
             Self::Message(bytes) | Self::Mod(_, bytes) => bytes.len(),
+            Self::Stash(frame) => frame.len(),
         }
     }
 }
@@ -61,6 +80,10 @@ struct Play {
     pages: PlayerPages,
     /// The server has the charm page, and it was not refused.
     has_pages: Arc<AtomicBool>,
+    stash: Adapter,
+    own_unit: Option<u32>,
+    /// The first snapshot of the shared stash came.
+    has_shared_stash: Arc<AtomicBool>,
     mods: Mods,
     /// Server's messages of optional mods that were broken or not granted.
     broken_mods: u64,
@@ -99,6 +122,40 @@ impl Play {
         // A mod's message too: what the translator held back comes before it.
         self.translator.server_message(message, &mut self.out).map_err(ended)?;
         match message {
+            ServerMessage::Stash(frame) => {
+                self.hand_out(turn);
+                let now = Instant::now();
+                let out = self.stash.on_server_stash(frame, self.translator.stash_items(), now);
+                let out = out.map_err(|error| ended(error.into()))?;
+                self.has_shared_stash.store(self.stash.is_ready(), Ordering::Release);
+                self.stash_out(out, turn)?;
+            }
+            ServerMessage::Mod { channel: channel @ ModChannel::StashSend, payload } => {
+                if self.mods.has(channel) && check::from_mod(channel, payload) {
+                    self.hand_out(turn);
+                    let out = self.stash.on_server_stash_send(payload, self.translator.stash_items());
+                    self.stash_out(out.map_err(|error| ended(error.into()))?, turn)?;
+                } else {
+                    self.broken_mods += 1;
+                }
+            }
+            ServerMessage::Packet(&[OWN_UNIT, UNIT_PLAYER, a, b, c, d, ..]) => {
+                let guid = u32::from_le_bytes([a, b, c, d]);
+                self.own_unit = Some(guid);
+                self.stash.on_own_unit(guid);
+            }
+            ServerMessage::Packet(&[PANEL, CLOSE_STASH_PANEL, ..]) => self.close_stash(turn)?,
+            ServerMessage::Packet(&[UNIT_MODE, UNIT_PLAYER, a, b, c, d, DYING | DEAD, ..])
+                if self.own_unit == Some(u32::from_le_bytes([a, b, c, d])) =>
+            {
+                self.close_stash(turn)?;
+            }
+            ServerMessage::Packet(&[id, ..]) if ITEM_CHANGES.contains(&id) => {
+                // The engine gets the message before the adapter answers it.
+                self.hand_out(turn);
+                let out = self.stash.on_native_item_seen(self.translator.stash_items(), Instant::now());
+                self.stash_out(out, turn)?;
+            }
             ServerMessage::Mod { channel: ModChannel::PlayerPages, payload } => {
                 let now = self.now();
                 self.pages.server_message(payload, now, &mut self.page_out).map_err(ended)?;
@@ -125,40 +182,81 @@ impl Play {
         Ok(())
     }
 
+    /// The stash closed without a message of the engine; what the server sent goes to the engine first.
+    fn close_stash(&mut self, turn: &Turn<'_>) -> Result<(), Ended> {
+        self.hand_out(turn);
+        let out = self.stash.on_stash_closed(self.translator.stash_items());
+        self.stash_out(out, turn)
+    }
+
     fn on_engine(&mut self, frame: &[u8], turn: &Turn<'_>) -> Result<(), Ended> {
-        let now = self.now();
         if let Some(channel) = check::optional_mod(frame) {
-            if self.mods.has(channel) {
-                let payload = frame.get(PAGES_HEADER..).unwrap_or_default();
-                self.queue(Outgoing::Mod(channel, payload.to_vec()));
-            } else {
+            let payload = frame.get(PAGES_HEADER..).unwrap_or_default();
+            if !self.mods.has(channel) {
                 self.refused_mods += 1;
+            } else if channel == ModChannel::StashSend {
+                let out = self.stash.on_engine_stash_send(payload, self.translator.stash_items(), Instant::now());
+                self.stash_out(out, turn)?;
+            } else {
+                self.queue(Outgoing::Mod(channel, payload.to_vec()));
             }
         } else if frame.first() == Some(&MOD) {
             let payload = frame.get(PAGES_HEADER..).unwrap_or_default();
+            let now = self.now();
             if !self.pages.engine_message(payload, now, &mut self.page_out) {
                 return Err(Ended::new(Reason::Internal, "the engine's charm moves are out of order"));
             }
         } else {
-            self.translator.engine_message(frame, &mut self.out).map_err(ended)?;
-            if frame.first() == Some(&ENTERED) && !self.entered {
-                self.entered = true;
-                self.hand_out(turn);
-                if self.has_pages.load(Ordering::Acquire) {
-                    self.pages.begin(now, &mut self.page_out);
-                }
-            }
+            self.on_game_message(frame, turn)?;
         }
         self.hand_out(turn);
         Ok(())
     }
 
-    /// The translator may hand out what it held back for too long.
+    /// A game message of the engine: the stash adapter sees it first.
+    fn on_game_message(&mut self, frame: &[u8], turn: &Turn<'_>) -> Result<(), Ended> {
+        let entered = frame.first() == Some(&ENTERED);
+        if entered {
+            self.stash.on_engine_ready();
+        }
+        let purse = self.translator.purse();
+        match self.stash.on_engine_packet(frame, self.translator.stash_items(), purse, Instant::now()) {
+            EngineIntercept::Taken(out) => return self.stash_out(out, turn),
+            EngineIntercept::Also(out) => self.stash_out(out, turn)?,
+            EngineIntercept::Pass => {}
+        }
+        self.translator.engine_message(frame, &mut self.out).map_err(ended)?;
+        if entered && !self.entered {
+            self.entered = true;
+            self.hand_out(turn);
+            if self.has_pages.load(Ordering::Acquire) {
+                let now = self.now();
+                self.pages.begin(now, &mut self.page_out);
+            }
+        }
+        Ok(())
+    }
+
+    /// The adapter's frames for the engine at once, the rest to the list for the server.
+    fn stash_out(&mut self, out: StashOutput, turn: &Turn<'_>) -> Result<(), Ended> {
+        out.to_engine.iter().for_each(|frame| turn.give(frame));
+        out.requests.into_iter().for_each(|request| self.queue(Outgoing::Stash(request)));
+        out.sends.into_iter().for_each(|payload| self.queue(Outgoing::Mod(ModChannel::StashSend, payload)));
+        // These are the engine's own kind of message.
+        for message in out.native {
+            self.translator.engine_message(&message, &mut self.out).map_err(ended)?;
+        }
+        self.hand_out(turn);
+        Ok(())
+    }
+
+    /// The translator may hand out what it held back for too long, and the stash's waits run out.
     fn beat(&mut self, turn: &Turn<'_>) -> Result<(), Ended> {
         let now = self.now();
         self.translator.idle(now, &mut self.out).map_err(ended)?;
         self.hand_out(turn);
-        Ok(())
+        let out = self.stash.on_tick(Instant::now(), self.translator.stash_items());
+        self.stash_out(out, turn)
     }
 
     fn hand_out(&mut self, turn: &Turn<'_>) {
@@ -186,6 +284,7 @@ impl Play {
 impl Drop for Play {
     /// The game is over: what 1.14d did not get to see.
     fn drop(&mut self) {
+        self.has_shared_stash.store(false, Ordering::Release);
         let skipped = self.translator.skipped();
         for left_out in skipped.iter().take(MOST_LINES) {
             let from = if left_out.from_server { "server" } else { "game" };
@@ -244,6 +343,7 @@ impl Sender {
             match next {
                 Some(Outgoing::Message(message)) => self.server.send(&message, turn.stop, turn.until)?,
                 Some(Outgoing::Mod(channel, payload)) => self.server.send_mod(channel, &payload, turn.stop, turn.until)?,
+                Some(Outgoing::Stash(frame)) => self.server.send_stash_request(&frame, turn.stop, turn.until)?,
                 None => return Ok(()),
             }
         }
@@ -272,20 +372,23 @@ impl Sending for Sender {
     }
 }
 
-/// The line of a game whose connection stands. `has_pages`: the server has the charm page; it becomes false when it refuses.
+/// The line of a game whose connection stands. `shared_stash`: the game was made with it.
 pub fn line(
     from: Box<dyn FromServer>,
     to: Box<dyn ToServer>,
     translator: Box<dyn Translator>,
-    has_pages: Arc<AtomicBool>,
-    mods: Mods,
+    features: Features,
+    shared_stash: bool,
     log: Arc<Log>,
 ) -> Line {
     let play = Shared(Arc::new(Mutex::new(Play {
         translator,
         pages: PlayerPages::default(),
-        has_pages,
-        mods,
+        has_pages: features.pages,
+        stash: Adapter::new(shared_stash),
+        own_unit: None,
+        has_shared_stash: features.shared_stash,
+        mods: features.mods,
         broken_mods: 0,
         refused_mods: 0,
         entered: false,

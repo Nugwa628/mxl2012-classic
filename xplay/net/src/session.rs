@@ -21,8 +21,8 @@ const CREATE_ACCOUNT: u8 = 0x3d;
 const AUTH_INFO: u8 = 0x50;
 const AUTH_CHECK: u8 = 0x51;
 
-/// Channel bits this client can show: wide states (0), pages (1), vendor refresh (4), belt refill (5), dev menu (7).
-const MOD_CHANNELS: u32 = 0b1011_0011;
+/// Channel bits to show: wide states (0), pages (1), stash send (2) and tabs (3), vendor (4), belt refill (5), dev menu (7).
+const MOD_CHANNELS: u32 = 0b1011_1111;
 
 pub(crate) struct Session {
     pub dialer: Dialer,

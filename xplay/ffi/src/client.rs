@@ -18,10 +18,12 @@ use crate::log::Log;
 const LEAVING: Duration = Duration::from_millis(2500);
 
 /// What a game has besides the engine's own messages.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Features {
     /// It becomes false when the server refuses the page.
     pub pages: Arc<AtomicBool>,
+    /// It becomes true with the first snapshot of the shared stash.
+    pub shared_stash: Arc<AtomicBool>,
     pub mods: Mods,
 }
 
@@ -167,6 +169,10 @@ impl Client {
 
     pub fn has_pages(&self) -> bool {
         self.feature(|game| game.pages.load(Ordering::Acquire))
+    }
+
+    pub fn has_shared_stash(&self) -> bool {
+        self.feature(|game| game.shared_stash.load(Ordering::Acquire))
     }
 
     pub fn has(&self, channel: ModChannel) -> bool {

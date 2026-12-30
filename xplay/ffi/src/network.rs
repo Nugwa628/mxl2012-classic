@@ -157,6 +157,10 @@ impl ToServer for GameOut {
         self.0.send_mod(channel, payload, stop, until)
     }
 
+    fn send_stash_request(&mut self, frame: &[u8; 29], stop: &Stop, until: Instant) -> Result<(), Ended> {
+        self.0.send_stash_request(frame, stop, until)
+    }
+
     fn finish(&mut self, stop: &Stop, until: Instant) -> Result<(), Ended> {
         self.0.finish(stop, until)
     }
@@ -242,11 +246,14 @@ impl client::Realm for Network {
             };
             // First what can fail here: the server takes a ticket only once.
             let translator = translate(&tables, &log)?;
-            let Game { reader, writer, login, has_pages, mods } = Game::open(endpoint, &key, &dialer, stop, until)?;
-            let pages = Arc::new(AtomicBool::new(has_pages));
+            let game = Game::open(endpoint, &key, &dialer, stop, until)?;
+            let shared_stash = game.has_shared_stash();
+            let Game { reader, writer, login, has_pages, mods } = game;
+            let features = Features { pages: Arc::new(AtomicBool::new(has_pages)), mods, ..Features::default() };
             let from = Box::new(GameIn { reader, log: Arc::clone(&log) });
-            let line = play::line(from, Box::new(GameOut(writer)), translator(login), Arc::clone(&pages), mods, log);
-            Ok((Features { pages, mods }, line))
+            let to = Box::new(GameOut(writer));
+            let line = play::line(from, to, translator(login), features.clone(), shared_stash, log);
+            Ok((features, line))
         })
     }
 

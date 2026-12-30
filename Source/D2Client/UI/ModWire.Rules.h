@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Wire formats of the dev-menu, vendor-refresh and belt-refill mods, little endian, as d2-mod's builtin_wire has them.
+// Wire formats of the dev-menu, vendor-refresh, belt-refill and stash-send mods, little endian, as d2-mod's builtin_wire has them.
 #pragma once
 
 #include <cstddef>
@@ -238,5 +238,44 @@ struct BeltSync {
         return true;
     }
 };
+
+// ---- stash send ----
+
+constexpr uint8_t kOpStashSendRequest = 0x01;
+constexpr uint8_t kOpStashSendReply = 0x02;
+constexpr int kStashSendReplyHeader = 8;
+constexpr int kMaxStashSendPayload = 224;
+constexpr uint8_t kStashSendSent = 0;
+constexpr uint8_t kStashSendPages = 5;
+constexpr uint8_t kStashSendMaterials = 255;
+
+inline bool IsStashSendTab(uint8_t nTab) { return nTab < kStashSendPages || nTab == kStashSendMaterials; }
+
+inline Frame EncodeStashSendRequest(uint32_t nItemGuid, uint8_t nTab) {
+    Frame t;
+    t.aData[0] = kOpStashSendRequest;
+    Put32(t.aData + 1, nItemGuid);
+    t.aData[5] = nTab;
+    t.nLen = 6;
+    return t;
+}
+
+struct StashSendReply {
+    uint8_t nStatus = 0;
+    uint32_t nItemGuid = 0;
+    uint8_t nTab = 0;
+    std::string sMessage;
+};
+
+inline bool DecodeStashSendReply(const uint8_t* p, int n, StashSendReply* pOut) {
+    if (!p || n < kStashSendReplyHeader || n > kMaxStashSendPayload || p[0] != kOpStashSendReply || kStashSendReplyHeader + p[7] != n) {
+        return false;
+    }
+    pOut->nStatus = p[1];
+    pOut->nItemGuid = Get32(p + 2);
+    pOut->nTab = p[6];
+    pOut->sMessage.assign(reinterpret_cast<const char*>(p + kStashSendReplyHeader), p[7]);
+    return true;
+}
 
 }  // namespace D2Client::UI::ModWire
