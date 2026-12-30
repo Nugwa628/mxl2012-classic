@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use d2_bnet::device_auth::{DeviceRefusal, DeviceReply, DeviceRequest, SignedInAs};
+use d2_bnet::device_auth::{DeviceRefusal, DeviceReply, DeviceRequest};
 use d2_bnet::frame::{PROTOCOL_BNCS, bncs_frame, mcp_frame};
-use d2_bnet::hash::{CLASSIC_VERSION, modern_check_revision};
+use d2_bnet::hash::{CLASSIC_VERSION, modern_check_revision, password_hash, password_proof};
 use d2_bnet::wire::{Body, CBytes};
 use d2_bnet::{bncs_client as client, bncs_server as server, mcp_client as realm_client, mcp_server as realm_server};
 use d2_transport::quic::{ALPN_GATEWAY, Identity, QuicConn, QuicEndpoint, QuicListener, QuicStream, ServerEndpointConfig};
@@ -66,10 +66,14 @@ pub struct Gate {
     pub conn: QuicConn,
     pub stream: QuicStream,
     pub client_token: u32,
+    /// The client's, once it is bound.
+    pub session_key: [u8; 32],
     nonces: u8,
 }
 
 pub const SERVER_TOKEN: u32 = 0x0102_0304;
+/// Of every account here.
+pub const PASSWORD: &str = "Tr0ub4dor-And-3";
 
 impl Gate {
     fn accept(conn: QuicConn) -> Self {
@@ -78,7 +82,7 @@ impl Gate {
         let mut first = [0];
         stream.read_exact(&mut first).unwrap();
         assert_eq!(first, [PROTOCOL_BNCS]);
-        Self { conn, stream, client_token: 0, nonces: 0 }
+        Self { conn, stream, client_token: 0, session_key: [0; 32], nonces: 0 }
     }
 
     /// The next frame's id and body; `None` when the client is gone.
@@ -127,27 +131,61 @@ impl Gate {
     pub fn announced(&mut self) {
         assert_eq!(self.take::<DeviceRequest>(0xe8), DeviceRequest::Announce { forms: 1, mod_channels: 3 });
         let nonce = self.nonce();
-        self.send(0xe8, &DeviceReply::Announced { forms: 1, nonce });
+        self.send(0xe8, &DeviceReply::Announced { forms: 1, mod_channels: 3, nonce });
     }
 
-    /// Up to the first request with a key.
+    /// The request that binds a session key. Its signature is good for this connection and the last nonce.
+    pub fn asked_to_bind(&mut self) {
+        let request: DeviceRequest = self.take(0xe8);
+        let binding = d2_tickets::ProofBinding { exporter: self.conn.channel_binding().unwrap(), nonce: [self.nonces; 32] };
+        let (key, signature) = request.proof().expect("no session key came");
+        d2_tickets::verify_classic_bind(key, signature, &binding, &request.signed_part().unwrap().unwrap()).unwrap();
+        self.session_key = *key;
+    }
+
+    pub fn bound(&mut self) {
+        self.asked_to_bind();
+        self.send(0xe8, &DeviceReply::Bound);
+    }
+
+    /// Up to the first message with a name.
     pub fn greet(&mut self) {
         self.info();
         self.check();
         self.announced();
+        self.bound();
     }
 
-    /// A signed request whose signature is good for this connection and the last nonce.
-    pub fn device(&mut self) -> DeviceRequest {
-        let request: DeviceRequest = self.take(0xe8);
-        let binding = d2_tickets::ProofBinding { exporter: self.conn.channel_binding().unwrap(), nonce: [self.nonces; 32] };
-        let (key, signature) = request.proof().unwrap();
-        d2_tickets::verify_device_login(key, signature, &binding, &request.signed_part().unwrap().unwrap()).unwrap();
-        request
+    /// The name of a new account with the right [`PASSWORD`].
+    pub fn asked_to_create(&mut self) -> String {
+        let create: client::CreateAccount2 = self.take(0x3d);
+        assert_eq!(create.password_hash, password_hash(PASSWORD));
+        create.account
     }
 
-    pub fn let_in(&mut self, principal: SignedInAs, account: &str) {
-        self.send(0xe8, &DeviceReply::SignedIn { principal, account: account.into() });
+    /// The name of an account that signs in with the right [`PASSWORD`].
+    pub fn asked_to_log_on(&mut self) -> String {
+        let logon: client::LogonResponse2 = self.take(0x3a);
+        assert_eq!((logon.client_token, logon.server_token), (self.client_token, SERVER_TOKEN));
+        assert_eq!(logon.password_proof, password_proof(self.client_token, SERVER_TOKEN, &password_hash(PASSWORD)));
+        logon.account
+    }
+
+    /// The answer to 0x3D.
+    pub fn say_created(&mut self, status: u32, suggestion: Option<&str>) {
+        self.send(0x3d, &server::CreateAccount2 { status, suggestion: suggestion.map(Into::into) });
+    }
+
+    /// The answer to 0x3A.
+    pub fn say_logged_on(&mut self, status: u32, info: Option<&str>) {
+        self.send(0x3a, &server::LogonResponse2 { status, info: info.map(Into::into) });
+    }
+
+    /// Signs the player in, whose name it gives.
+    pub fn let_in(&mut self) -> String {
+        let account = self.asked_to_log_on();
+        self.say_logged_on(0, None);
+        account
     }
 
     pub fn refuse(&mut self, reason: DeviceRefusal) {

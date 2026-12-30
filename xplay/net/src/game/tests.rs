@@ -12,47 +12,31 @@ use d2_gs::d2r::{
     WIDE_STATES, encode_mod_message,
 };
 use d2_gs::seat_proof::{SeatChallenge, SeatProof};
-use d2_tickets::{DeviceKey, Principal, SeatGrant, rig};
+use d2_tickets::{ProofBinding, SeatGrant, SessionKey};
 use d2_transport::JoinReach;
 use d2_transport::quic::{PunchDirection, encode_punch_packet, verify_punch_packet};
 use proptest::prelude::*;
-use xplay_core::login::{OwnerProof, OwnerProofParts, ProofBinding, ProofPurpose, Secret};
+use xplay_core::login::Secret;
 use xplay_fakes::{
-    FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, PAGES_ID, PATIENCE, Relay, Seat, close, device_grant, on_free_port, owner_grant,
+    FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, PAGES_ID, PATIENCE, Relay, Seat, classic_grant, close, on_free_port,
 };
 
 use super::*;
 use crate::testing::{Silent, limit, soon};
-use crate::{Dialer, Endpoint, Hero, SeatKey};
+use crate::{Dialer, Endpoint, Hero};
 
 const WALK: [u8; 5] = [1, 2, 0, 3, 0];
 
-/// The made-up owner's file.
-struct Rigby;
-
-impl OwnerProof for Rigby {
-    fn prove(&self, binding: &ProofBinding) -> Result<OwnerProofParts, Reason> {
-        assert_eq!(binding.purpose, ProofPurpose::GameServer);
-        let made = rig::present("Rigby", 1, &binding.nonce, &binding.exporter).unwrap();
-        Ok(OwnerProofParts { token: Secret::new(made.token), proof: Secret::new(made.proof), machine_hash: made.machine_hash })
-    }
-}
-
 struct Player {
-    seat: SeatKey,
+    key: SessionKey,
     grant: SeatGrant,
     dialer: Dialer,
 }
 
 impl Player {
-    fn device() -> Self {
-        let key = Arc::new(DeviceKey::generate().unwrap());
-        let grant = device_grant(Principal::InvitedClassic, key.public());
-        Self { seat: SeatKey::Device(key), grant, dialer: Dialer::new().unwrap() }
-    }
-
-    fn owner() -> Self {
-        Self { seat: SeatKey::Owner(Arc::new(Rigby)), grant: owner_grant(), dialer: Dialer::new().unwrap() }
+    fn new() -> Self {
+        let key = SessionKey::generate().unwrap();
+        Self { grant: classic_grant(key.public()), key, dialer: Dialer::new().unwrap() }
     }
 
     fn join(&self, node: &FakeNode, to: &[SocketAddr]) -> Endpoint {
@@ -60,7 +44,7 @@ impl Player {
     }
 
     fn open(&self, endpoint: Endpoint) -> Result<Game, Ended> {
-        Game::open(endpoint, &self.seat, &self.dialer, &Stop::new(), limit())
+        Game::open(endpoint, &self.key, &self.dialer, &Stop::new(), limit())
     }
 
     /// Joins, and tells why not.
@@ -112,7 +96,7 @@ impl Game {
 }
 
 fn opened(node: &FakeNode) -> (Game, Player) {
-    let player = Player::device();
+    let player = Player::new();
     let mut game = player.open(player.join(node, &[node.addr()])).unwrap();
     game.enter();
     (game, player)
@@ -144,7 +128,7 @@ fn good(node: FakeNode) {
 }
 
 #[test]
-fn a_device_plays() {
+fn a_player_plays() {
     let node = FakeNode::start(|seat| {
         let mut offer = Offer::default();
         offer.manifest = offer.manifest.offering_bag_rows();
@@ -176,16 +160,6 @@ fn a_device_plays() {
     assert_eq!(game.packet(), WALK_BACK);
     game.send(&[0x69]);
     game.writer.finish(&Stop::new(), limit()).unwrap();
-    assert_eq!(game.end().reason, Reason::Closed);
-    good(node);
-}
-
-#[test]
-fn an_owner_shows_the_file() {
-    let node = FakeNode::start(|seat| seat.join(&Offer::default()).map(drop));
-    let player = Player::owner();
-    let mut game = player.open(player.join(&node, &[node.addr()])).unwrap();
-    game.enter();
     assert_eq!(game.end().reason, Reason::Closed);
     good(node);
 }
@@ -231,7 +205,7 @@ fn a_game_without_the_charm_page() {
 #[test]
 fn a_ticket_for_another_is_never_shown() {
     let node = FakeNode::start(|_| panic!("somebody came"));
-    let (player, other) = (Player::device(), Player::device());
+    let (player, other) = (Player::new(), Player::new());
     let to = [node.addr()];
     let with = |ticket| endpoint(&node, &to, ticket);
     let mut foreign = node.ticket_body("Tester");
@@ -240,7 +214,6 @@ fn a_ticket_for_another_is_never_shown() {
     warlock.hero.class = 7;
     for (joined, reason) in [
         (other.join(&node, &to), Reason::Ticket),
-        (with(node.ticket("Tester", owner_grant())), Reason::Ticket),
         (with(node.ticket("Another", player.grant)), Reason::Ticket),
         (with(node.sign(foreign, player.grant)), Reason::Ticket),
         (with(vec![1; 280]), Reason::Ticket),
@@ -249,15 +222,13 @@ fn a_ticket_for_another_is_never_shown() {
     ] {
         assert_eq!(player.open(joined).err().map(|ended| ended.reason), Some(reason));
     }
-    let shown = Player::owner().open(player.join(&node, &to));
-    assert_eq!(shown.err().map(|ended| ended.reason), Some(Reason::Ticket));
     assert!(node.finish().is_empty());
 }
 
 #[test]
 fn a_ticket_is_good_for_one_try() {
     let node = FakeNode::start(echo);
-    let player = Player::device();
+    let player = Player::new();
     let ticket = node.ticket("Tester", player.grant);
     let once = || player.open(endpoint(&node, &[node.addr()], ticket.clone()));
     assert!(once().is_ok());
@@ -268,7 +239,7 @@ fn a_ticket_is_good_for_one_try() {
 #[test]
 fn only_the_ticket_s_server_will_do() {
     let (node, other) = (FakeNode::start(echo), FakeNode::start(|_| panic!("somebody trusted the wrong one")));
-    let player = Player::device();
+    let player = Player::new();
     let silent = Silent::start();
     // The wrong one first, and second behind one that doesn't answer.
     for to in [vec![other.addr(), node.addr()], vec![silent.addr(), other.addr()]] {
@@ -294,7 +265,7 @@ fn the_server_s_close_codes_become_reasons() {
             seat.preface()?;
             Err(seat.refuse(code, "as the test says"))
         });
-        let ended = Player::device().refused(&node);
+        let ended = Player::new().refused(&node);
         // Without a word that this client knows, an end this early means the ticket.
         let reason = if code == 99 { Reason::Ticket } else { reason };
         assert_eq!((ended.reason, ended.detail), (reason, code));
@@ -313,9 +284,9 @@ fn a_refused_proof_becomes_a_reason() {
         (S::InvalidProof, Reason::SeatProof),
         (S::ChannelBindingMismatch, Reason::SeatProof),
         (S::AudienceMismatch, Reason::SeatProof),
-        (S::DuplicateIdentity, Reason::AccountInUse),
+        (S::DuplicateIdentity, Reason::InUse),
         (S::InternalError, Reason::Unavailable),
-        (S::SessionExpired, Reason::OwnerFileOld),
+        (S::SessionExpired, Reason::Ticket),
         (S::EntitlementMissing, Reason::NeedsExpansion),
         (S::Busy, Reason::Unavailable),
     ];
@@ -323,10 +294,8 @@ fn a_refused_proof_becomes_a_reason() {
         for (verdict, reason) in cases {
             scope.spawn(move || {
                 let node = FakeNode::start(move |seat| seat.join(&Offer { verdict, ..Offer::default() }).map(drop));
-                for player in [Player::device(), Player::owner()] {
-                    let ended = player.refused(&node);
-                    assert_eq!((ended.reason, ended.detail), (reason, verdict as u32));
-                }
+                let ended = Player::new().refused(&node);
+                assert_eq!((ended.reason, ended.detail), (reason, verdict as u32));
             });
         }
     });
@@ -361,7 +330,7 @@ fn only_the_realm_s_whole_profile_will_do() {
             assert!(!matches!(seat.stream.read(&mut [0]), Ok(1..)), "the client took {hello:?}");
             Ok(())
         });
-        assert_eq!(Player::device().refused(&node).reason, reason, "{hello:?}");
+        assert_eq!(Player::new().refused(&node).reason, reason, "{hello:?}");
         good_or_gone(node);
     }
 }
@@ -415,10 +384,10 @@ fn a_silent_server_ends_at_the_deadline_in_every_step() {
                     while seat.stream.read(&mut [0; 64])? > 0 {}
                     Ok(())
                 });
-                let player = Player::device();
+                let player = Player::new();
                 let until = Instant::now() + Duration::from_millis(1500);
                 let joined = player.join(&node, &[node.addr()]);
-                let ended = Game::open(joined, &player.seat, &player.dialer, &Stop::new(), until).err().unwrap();
+                let ended = Game::open(joined, &player.key, &player.dialer, &Stop::new(), until).err().unwrap();
                 assert_eq!(ended.reason, Reason::NoAnswer, "after {steps} steps");
                 assert!(Instant::now() >= until && Instant::now() < until + Duration::from_secs(5), "after {steps} steps");
             });
@@ -435,7 +404,7 @@ fn a_server_that_hangs_up_ends_it_in_every_step() {
                     go(seat, steps)?;
                     seat.stream.finish_and_drain(PATIENCE)
                 });
-                let player = Player::device();
+                let player = Player::new();
                 let joined = player.join(&node, &[node.addr()]);
                 let ended = player.open(joined).and_then(|mut game| {
                     game.enter();
@@ -461,13 +430,13 @@ fn a_stop_ends_it_at_once_in_every_step() {
                     while seat.stream.read(&mut [0; 64])? > 0 {}
                     Ok(())
                 });
-                let player = Player::device();
+                let player = Player::new();
                 let stop = Stop::new();
                 let joined = player.join(&node, &[node.addr()]);
                 let running = scope.spawn({
                     let stop = stop.clone();
                     move || {
-                        let mut game = Game::open(joined, &player.seat, &player.dialer, &stop, limit())?;
+                        let mut game = Game::open(joined, &player.key, &player.dialer, &stop, limit())?;
                         while game.reader.next(&stop, limit())?.is_some() {}
                         Ok::<_, Ended>(())
                     }
@@ -487,12 +456,12 @@ fn a_stop_ends_it_at_once_in_every_step() {
 #[test]
 fn a_stop_ends_a_dial() {
     let (node, silent) = (FakeNode::start(echo), Silent::start());
-    let player = Player::device();
+    let player = Player::new();
     for reach in [JoinReach::Direct, JoinReach::Punch] {
         let stop = Stop::new();
         let joined = Endpoint { reach, ..player.join(&node, &[silent.addr()]) };
         thread::scope(|scope| {
-            let running = scope.spawn(|| Game::open(joined, &player.seat, &player.dialer, &stop, limit()).err().unwrap());
+            let running = scope.spawn(|| Game::open(joined, &player.key, &player.dialer, &stop, limit()).err().unwrap());
             silent.wait_for_a_packet();
             stop.stop();
             assert!(soon(|| running.is_finished()));
@@ -501,20 +470,44 @@ fn a_stop_ends_a_dial() {
     }
 }
 
+/// 0xED action 1 asks for the proof of a D2R player.
 #[test]
 fn nothing_is_signed_for_another_proof() {
-    let owner_s = ProofChallenge::new(30, [1; 32]).encode().unwrap();
-    let device_s = SeatChallenge { ttl_secs: 30, nonce: [1; 32] }.encode().unwrap();
-    for (player, question) in [(Player::device(), owner_s), (Player::owner(), device_s)] {
+    let native = ProofChallenge::new(30, [1; 32]).encode().unwrap();
+    assert_eq!(native[..2], [0xed, 1]);
+    let mut later = SeatChallenge { ttl_secs: 30, nonce: [1; 32] }.encode().unwrap().to_vec();
+    later[2] += 1;
+    for question in [native.to_vec(), later] {
         let node = FakeNode::start(move |seat| {
             go(seat, 3)?;
             seat.stream.write_all(&question)?;
             assert!(!matches!(seat.stream.read(&mut [0]), Ok(1..)), "the client answered");
             Ok(())
         });
-        assert_eq!(player.refused(&node).reason, Reason::Protocol);
+        assert_eq!(Player::new().refused(&node).reason, Reason::Protocol);
         good_or_gone(node);
     }
+}
+
+/// An honest node takes the proof for this connection, ticket and nonce only.
+#[test]
+fn a_seat_is_proven_for_this_connection() {
+    let (send, shown) = mpsc::channel();
+    let node = FakeNode::start(move |seat| {
+        go(seat, 4)?;
+        let signature = SeatProof::read_from(&mut seat.stream)?.signature;
+        send.send((signature, seat.conn.channel_binding()?)).unwrap();
+        Ok(())
+    });
+    let player = Player::new();
+    let ticket = node.ticket("Tester", player.grant);
+    assert!(player.open(endpoint(&node, &[node.addr()], ticket.clone())).is_err());
+    let (signature, exporter) = shown.recv().unwrap();
+    let good = |nonce, exporter, ticket: &[u8]| {
+        d2_tickets::verify_seat_proof(&player.key.public(), &signature, &ProofBinding { exporter, nonce }, ticket).is_ok()
+    };
+    assert!(good([7; 32], exporter, &ticket));
+    assert!(!good([8; 32], exporter, &ticket) && !good([7; 32], [0; 32], &ticket) && !good([7; 32], exporter, &ticket[1..]));
 }
 
 fn entry(channel_id: u16, mod_id: &str, min_version: &str, required: bool) -> ModManifestEntry {
@@ -539,7 +532,7 @@ fn a_mod_that_is_not_here_is_refused_by_name() {
             send.send(ModHandshake::read_from(&mut seat.stream)?).unwrap();
             Ok(())
         });
-        assert_eq!(Player::device().refused(&node).reason, Reason::Mods);
+        assert_eq!(Player::new().refused(&node).reason, Reason::Mods);
         let why = answers.recv().unwrap().refusal_reason.unwrap();
         assert!(why.contains(named), "{why}");
     }
@@ -565,7 +558,7 @@ fn the_realm_s_data_package_is_accepted_and_an_unknown_one_still_is_not() {
         seat.stream.write_all(&manifest.encode()?)?;
         ModHandshake::read_from(&mut seat.stream).map(drop)
     });
-    assert_eq!(Player::device().refused(&node).reason, Reason::Mods);
+    assert_eq!(Player::new().refused(&node).reason, Reason::Mods);
     good(node);
 }
 
@@ -583,7 +576,7 @@ fn every_offered_mod_is_named_with_its_version() {
         seat.stream.write_all(&refusal.encode()?)?;
         seat.stream.finish_and_drain(PATIENCE)
     });
-    assert_eq!(Player::device().refused(&node).reason, Reason::Mods);
+    assert_eq!(Player::new().refused(&node).reason, Reason::Mods);
     good_or_gone(node);
 }
 
@@ -598,7 +591,7 @@ fn a_list_of_mods_that_contradicts_itself_is_not_answered() {
             assert!(!matches!(seat.stream.read(&mut [0]), Ok(1..)), "the client answered");
             Ok(())
         });
-        assert_eq!(Player::device().refused(&node).reason, Reason::Protocol);
+        assert_eq!(Player::new().refused(&node).reason, Reason::Protocol);
         good_or_gone(node);
     }
 }
@@ -615,7 +608,7 @@ fn messages_come_whole_whatever_the_pieces() {
         }
         Ok(())
     });
-    let player = Player::device();
+    let player = Player::new();
     let mut game = player.open(player.join(&node, &[node.addr()])).unwrap();
     assert_eq!(game.packet(), [0xaf, 0]);
     assert_eq!(game.packet(), [5]);
@@ -637,7 +630,7 @@ fn half_a_message_waits_for_the_next_read() {
         go_on.lock().unwrap().recv().unwrap();
         seat.stream.write_all(&[2, 3, 0x1d])
     });
-    let player = Player::device();
+    let player = Player::new();
     let mut game = player.open(player.join(&node, &[node.addr()])).unwrap();
     assert_eq!(game.packet(), [0xaf, 0]);
     let stop = Stop::new();
@@ -674,7 +667,7 @@ fn a_shorter_greeting_is_not_waited_for() {
         Ok(())
     });
     let start = Instant::now();
-    assert_eq!(Player::device().refused(&node).reason, Reason::Protocol);
+    assert_eq!(Player::new().refused(&node).reason, Reason::Protocol);
     assert!(start.elapsed() < Duration::from_secs(5));
     good_or_gone(node);
 }
@@ -760,7 +753,7 @@ fn what_can_t_be_read_ends_the_game() {
             while seat.stream.read(&mut [0; 64])? > 0 {}
             Ok(())
         });
-        let player = Player::device();
+        let player = Player::new();
         let mut game = player.open(player.join(&node, &[node.addr()])).unwrap();
         assert_eq!(game.packet()[0], 0xaf);
         let ended = game.reader.next(&Stop::new(), Instant::now() + Duration::from_secs(10)).expect_err("it went on");
@@ -777,7 +770,7 @@ fn a_refused_login_has_the_server_s_number() {
             seat.stream.write_all(&[0xb4, 7, 0, 0, 0])?;
             seat.stream.finish_and_drain(PATIENCE)
         });
-        let player = Player::device();
+        let player = Player::new();
         let ended = match player.open(player.join(&node, &[node.addr()])) {
             Err(ended) if early => ended,
             Ok(mut game) if !early => {
@@ -798,7 +791,7 @@ fn another_first_message_is_no_game() {
         seat.stream.write_all(&[5])?;
         seat.stream.finish_and_drain(PATIENCE)
     });
-    assert_eq!(Player::device().refused(&node).reason, Reason::Protocol);
+    assert_eq!(Player::new().refused(&node).reason, Reason::Protocol);
 }
 
 #[test]
@@ -810,7 +803,7 @@ fn the_last_message_arrives_before_the_stop() {
     });
     // A slow network, so that it is still on its way when the game stops.
     let relay = Relay::start(node.addr(), Link { lost_percent: 0, delay: Duration::from_millis(100) });
-    let player = Player::device();
+    let player = Player::new();
     let mut game = player.open(player.join(&node, &[relay.addr()])).unwrap();
     game.enter();
     let stop = Stop::new();
@@ -825,7 +818,7 @@ fn the_last_message_arrives_before_the_stop() {
 fn a_bad_network_only_slows_the_game() {
     let node = FakeNode::start(echo);
     let relay = Relay::start(node.addr(), Link { lost_percent: 5, delay: Duration::from_millis(80) });
-    let player = Player::device();
+    let player = Player::new();
     let mut game = player.open(player.join(&node, &[relay.addr()])).unwrap();
     game.enter();
     for n in 0..200 {
@@ -847,7 +840,7 @@ fn a_new_address_goes_on_with_the_game() {
         seat.stream.finish_and_drain(PATIENCE)
     });
     let relay = Relay::start(node.addr(), Link::default());
-    let player = Player::device();
+    let player = Player::new();
     let mut game = player.open(player.join(&node, &[relay.addr()])).unwrap();
     game.enter();
     let ask = |game: &mut Game| {
@@ -869,7 +862,7 @@ fn a_new_address_goes_on_with_the_game() {
 fn a_dead_network_is_noticed() {
     let node = FakeNode::start(echo);
     let relay = Relay::start(node.addr(), Link::default());
-    let player = Player::device();
+    let player = Player::new();
     let mut game = player.open(player.join(&node, &[relay.addr()])).unwrap();
     game.enter();
     relay.set(Link { lost_percent: 100, delay: Duration::ZERO });
@@ -881,7 +874,7 @@ fn a_dead_network_is_noticed() {
 #[test]
 fn a_server_behind_a_router_is_knocked_at() {
     let node = FakeNode::start(echo);
-    let player = Player::device();
+    let player = Player::new();
     let ticket = node.ticket_body("Tester");
     let nonce = ticket.nonce_hash();
     let router: UdpSocket = on_free_port(UdpSocket::bind);
@@ -911,10 +904,10 @@ fn a_server_behind_a_router_is_knocked_at() {
 #[test]
 fn nobody_knocks_after_a_stop() {
     let (node, silent) = (FakeNode::start(echo), Silent::start());
-    let (player, stop) = (Player::device(), Stop::new());
+    let (player, stop) = (Player::new(), Stop::new());
     let joined = Endpoint { reach: JoinReach::Punch, ..player.join(&node, &[silent.addr()]) };
     thread::scope(|scope| {
-        let running = scope.spawn(|| Game::open(joined, &player.seat, &player.dialer, &stop, limit()).err().unwrap());
+        let running = scope.spawn(|| Game::open(joined, &player.key, &player.dialer, &stop, limit()).err().unwrap());
         silent.wait_for_a_packet();
         stop.stop();
         assert!(running.join().unwrap().is_stopped());
@@ -928,7 +921,7 @@ fn nobody_knocks_after_a_stop() {
 #[test]
 fn nothing_is_left_of_a_game() {
     let node = FakeNode::start(echo);
-    let player = Player::device();
+    let player = Player::new();
     let game = player.open(player.join(&node, &[node.addr()])).unwrap();
     drop(game);
     // The node's connection ends with it, and the socket has no other owner.

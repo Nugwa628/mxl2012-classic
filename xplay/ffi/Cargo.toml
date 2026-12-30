@@ -13,9 +13,6 @@ name = "d2_xplay_client"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-owner-file = ["xplay-net/owner-file"]
-# TEST ONLY, see xplay-net.
-rig-proof = ["xplay-net/rig-proof"]
 # TEST ONLY: in-process realm backend for fuzzing open channels without sockets.
 fuzz-hooks = ["xplay-net/fuzz-hooks"]
 
@@ -28,7 +25,6 @@ xplay-world.workspace = true
 
 [dev-dependencies]
 d2-bnet.workspace = true
-d2-tickets.workspace = true
 d2-transport.workspace = true
 xplay-fakes = { path = "../net/fakes" }
 

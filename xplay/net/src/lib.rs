@@ -1,4 +1,4 @@
-//! The realm's connections over QUIC: finding and dialling the servers, the sign-in, and the saved login.
+//! The realm's connections over QUIC: finding and dialling the servers, and the sign-in.
 //!
 //! Everything here blocks the thread that calls it. Whatever can wait takes a [`Stop`] and a deadline.
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -9,26 +9,24 @@ mod dial;
 mod ended;
 mod frames;
 mod game;
-mod owner;
 mod realm;
 mod realm_stream;
 mod session;
 mod sign_in;
 mod stop;
-mod store;
 #[cfg(test)]
 mod testing;
+
+pub use d2_tickets::SessionKey;
 
 pub use chat::{ChatReader, ChatWriter};
 pub use dial::{Dialer, lookup};
 pub use ended::Ended;
 pub use game::{Game, GameReader, GameWriter, Login};
-pub use owner::owner_proof;
 pub use realm::{Realm, Trust};
 pub use realm_stream::{Endpoint, Hero, RealmReader, RealmWriter};
-pub use sign_in::{Gateway, Player, SeatKey, SignIn};
+pub use sign_in::{Credentials, Gateway, Player, SignIn};
 pub use stop::{OnStop, Stop};
-pub use store::FileStore;
 
 #[cfg(feature = "fuzz-hooks")]
 pub mod fuzz_hooks {

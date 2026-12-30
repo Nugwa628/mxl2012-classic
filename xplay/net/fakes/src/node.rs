@@ -12,14 +12,14 @@ use std::time::Duration;
 use d2_gs::d2gs_compression::{Codebook, custom_table_frame};
 use d2_gs::d2gs_messages::{ClientMessage, FrameLen, c2s, c2s_frame_len};
 use d2_gs::d2r::{
-    CAP_REALM_PROOF, EXTENDED_CAPABILITIES, MOD_MESSAGE, ModHandshake, ModManifest, ModManifestEntry, Profile, ProofChallenge,
-    ProofResult, ProofStatus, negotiate_server_with_proof_and_exact_mods, negotiate_server_with_seat_proof_and_mods,
+    CAP_REALM_PROOF, EXTENDED_CAPABILITIES, MOD_MESSAGE, ModHandshake, ModManifest, ModManifestEntry, Profile, ProofResult,
+    ProofStatus, negotiate_server_with_seat_proof_and_mods,
 };
 use d2_gs::seat_proof::SeatChallenge;
 use d2_tickets::{
     AnyTicket, KeyState, Principal, ProofBinding, SEAT_CHANNELS_KNOWN, SeatCapabilities, SeatGrant, SeatProofKind,
     SeatTicketBody, SigningKeyPair, TICKET_TTL_MS, TicketBody, VerifierKeys, VerifyContext, encode_character_name,
-    encode_node_id, rig, verify_any_ticket, verify_seat_proof,
+    encode_node_id, verify_any_ticket, verify_seat_proof,
 };
 use d2_transport::PeerStream;
 use d2_transport::preface::GsPreface;
@@ -179,16 +179,11 @@ fn accept(
     })
 }
 
-/// The grant of a player with a device key.
-pub fn device_grant(principal: Principal, public_key: [u8; 32]) -> SeatGrant {
-    SeatGrant { principal, proof: SeatProofKind::DeviceKey(public_key), ..owner_grant() }
-}
-
-/// The grant of an owner who shows the owner's file at the game server too.
-pub fn owner_grant() -> SeatGrant {
+/// The grant of a 1.14d player, whose sign-in was bound to this key.
+pub fn classic_grant(session_key: [u8; 32]) -> SeatGrant {
     SeatGrant {
-        principal: Principal::Owner,
-        proof: SeatProofKind::RealmProof,
+        principal: Principal::Classic,
+        proof: SeatProofKind::SessionKey(session_key),
         capabilities: SeatCapabilities::classic(SEAT_CHANNELS_KNOWN),
         entitlements: 0,
     }
@@ -259,7 +254,7 @@ impl Seat {
         io::Error::new(ErrorKind::PermissionDenied, why)
     }
 
-    /// Profile, the proof that the ticket names, and mods.
+    /// Profile, the proof of the key that the ticket names, and mods.
     pub fn admit(&mut self, ticket: &AnyTicket, offer: &Offer) -> io::Result<ModHandshake> {
         let nonce = random();
         let exporter = self.conn.channel_binding()?;
@@ -270,26 +265,14 @@ impl Seat {
         };
         self.manifest = offer.manifest.clone();
         let grant = ticket.grant().ok_or(ErrorKind::InvalidData)?;
-        match grant.device_key() {
-            Some(key) => {
-                let binding = ProofBinding { exporter, nonce };
-                negotiate_server_with_seat_proof_and_mods(
-                    &mut self.stream,
-                    offer.profile,
-                    &SeatChallenge { ttl_secs: 30, nonce },
-                    |proof| judge(verify_seat_proof(key, &proof.signature, &binding, &self.ticket).is_ok()),
-                    &offer.manifest,
-                )
-            }
-            None => negotiate_server_with_proof_and_exact_mods(
-                &mut self.stream,
-                offer.profile,
-                &ProofChallenge::new(30, nonce),
-                |shown| judge(rig::verify(&nonce, &exporter, &shown.proof, &shown.token, &shown.machine_hash).is_some()),
-                &offer.manifest,
-            )
-            .map(|(_, mods)| mods),
-        }
+        let (key, binding) = (grant.session_key(), ProofBinding { exporter, nonce });
+        negotiate_server_with_seat_proof_and_mods(
+            &mut self.stream,
+            offer.profile,
+            &SeatChallenge { ttl_secs: 30, nonce },
+            |proof| judge(verify_seat_proof(key, &proof.signature, &binding, &self.ticket).is_ok()),
+            &offer.manifest,
+        )
     }
 
     /// The greeting 0xAF. `None`: nothing is compressed.

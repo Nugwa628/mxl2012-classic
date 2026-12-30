@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 use d2_gs::d2gs::GameLogon;
 use d2_gs::d2gs_compression::{Codebook, Inbound};
 use d2_gs::d2r::{
-    ClientModEntry, ModManifest, Profile, ProofAndModsError, ProofNegotiationError, ProofPresentation, ProofStatus, WIDE_STATES,
-    negotiate_client_proof_and_mods, negotiate_client_seat_proof_and_mods,
+    ClientModEntry, ModManifest, Profile, ProofAndModsError, ProofNegotiationError, ProofStatus, WIDE_STATES,
+    negotiate_client_seat_proof_and_mods,
 };
 use d2_mod::net::builtin_wire::pages::{MSG_MOVE_DONE, MSG_WELCOME, MoveMsg, encode_hello, encode_move};
-use d2_tickets::{DeviceKey, Principal, ProofBinding, rig};
+use d2_tickets::{ProofBinding, SessionKey};
 use d2_transport::ServerTrust;
 use d2_transport::preface::GsPreface;
 use d2_transport::quic::{ALPN_GS, QuicConn, QuicEndpoint, QuicStream};
@@ -53,13 +53,13 @@ impl Client {
         Ok(Self { endpoint, conn, stream: Inbound::new(stream), ticket })
     }
 
-    fn device(node: &FakeNode, addr: SocketAddr) -> (Self, DeviceKey) {
-        let key = DeviceKey::generate().unwrap();
-        let ticket = node.ticket("Tester", device_grant(Principal::InvitedClassic, key.public()));
+    fn with_key(node: &FakeNode, addr: SocketAddr) -> (Self, SessionKey) {
+        let key = SessionKey::generate().unwrap();
+        let ticket = node.ticket("Tester", classic_grant(key.public()));
         (Self::dial(node, addr, ticket).unwrap(), key)
     }
 
-    fn prove(&mut self, key: &DeviceKey) -> Result<ModManifest, ProofAndModsError> {
+    fn prove(&mut self, key: &SessionKey) -> Result<ModManifest, ProofAndModsError> {
         let exporter = self.conn.channel_binding().unwrap();
         let ticket = &self.ticket;
         let sign = |nonce| key.sign_seat(&ProofBinding { exporter, nonce }, ticket);
@@ -125,7 +125,7 @@ fn play(client: &mut Client, messages: u8) {
 }
 
 #[test]
-fn a_device_plays_and_the_charm_page_answers() {
+fn a_player_plays_and_the_charm_page_answers() {
     let node = FakeNode::start(|seat| {
         seat.join(&Offer::default())?;
         for _ in 0..2 {
@@ -140,7 +140,7 @@ fn a_device_plays_and_the_charm_page_answers() {
         assert_eq!(seat.read()?, [0x69]);
         Ok(())
     });
-    let (mut client, key) = Client::device(&node, node.addr());
+    let (mut client, key) = Client::with_key(&node, node.addr());
     let manifest = client.prove(&key).unwrap();
     let channel = manifest.mods.iter().find(|entry| entry.mod_id == PAGES_ID).unwrap().channel_id;
     client.enter();
@@ -158,26 +158,6 @@ fn a_device_plays_and_the_charm_page_answers() {
 }
 
 #[test]
-fn an_owner_shows_the_file() {
-    let node = FakeNode::start(echo);
-    for name in [Some("somebody"), None] {
-        let mut client = Client::dial(&node, node.addr(), node.ticket("Tester", owner_grant())).unwrap();
-        let exporter = client.conn.channel_binding().unwrap();
-        let shown = negotiate_client_proof_and_mods(client.stream.get_mut(), profile(), &known(), |challenge| {
-            // Without a name: bound to another connection.
-            let exporter = if name.is_some() { exporter } else { [0; 32] };
-            let shown = rig::present("somebody", 1, &challenge.nonce, &exporter).unwrap();
-            Ok(ProofPresentation::new(shown.proof, shown.token, shown.machine_hash))
-        });
-        assert_eq!(shown.is_ok(), name.is_some());
-        if shown.is_ok() {
-            client.enter();
-            play(&mut client, 3);
-        }
-    }
-}
-
-#[test]
 fn what_the_real_node_refuses_is_refused() {
     let node = FakeNode::start(|seat| seat.join(&Offer::default()).map(drop));
     let refused = |ticket: Vec<u8>| {
@@ -185,7 +165,7 @@ fn what_the_real_node_refuses_is_refused() {
         assert!(!matches!(client.stream.read(&mut [0]), Ok(1..)));
         client.conn.close_code()
     };
-    let grant = owner_grant();
+    let grant = classic_grant(SessionKey::generate().unwrap().public());
     let mut old = node.ticket_body("Tester");
     old.issued_ms -= 60_000;
     assert_eq!(refused(node.sign(old, grant)), Some(close::TICKET));
@@ -196,13 +176,13 @@ fn what_the_real_node_refuses_is_refused() {
     broken[40] ^= 1;
     assert_eq!(refused(broken), Some(close::TICKET));
 
-    let (mut client, key) = Client::device(&node, node.addr());
+    let (mut client, key) = Client::with_key(&node, node.addr());
     let ticket = client.ticket.clone();
     client.prove(&key).unwrap();
     assert_eq!(refused(ticket), Some(close::TICKET), "a ticket is good for one try");
 
-    let (mut client, _) = Client::device(&node, node.addr());
-    let stranger = DeviceKey::generate().unwrap();
+    let (mut client, _) = Client::with_key(&node, node.addr());
+    let stranger = SessionKey::generate().unwrap();
     assert_eq!(refusal(client.prove(&stranger)), ProofStatus::InvalidProof);
 }
 
@@ -210,14 +190,14 @@ fn what_the_real_node_refuses_is_refused() {
 fn the_node_can_refuse_a_good_proof() {
     let offer = Offer { verdict: ProofStatus::SessionExpired, ..Offer::default() };
     let node = FakeNode::start(move |seat| seat.join(&offer).map(drop));
-    let (mut client, key) = Client::device(&node, node.addr());
+    let (mut client, key) = Client::with_key(&node, node.addr());
     assert_eq!(refusal(client.prove(&key)), ProofStatus::SessionExpired);
 }
 
 /// A node whose side of the test has failed.
 fn failed_node() -> FakeNode {
     let node = FakeNode::start(|_| panic!("seen by the node"));
-    let (mut client, _) = Client::device(&node, node.addr());
+    let (mut client, _) = Client::with_key(&node, node.addr());
     // Its stream ends once the node has taken it.
     let _ = client.stream.read(&mut [0]);
     node
@@ -244,7 +224,7 @@ fn a_node_lets_its_last_player_finish() {
         // Fails on a connection that this side has closed.
         seat.stream.write_all(&[1])
     });
-    let (_client, _) = Client::device(&node, node.addr());
+    let (_client, _) = Client::with_key(&node, node.addr());
     is_in.recv().unwrap();
     assert!(matches!(node.finish()[..], [Ok(())]));
 }
@@ -254,7 +234,7 @@ fn a_bad_network_loses_and_delays_and_the_game_goes_on() {
     let node = FakeNode::start(echo);
     let delay = Duration::from_millis(10);
     let relay = Relay::start(node.addr(), Link { lost_percent: 10, delay });
-    let (mut client, key) = Client::device(&node, relay.addr());
+    let (mut client, key) = Client::with_key(&node, relay.addr());
     client.prove(&key).unwrap();
     client.enter();
     let start = Instant::now();
@@ -276,7 +256,7 @@ fn a_client_with_a_new_address_stays_connected() {
         Ok(())
     });
     let relay = Relay::start(node.addr(), Link::default());
-    let (mut client, key) = Client::device(&node, relay.addr());
+    let (mut client, key) = Client::with_key(&node, relay.addr());
     client.prove(&key).unwrap();
     client.enter();
     let ask = |client: &mut Client| {

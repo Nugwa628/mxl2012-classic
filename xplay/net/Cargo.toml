@@ -9,26 +9,17 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# Reads the login file of the owner's Diablo II: Resurrected. Off by default: only desktop builds have such a file.
-owner-file = ["dep:bnet-crypt-vm"]
-# TEST ONLY: made-up owners for a realm on this machine. Such a build opens sockets on loopback only.
-rig-proof = ["d2-tickets/rig-proof", "d2-transport/loopback-only"]
 # TEST ONLY: exposes internal framing and mod-handshake helpers for fuzz targets.
 fuzz-hooks = []
 
 [dependencies]
-bnet-crypt-vm = { git = "https://github.com/5andr0/bnet-crypt-vm", rev = "96e7a214d3f0045e78b83444143362ba996cf1da", optional = true }
 d2-bnet.workspace = true
 d2-gs = { path = "../../../d2-proto/crates/d2-gs", default-features = false, features = ["client"] }
 d2-tables = { path = "../../../d2-proto/crates/d2-tables" }
 d2-tickets.workspace = true
 d2-transport.workspace = true
 getrandom = "0.4"
-sha2 = "0.11"
 xplay-core.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
 
 [dev-dependencies]
 proptest = { version = "1.12", default-features = false, features = ["std", "bit-set"] }

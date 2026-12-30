@@ -11,8 +11,8 @@ mod relay;
 #[cfg(test)]
 mod tests;
 
-pub use gateway::{Gate, Lobby, SERVER_TOKEN, Server, choose_on_gateway, heroes};
-pub use node::{FakeNode, GAME_ID, GAME_TOKEN, Offer, PAGES_ID, Seat, close, device_grant, owner_grant};
+pub use gateway::{Gate, Lobby, PASSWORD, SERVER_TOKEN, Server, choose_on_gateway, heroes};
+pub use node::{FakeNode, GAME_ID, GAME_TOKEN, Offer, PAGES_ID, Seat, classic_grant, close};
 pub use pages::CharmPages;
 pub use relay::{Link, Relay};
 

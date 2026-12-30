@@ -1,7 +1,7 @@
 //! The way into a game: reach the server, show the ticket, agree on the profile, prove the seat, agree on the mods.
 //!
 //! What the server says is not trusted, although its certificate is the one of the ticket: every answer has one good form here and
-//! anything else ends the way. Nothing is signed for a server that asks for the other kind of proof.
+//! anything else ends the way. Nothing is signed for a server that asks for the proof of another client, 0xED action 1.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::io::{self, ErrorKind, Read};
@@ -12,21 +12,21 @@ use std::time::{Duration, Instant};
 
 use d2_gs::d2r::{
     CAP_REALM_PROOF, ClientModEntry, EXTENDED_CAPABILITIES, ModHandshake, ModManifest, ModReject, PROFILE_LEN, Profile,
-    ProofChallenge, ProofPresentation, ProofResult, ProofStatus, WIDE_STATES, WIDE_STATES_VERSION, version_satisfies_min,
+    ProofResult, ProofStatus, WIDE_STATES, WIDE_STATES_VERSION, version_satisfies_min,
 };
 use d2_gs::seat_proof::{SeatChallenge, SeatProof};
-use d2_tickets::{SeatProofKind, SeatTicketBody};
+use d2_tickets::{ProofBinding, SeatTicketBody, SessionKey};
 use d2_transport::preface::GsPreface;
 use d2_transport::quic::{ALPN_GS, PunchConfig, PunchDirection, PunchOutcome};
 use d2_transport::udp::canonical_addr;
 use d2_transport::{JoinReach, ServerTrust};
 use xplay_core::abi::Reason;
-use xplay_core::login::{ProofBinding, ProofPurpose, Secret};
+use xplay_core::login::Secret;
 
 use super::{Channels, Game, GameReader, GameWriter, Login, PARTING, Wire, protocol};
 use crate::dial::wait_beside;
 use crate::frames::Call;
-use crate::{Dialer, Ended, Endpoint, SeatKey, Stop};
+use crate::{Dialer, Ended, Endpoint, Stop};
 
 /// The realm's profile. A server with any other one speaks another language about items and stats.
 pub(super) const PROFILE: Profile = Profile::new(95032, EXTENDED_CAPABILITIES | CAP_REALM_PROOF);
@@ -131,32 +131,14 @@ impl Way<'_> {
         })
     }
 
-    fn prove(&mut self, seat: &SeatKey, ticket: &Secret) -> Result<(), Ended> {
+    /// The ticket names `key` and this server, or [`check`] would have ended it.
+    fn prove(&mut self, key: &SessionKey, ticket: &Secret) -> Result<(), Ended> {
         const QUESTION: &str = "the game server asks for another proof";
         let exporter = self.wire.conn.channel_binding();
         let exporter = exporter.map_err(|_| Ended::new(Reason::Internal, "binding to the connection"))?;
-        match seat {
-            SeatKey::Device(key) => {
-                let nonce = self.receive(QUESTION, |stream| SeatChallenge::read_from(stream))?.nonce;
-                let signature = key.sign_seat(&d2_tickets::ProofBinding { exporter, nonce }, ticket.expose());
-                self.send(&SeatProof { signature }.encode())?;
-            }
-            SeatKey::Owner(owner) => {
-                let nonce = self.receive(QUESTION, |stream| ProofChallenge::read_from(stream))?.nonce;
-                let binding = ProofBinding { purpose: ProofPurpose::GameServer, nonce, exporter };
-                let owner = Arc::clone(owner);
-                let Call { stop, until } = self.call();
-                let made = wait_beside("xplay-proof", stop, until, move || owner.prove(&binding))?;
-                let parts = made
-                    .ok_or_else(|| Ended::new(Reason::Internal, "making the owner's proof took too long"))?
-                    .map_err(|reason| Ended::new(reason, "making the owner's proof"))?;
-                let shown =
-                    ProofPresentation::new(parts.proof.expose().to_vec(), parts.token.expose().to_vec(), parts.machine_hash);
-                let bytes = shown.encode().map(Secret::new);
-                drop((Secret::new(shown.proof), Secret::new(shown.token)));
-                self.send(bytes.map_err(|_| Ended::new(Reason::Internal, "writing the owner's proof"))?.expose())?;
-            }
-        }
+        let nonce = self.receive(QUESTION, |stream| SeatChallenge::read_from(stream))?.nonce;
+        let signature = key.sign_seat(&ProofBinding { exporter, nonce }, ticket.expose());
+        self.send(&SeatProof { signature }.encode())?;
         let result =
             self.receive("the game server's answer to the proof makes no sense", |stream| ProofResult::read_from(stream))?;
         verdict(result.status)
@@ -181,10 +163,9 @@ impl Way<'_> {
 fn verdict(status: ProofStatus) -> Result<(), Ended> {
     let reason = match status {
         ProofStatus::Accepted => return Ok(()),
-        ProofStatus::SessionExpired => Reason::OwnerFileOld,
-        ProofStatus::Expired | ProofStatus::UnknownOrReplayedNonce => Reason::Ticket,
+        ProofStatus::Expired | ProofStatus::SessionExpired | ProofStatus::UnknownOrReplayedNonce => Reason::Ticket,
         ProofStatus::InvalidProof | ProofStatus::ChannelBindingMismatch | ProofStatus::AudienceMismatch => Reason::SeatProof,
-        ProofStatus::DuplicateIdentity => Reason::AccountInUse,
+        ProofStatus::DuplicateIdentity => Reason::InUse,
         ProofStatus::EntitlementMissing => Reason::NeedsExpansion,
         ProofStatus::Busy | ProofStatus::InternalError => Reason::Unavailable,
         ProofStatus::VersionMismatch => Reason::ClientTooOld,
@@ -214,19 +195,14 @@ pub(super) fn answer(manifest: &ModManifest) -> (ModHandshake, Channels) {
 }
 
 /// What can be known before anything is sent: the hero can be played, and the ticket is for this player, this server and this hero.
-fn check(endpoint: &Endpoint, seat: &SeatKey) -> Result<SeatTicketBody, Ended> {
+fn check(endpoint: &Endpoint, key: &SessionKey) -> Result<SeatTicketBody, Ended> {
     if endpoint.hero.class >= WARLOCK {
         return Err(Ended::new(Reason::Warlock, "1.14d has no such class"));
     }
     let bad = |what| Ended::new(Reason::Ticket, what);
     let body =
         SeatTicketBody::decode_unverified(endpoint.ticket.expose()).map_err(|_| bad("the join brought no ticket for 1.14d"))?;
-    let own = match (seat, &body.grant.proof) {
-        (SeatKey::Device(key), SeatProofKind::DeviceKey(named)) => *named == key.public(),
-        (SeatKey::Owner(_), SeatProofKind::RealmProof) => true,
-        _ => false,
-    };
-    if !own {
+    if *body.grant.session_key() != key.public() {
         return Err(bad("the ticket is for another player"));
     }
     if body.ticket.node_cert_sha256 != endpoint.certificate {
@@ -277,8 +253,8 @@ fn punch(dialer: &Dialer, to: &[SocketAddr], nonce: [u8; 32], call: Call<'_>) ->
 
 impl Game {
     /// Goes the whole way. The ticket is good for one try, so it is used up whatever comes of it.
-    pub fn open(endpoint: Endpoint, seat: &SeatKey, dialer: &Dialer, stop: &Stop, until: Instant) -> Result<Self, Ended> {
-        let body = check(&endpoint, seat)?;
+    pub fn open(endpoint: Endpoint, key: &SessionKey, dialer: &Dialer, stop: &Stop, until: Instant) -> Result<Self, Ended> {
+        let body = check(&endpoint, key)?;
         // From here, not by the clock: a phone's clock may be wrong, and the server looks at its own.
         let fresh = until.min(Instant::now() + Duration::from_millis(body.ticket.ttl_ms.into()));
         let mut to = endpoint.candidates;
@@ -309,7 +285,7 @@ impl Game {
         let opened = (|| {
             way.show_ticket(&endpoint.ticket)?;
             way.agree_on_profile()?;
-            way.prove(seat, &endpoint.ticket)?;
+            way.prove(key, &endpoint.ticket)?;
             let channels = way.agree_on_mods()?;
             let writer = GameWriter { wire: way.wire.twin()?, pages: channels.pages };
             let call = way.call();

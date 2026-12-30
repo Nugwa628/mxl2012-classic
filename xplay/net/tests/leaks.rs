@@ -5,15 +5,13 @@
 
 use std::fs;
 use std::net::UdpSocket;
-use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use d2_tickets::{DeviceKey, Principal};
 use d2_transport::JoinReach;
 use xplay_core::login::Secret;
-use xplay_fakes::{FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, Relay, close, device_grant, on_free_port};
-use xplay_net::{Dialer, Endpoint, Game, Hero, SeatKey, Stop};
+use xplay_fakes::{FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, Relay, classic_grant, close, on_free_port};
+use xplay_net::{Dialer, Endpoint, Game, Hero, SessionKey, Stop};
 
 fn count(of: &str) -> usize {
     fs::read_dir(format!("/proc/self/{of}")).unwrap().count()
@@ -44,8 +42,8 @@ fn try_one(end: End) {
         Ok(())
     });
     let relay = Relay::start(node.addr(), Link::default());
-    let key = Arc::new(DeviceKey::generate().unwrap());
-    let ticket = node.ticket("Tester", device_grant(Principal::InvitedClassic, key.public()));
+    let key = SessionKey::generate().unwrap();
+    let ticket = node.ticket("Tester", classic_grant(key.public()));
     let nobody = (end == End::Second).then(|| on_free_port(UdpSocket::bind));
     let silent = nobody.iter().map(|socket| socket.local_addr().unwrap());
     let endpoint = Endpoint {
@@ -62,7 +60,7 @@ fn try_one(end: End) {
     }
     let (dialer, stop) = (Dialer::new().unwrap(), Stop::new());
     let until = Instant::now() + if end == End::Dead { Duration::from_millis(500) } else { Duration::from_secs(20) };
-    let game = Game::open(endpoint, &SeatKey::Device(key), &dialer, &stop, until);
+    let game = Game::open(endpoint, &key, &dialer, &stop, until);
     assert_eq!(game.is_ok(), !matches!(end, End::Refused | End::Dead), "{end:?}");
     let Ok(mut game) = game else { return };
     match end {

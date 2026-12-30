@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "xplay-fakes"
-description = "The realm's servers inside a test: made-up owners, loopback only. Only ever a dev-dependency"
+description = "The realm's servers inside a test: made-up players, loopback only. Only ever a dev-dependency"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ publish.workspace = true
 d2-bnet.workspace = true
 d2-gs = { path = "../../../../d2-proto/crates/d2-gs" }
 d2-mod = { path = "../../../../d2-proto/crates/d2-mod", default-features = false }
-d2-tickets = { path = "../../../../d2-proto/crates/d2-tickets", features = ["rig-proof"] }
+d2-tickets.workspace = true
 d2-transport = { workspace = true, features = ["loopback-only"] }
 
 [lints.rust]

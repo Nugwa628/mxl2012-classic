@@ -7,7 +7,6 @@ use std::time::Instant;
 use d2_transport::ServerTrust;
 use d2_transport::quic::{ALPN_GATEWAY, QuicConn, build_client_tls_config};
 use d2_transport::udp::parse_host_port;
-use sha2::{Digest, Sha256};
 use xplay_core::abi::CallError;
 
 use crate::{Dialer, Ended, Stop, lookup};
@@ -30,7 +29,6 @@ pub struct Realm {
     pub(crate) host: String,
     pub(crate) port: u16,
     pub(crate) trust: ServerTrust,
-    id: String,
 }
 
 fn is_name(name: &str) -> bool {
@@ -49,38 +47,19 @@ impl Realm {
         if !is_name(&host) || !is_name(name) {
             return Err(CallError::Argument);
         }
-        let mut hash = Sha256::new();
-        hash.update(b"xplay/realm/v1\0");
-        hash.update(host.to_ascii_lowercase());
-        hash.update([0]);
-        hash.update(port.to_le_bytes());
         let trust = match trust {
-            Trust::Fingerprint(fingerprint) => {
-                hash.update([1]);
-                hash.update(fingerprint);
-                ServerTrust::Pinned { fingerprint }
-            }
-            Trust::Ca(der) => {
-                hash.update([2]);
-                hash.update(&der);
-                ServerTrust::RealmCa { roots_der: vec![der], server_name: name.to_owned(), spki_pins: Vec::new() }
-            }
+            Trust::Fingerprint(fingerprint) => ServerTrust::Pinned { fingerprint },
+            Trust::Ca(der) => ServerTrust::RealmCa { roots_der: vec![der], server_name: name.to_owned(), spki_pins: Vec::new() },
         };
         // Finds a CA that can't be read now and not at the first sign-in.
         build_client_tls_config(&trust, ALPN_GATEWAY).map_err(|_| CallError::Argument)?;
-        let id = hash.finalize().iter().take(16).map(|byte| format!("{byte:02x}")).collect();
-        Ok(Self { host, port, trust, id })
+        Ok(Self { host, port, trust })
     }
 
     /// Finds the gateway and connects to it.
     pub fn connect(&self, dialer: &Dialer, stop: &Stop, until: Instant) -> Result<QuicConn, Ended> {
         let found = lookup(&self.host, self.port, stop, until)?;
         dialer.dial(&found, ALPN_GATEWAY, &self.trust, stop, until)
-    }
-
-    /// The same for the same host and trust: names the files of the saved login.
-    pub(crate) fn id(&self) -> &str {
-        &self.id
     }
 }
 
@@ -136,17 +115,5 @@ mod tests {
         assert_eq!(connect(Trust::Fingerprint(server.fingerprint())), Ok(()));
         assert_eq!(connect(Trust::Ca(server.cert())), Ok(()));
         assert_eq!(connect(Trust::Fingerprint([1; 32])).unwrap_err().reason, Reason::Certificate);
-    }
-
-    #[test]
-    fn the_id_follows_host_port_and_trust() {
-        let id = |host: &str, pin: u8| Realm::new(host, None, Trust::Fingerprint([pin; 32])).unwrap().id().to_owned();
-        assert_eq!(id("A.example", 1), id("a.example:6112", 1));
-        assert_eq!(id("a.example", 1).len(), 32);
-        assert!(
-            id("a.example", 1) != id("a.example", 2)
-                && id("a.example", 1) != id("b.example", 1)
-                && id("a.example", 1) != id("a.example:1", 1)
-        );
     }
 }
