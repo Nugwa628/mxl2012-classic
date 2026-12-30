@@ -27,6 +27,9 @@ static_assert(sizeof(void*) != 4 || sizeof(D2IniConfigStrc) == 0x3cd, "D2IniConf
 #else
 #error "Main.cpp: define exactly one of D2_TARGET_CLIENT or D2_TARGET_SERVER"
 #endif
+#if D2_BACKEND_POSIX
+#include "Source/D2gfx/Src/InGameSize.h"
+#endif
 #if D2_BACKEND_POSIX && !D2_OS_MAC && D2_RENDERER_OPENGL && D2_TARGET_CLIENT
 #include "Source/D2OpenGL/Src/oglSdl.h"
 #endif
@@ -869,6 +872,12 @@ void __thiscall ParseCommandLineAndPutIntoD2IniData(char * szText, D2IniConfigSt
       if (szText[nPos] == '-') {
         nPos++;
         if (nPos < nCmdLineLen) {
+#if D2_BACKEND_POSIX
+          // The size switches are InGameSize.h's; the prefix match below would take -wide as -w.
+          if (D2gfx::InGameSize::IsSizeWord(szText + nPos)) {
+            continue;
+          }
+#endif
           nDstOffset = IniParseCommandLineArg(szArgName, szText + nPos, szArgValue);
           if (nDstOffset != -1) {
             nArgType = D2IniConfigValues[nDstOffset].nType;
@@ -1133,14 +1142,13 @@ int __fastcall ApplicationMain(HINSTANCE hInstance, D2IniConfigStrc * pD2IniData
 #elif D2_BACKEND_POSIX
     // The Win32Posix builds (the modern Mac, Linux): the software renderer (D2Uni on SDL3, mode
     // 2), or OpenGL once it is linked in (D2_RENDERER_OPENGL). The Mac opens OpenGL when -opengl
-    // asks for it; Linux unless -nogl asks for D2Uni or no OpenGL 2.1 context opens.
+    // asks for it; Linux and Windows unless -nogl asks for D2Uni or no OpenGL 2.1 context opens.
 #if D2_RENDERER_OPENGL
 #if !D2_OS_MAC && D2_TARGET_CLIENT
-    BOOL bOpenGL = D2OpenGL::oglMac::OGL_SdlPreferOpenGL(pD2IniData->bOPENGL);
-#else
-    BOOL bOpenGL = pD2IniData->bOPENGL;
+    // Written back: the client's RendererOpenGL reads bOPENGL to pick its floor and wall light grids.
+    pD2IniData->bOPENGL = D2OpenGL::oglMac::OGL_SdlPreferOpenGL(pD2IniData->bOPENGL) != 0;
 #endif
-    if (bOpenGL) {
+    if (pD2IniData->bOPENGL) {
       eD2ApplicationModeAndRenderer = RENDERED_Unused5;
     } else
 #endif

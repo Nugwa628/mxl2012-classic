@@ -34,6 +34,7 @@
 #include "Source/D2Win/Src/D2WinFont.h"
 #include "Source/D2Win/Src/D2WinImage.h"
 #include "Source/D2gfx/Src/D2GFX.h"
+#include "Source/D2gfx/Src/InGameSize.h"
 #include "Source/Fog/Engine/Application.h"
 #include "Source/Game/Main.h"
 #include "Source/Storm/Source/SMem.h"
@@ -177,11 +178,19 @@ BOOL OGL_Release() {
     return 1;
 }
 
+// Mode 2 is mode 1's surface unless it is the wide one (InGameSize.h).
+static int sSurfaceResolutionMode(int nResolutionMode) {
+#if D2_BACKEND_POSIX
+    if (D2gfx::InGameSize::IsWide()) {
+      return nResolutionMode;
+    }
+#endif
+    return nResolutionMode == 2 ? 1 : nResolutionMode;
+}
+
 // 1.14d mac: 002df47b
 BOOL OGL_CreateWindow(void * hWindow, int nResolutionMode) {
-    if (nResolutionMode == 2) {
-      nResolutionMode = 1;
-    }
+    nResolutionMode = sSurfaceResolutionMode(nResolutionMode);
 
     OGL_GammaBlack();
     OGL_MacCreateSurface(nResolutionMode);
@@ -196,7 +205,7 @@ BOOL OGL_CreateWindow(void * hWindow, int nResolutionMode) {
     return 1;
 }
 
-// Opens the GL window at 800x600 or 640x480, sets up an orthographic projection and default GL state, initialises sprites, and creates the texture manager matching the available Apple texture extensions. At 800x600 it also initialises video playback.
+// Opens the GL window at 640x480, 800x600 or the wide 1068x600, sets up an orthographic projection and default GL state, initialises sprites, and creates the texture manager matching the available Apple texture extensions. At 600 rows it also initialises video playback.
 // Described from the Mac body (no Windows twin).
 // 1.14d mac: 002df4db
 static BOOL OGL_OpenOpenGLWindow(int nResolutionMode) {
@@ -205,8 +214,12 @@ static BOOL OGL_OpenOpenGLWindow(int nResolutionMode) {
     void* pInstruction;
     ::CD2Textures* pThis;
     OGL_OpenWindowHook1();
+#if D2_BACKEND_POSIX
+    D2gfx::D2GFX::GetWindowSizeByResolutionMode(nResolutionMode, &INT_005e9e24, &INT_005e9e28);
+#else
     INT_005e9e24 = nResolutionMode == 0 ? 0x280 : 0x320;
     INT_005e9e28 = nResolutionMode == 0 ? 0x1e0 : 0x258;
+#endif
 
     BOOL bResult = 0;
     BOOL bOpened = OGL_MacOpenWindow(nResolutionMode);
@@ -254,7 +267,7 @@ static BOOL OGL_OpenOpenGLWindow(int nResolutionMode) {
     }
 
     PTR_005e9edc = pThis;
-    if (INT_005e9e24 == 800 && INT_005e9e28 == 600) {
+    if (INT_005e9e28 == 600) {
       oglSmack::OGLSMACK_Init();
     }
 
@@ -272,7 +285,7 @@ BOOL OGL_DestroyWindow() {
     return 1;
 }
 
-// Shuts the OpenGL renderer down: releases a global interface object, shuts down the Smacker video state when the screen is 800x600, shuts down sprites, and closes the Mac window.
+// Shuts the OpenGL renderer down: releases a global interface object, shuts down the Smacker video state when the screen is 600 rows, shuts down sprites, and closes the Mac window.
 // Described from the Mac body (no Windows twin).
 // 1.14d mac: 002df784
 void OGL_CloseOpenGLWindow() {
@@ -282,7 +295,7 @@ void OGL_CloseOpenGLWindow() {
     }
 
     PTR_005e9edc = 0;
-    if (INT_005e9e24 == 800 && INT_005e9e28 == 600) {
+    if (INT_005e9e28 == 600) {
       oglSmack::OGLSMACK_Shutdown();
     }
 
@@ -478,9 +491,7 @@ void OGL_SetPaletteTable(BYTE * * pPaletteTable) {
 
 // 1.14d mac: 002dfbe3
 BOOL OGL_ResizeWindow(void * hWindow, int nResolutionMode) {
-    if (nResolutionMode == 2) {
-      nResolutionMode = 1;
-    }
+    nResolutionMode = sSurfaceResolutionMode(nResolutionMode);
 
     OGL_GammaBlack();
     OGL_MacReleaseCutSceneBuffer();

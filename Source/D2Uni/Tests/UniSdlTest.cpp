@@ -5,8 +5,8 @@
 // sprite against a decoder of its own), the screenshot slot's RGB against the palette, and the
 // presented ARGB pixels read back from the SDL renderer, at 1:1 and scaled into a larger window.
 // Then the resolution goes 2 -> 1 -> 2 as a game is entered, left and entered again: the buffer,
-// the sprite clip and the picture's shape on screen follow. That runs twice, the second time in a
-// child process with -wide on its command line, where resolution 2 is 1068x600 (InGameSize.h).
+// the sprite clip and the picture's shape on screen follow. That runs with the platform's default
+// size and again in child processes with -nowide, -4:3 and -wide (InGameSize.h).
 //
 // Headless: SDL_VIDEODRIVER=dummy ./d2_uni_test   (the default when --live is not given)
 // Live:     ./d2_uni_test --live [seconds] [shot.bmp]   a real window, animated, vsync on; the
@@ -27,6 +27,7 @@
 
 #include "Source/D2Uni/Src/uniInternal.h"
 #include "Source/D2gfx/Src/InGameSize.h"
+#include "Source/D2OpenGL/Src/oglSdl.h"
 #include "Source/D2CMP/Src/CelCmp.h"
 #include "Source/D2CMP/Src/SpriteCache.h"
 #include "Source/D2Win/DC6.h"
@@ -540,16 +541,51 @@ static void CheckResolution(D2RendererFunctionsStrc * pTable, HWND hWnd, D2GfxDa
 // The command line's word for the size, away from the process's own.
 static void CheckWideSwitch() {
     using D2gfx::InGameSize::HasArg;
+    using D2gfx::InGameSize::IsSizeWord;
     using D2gfx::InGameSize::IsWideCommandLine;
+    using D2gfx::InGameSize::kWideByDefault;
+    using D2gfx::InGameSize::RendererDrawsWide;
     CHECK(HasArg("\"C:\\Game.exe\" -w -wide", "-wide") && HasArg("Game.exe -WIDE", "-wide"), "-wide is found");
     CHECK(!HasArg("Game.exe -widescreen", "-wide") && !HasArg("Game.exe -nowide", "-wide") &&
               !HasArg("Game.exe -name x-wide", "-wide") && !HasArg("", "-wide") && !HasArg(nullptr, "-wide"),
           "only as a word of its own");
-    CHECK(IsWideCommandLine("Game.exe -wide"), "-wide");
-    CHECK(!IsWideCommandLine("Game.exe -nowide") && !IsWideCommandLine("Game.exe -wide -nowide"), "-nowide wins");
-#ifndef __ANDROID__
-    CHECK(!IsWideCommandLine("Game.exe -w"), "off by default");
+#ifdef __APPLE__
+    CHECK(!kWideByDefault, "4:3 by default on Apple");
+#else
+    CHECK(kWideByDefault, "wide by default");
 #endif
+    CHECK(IsWideCommandLine("Game.exe -w") == kWideByDefault, "the default");
+    CHECK(IsWideCommandLine("Game.exe -wide"), "-wide");
+    CHECK(!IsWideCommandLine("Game.exe -nowide") && !IsWideCommandLine("Game.exe -4:3"), "-nowide and -4:3");
+    CHECK(!IsWideCommandLine("Game.exe -wide -nowide") && !IsWideCommandLine("Game.exe -nowide -wide"),
+          "-nowide wins");
+    CHECK(!IsWideCommandLine("Game.exe -wide -4:3") && !IsWideCommandLine("Game.exe -4:3 -wide"), "-4:3 wins");
+    CHECK(IsWideCommandLine("Game.exe -wide -4:30") && IsWideCommandLine("Game.exe -wide -nowider"),
+          "-4:30 and -nowider are not switches");
+    CHECK(!HasArg("Game.exe -wider", "-wide"), "-wider is not -wide");
+    CHECK(IsSizeWord("wide") && IsSizeWord("nowide") && IsSizeWord("4:3") && IsSizeWord("WIDE") &&
+              IsSizeWord("NoWide") && IsSizeWord("wide -ns"),
+          "the size words");
+    CHECK(!IsSizeWord("w") && !IsSizeWord("4:30") && !IsSizeWord("window") && !IsSizeWord("wider"),
+          "other words are the parser's");
+    for (int nMode = 1; nMode <= 6; nMode++) {
+        CHECK(RendererDrawsWide(nMode) == (nMode == 2 || nMode == 5), "video mode %d", nMode);
+    }
+}
+
+static void CheckRendererChoice() {
+    using D2OpenGL::oglMac::OGL_SdlChoice;
+    using D2OpenGL::oglMac::SdlGlChoice;
+    CHECK(OGL_SdlChoice(0, "Game.exe -w") == SdlGlChoice::Probe, "no flags: probe");
+    CHECK(OGL_SdlChoice(0, "Game.exe -opengl") == SdlGlChoice::OpenGL &&
+              OGL_SdlChoice(1, "Game.exe") == SdlGlChoice::OpenGL,
+          "OpenGL asked for");
+    CHECK(OGL_SdlChoice(0, "Game.exe -nogl") == SdlGlChoice::Software, "-nogl");
+    CHECK(OGL_SdlChoice(1, "Game.exe -nogl") == SdlGlChoice::Software &&
+              OGL_SdlChoice(0, "Game.exe -nogl -opengl") == SdlGlChoice::Software &&
+              OGL_SdlChoice(1, "Game.exe -opengl -nogl") == SdlGlChoice::Software,
+          "-nogl wins");
+    CHECK(OGL_SdlChoice(0, "Game.exe -nogl2") == SdlGlChoice::Probe, "-nogl2 is not -nogl");
 }
 
 static LRESULT __stdcall TestWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
@@ -560,7 +596,8 @@ int main(int argc, char ** argv) {
     bool bLive = argc > 1 && strcmp(argv[1], "--live") == 0;
     int nSeconds = bLive && argc > 2 ? atoi(argv[2]) : 5;
     const char * szShot = bLive && argc > 3 ? argv[3] : nullptr;
-    bool bWideChild = argc > 1 && strcmp(argv[1], "-wide") == 0;
+    const char * szSize = !bLive && argc > 1 ? argv[1] : nullptr; // a child run's size switch
+    const bool bWide = szSize ? strcmp(szSize, "-wide") == 0 : D2gfx::InGameSize::kWideByDefault;
     if (!bLive) {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
     }
@@ -667,7 +704,7 @@ int main(int argc, char ** argv) {
         }
         printf("live: %d frames in %d s (%s)\n", nFrame, nSeconds,
                SDL_GetRendererName(SDL_GetRenderer(pWindow)));
-    } else if (!bWideChild) {
+    } else if (!szSize) {
         DrawScene(pTable, &tSprite, 0);
 
         // The 8-bit back buffer, slot by slot.
@@ -764,8 +801,9 @@ int main(int argc, char ** argv) {
 
     if (!bLive) {
         CheckWideSwitch();
-        CHECK(D2gfx::InGameSize::IsWide() == bWideChild, "wide only with -wide");
-        const int nInGameWidth = bWideChild ? 1068 : 800;
+        CheckRendererChoice();
+        CHECK(D2gfx::InGameSize::IsWide() == bWide, "the size the command line asks for");
+        const int nInGameWidth = bWide ? 1068 : 800;
         CheckResolution(pTable, hWnd, &tSprite, 2, nInGameWidth, 600);
         CheckResolution(pTable, hWnd, &tSprite, 1, 800, 600);
         CheckResolution(pTable, hWnd, &tSprite, 2, nInGameWidth, 600);
@@ -784,17 +822,20 @@ int main(int argc, char ** argv) {
     free(pDc6);
     free(pFile);
 
-    if (!bLive && !bWideChild) {
-        fflush(stdout);
-        const char * aszChild[] = {argv[0], "-wide", nullptr};
-        SDL_Process * pChild = SDL_CreateProcess(aszChild, false);
-        int nExit = -1;
-        CHECK(pChild && SDL_WaitProcess(pChild, true, &nExit) && nExit == 0, "the -wide run: exit %d %s", nExit,
-              SDL_GetError());
-        SDL_DestroyProcess(pChild);
+    if (!bLive && !szSize) {
+        const char * const aszSize[] = {"-nowide", "-4:3", "-wide"};
+        for (const char * szChild : aszSize) {
+            fflush(stdout);
+            const char * aszChild[] = {argv[0], szChild, nullptr};
+            SDL_Process * pChild = SDL_CreateProcess(aszChild, false);
+            int nExit = -1;
+            CHECK(pChild && SDL_WaitProcess(pChild, true, &nExit) && nExit == 0, "the %s run: exit %d %s", szChild,
+                  nExit, SDL_GetError());
+            SDL_DestroyProcess(pChild);
+        }
     }
 
-    printf("%s%d checks, %d failures\n", bWideChild ? "-wide: " : "", s_nChecks, s_nFailures);
+    printf("%s%s%d checks, %d failures\n", szSize ? szSize : "", szSize ? ": " : "", s_nChecks, s_nFailures);
     return s_nFailures ? 1 : 0;
 }
 

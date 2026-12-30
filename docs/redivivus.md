@@ -36,7 +36,7 @@ At this commit (Ghidra database v2139):
 |The game|`d2.exe`, a drop-in for `Game.exe`: single player works, and a full playthrough has been completed on the Visual C++ 2005 build|
 |Dedicated server|`d2host`, the game server with no window or sound, for Windows, Linux and macOS. It runs in a slim container|
 |Server library|The same server as a library with a C API, so a host program brings its own realm: [server-api.md](server-api.md)|
-|Renderers|The original DirectDraw, Direct3D, Glide and GDI modes on Windows; D2OpenGL (`-opengl`, opt-in on Windows, the default on Linux); a software renderer on SDL3 for macOS and Linux|
+|Renderers|The original DirectDraw, Direct3D, Glide and GDI modes on Windows; D2OpenGL (the default on the Windows and Linux desktop, falling back to software where no OpenGL 2.1 context opens; `-opengl` for no fallback, `-nogl` for software); a software renderer on SDL3 for macOS, and as the fallback on the Windows and Linux desktop. The desktop draws a game widescreen (1068x600, menus 800x600); `-nowide` or `-4:3` for 800x600, `-wide` asks for widescreen|
 |Videos on new systems|Bink and Smacker videos play through FFmpeg where the original video DLLs do not exist (64-bit, macOS, Linux)|
 |Extras|Opt-in rebuilds of the launcher (`Diablo II.exe`), the 1.07 beta telnet console, the video test, the installer, the Battle.net patcher and Blizzard's MPQ tools|
 |Crash reports|A crash writes a report with a stack trace next to the executable: [crash-reports.md](crash-reports.md)|
