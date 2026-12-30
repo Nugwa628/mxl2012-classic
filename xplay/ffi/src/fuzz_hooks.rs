@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 
 use xplay_core::abi::CallError;
 use xplay_core::rows::RowTables;
-use xplay_core::translate::{ModChannel, ServerMessage};
+use xplay_core::translate::{ModChannel, Mods, ServerMessage};
 use xplay_net::check::{Pass, bnet_frame, realm_frame};
 use xplay_net::{Ended, Login, SignIn, Stop};
 
-use crate::client::{self, Client};
+use crate::client::{self, Client, Features};
 use crate::line::{Dial, Line, Reading, Sending, Turn};
 use crate::log::Log;
 use crate::play::{self, FromServer, ToServer};
@@ -27,6 +27,7 @@ pub enum GameInput {
     Packet(Vec<u8>),
     PlayerPages(Vec<u8>),
     WideStates(Vec<u8>),
+    Mod(ModChannel, Vec<u8>),
 }
 
 struct MemoryFrameReader {
@@ -84,6 +85,10 @@ impl FromServer for MemoryGameFromServer {
                     self.current = bytes;
                     ServerMessage::Mod { channel: ModChannel::WideStates, payload: &self.current }
                 }
+                GameInput::Mod(channel, bytes) => {
+                    self.current = bytes;
+                    ServerMessage::Mod { channel, payload: &self.current }
+                }
             }));
         }
         let wait = until.saturating_duration_since(Instant::now()).min(IDLE_PAUSE);
@@ -101,7 +106,7 @@ impl ToServer for MemoryGameToServer {
         stop.check()
     }
 
-    fn send_page(&mut self, _: &[u8], stop: &Stop, _: Instant) -> Result<(), Ended> {
+    fn send_mod(&mut self, _: ModChannel, _: &[u8], stop: &Stop, _: Instant) -> Result<(), Ended> {
         stop.check()
     }
 
@@ -151,7 +156,7 @@ impl client::Realm for MemoryRealm {
         })
     }
 
-    fn game(&self, tables: Arc<RowTables>) -> Dial<(Arc<AtomicBool>, Line)> {
+    fn game(&self, tables: Arc<RowTables>) -> Dial<(Features, Line)> {
         let mut frames = VecDeque::new();
         frames.push_back(GameInput::Packet(vec![0xAF, 0x00]));
         frames.extend(Self::take(&self.game));
@@ -167,14 +172,17 @@ impl client::Realm for MemoryRealm {
             let login = Login { token: 1, game_id: 1, class: 3, name };
             let translator = ready(login);
             let pages_flag = Arc::new(AtomicBool::new(has_pages));
+            // Every optional mod, so that their paths are fuzzed too.
+            let mods = Mods { dev_menu: true, vendor_refresh: true, belt_refill: true };
             let line = play::line(
                 Box::new(MemoryGameFromServer { frames, current: Vec::new() }),
                 Box::new(MemoryGameToServer),
                 translator,
                 Arc::clone(&pages_flag),
+                mods,
                 log,
             );
-            Ok((pages_flag, line))
+            Ok((Features { pages: pages_flag, mods }, line))
         })
     }
 

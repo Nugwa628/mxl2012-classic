@@ -315,7 +315,7 @@ fn answers_that_make_no_sense() {
         frame[2] += 1;
         frame
     };
-    let announced = DeviceReply::Announced { forms: 1, mod_channels: 3, nonce: [1; 32] };
+    let announced = DeviceReply::Announced { forms: 1, mod_channels: 0xB3, nonce: [1; 32] };
     let logged_on = frame(0x3a, &|| server::LogonResponse2 { status: 0, info: None }.to_body().unwrap());
     let created = frame(0x3d, &|| server::CreateAccount2 { status: 0, suggestion: None }.to_body().unwrap());
     let broken = [vec![0, 0xe8, 4, 0], vec![0xff, 0xe8, 3, 0], vec![0xff, 0xe8, 1, 0x20], vec![0xff, 0x25, 7, 0, 1, 2, 3]];

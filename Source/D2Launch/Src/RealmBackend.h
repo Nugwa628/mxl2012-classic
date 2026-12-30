@@ -146,7 +146,7 @@ private:
     int m_nCancelCalls = 0;
 };
 
-// C-ABI v2 function table matching xplay/include/d2_xplay_client.h.
+// C-ABI v3 function table matching xplay/include/d2_xplay_client.h.
 struct XpApi {
     uint32_t (XP_CALL *abi_version)(void) = nullptr;
     const char* (XP_CALL *build_info)(void) = nullptr;

@@ -5,8 +5,10 @@
 #undef main
 
 #include "Source/D2Client/Engine/Cursor.data.h"
+#include "Source/D2Client/Game/ModChannels.h"
 #include "Source/D2Client/Game/RosterPets.h"
 #include "Source/D2Net/Src/RealmLink.h"
+#include "xplay/include/d2_xplay_client.h"
 
 #if D2_REALM_TEST_NO_WIFI
 namespace Win32Posix::Wifi {
@@ -21,7 +23,29 @@ constexpr bool kHasWifi = true;
 namespace {
 std::vector<std::vector<uint8_t>> g_aModMessages;
 bool g_bModHalts;
+std::vector<std::pair<uint16_t, std::vector<uint8_t>>> g_aOptional;
+std::vector<std::vector<uint8_t>> g_aSent;
+int g_nModResets;
+int g_anHasMod[3];
 }  // namespace
+
+extern "C" {
+void __wrap__ZN8D2Client4GAME11ModChannels8DispatchEtPKhi(uint16_t nChannel, const uint8_t* pPayload, int nPayload) {
+    g_aOptional.emplace_back(nChannel, std::vector<uint8_t>(pPayload, pPayload + nPayload));
+    if (g_bModHalts) {
+        HaltHere(nullptr, nullptr);
+    }
+}
+void __real__ZN8D2Client4GAME11ModChannels5ResetEv();
+void __wrap__ZN8D2Client4GAME11ModChannels5ResetEv() {
+    g_nModResets++;
+    __real__ZN8D2Client4GAME11ModChannels5ResetEv();
+}
+int32_t XP_CALL __wrap_xp_has_dev_menu() { return g_anHasMod[0]; }
+int32_t XP_CALL __wrap_xp_has_vendor_refresh() { return g_anHasMod[1]; }
+int32_t XP_CALL __wrap_xp_has_belt_refill() { return g_anHasMod[2]; }
+void __stdcall __wrap__ZN8D2Client4GAME3Msg27NET_D2GS_CLIENT_Send_ExternEPhi(uint8_t* pBytes, int32_t nSize) { g_aSent.emplace_back(pBytes, pBytes + nSize); }
+}
 
 extern "C" void __wrap__ZN8D2Client2UI10ExtraPages13HandleMessageEPKhi(const uint8_t* pBytes, int nBytes) {
     g_aModMessages.emplace_back(pBytes, pBytes + nBytes);
@@ -168,6 +192,57 @@ int RealmCases() {
     for (int nId : {0, 1, 2, 100, 104, 0x166, 0xffff}) {
         Wrong("realm: 0xEC with an id that isn't the server's", Mod(14, -1, (uint16_t)nId), "scmd.mod");
     }
+    In(kRealm, "realm: the optional mods' messages go to their channels, from one byte on", [] {
+        g_aOptional.clear();
+        std::vector<uint8_t> a = Mod(1, -1, 0x55, 8);
+        a.resize(6);
+        for (uint16_t nChannel : {9, 10}) {
+            const std::vector<uint8_t> aMore = Mod(nChannel == 9 ? 224 : 4, -1, 101, nChannel);
+            a.insert(a.end(), aMore.begin(), aMore.end());
+        }
+        Give(a);
+        Ends("");
+        Check(g_aModMessages.empty() && g_aOptional.size() == 3, "other messages");
+        Check(g_aOptional.size() == 3 && g_aOptional[0].first == 8 && g_aOptional[0].second.size() == 1 && g_aOptional[1].first == 9 &&
+                  g_aOptional[1].second.size() == 224 && g_aOptional[2].first == 10 && g_aOptional[2].second.size() == 4,
+              "other channels or sizes");
+    });
+    for (uint16_t nChannel : {8, 9, 10}) {
+        Wrong("realm: an optional mod's message with nothing in it", Mod(0, -1, 101, nChannel));
+        Wrong("realm: an optional mod's message of 225 bytes", Mod(225, -1, 101, nChannel));
+    }
+    In(kRealm, "realm: a halt in an optional mod", [] {
+        g_aOptional.clear();
+        g_bModHalts = true;
+        std::vector<uint8_t> a = Mod(4, -1, 101, 8), aTwo = Mod(5, -1, 101, 8);
+        a.insert(a.end(), aTwo.begin(), aTwo.end());
+        Give(a);
+        Ends("scmd.halt");
+        Check(g_aOptional.size() == 1, "the next message is taken");
+        g_bModHalts = false;
+    });
+    In(kRealm, "realm: a request goes out only when the game has the mod", [] {
+        namespace Mods = D2Client::GAME::ModChannels;
+        const uint8_t aPayload[3] = {1, 2, 3};
+        g_aSent.clear();
+        g_anHasMod[0] = 1, g_anHasMod[1] = 0, g_anHasMod[2] = 1;
+        Check(Mods::Has(8) && !Mods::Has(9) && Mods::Has(10) && !Mods::Has(6) && !Mods::Has(7), "what the game has");
+        Check(!Mods::Send(9, aPayload, 3) && !Mods::Send(6, aPayload, 3) && !Mods::Send(8, aPayload, 0) && !Mods::Send(8, aPayload, 225),
+              "it is sent");
+        Check(Mods::Send(10, aPayload, 3), "it is not sent");
+        Check(g_aSent == std::vector<std::vector<uint8_t>>{{0xec, 10, 0, 3, 0, 1, 2, 3}}, "another frame");
+        g_anHasMod[0] = g_anHasMod[2] = 0;
+    });
+    In(kOffline, "offline: no optional mod", [] {
+        g_anHasMod[0] = 1;
+        Check(!D2Client::GAME::ModChannels::Has(8), "a mod without a realm");
+        g_anHasMod[0] = 0;
+    });
+    In(kRealm, "realm: a new connection resets the mods", [] {
+        const int nBefore = g_nModResets;
+        HostMessages::Reset();
+        Check(g_nModResets == nBefore + 1, "no reset");
+    });
     In(kRealm, "realm: the three the server has", [] {
         for (int nId : {101, 102, 103}) {
             Give(Mod(14, -1, (uint16_t)nId));

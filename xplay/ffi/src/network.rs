@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 
 use xplay_core::abi::Reason;
 use xplay_core::rows::RowTables;
-use xplay_core::translate::ServerMessage;
+use xplay_core::translate::{ModChannel, ServerMessage};
 use xplay_net::{ChatReader, ChatWriter, Dialer, Ended, Endpoint, Game, GameReader, GameWriter, Gateway};
 use xplay_net::{Player, Realm, RealmReader, RealmWriter, SessionKey, SignIn, Stop};
 
-use crate::client;
+use crate::client::{self, Features};
 use crate::line::{Dial, Line, Reading, Sending, Turn};
 use crate::log::Log;
 use crate::play::{self, FromServer, ToServer};
@@ -153,8 +153,8 @@ impl ToServer for GameOut {
         self.0.send(message, stop, until)
     }
 
-    fn send_page(&mut self, payload: &[u8], stop: &Stop, until: Instant) -> Result<(), Ended> {
-        self.0.send_page(payload, stop, until)
+    fn send_mod(&mut self, channel: ModChannel, payload: &[u8], stop: &Stop, until: Instant) -> Result<(), Ended> {
+        self.0.send_mod(channel, payload, stop, until)
     }
 
     fn finish(&mut self, stop: &Stop, until: Instant) -> Result<(), Ended> {
@@ -229,7 +229,7 @@ impl client::Realm for Network {
         })
     }
 
-    fn game(&self, tables: Arc<RowTables>) -> Dial<(Arc<AtomicBool>, Line)> {
+    fn game(&self, tables: Arc<RowTables>) -> Dial<(Features, Line)> {
         let join = {
             let mut state = lock(&self.state);
             let join = state.player.as_deref().and_then(Join::of);
@@ -242,11 +242,11 @@ impl client::Realm for Network {
             };
             // First what can fail here: the server takes a ticket only once.
             let translator = translate(&tables, &log)?;
-            let Game { reader, writer, login, has_pages } = Game::open(endpoint, &key, &dialer, stop, until)?;
-            let has_pages = Arc::new(AtomicBool::new(has_pages));
+            let Game { reader, writer, login, has_pages, mods } = Game::open(endpoint, &key, &dialer, stop, until)?;
+            let pages = Arc::new(AtomicBool::new(has_pages));
             let from = Box::new(GameIn { reader, log: Arc::clone(&log) });
-            let line = play::line(from, Box::new(GameOut(writer)), translator(login), Arc::clone(&has_pages), log);
-            Ok((has_pages, line))
+            let line = play::line(from, Box::new(GameOut(writer)), translator(login), Arc::clone(&pages), mods, log);
+            Ok((Features { pages, mods }, line))
         })
     }
 

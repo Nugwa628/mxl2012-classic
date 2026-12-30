@@ -360,3 +360,118 @@ proptest! {
         }
     }
 }
+
+fn mod_frame(channel: u16, payload: &[u8]) -> Vec<u8> {
+    let size = u16::try_from(payload.len()).unwrap().to_le_bytes();
+    cat(&[&[0xEC], &channel.to_le_bytes(), &size, payload])
+}
+
+fn sends(channel: u16, payload: &[u8]) -> Result<(), CallError> {
+    engine_frame(Channel::Game, &mod_frame(channel, payload))
+}
+
+#[test]
+fn the_dev_menu_s_requests() {
+    let good: [&[u8]; 7] = [
+        &[1, 0, 5, 0],
+        &[1, 1, 0xFF, 0xFF],
+        &[2, 7, 0],
+        &[3, 99],
+        &[5],
+        &[6],
+        &[7, 1, 0],
+    ];
+    for payload in good {
+        assert_eq!(sends(8, payload), Ok(()), "{payload:?}");
+        // One byte longer or shorter is no request.
+        assert_eq!(sends(8, &cat(&[payload, &[0]])), Err(CallError::Refused), "{payload:?}");
+        assert_eq!(sends(8, &payload[..payload.len() - 1]), Err(CallError::Refused), "{payload:?}");
+    }
+    // SetStat (0x04) is deliberately refused even when well-formed.
+    for payload in [
+        &[][..],
+        &[0],
+        &[8],
+        &[0x80, 1, 0, 0],
+        &[4, 0xFF, 3, 1, 2, 3, 4],
+        &[4, 0, 0, 0, 0, 0, 0],
+        &[4, 0, 4, 0, 0, 0, 0],
+    ] {
+        assert_eq!(sends(8, payload), Err(CallError::Refused), "{payload:?}");
+    }
+}
+
+#[test]
+fn the_vendor_s_and_the_belt_s_requests() {
+    assert_eq!(sends(9, &[1, 4, 3, 2, 1]), Ok(()));
+    for payload in [&[][..], &[1], &[1, 4, 3, 2], &[1, 4, 3, 2, 1, 0], &[2, 4, 3, 2, 1]] {
+        assert_eq!(sends(9, payload), Err(CallError::Refused), "{payload:?}");
+    }
+    for payload in [&[1, 0][..], &[1, 1], &[2]] {
+        assert_eq!(sends(10, payload), Ok(()), "{payload:?}");
+    }
+    for payload in [&[][..], &[1], &[1, 2], &[1, 0, 0], &[2, 0], &[3], &[0x81, 1]] {
+        assert_eq!(sends(10, payload), Err(CallError::Refused), "{payload:?}");
+    }
+}
+
+#[test]
+fn a_mod_s_frame_has_its_size_and_a_known_channel() {
+    for channel in [0, 1, 5, 7, 11, 0x108, u16::MAX] {
+        assert_eq!(sends(channel, &[5]), Err(CallError::Refused), "{channel}");
+    }
+    assert_eq!(engine_frame(Channel::Game, &[0xEC, 8, 0, 2, 0, 5]), Err(CallError::Argument));
+    assert_eq!(engine_frame(Channel::Game, &[0xEC, 8, 0, 0, 0, 5]), Err(CallError::Argument));
+    assert_eq!(sends(8, &[5; 225]), Err(CallError::Argument));
+    assert_eq!(sends(8, &[5; 224]), Err(CallError::Refused));
+}
+
+#[test]
+fn only_a_mod_s_reply_comes_from_the_server() {
+    let dev = |op, text: &[u8]| cat(&[&[0x80, op, 0, text.len() as u8], text]);
+    let vendor = |text: &[u8]| cat(&[&[2, 0, 9, 0, 0, 0, 12, 0, 1, 0, 0, 0, text.len() as u8], text]);
+    for (channel, good) in [
+        (ModChannel::DevMenu, dev(2, b"ok")),
+        (ModChannel::DevMenu, dev(1, &[b'a'; 200])),
+        (ModChannel::VendorRefresh, vendor(b"")),
+        (ModChannel::VendorRefresh, vendor(&[b'a'; 200])),
+        (ModChannel::BeltRefill, vec![0x81, 0]),
+        (ModChannel::BeltRefill, vec![0x81, 1]),
+    ] {
+        assert!(from_mod(channel, &good), "{channel:?} {good:?}");
+        assert!(!from_mod(channel, &cat(&[&good, &[0]])), "{channel:?}");
+        assert!(!from_mod(channel, &good[..good.len() - 1]), "{channel:?}");
+        assert!(!from_mod(ModChannel::PlayerPages, &good) && !from_mod(ModChannel::WideStates, &good));
+    }
+    assert!(!from_mod(ModChannel::DevMenu, &dev(1, &[0xFF])));
+    assert!(!from_mod(ModChannel::VendorRefresh, &vendor(&[b'a'; 201])));
+    assert!(!from_mod(ModChannel::BeltRefill, &[0x81, 2]));
+    assert!(!from_mod(ModChannel::BeltRefill, &[1, 1]));
+}
+
+#[test]
+fn the_optional_mods_are_known_by_their_channel() {
+    assert_eq!(optional_mod(&[0xEC, 8, 0]), Some(ModChannel::DevMenu));
+    assert_eq!(optional_mod(&[0xEC, 9, 0, 1]), Some(ModChannel::VendorRefresh));
+    assert_eq!(optional_mod(&[0xEC, 10, 0]), Some(ModChannel::BeltRefill));
+    for frame in [&[0xEC, 6, 0, 13, 0][..], &[0xEC, 7, 0], &[0xEC, 8], &[0xEC, 8, 1], &[0x10, 8, 0]] {
+        assert_eq!(optional_mod(frame), None, "{frame:?}");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::with_cases(1000) })]
+
+    #[test]
+    fn no_random_mod_frame_passes_but_a_request(channel in 0u16..12, payload in bytes(240)) {
+        let want = match ModChannel::from_local(channel) {
+            _ if payload.len() > PAGES_MAX_PAYLOAD => Err(CallError::Argument),
+            Some(ModChannel::PlayerPages) => (payload.len() == 13 && payload.starts_with(&[2, 0])).then_some(()).ok_or(CallError::Refused),
+            Some(ModChannel::DevMenu) => dev_menu::decode_request(&payload).map(drop).map_err(|_| CallError::Refused),
+            Some(ModChannel::VendorRefresh) => vendor_refresh::decode_request(&payload).map(drop).ok_or(CallError::Refused),
+            Some(ModChannel::BeltRefill) => belt_refill::decode_request(&payload).map(drop).ok_or(CallError::Refused),
+            _ => Err(CallError::Refused),
+        };
+        prop_assert_eq!(sends(channel, &payload), want);
+    }
+}

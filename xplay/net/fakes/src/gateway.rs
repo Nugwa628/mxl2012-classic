@@ -129,9 +129,9 @@ impl Gate {
     }
 
     pub fn announced(&mut self) {
-        assert_eq!(self.take::<DeviceRequest>(0xe8), DeviceRequest::Announce { forms: 1, mod_channels: 3 });
+        assert_eq!(self.take::<DeviceRequest>(0xe8), DeviceRequest::Announce { forms: 1, mod_channels: 0xB3 });
         let nonce = self.nonce();
-        self.send(0xe8, &DeviceReply::Announced { forms: 1, mod_channels: 3, nonce });
+        self.send(0xe8, &DeviceReply::Announced { forms: 1, mod_channels: 0xB3, nonce });
     }
 
     /// The request that binds a session key. Its signature is good for this connection and the last nonce.

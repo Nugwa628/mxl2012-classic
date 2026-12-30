@@ -129,6 +129,9 @@ bool Word(std::string_view sKey, std::string_view s, Script* p) {
     if (sKey == "stall") return Flag(s, &p->bStall);
     if (sKey == "fault") return Flag(s, &p->bFault);
     if (sKey == "strict") return Flag(s, &p->bStrict);
+    if (sKey == "dev_menu") return Flag(s, &p->bDevMenu);
+    if (sKey == "vendor_refresh") return Flag(s, &p->bVendorRefresh);
+    if (sKey == "belt_refill") return Flag(s, &p->bBeltRefill);
     return false;
 }
 

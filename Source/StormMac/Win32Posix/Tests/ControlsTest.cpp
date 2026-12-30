@@ -55,7 +55,7 @@ void TestDefaultWords() {
     PAD_CHECK(Says(tText, "Potions 1-4", "left, up, right, down"));
 
     Combo aCombos[kMaxCombos];
-    PAD_CHECK(ListCombos(tSettings, aCombos, kMaxCombos) == 4);
+    PAD_CHECK(ListCombos(tSettings, aCombos, kMaxCombos) == 6);
     PAD_CHECK(aCombos[0].eHolder == kPadLT && aCombos[0].bCross &&
               Same(aCombos[0].szText, "Inventory (up), character (left), skills (right), quests (down)"));
     PAD_CHECK(aCombos[1].eHolder == kPadLT && !aCombos[1].bCross && aCombos[1].nButtons == 6 && Same(aCombos[1].szText, "Skills 7-12"));
@@ -65,6 +65,8 @@ void TestDefaultWords() {
     }
     PAD_CHECK(aCombos[2].eHolder == kPadLB && aCombos[2].bCross && Same(aCombos[2].szText, "Potion to mercenary"));
     PAD_CHECK(aCombos[3].eHolder == kPadLT && aCombos[3].aButtons[0] == kPadView && Same(aCombos[3].szText, "Choose skills"));
+    PAD_CHECK(aCombos[4].eHolder == kPadLB && aCombos[4].aButtons[0] == kPadView && Same(aCombos[4].szText, "Chat"));
+    PAD_CHECK(aCombos[5].eHolder == kPadLB && aCombos[5].aButtons[0] == kPadMenu && Same(aCombos[5].szText, "Developer menu"));
     PAD_CHECK(ListCombos(tSettings, aCombos, 2) == 2);
 }
 
@@ -126,12 +128,12 @@ void TestChangedCombos() {
     // Skill 9 left the second set, so the numbers have a gap.
     Settings tSettings = Defaults();
     SetBinding(&tSettings, kCmdSkill9, 0, {});
-    PAD_CHECK(ListCombos(tSettings, aCombos, kMaxCombos) == 4 && aCombos[1].nButtons == 5 && Same(aCombos[1].szText, "Skills 7, 8, 10, 11, 12"));
+    PAD_CHECK(ListCombos(tSettings, aCombos, kMaxCombos) == 6 && aCombos[1].nButtons == 5 && Same(aCombos[1].szText, "Skills 7, 8, 10, 11, 12"));
 
     // A paddle has no place on the drawing: it comes last, without a button to hold.
     SetBinding(&tSettings, kCmdQuests, 1, {kPadPaddle1, kLayerBase});
-    PAD_CHECK(ListCombos(tSettings, aCombos, kMaxCombos) == 5 && aCombos[4].eHolder == kPadNone && aCombos[4].aButtons[0] == kPadPaddle1 &&
-              Same(aCombos[4].szText, "Quests"));
+    PAD_CHECK(ListCombos(tSettings, aCombos, kMaxCombos) == 7 && aCombos[6].eHolder == kPadNone && aCombos[6].aButtons[0] == kPadPaddle1 &&
+              Same(aCombos[6].szText, "Quests"));
 
     // The second set on another button.
     tSettings = Defaults();
@@ -139,9 +141,9 @@ void TestChangedCombos() {
     ListCombos(tSettings, aCombos, kMaxCombos);
     PAD_CHECK(aCombos[0].eHolder == kPadL3 && ButtonSays(tSettings, kPadLT, ""));
 
-    // Without a button for it, what it holds cannot be pressed: only the mercenary's potions are left.
+    // Without a button for it, what it holds cannot be pressed: only what Item Labels holds is left.
     SetBinding(&tSettings, kCmdSecondBar, 0, {});
-    PAD_CHECK(ListCombos(tSettings, aCombos, kMaxCombos) == 1 && aCombos[0].eHolder == kPadLB);
+    PAD_CHECK(ListCombos(tSettings, aCombos, kMaxCombos) == 3 && aCombos[0].eHolder == kPadLB);
 }
 
 // About the overlay font's widths: narrow letters, wide ones, and the rest.

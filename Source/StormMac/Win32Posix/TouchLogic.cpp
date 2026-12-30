@@ -14,7 +14,7 @@ namespace {
 
 constexpr int kMaxFingers = 16;
 constexpr int kMaxPointerEdges = 8;  // the game pointer's presses and releases not yet reported
-constexpr int kMaxStaticControls = 20;  // 18 in the game; Esc, Shift, the gear and the slots in a menu
+constexpr int kMaxStaticControls = 22;  // 20 in the game; Esc, Shift, the gear and the slots in a menu
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kDegToRad = kPi / 180.0f;
 constexpr float kStickRadiusMm = 9.0f;
@@ -64,6 +64,8 @@ enum ControlId : int {
     kIdNewStats = kIdSlot1 + kTouchSlots,
     kIdNewSkills,
     kIdMenuMove,
+    kIdChat,
+    kIdDevMenu,
 };
 
 enum FingerOwner : uint8_t {
@@ -132,7 +134,7 @@ static bool SameLayout(const TouchLayout& tA, const TouchLayout& tB) {
            tA.fPixelsPerMm == tB.fPixelsPerMm && tA.fScale == tB.fScale && tA.bControls == tB.bControls &&
            tA.bMenuKeys == tB.bMenuKeys && tA.bGear == tB.bGear && tA.bSlots == tB.bSlots &&
            tA.nGameHeight == tB.nGameHeight && tA.bNewStats == tB.bNewStats && tA.bNewSkills == tB.bNewSkills &&
-           tA.bMove == tB.bMove && tA.bMoveOn == tB.bMoveOn;
+           tA.bMove == tB.bMove && tA.bMoveOn == tB.bMoveOn && tA.bChat == tB.bChat && tA.bDevMenu == tB.bDevMenu;
 }
 
 static RectF ClampRectToWindow(const PadRect& rc, int nW, int nH) {
@@ -616,9 +618,54 @@ static bool TryLayoutGame(const TouchLayout& tLayout, const RectF& rcBounds, con
     pOut[nCount++] = MakeControl(kIdNewSkills, kTouchBar, kCmdSkillTree, fRowLeft + (bStacked ? 0.5f * fUpW : 1.5f * fUpW + fGap),
                                  fRowTop + (bStacked ? 1.5f * fUpH + fGap : 0.5f * fUpH), 0.5f * fUpW, 0.5f * fUpH, "+Skill");
 
+    // Dev and Chat: the highest, leftmost clear spot left of the middle, else right of it; left out rather than move any other.
+    const float fTextW = kLevelUpWidthMm * fPx;
+    const float fTextH = kLevelUpHeightMm * fPx;
+    auto PlaceExtra = [&](int nId, Command eCommand, const char* szLabel) {
+        for (int nSide = 0; nSide < 2; ++nSide) {
+            const float fMinLeft = nSide ? fMiddle : fmaxf(rcTop.fLeft, rcInner.fLeft);
+            const float fMaxLeft = (nSide ? fminf(rcTop.fRight, rcInner.fRight) : fMiddle) - fTextW;
+            const float fLowest = rcTop.fTop + kLevelUpMaxYFrac * fPicH - fTextH;
+            const float fAway = 1.02f * fMinGap;
+            bool bFound = false;
+            RectF rcBest = {};
+            for (int i = -1; i < nCount; ++i) {
+                const float fTop = i < 0 ? rcInner.fTop : ControlRect(pOut[i]).fBottom + fAway;
+                if (fTop < rcInner.fTop || fTop > fLowest) {
+                    continue;
+                }
+                for (int j = -1; j < 2 * nCount; ++j) {
+                    float fLeft = fMinLeft;
+                    if (j >= 0) {
+                        const RectF rc = ControlRect(pOut[j / 2]);
+                        fLeft = j % 2 ? rc.fRight + fAway : rc.fLeft - fAway - fTextW;
+                    }
+                    const RectF rcSpot = {fLeft, fTop, fLeft + fTextW, fTop + fTextH};
+                    bool bClear = fLeft >= fMinLeft && fLeft <= fMaxLeft && RectInside(rcSpot, rcBounds) &&
+                                  !HitsForbidden(rcSpot, tForb, 0.0f) && !RectsOverlap(rcSpot, rcStickKeepOut);
+                    for (int k = 0; bClear && k < nCount; ++k) {
+                        const RectF rc = ControlRect(pOut[k]);
+                        bClear = !RectsOverlap({rc.fLeft - fMinGap, rc.fTop - fMinGap, rc.fRight + fMinGap, rc.fBottom + fMinGap}, rcSpot);
+                    }
+                    if (bClear && (!bFound || fTop < rcBest.fTop || (fTop == rcBest.fTop && fLeft < rcBest.fLeft))) {
+                        rcBest = rcSpot;
+                        bFound = true;
+                    }
+                }
+            }
+            if (bFound) {
+                pOut[nCount++] = MakeControl(nId, kTouchBar, eCommand, rcBest.fLeft + 0.5f * fTextW, rcBest.fTop + 0.5f * fTextH,
+                                             0.5f * fTextW, 0.5f * fTextH, szLabel);
+                return;
+            }
+        }
+    };
+
     if (!ValidateControls(pOut, nCount, rcBounds, tForb, &rcStickKeepOut, rcPic.fLeft, fMinGap)) {
         return false;
     }
+    PlaceExtra(kIdDevMenu, kCmdDevMenu, "Dev");
+    PlaceExtra(kIdChat, kCmdChat, "Chat");
     *pnOut = nCount;
     return true;
 }
@@ -1260,7 +1307,8 @@ void SetTouchLayout(TouchLogic* pLogic, const TouchLayout& tLayout) {
         int nShown = 0;
         for (int i = 0; i < pLogic->nGameControls; ++i) {
             const int nId = pLogic->aGameControls[i].nId;
-            if ((nId != kIdNewStats || tLayout.bNewStats) && (nId != kIdNewSkills || tLayout.bNewSkills)) {
+            if ((nId != kIdNewStats || tLayout.bNewStats) && (nId != kIdNewSkills || tLayout.bNewSkills) &&
+                (nId != kIdChat || tLayout.bChat) && (nId != kIdDevMenu || tLayout.bDevMenu)) {
                 pLogic->aGameControls[nShown++] = pLogic->aGameControls[i];
             }
         }

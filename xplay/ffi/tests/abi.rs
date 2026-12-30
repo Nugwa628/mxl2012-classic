@@ -131,7 +131,7 @@ fn wait_for(channel: i32, state: State) {
 #[test]
 fn before_and_after_a_client() {
     let turn = Turn::new();
-    assert_eq!(xp_abi_version(), 2);
+    assert_eq!(xp_abi_version(), 3);
     assert!(!unsafe { CStr::from_ptr(xp_build_info()) }.to_str().unwrap().starts_with("stub"));
     for _ in 0..2 {
         assert_eq!((xp_close(), xp_close()), (OK, OK));
@@ -141,6 +141,7 @@ fn before_and_after_a_client() {
         assert_eq!((xp_open_channel(REALM), xp_open_channel(GAME)), (STATE, STATE));
         assert_eq!(xp_notify(EVENT_BACKGROUND), STATE);
         assert_eq!(xp_has_player_pages(), 0);
+        assert_eq!((xp_has_dev_menu(), xp_has_vendor_refresh(), xp_has_belt_refill()), (0, 0, 0));
         assert_eq!(unsafe { xp_signed_in(&mut login_info()) }, STATE);
         for channel in [BNET, REALM, GAME] {
             assert_eq!(info(channel).state, State::Closed as i32);
@@ -267,6 +268,16 @@ fn wrong_numbers_and_null_pointers() {
         assert_eq!(xp_send(GAME, &byte, 513), ARGUMENT, "refused before a byte is read");
         // The frame first, then the state.
         assert_eq!(xp_send(GAME, [0x6C].as_ptr(), 1), CallError::Refused as i32);
+        // A good request of an optional mod is a matter of state, a broken one or an unused number is refused.
+        for (frame, result) in [
+            (&[0xEC, 8, 0, 1, 0, 5][..], STATE),
+            (&[0xEC, 9, 0, 5, 0, 1, 1, 0, 0, 0], STATE),
+            (&[0xEC, 10, 0, 1, 0, 2], STATE),
+            (&[0xEC, 8, 0, 1, 0, 9], CallError::Refused as i32),
+            (&[0xEC, 7, 0, 1, 0, 2], CallError::Refused as i32),
+        ] {
+            assert_eq!(xp_send(GAME, frame.as_ptr(), frame.len() as u32), result, "{frame:?}");
+        }
         assert_eq!(xp_send(GAME, [0x69].as_ptr(), 1), STATE);
     }
 }

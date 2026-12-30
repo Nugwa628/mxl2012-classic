@@ -36,6 +36,7 @@
 #if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/UI/QuickMove.h"
+#include "Source/StormMac/Win32Posix/Win32PosixPad.h"
 #endif
 #include "Source/D2Client/UI/MiniPanel.data.h"
 #include "Source/D2Client/UI/Panel.data.h"
@@ -1231,7 +1232,13 @@ void __stdcall DrawPanelLayout() {
       wszMpFormatted[i] = L'\0';
     }
 
-    if (bShowHpText || nMouseX >= 0x1e && nMouseX <= 0x1e + 0x50 && nMouseY >= Inv::ScreenSizeY - 0x4b && nMouseY <= Inv::ScreenSizeY - 0xf) {
+#if D2_BACKEND_POSIX
+    const bool bOrbNumbers = ::Win32Posix::Pad::GetSettings().bOrbNumbers;
+#else
+    const bool bOrbNumbers = false;
+#endif
+
+    if (bOrbNumbers || bShowHpText || nMouseX >= 0x1e && nMouseX <= 0x1e + 0x50 && nMouseY >= Inv::ScreenSizeY - 0x4b && nMouseY <= Inv::ScreenSizeY - 0xf) {
       int nLife = sGetSmoothedStatValue(UNITSTAT_hitpoints) >> 8;
       int nMaxLife = D2Common::Stats::StatsEx::GetMaxLifeFromUnit(pPlayer) >> 8;
       D2UnitStrc* pUnit = UNIT::Player::GetPlayerUnitUI();
@@ -1245,7 +1252,7 @@ void __stdcall DrawPanelLayout() {
       D2Win::Src::D2WinFont::D2WinFontDrawText(wszHpText, 0x41 - nHalfWidth, Inv::ScreenSizeY - 0x5f, 0, 0);
     }
 
-    if (bShowmpText || nMouseX >= ui::ScreenSizeX - 0x6f && nMouseX <= ui::ScreenSizeX - 0x1f && nMouseY >= Inv::ScreenSizeY - 0x4b && nMouseY <= Inv::ScreenSizeY - 0xf) {
+    if (bOrbNumbers || bShowmpText || nMouseX >= ui::ScreenSizeX - 0x6f && nMouseX <= ui::ScreenSizeX - 0x1f && nMouseY >= Inv::ScreenSizeY - 0x4b && nMouseY <= Inv::ScreenSizeY - 0xf) {
       int nMana = sGetSmoothedStatValue(UNITSTAT_mana) >> 8;
       D2Lang::Unicode::UNISYS::sprintf(100, wszMpFormatted, D2Lang::StrTable::strtable::GetLocaleString(0x1046), nMana, D2Common::Stats::StatsEx::GetMaxManaFromUnit(pPlayer) >> 8);
       D2Lang::Unicode::UNISYS::toUnicode(wszMpText, wszMpFormatted);

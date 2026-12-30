@@ -42,7 +42,13 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         d2_add_test(${_name} ${_name})
     endfunction()
     _realm_page6_test(d2_realm_page6_messages_test RealmPage6Messages
-        -Wl,--wrap=_ZN8D2Client2UI10ExtraPages13HandleMessageEPKhi)
+        -Wl,--wrap=_ZN8D2Client2UI10ExtraPages13HandleMessageEPKhi
+        -Wl,--wrap=_ZN8D2Client4GAME11ModChannels8DispatchEtPKhi
+        -Wl,--wrap=_ZN8D2Client4GAME11ModChannels5ResetEv
+        -Wl,--wrap=_ZN8D2Client4GAME3Msg27NET_D2GS_CLIENT_Send_ExternEPhi
+        -Wl,--wrap=xp_has_dev_menu
+        -Wl,--wrap=xp_has_vendor_refresh
+        -Wl,--wrap=xp_has_belt_refill)
     _realm_page6_test(d2_realm_page6_items_test RealmPage6Items
         -Wl,--wrap=_ZN8D2Client6Engine3Gfx17ClearAllModeFlagsEP10D2UnitStrci
         -Wl,--wrap=_ZN8D2Client6Engine3Gfx15LoadUnitModeCofEP10D2UnitStrci

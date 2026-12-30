@@ -36,6 +36,12 @@ enum Option : uint8_t {
     kOptRefillAmmo,
     kOptRefillPotions,
     kOptStickPicks,
+    kOptOrbNumbers,
+    kOptAreaLevel,
+    kOptItemLevel,
+    kOptClock,
+    kOptShowFps,
+    kOptBeltRefill,
     kOptFirstKind,  // + a LootKind
     kOptionCount = kOptFirstKind + kLootKindCount,
 };
@@ -61,6 +67,12 @@ constexpr const char* kOptionTitles[kOptFirstKind] = {
     "Pick up arrows, throwables, keys",
     "Pick up belt potions",
     "Right stick picks items",
+    "Life and mana numbers",
+    "Area level on the map",
+    "Item level",
+    "Clock",
+    "FPS and ping",
+    "Belt auto-refill",
 };
 
 constexpr int kRows = 6;  // of a list, on the screen at once
@@ -88,19 +100,25 @@ Screen s_tScreen;
 
 constexpr Option kOptionsAll[] = {
     kOptPlayers,      kOptLeftDeadZone, kOptRightDeadZone, kOptTriggerPoint, kOptPointerSpeed, kOptSwapSticks,
-    kOptHints,        kOptShowControls, kOptTouchControls, kOptTouchSize,    kOptTouchOpacity, kOptReset,
+    kOptHints,        kOptShowControls, kOptOrbNumbers,    kOptAreaLevel,    kOptItemLevel,    kOptClock,
+    kOptShowFps,      kOptBeltRefill,   kOptTouchControls, kOptTouchSize,    kOptTouchOpacity, kOptReset,
 };
 constexpr Option kOptionsNoTouch[] = {
     kOptPlayers,   kOptLeftDeadZone, kOptRightDeadZone, kOptTriggerPoint, kOptPointerSpeed,
-    kOptSwapSticks, kOptHints,       kOptShowControls,  kOptReset,
+    kOptSwapSticks, kOptHints,       kOptShowControls,  kOptOrbNumbers,   kOptAreaLevel,
+    kOptItemLevel,  kOptClock,       kOptShowFps,       kOptBeltRefill,   kOptReset,
 };
+
+// The Items tab's rows: the fixed ones, then the kinds; the Options-only flags lie between them in Option.
+constexpr int kFixedItemRows = kOptOrbNumbers - kOptItemLabels;
+constexpr int kItemRows = kFixedItemRows + kLootKindCount;
 
 int RowCount(Tab eTab) {
     if (eTab == kTabOptions) {
         return HasTouch() ? (int)SDL_arraysize(kOptionsAll) : (int)SDL_arraysize(kOptionsNoTouch);
     }
     if (eTab == kTabItems) {
-        return kOptionCount - kOptItemLabels;
+        return kItemRows;
     }
     return eTab == kTabGame ? (int)kFirstMenuCommand : (int)kCommandCount - (int)kFirstMenuCommand;
 }
@@ -115,7 +133,7 @@ bool HasOptions(Tab eTab) {
 
 int OptionOfRow(Tab eTab, int nRow) {
     if (eTab == kTabItems) {
-        return kOptItemLabels + nRow;
+        return nRow < kFixedItemRows ? kOptItemLabels + nRow : kOptFirstKind + nRow - kFixedItemRows;
     }
     const Option* pOpts = HasTouch() ? kOptionsAll : kOptionsNoTouch;
     const int nCount = HasTouch() ? (int)SDL_arraysize(kOptionsAll) : (int)SDL_arraysize(kOptionsNoTouch);
@@ -134,6 +152,9 @@ bool IsNumber(int nOption) {
 
 // Only the filter's own list can be changed, and the players only where they count.
 bool IsReadOnly(int nOption) {
+    if (nOption == kOptBeltRefill) {
+        return !IsBeltRefillOffered();
+    }
     return nOption == kOptPlayers ? ArePlayersFixed() : nOption >= kOptFirstKind && GetSettings().eLootFilter != kFilterMyOwn;
 }
 
@@ -421,6 +442,18 @@ bool* FlagOf(Settings* pSettings, int nOption) {
             return &pSettings->bRefillPotions;
         case kOptStickPicks:
             return &pSettings->bStickPicks;
+        case kOptOrbNumbers:
+            return &pSettings->bOrbNumbers;
+        case kOptAreaLevel:
+            return &pSettings->bAreaLevel;
+        case kOptItemLevel:
+            return &pSettings->bItemLevel;
+        case kOptClock:
+            return &pSettings->bClock;
+        case kOptShowFps:
+            return &pSettings->bShowFps;
+        case kOptBeltRefill:
+            return &pSettings->bBeltRefill;
         case kOptTouchControls:
             return &pSettings->bTouchControls;
         default:
@@ -676,6 +709,10 @@ void DrawValue(SDL_Renderer* pRenderer, int nOption, const SDL_FRect& rc, float 
     char szValue[24];
     if (nOption == kOptReset) {
         Button(pRenderer, rc, "Reset", u, bChosen);
+        return;
+    }
+    if (nOption == kOptBeltRefill && IsReadOnly(nOption)) {
+        TextCentred(pRenderer, "Not in this game", rc, u * 0.028f, kDim);
         return;
     }
     if (bool* pbValue = FlagOf(&tSettings, nOption)) {

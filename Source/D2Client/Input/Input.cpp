@@ -9,13 +9,17 @@
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Input/Background.h"
 #include "Source/D2Client/Input/ControlsGame.h"
+#include "Source/D2Client/Input/HotKeys.h"
 #include "Source/D2Client/UI/Automap.data.h"
+#include "Source/D2Client/UI/BeltRefill.h"
+#include "Source/D2Client/UI/DevMenu.h"
 #include "Source/D2Client/UI/Dialog.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/SpellSel.h"
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/D2Client/UI/Text.h"
 #include "Source/D2Client/UI/RealmBoxes.h"
+#include "Source/D2Client/UI/VendorRefresh.h"
 #include "Source/D2Client/UI/WifiBoxes.h"
 #include "Source/D2Client/UI/npcmenu.h"
 #include "Source/D2Client/UI/ui.h"
@@ -111,6 +115,10 @@ void StartGame() {
     ResetDropped();
     ResetAutoPickup();
     StartPlayersOption();
+    HotKeys::StartGame();
+    UI::DevMenu::Reset();
+    UI::VendorRefresh::Reset();
+    UI::BeltRefill::Reset();
 }
 
 void Frame() {
@@ -157,6 +165,7 @@ void Frame() {
         StepDropped();
     }
     StepPlayersOption(bPlaying);
+    UI::BeltRefill::Frame(bPlaying);
     StepTextEntry(bPlaying);
     StepHints(bPlaying);
     StepTouch(&tIntent, bPlaying, nNowMs);
@@ -201,6 +210,10 @@ void Frame() {
         LeavePanels();
         return;
     }
+    if (UI::DevMenu::StepPad(tIntent, nNowMs)) {
+        LeavePanels();
+        return;
+    }
     GuardPanels(&tIntent, nNowMs);
     if (AssignSlotByTouch(tIntent) || AssignSlot(tIntent)) {
         tIntent.nPressed = 0;
@@ -220,6 +233,9 @@ bool IsOverlayOpen() {
     if (UI::RealmBoxes::IsOpen()) {
         return true;
     }
+    if (UI::DevMenu::IsOpen()) {
+        return true;
+    }
     static const eD2UIvars kMenus[] = {UI_ESCMENU, UI_CONFIG, UI_SKILLSELECT, UI_CHATBOX, UI_MSGLOG, UI_HELPSCREEN, UI_QUESTSCROLL, UI_NPCMENU, UI_MPTRADE};
     for (const eD2UIvars eFlag : kMenus) {
         if (UI::ui::GetUIFlag(eFlag)) {
@@ -234,7 +250,7 @@ Pad::Context GetContext() {
 }
 
 bool IsTextEntryActive() {
-    return UI::ui::GetUIFlag(UI_CHATBOX) || (UI::Dialog::GetDialogCounter() != 0 && UI::ui::gpDialogDefaultActionCallback);
+    return UI::ui::GetUIFlag(UI_CHATBOX) || (UI::Dialog::GetDialogCounter() != 0 && UI::ui::gpDialogDefaultActionCallback) || UI::DevMenu::IsEditing();
 }
 
 }  // namespace D2Client::Input

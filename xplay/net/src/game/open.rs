@@ -22,6 +22,7 @@ use d2_transport::udp::canonical_addr;
 use d2_transport::{JoinReach, ServerTrust};
 use xplay_core::abi::Reason;
 use xplay_core::login::Secret;
+use xplay_core::translate::Mods;
 
 use super::{Channels, Game, GameReader, GameWriter, Login, PARTING, Wire, protocol};
 use crate::dial::wait_beside;
@@ -35,9 +36,19 @@ const HELLO: &[u8] = b"D2RX\x01\x00";
 /// The realm's data package; it has no messages of its own.
 const DATA: &str = "median-xl-2012";
 const PAGES: &str = "median-xl-2012-player-pages";
+const DEV_MENU: &str = "median-xl-2012-dev-menu";
+const VENDOR_REFRESH: &str = "median-xl-2012-vendor-refresh";
+const BELT_REFILL: &str = "median-xl-2012-belt-refill";
 /// The mods that this client can play with, and their versions.
-const KNOWN: [(&str, &str); 4] =
-    [(WIDE_STATES, WIDE_STATES_VERSION), ("core-bag-rows", "1.0.0"), (DATA, "0.1.0"), (PAGES, "0.1.0")];
+const KNOWN: [(&str, &str); 7] = [
+    (WIDE_STATES, WIDE_STATES_VERSION),
+    ("core-bag-rows", "1.0.0"),
+    (DATA, "0.1.0"),
+    (PAGES, "0.1.0"),
+    (DEV_MENU, "0.1.0"),
+    (VENDOR_REFRESH, "0.1.0"),
+    (BELT_REFILL, "0.1.0"),
+];
 
 /// The first class that 1.14d doesn't have.
 const WARLOCK: u8 = 7;
@@ -187,6 +198,9 @@ pub(super) fn answer(manifest: &ModManifest) -> (ModHandshake, Channels) {
         match entry.mod_id.as_str() {
             WIDE_STATES => channels.wide_states = Some(entry.channel_id),
             PAGES => channels.pages = Some(entry.channel_id),
+            DEV_MENU => channels.dev_menu = Some(entry.channel_id),
+            VENDOR_REFRESH => channels.vendor_refresh = Some(entry.channel_id),
+            BELT_REFILL => channels.belt_refill = Some(entry.channel_id),
             _ => {}
         }
         answer.mods.push(ClientModEntry { mod_id: entry.mod_id.clone(), version: version.to_owned() });
@@ -287,7 +301,7 @@ impl Game {
             way.agree_on_profile()?;
             way.prove(key, &endpoint.ticket)?;
             let channels = way.agree_on_mods()?;
-            let writer = GameWriter { wire: way.wire.twin()?, pages: channels.pages };
+            let writer = GameWriter { wire: way.wire.twin()?, channels };
             let call = way.call();
             let mut reader = GameReader::new(way.wire.twin()?, channels);
             reader.greeting(call)?;
@@ -301,6 +315,11 @@ impl Game {
                     name: body.ticket.character,
                 },
                 has_pages: channels.pages.is_some(),
+                mods: Mods {
+                    dev_menu: channels.dev_menu.is_some(),
+                    vendor_refresh: channels.vendor_refresh.is_some(),
+                    belt_refill: channels.belt_refill.is_some(),
+                },
             })
         })();
         opened.inspect_err(|_| conn.close(0, b""))

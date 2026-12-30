@@ -17,6 +17,7 @@ use d2_transport::JoinReach;
 use d2_transport::quic::{PunchDirection, encode_punch_packet, verify_punch_packet};
 use proptest::prelude::*;
 use xplay_core::login::Secret;
+use xplay_core::translate::Mods;
 use xplay_fakes::{
     FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, PAGES_ID, PATIENCE, Relay, Seat, classic_grant, close, on_free_port,
 };
@@ -150,7 +151,7 @@ fn a_player_plays() {
     let (mut game, _player) = opened(&node);
     assert!(game.has_pages);
     assert_eq!(&game.login.name[..7], b"Tester\0");
-    game.writer.send_page(b"hello", &Stop::new(), limit()).unwrap();
+    game.writer.send_mod(ModChannel::PlayerPages, b"hello", &Stop::new(), limit()).unwrap();
     assert_eq!(game.packet(), [5]);
     assert_eq!(game.try_next(), Ok(ServerMessage::Mod { channel: ModChannel::PlayerPages, payload: b"page" }));
     assert_eq!(game.try_next(), Ok(ServerMessage::Mod { channel: ModChannel::WideStates, payload: b"state" }));
@@ -178,10 +179,10 @@ fn the_mods_numbers_are_new_in_each_game() {
     });
     let numbers = [1, 2].map(|_| {
         let (mut game, _player) = opened(&node);
-        game.writer.send_page(b"?", &Stop::new(), limit()).unwrap();
+        game.writer.send_mod(ModChannel::PlayerPages, b"?", &Stop::new(), limit()).unwrap();
         assert!(matches!(game.try_next().unwrap(), ServerMessage::Mod { channel: ModChannel::PlayerPages, payload: b"?" }));
         assert!(matches!(game.try_next().unwrap(), ServerMessage::Mod { channel: ModChannel::WideStates, payload: b"?" }));
-        game.writer.pages.unwrap()
+        game.writer.channels.pages.unwrap()
     });
     assert_ne!(numbers[0], numbers[1]);
 }
@@ -196,7 +197,7 @@ fn a_game_without_the_charm_page() {
     });
     let (mut game, _player) = opened(&node);
     assert!(!game.has_pages);
-    assert_eq!(game.writer.send_page(b"?", &Stop::new(), limit()).unwrap_err().reason, Reason::Internal);
+    assert_eq!(game.writer.send_mod(ModChannel::PlayerPages, b"?", &Stop::new(), limit()).unwrap_err().reason, Reason::Internal);
     game.send(&WALK);
     assert_eq!(game.end().reason, Reason::Closed);
     good(node);
@@ -944,4 +945,73 @@ proptest! {
 #[test]
 fn the_profile_is_the_realm_s() {
     assert_eq!(Offer::default().profile, open::PROFILE);
+}
+
+const OPTIONAL_MODS: [(&str, ModChannel); 3] = [
+    ("median-xl-2012-dev-menu", ModChannel::DevMenu),
+    ("median-xl-2012-vendor-refresh", ModChannel::VendorRefresh),
+    ("median-xl-2012-belt-refill", ModChannel::BeltRefill),
+];
+
+/// The pages, the wide states and the chosen optional mods, on channels of their own in each offer.
+fn offering(chosen: [bool; 3], first: u16) -> Offer {
+    let mut offer = Offer::default();
+    let optional = OPTIONAL_MODS.iter().zip(chosen).filter(|(_, on)| *on).enumerate();
+    offer.manifest.mods.extend(optional.map(|(n, ((id, _), _))| entry(first + n as u16 * 41, id, "0.1.0", true)));
+    offer
+}
+
+#[test]
+fn every_mod_is_routed_both_ways_whatever_its_number() {
+    let node = FakeNode::start(|seat| {
+        seat.join(&offering([true; 3], 3000))?;
+        for (id, _) in
+            OPTIONAL_MODS.into_iter().chain([(PAGES_ID, ModChannel::PlayerPages), (WIDE_STATES, ModChannel::WideStates)])
+        {
+            let asked = seat.read_mod(id)?;
+            seat.send_mod(id, &asked)?;
+        }
+        Ok(())
+    });
+    let (mut game, _player) = opened(&node);
+    assert_eq!(game.mods, Mods { dev_menu: true, vendor_refresh: true, belt_refill: true });
+    let all = OPTIONAL_MODS.map(|(_, c)| c).into_iter().chain([ModChannel::PlayerPages, ModChannel::WideStates]);
+    for channel in all {
+        game.writer.send_mod(channel, b"?", &Stop::new(), limit()).unwrap();
+        assert_eq!(game.try_next(), Ok(ServerMessage::Mod { channel, payload: b"?" }));
+    }
+    assert_eq!(game.reader.left_out(), 0);
+    good(node);
+}
+
+#[test]
+fn each_optional_mod_is_on_by_itself() {
+    for on in 0..=OPTIONAL_MODS.len() {
+        let chosen = std::array::from_fn(|n| n == on);
+        let node = FakeNode::start(move |seat| seat.join(&offering(chosen, 20)).map(drop));
+        let (mut game, _player) = opened(&node);
+        let [dev_menu, vendor_refresh, belt_refill] = chosen;
+        assert_eq!(game.mods, Mods { dev_menu, vendor_refresh, belt_refill });
+        assert!(game.has_pages);
+        for (n, (_, channel)) in OPTIONAL_MODS.iter().enumerate() {
+            let sent = game.writer.send_mod(*channel, b"?", &Stop::new(), limit());
+            assert_eq!(sent.map_err(|ended| ended.reason), if n == on { Ok(()) } else { Err(Reason::Internal) });
+        }
+        good_or_gone(node);
+    }
+}
+
+#[test]
+fn a_newer_version_of_an_optional_mod_is_refused() {
+    for (id, _) in OPTIONAL_MODS {
+        let (send, answers) = mpsc::channel();
+        let node = FakeNode::start(move |seat| {
+            go(seat, 5)?;
+            seat.stream.write_all(&ModManifest { mods: vec![entry(1, id, "0.2.0", true)] }.encode()?)?;
+            send.send(ModHandshake::read_from(&mut seat.stream)?).unwrap();
+            Ok(())
+        });
+        assert_eq!(Player::new().refused(&node).reason, Reason::Mods);
+        assert!(answers.recv().unwrap().refusal_reason.unwrap().contains(id));
+    }
 }

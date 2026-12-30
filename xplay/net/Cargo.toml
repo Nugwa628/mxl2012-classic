@@ -15,6 +15,7 @@ fuzz-hooks = []
 [dependencies]
 d2-bnet.workspace = true
 d2-gs = { path = "../../../d2-proto/crates/d2-gs", default-features = false, features = ["client"] }
+d2-mod.workspace = true
 d2-tables = { path = "../../../d2-proto/crates/d2-tables" }
 d2-tickets.workspace = true
 d2-transport.workspace = true

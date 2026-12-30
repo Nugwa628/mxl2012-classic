@@ -29,6 +29,9 @@ struct Script {
     bool bStall = false;
     bool bFault = false;
     bool bStrict = false;
+    bool bDevMenu = false;
+    bool bVendorRefresh = false;
+    bool bBeltRefill = false;
 };
 
 std::optional<Script> ParseScript(std::string_view sWords);

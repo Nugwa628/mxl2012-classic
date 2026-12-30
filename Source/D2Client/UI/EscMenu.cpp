@@ -33,6 +33,7 @@
 #include "Source/D2Client/Input/ControlsGame.h"
 #include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Common/D2Common.h"
+#include "Source/D2Client/UI/DevMenu.h"
 #include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/RealmBoxes.h"
 #include "Source/D2Client/UI/StashTabs.h"
@@ -58656,31 +58657,25 @@ static int SizeCurrentSelectedEscMenuItem = 0; D2_STATIC_GUARD(SizeCurrentSelect
 
 namespace D2Client::UI::EscMenu {
 #if D2_BACKEND_POSIX
-// The main page with one to three lines of ours on top: copies of the original table, which stays as it is.
-static D2EscMenuHeaderStrc gaPadMainHeaders[3];
-static D2EscMenuItemStrc gaPadMainTables[3][6];
+// The main page with one to four lines of ours on top: copies of the original table, which stays as it is.
+static constexpr int kMaxOwnLines = 4;
+static D2EscMenuHeaderStrc gaPadMainHeaders[kMaxOwnLines];
+static D2EscMenuItemStrc gaPadMainTables[kMaxOwnLines][7];
+
+enum class OwnLineKind : uint8_t { Wifi, Realm, DevMenu, Controls, Change };
+static OwnLineKind gaeOwnLines[kMaxOwnLines];
 
 static D2EscMenuHeaderStrc gStashOptionsHeader;
 static D2EscMenuItemStrc gaStashOptionsTable[7];
 static int g_nCharmsOptionIndex = -1;
 
 static int PadOwnLines() {
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < kMaxOwnLines; i++) {
         if (gpEscMenuCurrentTable == gaPadMainTables[i]) {
             return i + 1;
         }
     }
     return 0;
-}
-
-// A Wi-Fi or Online Realm game has its line above the ones for the controls.
-static int WifiLines() {
-#if D2_WIFI_PLAY
-    if (WifiBoxes::IsOurs()) {
-      return 1;
-    }
-#endif
-    return RealmBoxes::IsOurs() ? 1 : 0;
 }
 
 // Half of our lines higher: the last line stays where the original page has it, above the row of button hints.
@@ -58689,20 +58684,15 @@ static int PadCenterY() {
     return (Inv::ScreenSizeY - 0x50) / 2 - gpEscMenuItemCount->nVerticalSpacing * nLines / 2;
 }
 
-// On desktop without a pad only the Change buttons line is shown so mouse/keyboard players can reach item options.
-static bool IsDesktopChangeOnly() {
-    return !::Win32Posix::Pad::HasTouch() && PadOwnLines() - WifiLines() == 1;
-}
-
 // In the game's large font: the original lines are pictures of their words.
 static void PadDrawOwnLine(int nLine, int nBottomY) {
     constexpr int kFont42 = 3, kLower = 6;  // its letters end that far above the ones of the pictures
-    static uint16_t s_awszRealmLine[16] = {'O', 'N', 'L', 'I', 'N', 'E', ' ', 'R', 'E', 'A', 'L', 'M'};
-    static uint16_t s_awszLines[3][16] = {{'W', 'I', '-', 'F', 'I', ' ', 'G', 'A', 'M', 'E'},
+    static uint16_t s_awszLines[][17] = {{'W', 'I', '-', 'F', 'I', ' ', 'G', 'A', 'M', 'E'},
+                                          {'O', 'N', 'L', 'I', 'N', 'E', ' ', 'R', 'E', 'A', 'L', 'M'},
+                                          {'D', 'E', 'V', 'E', 'L', 'O', 'P', 'E', 'R', ' ', 'M', 'E', 'N', 'U'},
                                           {'C', 'O', 'N', 'T', 'R', 'O', 'L', 'S'},
                                           {'C', 'H', 'A', 'N', 'G', 'E', ' ', 'B', 'U', 'T', 'T', 'O', 'N', 'S'}};
-    const int nIdx = (IsDesktopChangeOnly() && nLine == WifiLines()) ? 2 : (nLine + 1 - WifiLines());
-    uint16_t* wszLine = (nIdx == 0 && RealmBoxes::IsOurs()) ? s_awszRealmLine : s_awszLines[nIdx];
+    uint16_t* wszLine = s_awszLines[static_cast<int>(gaeOwnLines[nLine])];
     const int nLastFont = D2Win::Src::D2WinFont::SetAndReturnLastFont(kFont42);
     D2Win::Src::D2WinFont::D2WinFontDrawText(wszLine, (ui::ScreenSizeX - D2Win::Src::D2WinFont::DrawText0(wszLine)) / 2, nBottomY + kLower, 0, 0);
     D2Win::Src::D2WinFont::SetAndReturnLastFont(nLastFont);
@@ -59994,27 +59984,61 @@ void __fastcall ESCMENU_CancelQuitToDesktop(D2EscMenuItemStrc * pItem, D2UIMouse
 
 #if D2_BACKEND_POSIX
 static void __fastcall PadClickOwnLine(D2EscMenuItemStrc * pItem, D2UIMouseMsgStrc * pMsg) {
-    const int nLine = static_cast<int>(pItem - gpEscMenuCurrentTable) - WifiLines();
-    if (nLine < 0) {
-      RestoreUIState(1);
+    const OwnLineKind eKind = gaeOwnLines[pItem - gpEscMenuCurrentTable];
+    switch (eKind) {
+      case OwnLineKind::Wifi:
+        RestoreUIState(1);
 #if D2_WIFI_PLAY
-      if (WifiBoxes::IsOurs()) {
         WifiBoxes::OpenPanel();
-        return;
-      }
 #endif
-      RealmBoxes::OpenPanel();
-      return;
+        break;
+      case OwnLineKind::Realm:
+        RestoreUIState(1);
+        RealmBoxes::OpenPanel();
+        break;
+      case OwnLineKind::DevMenu:
+        RestoreUIState(1);
+        DevMenu::Open();
+        break;
+      case OwnLineKind::Controls:
+      case OwnLineKind::Change:
+        Input::AskForControls(eKind == OwnLineKind::Change);
+        break;
     }
-    Input::AskForControls(nLine != 0 || IsDesktopChangeOnly());
+}
+
+// Our lines as they are now, a Wi-Fi or Online Realm game's own on top; how many. Without touch the one controls line is Change buttons, to reach the item options.
+static int ListOwnLines(int nControlLines, OwnLineKind (&aeLines)[kMaxOwnLines]) {
+    int nLines = 0;
+#if D2_WIFI_PLAY
+    if (WifiBoxes::IsOurs()) {
+      aeLines[nLines++] = OwnLineKind::Wifi;
+    }
+#endif
+    if (!nLines && RealmBoxes::IsOurs()) {
+      aeLines[nLines++] = OwnLineKind::Realm;
+    }
+    if (DevMenu::IsAvailable()) {
+      aeLines[nLines++] = OwnLineKind::DevMenu;
+    }
+    if (nControlLines == 1) {
+      aeLines[nLines++] = ::Win32Posix::Pad::HasTouch() ? OwnLineKind::Controls : OwnLineKind::Change;
+    } else if (nControlLines == 2) {
+      aeLines[nLines++] = OwnLineKind::Controls;
+      aeLines[nLines++] = OwnLineKind::Change;
+    }
+    return nLines;
 }
 
 void PadSetOwnLines(int nControlLines) {
-    const int nLines = nControlLines + WifiLines();
+    OwnLineKind aeLines[kMaxOwnLines];
+    const int nLines = ListOwnLines(nControlLines, aeLines);
     const int nOwn = PadOwnLines();
-    if (nLines == nOwn || (!nOwn && gpEscMenuCurrentTable != gaEscMenuMainTable) || !ui::GetUIFlag(UI_ESCMENU)) {
+    const bool bSame = nLines == nOwn && memcmp(aeLines, gaeOwnLines, nLines * sizeof(aeLines[0])) == 0;
+    if (bSame || (!nOwn && gpEscMenuCurrentTable != gaEscMenuMainTable) || !ui::GetUIFlag(UI_ESCMENU)) {
       return;
     }
+    memcpy(gaeOwnLines, aeLines, nLines * sizeof(aeLines[0]));
     // A line of ours that goes away gives way to the first one left.
     const int nOriginal = gnEscMenuSelectedIndex - nOwn;
     gnEscMenuSelectedIndex = nOriginal >= 0 ? nOriginal + nLines : gnEscMenuSelectedIndex < nLines ? gnEscMenuSelectedIndex : 0;

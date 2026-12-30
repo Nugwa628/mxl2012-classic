@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use d2_gs::d2gs_messages::{FrameLen, c2s_frame_len};
-use xplay_core::abi::{CallError, Channel, PAGES_CHANNEL, PAGES_HEADER, PAGES_MAX_PAYLOAD};
-use xplay_core::translate::Fault;
+use d2_mod::net::builtin_wire::{belt_refill, dev_menu, vendor_refresh};
+use xplay_core::abi::{CallError, Channel, PAGES_HEADER, PAGES_MAX_PAYLOAD};
+use xplay_core::translate::{Fault, ModChannel};
 
 /// What to do with a frame of the realm that is not broken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,7 +313,7 @@ pub fn engine_frame(channel: Channel, frame: &[u8]) -> Result<(), CallError> {
 
 fn game_frame(frame: &[u8]) -> Result<(), CallError> {
     match frame {
-        [0xEC, rest @ ..] => return pages_frame(rest),
+        [0xEC, rest @ ..] => return mod_frame(rest),
         // An own game, a save from the client, an end past 0x69, the administration.
         [0x67 | 0x6C | 0x70 | 0xFF, ..] => return Err(CallError::Refused),
         _ => {}
@@ -324,16 +325,43 @@ fn game_frame(frame: &[u8]) -> Result<(), CallError> {
     }
 }
 
-/// Behind the id: channel, size, payload. The engine sends only Move (2), 13 bytes long.
-fn pages_frame(rest: &[u8]) -> Result<(), CallError> {
+/// Behind the id: channel, size, payload. Of the charm page the engine sends only Move (2), 13 bytes long.
+fn mod_frame(rest: &[u8]) -> Result<(), CallError> {
     let Some((&[c0, c1, n0, n1], payload)) = rest.split_first_chunk::<{ PAGES_HEADER - 1 }>() else {
         return Err(CallError::Argument);
     };
     if payload.len() > PAGES_MAX_PAYLOAD || usize::from(u16::from_le_bytes([n0, n1])) != payload.len() {
         return Err(CallError::Argument);
     }
-    let is_move = payload.len() == 13 && payload.starts_with(&[2, 0]);
-    if u16::from_le_bytes([c0, c1]) == PAGES_CHANNEL && is_move { Ok(()) } else { Err(CallError::Refused) }
+    let allowed = match ModChannel::from_local(u16::from_le_bytes([c0, c1])) {
+        Some(ModChannel::PlayerPages) => payload.len() == 13 && payload.starts_with(&[2, 0]),
+        Some(ModChannel::DevMenu) => matches!(
+            dev_menu::decode_request(payload),
+            Ok(req) if !matches!(req, dev_menu::Request::SetStat { .. })
+        ),
+        Some(ModChannel::VendorRefresh) => vendor_refresh::decode_request(payload).is_some(),
+        Some(ModChannel::BeltRefill) => belt_refill::decode_request(payload).is_some(),
+        _ => false,
+    };
+    if allowed { Ok(()) } else { Err(CallError::Refused) }
+}
+
+/// Whether a server's message of an optional mod may reach the engine.
+pub fn from_mod(channel: ModChannel, payload: &[u8]) -> bool {
+    payload.len() <= PAGES_MAX_PAYLOAD
+        && match channel {
+            ModChannel::DevMenu => dev_menu::decode_reply(payload).is_some(),
+            ModChannel::VendorRefresh => vendor_refresh::decode_reply(payload).is_some(),
+            ModChannel::BeltRefill => belt_refill::decode_status(payload).is_some(),
+            ModChannel::WideStates | ModChannel::PlayerPages => false,
+        }
+}
+
+/// The optional mod that a frame of the engine is addressed to.
+pub fn optional_mod(frame: &[u8]) -> Option<ModChannel> {
+    let &[0xEC, low, high, ..] = frame else { return None };
+    let channel = ModChannel::from_local(u16::from_le_bytes([low, high]))?;
+    matches!(channel, ModChannel::DevMenu | ModChannel::VendorRefresh | ModChannel::BeltRefill).then_some(channel)
 }
 
 #[cfg(test)]

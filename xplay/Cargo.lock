@@ -1553,6 +1553,7 @@ version = "0.1.0"
 dependencies = [
  "d2-bnet",
  "d2-gs",
+ "d2-mod",
  "d2-tables",
  "d2-tickets",
  "d2-transport",
