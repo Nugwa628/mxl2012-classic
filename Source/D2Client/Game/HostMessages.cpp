@@ -558,6 +558,9 @@ const char* Wrong(const uint8_t* p) {
             }
             return p[5] < Tables().nTxtCharStatsSize ? WrongNewUnit(p, UNIT_PLAYER, I32(p + 1), U16(p + 0x16), U16(p + 0x18), true) : "scmd.class";
         case 0x5a:
+            if (!memchr(p + 8, 0, kNameBytes) || !memchr(p + 0x18, 0, kNameBytes)) {
+                return "scmd.text";
+            }
             if (p[1] == 6 && p[7] == UNIT_OBJECT && (uint32_t)I32(p + 3) >= (uint32_t)D2Common::DATATBLS::ObjectTbls::nTxtObjectsSize) {
                 return "scmd.object";
             }
@@ -609,7 +612,7 @@ const char* Wrong(const uint8_t* p) {
         case 0x89:
             return p[1] < kQuestEvents ? nullptr : "scmd.quest";
         case 0x8e:
-            return Counts(&s_nBodies, p[1] != 0) ? nullptr : "scmd.bodies";
+            return p[1] <= 1 && Counts(&s_nBodies, p[1] != 0) ? nullptr : "scmd.bodies";
         case 0x93:
             return "scmd.skill_tab";  // no server sends it, and the client can go round in it for ever
         case 0x8a:

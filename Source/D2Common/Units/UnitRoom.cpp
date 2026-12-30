@@ -208,6 +208,13 @@ BOOL __stdcall DrlgRoomIsUnitInRoom(D2RoomStrc * pRoom, D2UnitStrc * pUnit) {
     }
 
     D2UnitStrc* pUnitIter = *DUNGEON::Dungeon::DrlgRoomGetUnitListFromRoom(pRoom);
+#if D2_BACKEND_POSIX
+    while (pUnitIter && pUnitIter != pUnit) {
+      pUnitIter = pUnitIter->pRoomNext;
+    }
+
+    return pUnitIter != nullptr;
+#else
     while (pUnitIter != pUnit) {
       pUnitIter = pUnitIter->pRoomNext;
       if (!pUnitIter) {
@@ -216,6 +223,7 @@ BOOL __stdcall DrlgRoomIsUnitInRoom(D2RoomStrc * pRoom, D2UnitStrc * pUnit) {
     }
 
     return 1;
+#endif
 }
 
 // DrlgRoomAddUnitToRoomList - Core function that prepends a unit to a room's unit linked list. Checks collision flags, links via pRoomFirstUnit, increments allied count for players/allied monsters.

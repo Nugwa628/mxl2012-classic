@@ -3337,9 +3337,14 @@ void __fastcall HandleEventMessagePacket(D2SCmdSystemMsgStrc * pMessageCtx) {
     memset(wszName, 0, sizeof(wszName));
     uint16_t wszKiller[16];
     memset(wszKiller, 0, sizeof(wszKiller));
+#if D2_BACKEND_POSIX
+    pMessageCtx->szName1[_countof(pMessageCtx->szName1) - 1] = '\0';
+    pMessageCtx->szName2[_countof(pMessageCtx->szName2) - 1] = '\0';
+#else
     if (strlen(pMessageCtx->szName1) >= 15) {
       pMessageCtx->szName1[15] = '\0';
     }
+#endif
 
     switch (pMessageCtx->nMessageType) {
       case 10:
@@ -6267,7 +6272,11 @@ struct TextLineCharStrc {
 static D2_FORCEINLINE const uint16_t * TEXT_ReadTextLine(TextLineCharStrc * pLine, const uint16_t * pwszInput) {
     int iLineLen = 0;
     memset(pLine, 0, 100 * sizeof(TextLineCharStrc));
+#if D2_BACKEND_POSIX
+    for (; iLineLen < 100 && *pwszInput && *pwszInput != L'\n'; iLineLen++) {
+#else
     for (; iLineLen < 100 && *pwszInput != L'\n'; iLineLen++) {
+#endif
       pLine[iLineLen] = *pwszInput++;
     }
     if (iLineLen < 100 && *pwszInput == L'\n') {

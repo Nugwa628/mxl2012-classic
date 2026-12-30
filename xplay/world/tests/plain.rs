@@ -164,6 +164,7 @@ fn valid_s2c_pass(id: u8) -> Vec<u8> {
         0x7D => ServerMessage::SetItemState(s2c::SetItemState { unit_type: 4, unit_id: 1, item_id: 7, flag: 1, set: 1 }).encode(),
         0x89 => ServerMessage::UniqueEvent(s2c::UniqueEvent { event: 1 }).encode(),
         0x8A => ServerMessage::NpcWantsInteract(s2c::NpcWantsInteract { unit_type: 1, unit_id: 5 }).encode(),
+        0x8E => vec![0x8E, 1, 7, 0, 0, 0, 9, 0, 0, 0],
         0x92 => ServerMessage::TradeUnit(s2c::TradeUnit { unit_type: 0, unit_id: 1 }).encode(),
         0xAB => ServerMessage::UnitHeal(s2c::UnitHeal { unit_type: 1, unit_id: 5, life: 64 }).encode(),
         _ => {
@@ -527,6 +528,47 @@ fn game_event_0x5a_maps_killer_classes_and_drops_0x13_and_above() {
     assert!(game.server(&make_5a(0x13, 0, 0, 0)).is_empty());
     assert!(game.server(&make_5a(0x17, 0, 0, 0)).is_empty());
     assert_eq!(game.skipped(true, 0x5A), 3);
+}
+
+#[test]
+fn game_event_0x5a_with_a_name_that_does_not_end_is_dropped() {
+    let mut game = Game::new();
+    let event = |event_type: u8, arg_type: u8, name1: &[u8; 16], name2: &[u8; 16]| {
+        let payload = [&[1, 0, 0, 0, 0, arg_type], &name1[..], &name2[..]].concat();
+        ServerMessage::GameEvent(s2c::GameEvent { event_type, payload }).encode()
+    };
+    let (longest, endless) = (b"AAAAAAAAAAAAAAA\0", b"AAAAAAAAAAAAAAAA");
+    let whole = event(2, 0, longest, longest);
+    assert_eq!(game.server(&whole), vec![whole]);
+    // The last two lose the killer's name on the way, which must not make them good.
+    let cases = [
+        (2, 0, endless, longest),
+        (2, 0, longest, endless),
+        (12, 0, endless, endless),
+        (6, 2, longest, endless),
+        (6, 2, endless, longest),
+    ];
+    for (dropped, (event_type, arg_type, name1, name2)) in (1..).zip(cases) {
+        let mut p = event(event_type, arg_type, name1, name2);
+        if event_type == 6 {
+            p[3..7].copy_from_slice(&573u32.to_le_bytes());
+        }
+        assert!(game.server(&p).is_empty(), "{p:02X?}");
+        assert_eq!(game.skipped(true, 0x5A), dropped);
+    }
+}
+
+#[test]
+fn corpse_assign_0x8e_passes_only_with_0_or_1() {
+    let mut game = Game::new();
+    let assign = |assign: u8| [0x8E, assign, 7, 0, 0, 0, 9, 0, 0, 0];
+    for good in [0, 1] {
+        assert_eq!(game.server(&assign(good)), vec![assign(good)]);
+    }
+    for (dropped, bad) in (1..).zip([2, 0x80, 0xFF]) {
+        assert!(game.server(&assign(bad)).is_empty(), "{bad}");
+        assert_eq!(game.skipped(true, 0x8E), dropped);
+    }
 }
 
 #[test]

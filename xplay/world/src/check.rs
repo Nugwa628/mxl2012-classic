@@ -170,6 +170,9 @@ pub(crate) fn wrong(p: &[u8], tables: &Tables, units: &Units) -> Option<&'static
             wrong_new_unit(guid, wire::u16_at(p, 0x16)?, wire::u16_at(p, 0x18)?, true)
         }
         0x5A => {
+            if !wire::event_names_end(p) {
+                return Some("scmd.text");
+            }
             let event_type = wire::u8_at(p, 1)?;
             if event_type == 6 && wire::u8_at(p, 7)? == OBJECT && wire::u32_at(p, 3)? >= tables.engine().objects.len() as u32 {
                 return Some("scmd.object");
@@ -211,6 +214,7 @@ pub(crate) fn wrong(p: &[u8], tables: &Tables, units: &Units) -> Option<&'static
         }
         0x89 => (wire::u8_at(p, 1)? >= QUEST_EVENTS).then_some("scmd.quest"),
         0x8A => (wire::u8_at(p, 1)? != MONSTER).then_some("scmd.unit_type"),
+        0x8E => (wire::u8_at(p, 1)? > 1).then_some("scmd.bodies"),
         0x93 => Some("scmd.skill_tab"),
         0x94 => {
             let count = usize::from(wire::u8_at(p, 1)?);
@@ -692,10 +696,15 @@ mod tests {
             (&[(0, &[0x59, 9]), (5, &[classes - 1])], &[(5, &[classes])], "scmd.class"),
             (&[(0, &[0x59, 9])], &[(1, &none)], "scmd.guid"),
             (&[(0, &[0x5A, 6]), (3, &objects), (7, &[MONSTER])], &[(7, &[OBJECT])], "scmd.object"),
+            (&[(0, &[0x5A, 2]), (8, &[b'A'; 15])], &[(8, &[b'A'; 16])], "scmd.text"),
+            (&[(0, &[0x5A, 2]), (24, &[b'A'; 15])], &[(24, &[b'A'; 16])], "scmd.text"),
+            (&[(0, &[0x5A, 12]), (24, &[b'A'; 15])], &[(24, &[b'A'; 16])], "scmd.text"),
             (&[(0, &[0x5B, 36, 0]), (3, &[9])], &[(3, &none)], "scmd.guid"),
             (&[(0, &[0x5B, 36, 0]), (7, &[classes - 1])], &[(7, &[classes])], "scmd.class"),
             (&[(0, &[0x5D, 0x21, 0x10]), (4, &two(sounds - 1))], &[(4, &two(sounds))], "scmd.sound"),
             (&[(0, &[0x5D, 0x21, 0x11]), (4, &two(sounds))], &[(2, &[0x10])], "scmd.sound"),
+            (&[(0, &[0x8E, 1])], &[(1, &[2])], "scmd.bodies"),
+            (&[(0, &[0x8E, 0])], &[(1, &[0xFF])], "scmd.bodies"),
             (&[(0, &[0x94, 2]), (6, &last_skill), (9, &last_skill)], &[(9, &skills)], "scmd.skill"),
             (&[(0, &[0x99, PLAYER]), (6, &last_skill)], &[(6, &skills)], "scmd.skill"),
             (&[(0, &[0x9A, PLAYER]), (6, &last_skill)], &[(6, &skills)], "scmd.skill"),

@@ -2595,17 +2595,17 @@ void __fastcall SCmdClearHoverText(D2SCmdChatEndStrc * pBytes) {
 
 // 1.14d mac: 00078b03
 void __fastcall SCmdEventMessage(char * pBytes) {
-    int nWords;
     D2SCmdSystemMsgStrc packet;
     D2SCmdSystemMsgStrc* pDst = &packet;
     memcpy(pDst, pBytes, sizeof(*pDst));
+#if D2_BACKEND_POSIX
+    packet.szName1[_countof(packet.szName1) - 1] = packet.szName2[_countof(packet.szName2) - 1] = '\0';
+#endif
     UI::Text::HandleEventMessagePacket(&packet);
 }
 
 // 1.14d mac: 00078493
 void __fastcall SCmdPresetTalk(D2SCmdPresetTalkStrc * pBytes) {
-    int nWords;
-    D2SCmdPresetTalkStrc* pDst;
     D2SCmdPresetTalkStrc packet = *pBytes;
     UI::Text::HandleOverheadTextPacket(&packet);
 }
@@ -2818,10 +2818,6 @@ void __fastcall SCmdQuestPicks(char * pBytes) {
 
 // 1.14d mac: 0007966a
 void __fastcall SCmdWelcomeBack(D2SCmdWelcomeBackStrc * pBytes) {
-    uint16_t nValue;
-    int nCount;
-    D2SCmdWelcomeBackStrc* pDst;
-    uint8_t cAct;
     D2SCmdWelcomeBackStrc packet = *pBytes;
     UI::npcmenu::MarkNpcSpeechesUpdated(&packet);
 }
@@ -3097,7 +3093,11 @@ void __fastcall SCmdPlayerParty(D2SCmdPlayerPartyStrc * pPacket) {
 // 1.14d mac: 00079606
 void __fastcall SCmdLinkDeadBody(D2SCmdLinkDeadBodyStrc * pBytes) {
     int t2_c0 = pBytes->nOwnerGUID;
+#if D2_BACKEND_POSIX
+    if (reinterpret_cast<const uint8_t*>(pBytes)[offsetof(D2SCmdLinkDeadBodyStrc, nAssign)] != 0) {
+#else
     if (pBytes->nAssign) {
+#endif
       Roster::AllocRosterOther(t2_c0, pBytes->nCorpseGUID);
       return;
     }

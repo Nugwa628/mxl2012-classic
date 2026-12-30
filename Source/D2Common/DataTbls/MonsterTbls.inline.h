@@ -93,7 +93,16 @@ __attribute__((noinline)) inline BOOL __fastcall MonStatsMonStats2GetFlagsByBitO
       return 0;
     }
 
+#if D2_BACKEND_POSIX
+    const int nByte = (int)offsetof(D2MonStats2Txt, aFlagBytes) + ((int)nBitOffset >> 3);
+    if (nByte < 0 || nByte >= (int)sizeof(D2MonStats2Txt)) {
+      return 0;
+    }
+
+    return (uint32_t)reinterpret_cast<const uint8_t*>(pMonStatsExTxt)[nByte] & Fog::BitBuffer::gadwBitMasks[nBitOffset & corpseSel];
+#else
     return (uint32_t)pMonStatsExTxt->aComponents[((int)nBitOffset >> 3) - 0x11] & Fog::BitBuffer::gadwBitMasks[nBitOffset & corpseSel];
+#endif
 }
 
 #ifndef D2_DEFINED_INLINE_00463900

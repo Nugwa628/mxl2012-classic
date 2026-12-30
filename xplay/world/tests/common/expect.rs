@@ -162,6 +162,7 @@ const BYTES: &[(u8, usize, &[u8])] = &[
     (0x7D, 1, &[0, 4]),
     (0x89, 1, &[0, 19]),
     (0x8A, 1, &[1]),
+    (0x8E, 1, &[0, 1]),
     (0x92, 1, &[0, 1]),
     (0x99, 1, &[0, 1]),
     (0x99, 9, KINDS),
@@ -748,6 +749,7 @@ pub fn valid(t: &Tables, id: u8, dice: &mut Dice<'_>) -> Vec<u8> {
     match id {
         0x16 => (0..usize::from(p[3])).for_each(|unit| p[4 + 9 * unit] &= 1),
         0x52 => p[1..].iter_mut().for_each(|quest| *quest %= 15),
+        0x5A => (p[23], p[39]) = (0, 0),
         0x5B => {
             p.truncate(34);
             p[23] = 0;

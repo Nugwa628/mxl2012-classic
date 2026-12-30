@@ -237,6 +237,10 @@ fn game_event(cx: &mut Cx<'_>, p: &[u8]) -> Result<(), Fault> {
         cx.skip(0x5A, "event type 0x13 or above");
         return Ok(());
     }
+    if !wire::event_names_end(p) {
+        cx.skip(0x5A, "scmd.text");
+        return Ok(());
+    }
     if event_type != 6 {
         return cx.to_engine(p);
     }
