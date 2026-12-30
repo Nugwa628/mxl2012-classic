@@ -148,8 +148,12 @@ const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted) {
         return "realm.no_start";
     }
     if (nId == kModMessage) {
-        const bool bGood = nBytes >= XP_PAGES_HEADER && U16(pBytes + 1) == XP_PAGES_CHANNEL && U16(pBytes + 3) <= XP_PAGES_MAX_PAYLOAD && nBytes == XP_PAGES_HEADER + U16(pBytes + 3);
-        return bGood ? nullptr : "realm.mod";
+        if (nBytes < XP_PAGES_HEADER || U16(pBytes + 3) > XP_PAGES_MAX_PAYLOAD || nBytes != XP_PAGES_HEADER + U16(pBytes + 3)) {
+            return "realm.mod";
+        }
+        const uint32_t nChannel = U16(pBytes + 1);
+        const bool bOptional = nChannel == XP_DEVMENU_CHANNEL || nChannel == XP_VENDOR_REFRESH_CHANNEL || nChannel == XP_BELT_REFILL_CHANNEL;
+        return nChannel == XP_PAGES_CHANNEL || (bOptional && nBytes > XP_PAGES_HEADER) ? nullptr : "realm.mod";
     }
     if (nId == kStart) {
         return nBytes != 2 || pBytes[1] ? "realm.start" : bStarted ? "realm.second_start" : nullptr;

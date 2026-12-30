@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "xplay/stub/d2_xplay_stub.h"
@@ -471,6 +472,76 @@ void Game() {
     Recv(XP_CHANNEL_GAME, XP_E_STATE, 0);
 }
 
+Bytes ModFrame(uint8_t nChannel, const Bytes& aPayload) {
+    Bytes a = {0xec, nChannel, 0, (uint8_t)aPayload.size(), 0};
+    a.insert(a.end(), aPayload.begin(), aPayload.end());
+    return a;
+}
+
+// The next frame of one of the optional mods; the world's frames before it are passed over.
+Bytes Reply(uint8_t nChannel) {
+    for (int i = 0; i < 100; i++) {
+        Bytes a = Recv(XP_CHANNEL_GAME);
+        if (a.size() >= 5 && a[0] == 0xec && a[1] == nChannel) return Bytes(a.begin() + 5, a.end());
+        if (a.empty()) break;
+    }
+    CHECK(!"no reply");
+    return {};
+}
+
+void EnterWorld() {
+    Bytes aJoin(37, 0);
+    aJoin[0] = 0x68;
+    SAME(Send(XP_CHANNEL_GAME, aJoin), XP_OK);
+    SAME(Send(XP_CHANNEL_GAME, {0x6b}), XP_OK);
+}
+
+void Mods() {
+    Fresh("delay=1");
+    CHECK(!xp_has_dev_menu() && !xp_has_vendor_refresh() && !xp_has_belt_refill());
+    ToGame();
+    CHECK(!xp_has_dev_menu() && !xp_has_vendor_refresh() && !xp_has_belt_refill());
+    for (uint8_t n : {8, 9, 10}) SAME(Send(XP_CHANNEL_GAME, ModFrame(n, n == 9 ? Bytes{1, 1, 0, 0, 0} : Bytes{n == 10 ? uint8_t(2) : uint8_t(5)})), XP_E_REFUSED);
+
+    Fresh("delay=1 dev_menu=1");
+    ToGame();
+    CHECK(xp_has_dev_menu() && !xp_has_vendor_refresh() && !xp_has_belt_refill());
+    SAME(Send(XP_CHANNEL_GAME, ModFrame(10, {2})), XP_E_REFUSED);
+
+    Fresh("delay=1 dev_menu=1 vendor_refresh=1 belt_refill=1");
+    ToGame();
+    CHECK(xp_has_dev_menu() && xp_has_vendor_refresh() && xp_has_belt_refill());
+    for (const Bytes& a : {Bytes{1, 0, 5, 0}, Bytes{2, 7, 0}, Bytes{3, 9}, Bytes{4, 0xff, 3, 0, 0, 0, 0}, Bytes{5}, Bytes{6}, Bytes{7, 1, 0}}) {
+        SAME(Send(XP_CHANNEL_GAME, ModFrame(8, a)), XP_OK);
+        Bytes tBad = a;
+        tBad.push_back(0);
+        SAME(Send(XP_CHANNEL_GAME, ModFrame(8, tBad)), XP_E_REFUSED);
+    }
+    for (const Bytes& a : {Bytes{}, Bytes{0}, Bytes{8}, Bytes{4, 0, 4, 0, 0, 0, 0}}) SAME(Send(XP_CHANNEL_GAME, ModFrame(8, a)), XP_E_REFUSED);
+    for (const Bytes& a : {Bytes{1, 1, 0, 0}, Bytes{2, 1, 0, 0, 0}}) SAME(Send(XP_CHANNEL_GAME, ModFrame(9, a)), XP_E_REFUSED);
+    for (const Bytes& a : {Bytes{1}, Bytes{1, 2}, Bytes{2, 0}, Bytes{3}}) SAME(Send(XP_CHANNEL_GAME, ModFrame(10, a)), XP_E_REFUSED);
+    SAME(Send(XP_CHANNEL_GAME, ModFrame(7, {2})), XP_E_REFUSED);
+
+    EnterWorld();
+    SAME(Send(XP_CHANNEL_GAME, ModFrame(8, {3, 9})), XP_OK);
+    // The requests sent before the world had no answer: the first one is this one.
+    CHECK(Reply(8) == (Bytes{0x80, 3, 0, 2, 'o', 'k'}));
+    SAME(Send(XP_CHANNEL_GAME, ModFrame(9, {1, 4, 3, 2, 1})), XP_OK);
+    CHECK(Reply(9) == (Bytes{2, 0, 4, 3, 2, 1, 12, 0, 1, 0, 0, 0, 0}));
+    SAME(Send(XP_CHANNEL_GAME, ModFrame(9, {1, 9, 0, 0, 0})), XP_OK);
+    CHECK(Reply(9) == (Bytes{2, 0, 9, 0, 0, 0, 12, 0, 2, 0, 0, 0, 0}));
+    for (const auto& [aAsk, nOn] : {std::pair<Bytes, uint8_t>{{2}, 0}, {{1, 1}, 1}, {{2}, 1}, {{1, 0}, 0}, {{2}, 0}}) {
+        SAME(Send(XP_CHANNEL_GAME, ModFrame(10, aAsk)), XP_OK);
+        CHECK(Reply(10) == (Bytes{0x81, nOn}));
+    }
+
+    // A script's change waits for the next game.
+    SAME(xp_stub_script("delay=1"), XP_OK);
+    CHECK(xp_has_dev_menu());
+    SAME(xp_close_channel(XP_CHANNEL_GAME), XP_OK);
+    CHECK(!xp_has_dev_menu() && !xp_has_vendor_refresh() && !xp_has_belt_refill());
+}
+
 void Tables() {
     constexpr uint32_t kSizes[] = {12, 2, 2, 16, 1, 1, 1, 40, 48, 36};
     const Bytes aRows(200, 1);
@@ -654,7 +725,7 @@ void Logs() {
 int main(int argc, char** argv) {
     struct { const char* sz; void (*fn)(); } aTests[] = {
         {"arguments", Arguments}, {"logins", Logins}, {"reasons", Reasons}, {"chat", Chat}, {"heroes", Heroes},
-        {"game", Game}, {"tables", Tables}, {"no realm", NoRealm}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
+        {"game", Game}, {"mods", Mods}, {"tables", Tables}, {"no realm", NoRealm}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
     };
     std::filesystem::path tFolder = std::filesystem::temp_directory_path() /
         ("xplay-stub-test-" + std::to_string(Clock::now().time_since_epoch().count()));

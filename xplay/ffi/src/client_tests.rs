@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use xplay_core::abi::Reason;
 use xplay_core::login::Secret;
-use xplay_core::translate::{Fault, ModChannel, Output, ServerMessage, Skipped, Translator};
+use xplay_core::translate::{Fault, ModChannel, Mods, Output, ServerMessage, Skipped, Translator};
 use xplay_net::{Credentials, Ended, Stop};
 
 use super::*;
@@ -43,6 +43,8 @@ struct Fake {
     /// Phases that were reached.
     seen: Mutex<Vec<(Channel, Phase)>>,
     networks: Mutex<u32>,
+    /// The optional mods of the games to come.
+    mods: Mutex<Mods>,
     /// Another beat for the game.
     beat: Mutex<Option<Duration>>,
     /// A sign-in goes no further until this has gone.
@@ -177,12 +179,16 @@ impl Translator for Echo {
 struct Node(Arc<Fake>, Vec<u8>);
 
 impl FromServer for Node {
-    /// A frame that begins with 0xEC is a payload for the charm page.
+    /// A frame that begins with 0xEC is a payload for the charm page; 0xED, then a channel, one for another mod.
     fn next(&mut self, stop: &Stop, until: Instant) -> Result<Option<ServerMessage<'_>>, Ended> {
         let Some(frame) = self.0.hear(Channel::Game, stop, until)? else { return Ok(None) };
         self.1 = frame;
         Ok(Some(match self.1.as_slice() {
             [0xEC, payload @ ..] => ServerMessage::Mod { channel: ModChannel::PlayerPages, payload },
+            [0xED, channel, payload @ ..] => {
+                let channel = ModChannel::from_local(u16::from(*channel)).unwrap_or(ModChannel::WideStates);
+                ServerMessage::Mod { channel, payload }
+            }
             message => ServerMessage::Packet(message),
         }))
     }
@@ -193,8 +199,12 @@ impl ToServer for Node {
         self.0.take(Channel::Game, message, stop)
     }
 
-    fn send_page(&mut self, payload: &[u8], stop: &Stop, _: Instant) -> Result<(), Ended> {
-        self.0.take(Channel::Game, &[&[0xEC], payload].concat(), stop)
+    fn send_mod(&mut self, channel: ModChannel, payload: &[u8], stop: &Stop, _: Instant) -> Result<(), Ended> {
+        let head = match channel {
+            ModChannel::PlayerPages => vec![0xEC],
+            other => vec![0xED, other.local().unwrap_or(0) as u8],
+        };
+        self.0.take(Channel::Game, &[&head[..], payload].concat(), stop)
     }
 
     fn finish(&mut self, stop: &Stop, _: Instant) -> Result<(), Ended> {
@@ -234,15 +244,16 @@ impl Realm for FakeRealm {
         })
     }
 
-    fn game(&self, _: Arc<RowTables>) -> Dial<(Arc<AtomicBool>, Line)> {
+    fn game(&self, _: Arc<RowTables>) -> Dial<(Features, Line)> {
         let (fake, log) = (Arc::clone(&self.0), Arc::clone(&self.1));
         Box::new(move |stop, _| {
             fake.reach(Channel::Game, Phase::Dial, stop)?;
             let node = || Box::new(Node(Arc::clone(&fake), Vec::new()));
-            let has_pages = Arc::new(AtomicBool::new(true));
-            let mut line = play::line(node(), node(), Box::new(Echo::default()), Arc::clone(&has_pages), log);
+            let pages = Arc::new(AtomicBool::new(true));
+            let mods = *lock(&fake.mods);
+            let mut line = play::line(node(), node(), Box::new(Echo::default()), Arc::clone(&pages), mods, log);
             line.beat = lock(&fake.beat).unwrap_or(line.beat);
-            Ok((has_pages, line))
+            Ok((Features { pages, mods }, line))
         })
     }
 
@@ -577,7 +588,7 @@ fn a_game_s_end_accounts_for_all_it_left_out() {
         let test = Test::new(&[]);
         test.log.line("before");
         let node = || Box::new(Node(Arc::clone(&test.fake), Vec::new()));
-        drop(play::line(node(), node(), Box::new(LeavesOut(count)), Arc::default(), Arc::clone(&test.log)));
+        drop(play::line(node(), node(), Box::new(LeavesOut(count)), Arc::default(), Mods::default(), Arc::clone(&test.log)));
         let lines = test.lines();
         test.close();
         lines
@@ -718,4 +729,116 @@ fn the_app_tells_about_its_network() {
     let test = Test::new(&[]);
     test.client.network_changed();
     assert_eq!(*lock(&test.fake.networks), 1);
+}
+
+const ALL_MODS: Mods = Mods { dev_menu: true, vendor_refresh: true, belt_refill: true };
+const OPTIONAL: [ModChannel; 3] = [ModChannel::DevMenu, ModChannel::VendorRefresh, ModChannel::BeltRefill];
+
+/// A frame for the node: a payload of an optional mod.
+fn from_server(channel: ModChannel, payload: &[u8]) -> Vec<u8> {
+    [&[0xED, channel.local().unwrap() as u8][..], payload].concat()
+}
+
+/// The frame as the engine gets and sends it.
+fn framed(channel: ModChannel, payload: &[u8]) -> Vec<u8> {
+    let local = channel.local().unwrap().to_le_bytes();
+    [&[0xEC, local[0], local[1], payload.len() as u8, 0][..], payload].concat()
+}
+
+/// A good reply of each optional mod.
+fn replies() -> [(ModChannel, Vec<u8>); 3] {
+    [
+        (ModChannel::DevMenu, vec![0x80, 2, 0, 2, b'o', b'k']),
+        (ModChannel::VendorRefresh, vec![2, 0, 9, 0, 0, 0, 12, 0, 1, 0, 0, 0, 0]),
+        (ModChannel::BeltRefill, vec![0x81, 1]),
+    ]
+}
+
+#[test]
+fn what_is_held_back_comes_before_a_mod_s_reply() {
+    let test = Test::new(&[]);
+    *lock(&test.fake.mods) = ALL_MODS;
+    *lock(&test.fake.beat) = Some(2 * LONG);
+    for (channel, reply) in replies() {
+        test.fake.say(Channel::Game, &[0x02]);
+        test.fake.say(Channel::Game, &from_server(channel, &reply));
+    }
+    test.open(Channel::Game);
+    for (channel, reply) in replies() {
+        assert_eq!(test.read(Channel::Game), Ok(vec![0x02]), "{channel:?}");
+        assert_eq!(test.read(Channel::Game), Ok(framed(channel, &reply)));
+    }
+    test.close();
+}
+
+#[test]
+fn a_broken_or_ungranted_reply_is_left_out_and_the_game_goes_on() {
+    for mods in [ALL_MODS, Mods::default()] {
+        let test = Test::new(&[]);
+        *lock(&test.fake.mods) = mods;
+        test.open(Channel::Game);
+        for channel in OPTIONAL {
+            test.fake.say(Channel::Game, &from_server(channel, &[0x55]));
+        }
+        if mods == Mods::default() {
+            replies().iter().for_each(|(channel, reply)| test.fake.say(Channel::Game, &from_server(*channel, reply)));
+        }
+        test.fake.say(Channel::Game, &[0x04]);
+        assert_eq!(test.read(Channel::Game), Ok(vec![0x04]));
+        assert_eq!(test.state(Channel::Game), State::Open);
+        test.channels.close(Channel::Game);
+        assert!(test.client.threads.wait(LONG));
+        let count = if mods == ALL_MODS { 3 } else { 6 };
+        let line = format!("left out {count} broken messages of the server's mods");
+        assert!(test.lines().contains(&line));
+        test.close();
+    }
+}
+
+#[test]
+fn the_engine_s_requests_go_to_their_mods() {
+    let test = Test::new(&[]);
+    *lock(&test.fake.mods) = ALL_MODS;
+    test.open(Channel::Game);
+    for channel in OPTIONAL {
+        test.channels.send(Channel::Game, &framed(channel, &[1, 2])).unwrap();
+    }
+    test.wait("sent", || test.fake.sent(Channel::Game).len() == 3);
+    let want: Vec<_> = OPTIONAL.iter().map(|&channel| from_server(channel, &[1, 2])).collect();
+    assert_eq!(test.fake.sent(Channel::Game), want);
+    test.close();
+}
+
+#[test]
+fn a_request_of_an_ungranted_mod_is_dropped() {
+    let test = Test::new(&[]);
+    test.open(Channel::Game);
+    for channel in OPTIONAL {
+        test.channels.send(Channel::Game, &framed(channel, &[1])).unwrap();
+    }
+    test.channels.send(Channel::Game, &[0x10]).unwrap();
+    test.wait("sent", || test.fake.sent(Channel::Game) == [[0x10]]);
+    assert_eq!(test.state(Channel::Game), State::Open);
+    test.channels.close(Channel::Game);
+    assert!(test.client.threads.wait(LONG));
+    assert!(test.lines().iter().any(|line| line == "left out 3 messages of mods that this game doesn't have"));
+    test.close();
+}
+
+#[test]
+fn the_mods_are_of_the_open_game_only() {
+    let test = Test::new(&[]);
+    let has = |test: &Test| OPTIONAL.map(|channel| test.client.has(channel));
+    *lock(&test.fake.mods) = Mods { vendor_refresh: true, ..Mods::default() };
+    assert_eq!(has(&test), [false; 3]);
+    test.open(Channel::Game);
+    assert_eq!(has(&test), [false, true, false]);
+    assert!(!test.client.has(ModChannel::PlayerPages) && !test.client.has(ModChannel::WideStates));
+    test.channels.close(Channel::Game);
+    assert_eq!(has(&test), [false; 3]);
+    *lock(&test.fake.mods) = Mods { dev_menu: true, ..Mods::default() };
+    test.client.open_channel(Channel::Game).unwrap();
+    test.wait("open", || test.state(Channel::Game) == State::Open);
+    assert_eq!(has(&test), [true, false, false]);
+    test.close();
 }

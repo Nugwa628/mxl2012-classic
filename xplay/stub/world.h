@@ -14,6 +14,9 @@ struct WorldPlan {
     char szName[16] = {};
     uint32_t nSeconds = 60;        // how long the world goes on by itself; then the server ends the game
     bool bCharmPage = true;        // Welcome, Layout and the answers to Move
+    bool bDevMenu = false;
+    bool bVendorRefresh = false;
+    bool bBeltRefill = false;
 };
 
 class World {
@@ -29,6 +32,8 @@ public:
     void OnClient(const uint8_t* pBytes, uint32_t nBytes, uint32_t nNowMs);
     // Every 40 ms or so. False when the game is over: nothing more comes.
     bool Step(uint32_t nNowMs);
+    // Whether the game has the optional mod of this channel.
+    bool Has(uint16_t nChannel) const;
 
 private:
     void EmitFrame(const uint8_t* pBytes, uint32_t nBytes);
@@ -37,6 +42,8 @@ private:
     void EmitCharmWelcomeAndLayout();
     void EmitCharmMoveDone(uint32_t nSeq, uint32_t nGuid, uint8_t nResult, uint8_t nPage, uint8_t nX, uint8_t nY);
     void EmitEnd();
+    void EmitMod(uint16_t nChannel, const uint8_t* pPayload, uint16_t nSize);
+    void OnOptionalMod(uint16_t nChannel, const uint8_t* pPayload, uint16_t nSize);
 
     WorldPlan m_tPlan;
     Emit m_fnEmit;
@@ -44,6 +51,8 @@ private:
     bool m_bJoined = false;
     bool m_bInWorld = false;
     bool m_bEnded = false;
+    bool m_bBeltOn = false;
+    uint32_t m_nGeneration = 0;
     uint32_t m_nStartMs = 0;
     uint8_t m_nClass = 0;
     char m_szName[16] = {};

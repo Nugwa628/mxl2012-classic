@@ -43,6 +43,8 @@ fn every_number_is_the_headers() {
     macro_rules! same { ($($name:ident)*) => { $(ours.insert(stringify!($name).to_owned(), i64::from($name));)* } }
     same!(ABI_VERSION TRUST_FINGERPRINT TRUST_CA MAX_TABLE_ROWS);
     same!(EVENT_BACKGROUND EVENT_FOREGROUND EVENT_NETWORK_CHANGED PAGES_CHANNEL);
+    same!(DEVMENU_CHANNEL VENDOR_REFRESH_CHANNEL BELT_REFILL_CHANNEL);
+    assert_eq!((ABI_VERSION, DEVMENU_CHANNEL, VENDOR_REFRESH_CHANNEL, BELT_REFILL_CHANNEL), (3, 8, 9, 10));
     macro_rules! sizes { ($($name:ident)*) => { $(ours.insert(stringify!($name).to_owned(), $name as i64);)* } }
     sizes!(MAX_BNET_FRAME MAX_REALM_FRAME MAX_GAME_FRAME PAGES_HEADER PAGES_MAX_PAYLOAD);
     macro_rules! list {

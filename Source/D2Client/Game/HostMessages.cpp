@@ -10,6 +10,7 @@
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Client/Engine/Cursor.data.h"
 #include "Source/D2Client/Game/Game.h"
+#include "Source/D2Client/Game/ModChannels.h"
 #include "Source/D2Client/Game/RealmTables.h"
 #include "Source/D2Client/Game/Roster.h"
 #include "Source/D2Client/Game/RosterPets.h"
@@ -737,6 +738,7 @@ void Reset() {
     s_szFault = nullptr;
     s_nPets = s_nBodies = s_nPlayers = 0;
     UI::ExtraPages::SwitchOff();
+    ModChannels::Reset();
     D2Common::INVENTORY::CharmPage::SetOn(IsRealm());
 }
 
@@ -756,9 +758,17 @@ int HandleModMessage(const uint8_t* pBytes, int nBytes) {
         return 0;
     }
     int nSize = nBytes >= XP_PAGES_HEADER ? XP_PAGES_HEADER + U16(pBytes + 3) : 0;
-    if (nSize < XP_PAGES_HEADER + 2 || nSize > nBytes || nSize > XP_PAGES_HEADER + XP_PAGES_MAX_PAYLOAD) {
+    const bool bOptional = nBytes >= XP_PAGES_HEADER && ModChannels::IsOptional((uint16_t)U16(pBytes + 1));
+    if (nSize < XP_PAGES_HEADER + (bOptional ? 1 : 2) || nSize > nBytes || nSize > XP_PAGES_HEADER + XP_PAGES_MAX_PAYLOAD) {
         Fault("scmd.mod_size");
         return 0;
+    }
+    if (bOptional) {
+        Handle([](void* pMessage, void* pSize) {
+            const uint8_t* p = (const uint8_t*)pMessage;
+            ModChannels::Dispatch((uint16_t)U16(p + 1), p + XP_PAGES_HEADER, *(int*)pSize - XP_PAGES_HEADER);
+        }, const_cast<uint8_t*>(pBytes), &nSize);
+        return s_szFault ? 0 : nSize;
     }
     // The realm library hands on nothing else.
     const uint16_t nId = U16(pBytes + XP_PAGES_HEADER);

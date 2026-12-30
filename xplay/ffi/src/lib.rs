@@ -21,6 +21,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
 use xplay_core::abi::*;
+use xplay_core::translate::ModChannel;
 use xplay_net::{Credentials as Login, Realm, SignIn, Trust, check};
 
 use channels::{Channels, Received};
@@ -294,6 +295,13 @@ pub unsafe extern "C" fn xp_send(number: i32, frame: *const u8, size: u32) -> i3
         // SAFETY: the caller's promise.
         let frame = unsafe { text::bytes(frame, size, 1..=channel.max_frame()) }?;
         check::engine_frame(channel, frame)?;
+        if channel == Channel::Game
+            && let Some(mod_channel) = check::optional_mod(frame)
+            && CHANNELS.info(channel).state == State::Open
+            && !client()?.has(mod_channel)
+        {
+            return Err(CallError::Refused);
+        }
         CHANNELS.send(channel, frame)
     })
 }
@@ -340,4 +348,23 @@ pub unsafe extern "C" fn xp_next_log(buffer: *mut c_char, capacity: u32, size: *
 #[unsafe(no_mangle)]
 pub extern "C" fn xp_has_player_pages() -> i32 {
     i32::from(catch_unwind(|| client().is_ok_and(|client| client.has_pages())).unwrap_or(false))
+}
+
+fn has_mod(channel: ModChannel) -> i32 {
+    i32::from(catch_unwind(|| client().is_ok_and(|client| client.has(channel))).unwrap_or(false))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn xp_has_dev_menu() -> i32 {
+    has_mod(ModChannel::DevMenu)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn xp_has_vendor_refresh() -> i32 {
+    has_mod(ModChannel::VendorRefresh)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn xp_has_belt_refill() -> i32 {
+    has_mod(ModChannel::BeltRefill)
 }

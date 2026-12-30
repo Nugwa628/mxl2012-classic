@@ -3,7 +3,7 @@
 
 use std::ffi::c_char;
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 pub const MAX_BNET_FRAME: usize = 8192;
 pub const MAX_REALM_FRAME: usize = 1024;
@@ -21,6 +21,9 @@ pub const EVENT_NETWORK_CHANGED: i32 = 3;
 pub const PAGES_CHANNEL: u16 = 6;
 pub const PAGES_HEADER: usize = 5;
 pub const PAGES_MAX_PAYLOAD: usize = 224;
+pub const DEVMENU_CHANNEL: u16 = 8;
+pub const VENDOR_REFRESH_CHANNEL: u16 = 9;
+pub const BELT_REFILL_CHANNEL: u16 = 10;
 
 pub const MAX_TABLE_ROWS: u32 = 65536;
 

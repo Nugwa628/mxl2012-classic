@@ -276,6 +276,24 @@ bool IsText(const char* sz, size_t nLeast, size_t nMost) {
     return true;
 }
 
+bool IsOptionalMod(uint32_t nChannel) {
+    return nChannel == XP_DEVMENU_CHANNEL || nChannel == XP_VENDOR_REFRESH_CHANNEL || nChannel == XP_BELT_REFILL_CHANNEL;
+}
+
+// The same requests as the real library lets through.
+bool GoodModRequest(uint32_t nChannel, const uint8_t* p, uint32_t n) {
+    if (nChannel == XP_PAGES_CHANNEL) return n == 13 && p[0] == 2 && p[1] == 0;
+    if (!n) return false;
+    if (nChannel == XP_DEVMENU_CHANNEL) {
+        constexpr uint32_t kLengths[] = {0, 4, 3, 2, 7, 1, 1, 3};
+        if (p[0] >= sizeof(kLengths) / sizeof(kLengths[0]) || n != kLengths[p[0]]) return false;
+        return p[0] != 4 || (p[1] | p[2] << 8) <= 1023;
+    }
+    if (nChannel == XP_VENDOR_REFRESH_CHANNEL) return n == 5 && p[0] == 1;
+    if (nChannel == XP_BELT_REFILL_CHANNEL) return (n == 2 && p[0] == 1 && p[1] <= 1) || (n == 1 && p[0] == 2);
+    return false;
+}
+
 int32_t CheckFrame(int32_t nChannel, const uint8_t* p, uint32_t n) {
     if (!p || !n || n > kMaxFrame[nChannel]) return XP_E_ARGUMENT;
     if (nChannel == XP_CHANNEL_BNET) {
@@ -288,8 +306,7 @@ int32_t CheckFrame(int32_t nChannel, const uint8_t* p, uint32_t n) {
     if (p[0] == 0xec) {
         if (n < XP_PAGES_HEADER || n > XP_PAGES_HEADER + XP_PAGES_MAX_PAYLOAD || (uint32_t)(p[3] | p[4] << 8) != n - XP_PAGES_HEADER)
             return XP_E_ARGUMENT;
-        const bool bMove = n == XP_PAGES_HEADER + 13 && p[5] == 2 && p[6] == 0;
-        return (p[1] | p[2] << 8) == XP_PAGES_CHANNEL && bMove ? XP_OK : XP_E_REFUSED;
+        return GoodModRequest(p[1] | p[2] << 8, p + XP_PAGES_HEADER, n - XP_PAGES_HEADER) ? XP_OK : XP_E_REFUSED;
     }
     if (p[0] >= sizeof(kGameSizes) || !kGameSizes[p[0]]) return XP_E_REFUSED;
     if (kGameSizes[p[0]] != 255) return n == kGameSizes[p[0]] ? XP_OK : XP_E_ARGUMENT;
@@ -460,6 +477,9 @@ int32_t XP_CALL xp_open_channel(int32_t channel) noexcept {
             memcpy(tPlan.szName, tHero->sName.data(), std::min(tHero->sName.size(), sizeof(tPlan.szName) - 1));
             tPlan.nSeconds = C.tScript.nSeconds;
             tPlan.bCharmPage = C.tScript.ePages == Script::kPages;
+            tPlan.bDevMenu = C.tScript.bDevMenu;
+            tPlan.bVendorRefresh = C.tScript.bVendorRefresh;
+            tPlan.bBeltRefill = C.tScript.bBeltRefill;
             C.tWorld.emplace(tPlan, [](const uint8_t* p, uint32_t n) { Receive(XP_CHANNEL_GAME, p, n); });
         }
         End tOutcome = tHero ? C.tScript.atEnd[channel] : End{XP_REASON_NO_ENDPOINT, 0};
@@ -496,6 +516,10 @@ int32_t XP_CALL xp_send(int32_t channel, const uint8_t* frame, uint32_t size) no
         Channel& t = C.aChannels[channel];
         if (t.nState == XP_STATE_ENDED) return XP_E_ENDED;
         if (t.nState != XP_STATE_OPEN) return XP_E_STATE;
+        if (channel == XP_CHANNEL_GAME && frame[0] == 0xec) {
+            const uint32_t nMod = frame[1] | frame[2] << 8;
+            if (IsOptionalMod(nMod) && !C.tWorld->Has((uint16_t)nMod)) return XP_E_REFUSED;
+        }
         if (t.nSent + size > kSendRoom) return XP_E_FULL;
         t.aSent.emplace_back(frame, frame + size);
         t.nSent += size;
@@ -537,6 +561,27 @@ int32_t XP_CALL xp_has_player_pages(void) noexcept {
     } catch (...) {
         return 0;
     }
+}
+
+static int32_t HasMod(uint16_t nChannel) noexcept {
+    try {
+        Lock tLock(C.tLock);
+        return C.aChannels[XP_CHANNEL_GAME].nState == XP_STATE_OPEN && C.tWorld && C.tWorld->Has(nChannel);
+    } catch (...) {
+        return 0;
+    }
+}
+
+int32_t XP_CALL xp_has_dev_menu(void) noexcept {
+    return HasMod(XP_DEVMENU_CHANNEL);
+}
+
+int32_t XP_CALL xp_has_vendor_refresh(void) noexcept {
+    return HasMod(XP_VENDOR_REFRESH_CHANNEL);
+}
+
+int32_t XP_CALL xp_has_belt_refill(void) noexcept {
+    return HasMod(XP_BELT_REFILL_CHANNEL);
 }
 
 int32_t XP_CALL xp_notify(int32_t event) noexcept {

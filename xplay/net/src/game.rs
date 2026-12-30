@@ -14,7 +14,7 @@ use d2_gs::d2r::{MAX_MOD_MESSAGE_PAYLOAD, MOD_MESSAGE, encode_mod_message, frame
 use d2_tables::DataProfile;
 use d2_transport::quic::{LISTENER_BUSY_ERROR_CODE, QuicConn, QuicStream};
 use xplay_core::abi::Reason;
-use xplay_core::translate::{ModChannel, ServerMessage};
+use xplay_core::translate::{ModChannel, Mods, ServerMessage};
 
 use crate::frames::{Call, LEAST_WAIT};
 use crate::{Dialer, Ended, OnStop, Stop};
@@ -52,6 +52,7 @@ pub struct Game {
     pub login: Login,
     /// The server has the charm page.
     pub has_pages: bool,
+    pub mods: Mods,
 }
 
 /// The mods' numbers, new in each game.
@@ -59,6 +60,26 @@ pub struct Game {
 struct Channels {
     wide_states: Option<u16>,
     pages: Option<u16>,
+    dev_menu: Option<u16>,
+    vendor_refresh: Option<u16>,
+    belt_refill: Option<u16>,
+}
+
+impl Channels {
+    pub fn number(&self, channel: ModChannel) -> Option<u16> {
+        match channel {
+            ModChannel::WideStates => self.wide_states,
+            ModChannel::PlayerPages => self.pages,
+            ModChannel::DevMenu => self.dev_menu,
+            ModChannel::VendorRefresh => self.vendor_refresh,
+            ModChannel::BeltRefill => self.belt_refill,
+        }
+    }
+
+    fn of(&self, number: u16) -> Option<ModChannel> {
+        use ModChannel::{BeltRefill, DevMenu, PlayerPages, VendorRefresh, WideStates};
+        [WideStates, PlayerPages, DevMenu, VendorRefresh, BeltRefill].into_iter().find(|&c| self.number(c) == Some(number))
+    }
 }
 
 struct Wire {
@@ -282,16 +303,11 @@ impl GameReader {
         let message = self.came.get(range.clone()).unwrap_or_default();
         match *message {
             [MOD_MESSAGE, low, high, ..] => {
-                let channel = Some(u16::from_le_bytes([low, high]));
-                let payload = range.start + MOD_HEADER..range.end;
-                if channel == self.channels.wide_states {
-                    return Ok(Some(Found::Mod(ModChannel::WideStates, payload)));
-                }
-                if channel == self.channels.pages {
-                    return Ok(Some(Found::Mod(ModChannel::PlayerPages, payload)));
-                }
-                self.left_out += 1;
-                return Ok(None);
+                let Some(channel) = self.channels.of(u16::from_le_bytes([low, high])) else {
+                    self.left_out += 1;
+                    return Ok(None);
+                };
+                return Ok(Some(Found::Mod(channel, range.start + MOD_HEADER..range.end)));
             }
             [COMPRESSION, mode, ..] => {
                 let message = message.to_vec();
@@ -346,7 +362,7 @@ impl GameReader {
 
 pub struct GameWriter {
     wire: Wire,
-    pages: Option<u16>,
+    channels: Channels,
 }
 
 impl GameWriter {
@@ -355,11 +371,11 @@ impl GameWriter {
         self.wire.send(message, Call { stop, until })
     }
 
-    /// A payload for the charm page.
-    pub fn send_page(&mut self, payload: &[u8], stop: &Stop, until: Instant) -> Result<(), Ended> {
+    /// A payload for a mod's channel.
+    pub fn send_mod(&mut self, channel: ModChannel, payload: &[u8], stop: &Stop, until: Instant) -> Result<(), Ended> {
         let internal = |what| Ended::new(Reason::Internal, what);
-        let channel = self.pages.ok_or_else(|| internal("this game has no charm page"))?;
-        let message = encode_mod_message(channel, payload).map_err(|_| internal("a charm page's message that is too long"))?;
+        let number = self.channels.number(channel).ok_or_else(|| internal("this game has no such mod"))?;
+        let message = encode_mod_message(number, payload).map_err(|_| internal("a mod's message that is too long"))?;
         self.send(&message, stop, until)
     }
 

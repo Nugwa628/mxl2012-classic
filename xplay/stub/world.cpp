@@ -407,6 +407,51 @@ void World::EmitCharmMoveDone(uint32_t nSeq, uint32_t nGuid, uint8_t nResult, ui
     EmitFrame(aDone, sizeof(aDone));
 }
 
+bool World::Has(uint16_t nChannel) const {
+    switch (nChannel) {
+        case XP_DEVMENU_CHANNEL:
+            return m_tPlan.bDevMenu;
+        case XP_VENDOR_REFRESH_CHANNEL:
+            return m_tPlan.bVendorRefresh;
+        case XP_BELT_REFILL_CHANNEL:
+            return m_tPlan.bBeltRefill;
+        default:
+            return false;
+    }
+}
+
+void World::EmitMod(uint16_t nChannel, const uint8_t* pPayload, uint16_t nSize) {
+    uint8_t aFrame[XP_PAGES_HEADER + XP_PAGES_MAX_PAYLOAD] = {};
+    aFrame[0] = 0xECu;
+    PutU16(aFrame + 1, nChannel);
+    PutU16(aFrame + 3, nSize);
+    std::memcpy(aFrame + XP_PAGES_HEADER, pPayload, nSize);
+    EmitFrame(aFrame, XP_PAGES_HEADER + nSize);
+}
+
+// The payloads were checked by stub.cpp.
+void World::OnOptionalMod(uint16_t nChannel, const uint8_t* pPayload, uint16_t nSize) {
+    if (!Has(nChannel) || nSize == 0) {
+        return;
+    }
+    if (nChannel == XP_DEVMENU_CHANNEL) {
+        const uint8_t aReply[6] = {0x80u, pPayload[0], 0u, 2u, 'o', 'k'};
+        EmitMod(nChannel, aReply, sizeof(aReply));
+    } else if (nChannel == XP_VENDOR_REFRESH_CHANNEL && nSize == 5u) {
+        uint8_t aReply[13] = {0x02u, 0u};
+        std::memcpy(aReply + 2, pPayload + 1, 4);
+        PutU16(aReply + 6, 12u);
+        PutU32(aReply + 8, ++m_nGeneration);
+        EmitMod(nChannel, aReply, sizeof(aReply));
+    } else if (nChannel == XP_BELT_REFILL_CHANNEL) {
+        if (pPayload[0] == 0x01u && nSize == 2u) {
+            m_bBeltOn = pPayload[1] != 0u;
+        }
+        const uint8_t aReply[2] = {0x81u, static_cast<uint8_t>(m_bBeltOn ? 1u : 0u)};
+        EmitMod(nChannel, aReply, sizeof(aReply));
+    }
+}
+
 void World::EmitEnd() {
     if (m_bEnded) {
         return;
@@ -479,17 +524,19 @@ void World::OnClient(const uint8_t* pBytes, uint32_t nBytes, uint32_t nNowMs) {
             return;
 
         case 0xECu: {
-            if (!m_tPlan.bCharmPage || !m_bInWorld || nBytes < XP_PAGES_HEADER) {
+            if (!m_bInWorld || nBytes < XP_PAGES_HEADER) {
                 return;
             }
             const uint16_t nChannel = GetU16(pBytes + 1);
             const uint16_t nSize = GetU16(pBytes + 3);
-            if (nChannel != static_cast<uint16_t>(XP_PAGES_CHANNEL) ||
-                nSize > XP_PAGES_MAX_PAYLOAD ||
-                nBytes != static_cast<uint32_t>(XP_PAGES_HEADER) + nSize) {
+            if (nSize > XP_PAGES_MAX_PAYLOAD || nBytes != static_cast<uint32_t>(XP_PAGES_HEADER) + nSize) {
                 return;
             }
-            if (nSize != 13u) {
+            if (nChannel != static_cast<uint16_t>(XP_PAGES_CHANNEL)) {
+                OnOptionalMod(nChannel, pBytes + XP_PAGES_HEADER, nSize);
+                return;
+            }
+            if (!m_tPlan.bCharmPage || nSize != 13u) {
                 return;
             }
             const uint8_t* pPayload = pBytes + XP_PAGES_HEADER;

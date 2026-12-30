@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Raised by any change that an older caller or library can't take. New reasons and log lines don't raise it. */
-#define XP_ABI_VERSION 2u
+#define XP_ABI_VERSION 3u
 
 /* ---- results: 0 or more is good, below 0 is one of these ---- */
 #define XP_OK          0
@@ -259,6 +259,16 @@ XP_API int32_t XP_CALL xp_next_log(char* buffer, uint32_t capacity, uint32_t* si
 /* 1: the server of the game on XP_CHANNEL_GAME has the charm page. 0: it has not or refused it, or no game is OPEN. It is
  * known from the moment the channel is OPEN; only a refusing Welcome turns 1 into 0 later. Never below 0. */
 XP_API int32_t XP_CALL xp_has_player_pages(void) XP_NOEXCEPT;
+
+/* ---- three more mods on XP_CHANNEL_GAME, framed as above. Payloads: d2-mod builtin_wire dev_menu, vendor_refresh, belt_refill. ---- */
+#define XP_DEVMENU_CHANNEL         8
+#define XP_VENDOR_REFRESH_CHANNEL  9
+#define XP_BELT_REFILL_CHANNEL     10
+
+/* 1: the game that is OPEN has it. Else 0. Fixed for the whole game. */
+XP_API int32_t XP_CALL xp_has_dev_menu(void) XP_NOEXCEPT;
+XP_API int32_t XP_CALL xp_has_vendor_refresh(void) XP_NOEXCEPT;
+XP_API int32_t XP_CALL xp_has_belt_refill(void) XP_NOEXCEPT;
 
 #ifdef __cplusplus
 }

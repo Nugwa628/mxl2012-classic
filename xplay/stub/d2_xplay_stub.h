@@ -13,6 +13,7 @@
  *   limit=MS                   instead of the 30, 15 and 30 seconds of patience
  *   mcpHH=NUMBER               the result in the answer to realm message HH, hexadecimal; mcp04=0x2b: the game is full
  *   pages=0|1|refused          no charm page, a charm page (1), or a Welcome that refuses it
+ *   dev_menu=0|1               the game has the dev menu, 0; it answers every request with "ok" (also vendor_refresh=, belt_refill=)
  *   seconds=N                  the world's length, 60; then GAME ends with GAME_OVER
  *   stall=1                    nothing that is sent gets taken: XP_E_FULL after 256 KiB
  *   fault=1                    the next call fails inside: XP_E_INTERNAL

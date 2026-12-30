@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use xplay_core::abi::{CallError, Channel, LoginInfo, State, TableKind};
 use xplay_core::rows::RowTables;
+use xplay_core::translate::{ModChannel, Mods};
 use xplay_net::SignIn;
 
 use crate::channels::{Channels, Opening};
@@ -16,14 +17,22 @@ use crate::log::Log;
 /// For the threads at the end; `xp_close` and `xp_sign_out` promise 3 seconds.
 const LEAVING: Duration = Duration::from_millis(2500);
 
+/// What a game has besides the engine's own messages.
+#[derive(Clone)]
+pub struct Features {
+    /// It becomes false when the server refuses the page.
+    pub pages: Arc<AtomicBool>,
+    pub mods: Mods,
+}
+
 /// The realm. Each function returns at once; the connection is made by the thread that calls the [`Dial`].
 pub trait Realm: Send + Sync {
     /// Gives the name of the account too.
     fn sign_in(&self, how: SignIn) -> Dial<(String, Line)>;
     /// The stream for characters and games, beside the chat server's.
     fn characters(&self) -> Dial<Line>;
-    /// Takes the last good join. The flag says whether the server has the charm page.
-    fn game(&self, tables: Arc<RowTables>) -> Dial<(Arc<AtomicBool>, Line)>;
+    /// Takes the last good join.
+    fn game(&self, tables: Arc<RowTables>) -> Dial<(Features, Line)>;
     fn network_changed(&self);
     /// Lets go of the player and of a join that nobody played.
     fn forget(&self);
@@ -50,7 +59,7 @@ pub struct Client {
     login: Arc<Mutex<Option<Of<String>>>>,
     /// Held from an opening until its thread is counted, so that an end misses none. True: this client has ended.
     starting: Mutex<bool>,
-    pages: Arc<Mutex<Option<Of<Arc<AtomicBool>>>>>,
+    features: Arc<Mutex<Option<Of<Features>>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -74,7 +83,7 @@ impl Client {
             tables: Mutex::default(),
             login: Arc::default(),
             starting: Mutex::default(),
-            pages: Arc::default(),
+            features: Arc::default(),
         }
     }
 
@@ -136,23 +145,32 @@ impl Client {
             return Ok(());
         }
         let dial = self.realm.game(Arc::clone(&lock(&self.tables)));
-        let pages = Arc::clone(&self.pages);
+        let features = Arc::clone(&self.features);
         self.threads.serve(
             opening,
             Box::new(move |stop, until| {
-                let (has_pages, line) = dial(stop, until)?;
-                keep(&pages, opening.number, has_pages);
+                let (game, line) = dial(stop, until)?;
+                keep(&features, opening.number, game);
                 Ok(line)
             }),
         );
         Ok(())
     }
 
-    pub fn has_pages(&self) -> bool {
+    /// The open game's features, and only of its opening.
+    fn feature(&self, ask: impl FnOnce(&Features) -> bool) -> bool {
         let info = self.channels.info(Channel::Game);
-        let pages = lock(&self.pages);
-        let mine = pages.as_ref().filter(|(opened, _)| info.state == State::Open && info.opened == *opened);
-        mine.is_some_and(|(_, has_pages)| has_pages.load(Ordering::Acquire))
+        let features = lock(&self.features);
+        let mine = features.as_ref().filter(|(opened, _)| info.state == State::Open && info.opened == *opened);
+        mine.is_some_and(|(_, game)| ask(game))
+    }
+
+    pub fn has_pages(&self) -> bool {
+        self.feature(|game| game.pages.load(Ordering::Acquire))
+    }
+
+    pub fn has(&self, channel: ModChannel) -> bool {
+        self.feature(|game| game.mods.has(channel))
     }
 
     pub fn network_changed(&self) {

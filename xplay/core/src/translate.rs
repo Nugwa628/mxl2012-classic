@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use crate::abi::{MAX_GAME_FRAME, Reason};
+use crate::abi::{BELT_REFILL_CHANNEL, DEVMENU_CHANNEL, MAX_GAME_FRAME, PAGES_CHANNEL, Reason, VENDOR_REFRESH_CHANNEL};
 use crate::frames::{BadLength, Frames};
 
 /// Longest message to the server (the engine's own limit is 0x204).
@@ -19,6 +19,54 @@ pub enum ModChannel {
     WideStates,
     /// `player-pages`. Handled by [`crate::pages::Pages`], never by a [`Translator`].
     PlayerPages,
+    /// `dev-menu`. Like the next two it goes to the engine as it is.
+    DevMenu,
+    /// `vendor-refresh`.
+    VendorRefresh,
+    /// `belt-refill`.
+    BeltRefill,
+}
+
+impl ModChannel {
+    /// The number on the engine's side; wide states never get there.
+    pub const fn local(self) -> Option<u16> {
+        match self {
+            Self::WideStates => None,
+            Self::PlayerPages => Some(PAGES_CHANNEL),
+            Self::DevMenu => Some(DEVMENU_CHANNEL),
+            Self::VendorRefresh => Some(VENDOR_REFRESH_CHANNEL),
+            Self::BeltRefill => Some(BELT_REFILL_CHANNEL),
+        }
+    }
+
+    pub const fn from_local(channel: u16) -> Option<Self> {
+        match channel {
+            PAGES_CHANNEL => Some(Self::PlayerPages),
+            DEVMENU_CHANNEL => Some(Self::DevMenu),
+            VENDOR_REFRESH_CHANNEL => Some(Self::VendorRefresh),
+            BELT_REFILL_CHANNEL => Some(Self::BeltRefill),
+            _ => None,
+        }
+    }
+}
+
+/// Which of the optional mods a game has. The charm page is not one of them: a server can refuse it later.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub dev_menu: bool,
+    pub vendor_refresh: bool,
+    pub belt_refill: bool,
+}
+
+impl Mods {
+    pub const fn has(self, channel: ModChannel) -> bool {
+        match channel {
+            ModChannel::DevMenu => self.dev_menu,
+            ModChannel::VendorRefresh => self.vendor_refresh,
+            ModChannel::BeltRefill => self.belt_refill,
+            ModChannel::WideStates | ModChannel::PlayerPages => false,
+        }
+    }
 }
 
 /// One message of the server, decompressed and whole.

@@ -64,7 +64,8 @@ int ExpectedFrameLength(const uint8_t* p, size_t nSize) {
         }
         const uint16_t nChannel = ReadU16(p + 1);
         const uint16_t nPayload = ReadU16(p + 3);
-        if (nChannel != static_cast<uint16_t>(XP_PAGES_CHANNEL) || nPayload > XP_PAGES_MAX_PAYLOAD) {
+        const bool bKnown = nChannel == XP_PAGES_CHANNEL || (nChannel >= XP_DEVMENU_CHANNEL && nChannel <= XP_BELT_REFILL_CHANNEL);
+        if (!bKnown || nPayload > XP_PAGES_MAX_PAYLOAD) {
             return 0;
         }
         return static_cast<int>(XP_PAGES_HEADER + nPayload);
@@ -475,6 +476,33 @@ void TestOddAndCutClientMessages() {
            "wraparound end sequence");
 }
 
+void TestOptionalMods() {
+    for (const bool bOn : {false, true}) {
+        std::vector<Frame> aFrames;
+        xpstub::WorldPlan tPlan;
+        tPlan.bCharmPage = false;
+        tPlan.bDevMenu = tPlan.bVendorRefresh = tPlan.bBeltRefill = bOn;
+        xpstub::World tWorld(tPlan, [&](const uint8_t* p, uint32_t n) { aFrames.emplace_back(p, p + n); });
+        Expect(tWorld.Has(XP_DEVMENU_CHANNEL) == bOn && tWorld.Has(XP_BELT_REFILL_CHANNEL) == bOn, "Has follows the plan");
+        Expect(!tWorld.Has(XP_PAGES_CHANNEL) && !tWorld.Has(7), "Has knows the optional mods only");
+
+        tWorld.Begin(0);
+        const Frame aAsk = {0xECu, XP_BELT_REFILL_CHANNEL, 0, 1, 0, 2};
+        aFrames.clear();
+        tWorld.OnClient(aAsk.data(), static_cast<uint32_t>(aAsk.size()), 10);
+        Expect(aFrames.empty(), "no answer before the world");
+        const Frame aJoin = MakeJoin("Modder", 1);
+        tWorld.OnClient(aJoin.data(), static_cast<uint32_t>(aJoin.size()), 20);
+        const uint8_t aEnter[1] = {0x6Bu};
+        tWorld.OnClient(aEnter, sizeof(aEnter), 30);
+        aFrames.clear();
+        tWorld.OnClient(aAsk.data(), static_cast<uint32_t>(aAsk.size()), 40);
+        CheckAllFramesValid(aFrames, "optional mod");
+        Expect(aFrames == (bOn ? std::vector<Frame>{{0xECu, XP_BELT_REFILL_CHANNEL, 0, 2, 0, 0x81u, 0}} : std::vector<Frame>{}),
+               "belt query answered when on");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -482,6 +510,7 @@ int main() {
     TestFull60sScriptWithCharmPage();
     TestClientLeaveAndNoCharmPage();
     TestOddAndCutClientMessages();
+    TestOptionalMods();
     if (g_nFailures != 0) {
         std::fprintf(stderr, "%d failure(s)\n", g_nFailures);
         return 1;
