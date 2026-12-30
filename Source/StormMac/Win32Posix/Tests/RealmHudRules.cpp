@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Tests of D2Client/UI/HudExtras.Rules.h.
+// Tests of D2Client/UI/HudExtras.Rules.h and D2Client/UI/Hireables.Rules.h.
 #include <stdio.h>
 #include <string.h>
 
+#include "Source/D2Client/UI/Hireables.Rules.h"
 #include "Source/D2Client/UI/HudExtras.Rules.h"
 
 using namespace D2Client::UI::HudExtras::Rules;
+namespace Portrait = D2Client::UI::Hireables::Rules;
 
 namespace {
 
@@ -43,9 +45,69 @@ bool Area(const char* szName, int nLevel, size_t nRoom, const char* szWant) {
     return awOut[i] == 0;
 }
 
+// Stand-in for Font6: 8 px for 'W', 6 px for every other glyph.
+int32_t MeasureName(const uint16_t* wszName) {
+    int32_t nWidth = 0;
+    for (; *wszName; ++wszName) {
+        nWidth += *wszName == 'W' ? 8 : 6;
+    }
+    return nWidth;
+}
+
+bool Name(const char* szName, int32_t nMaxWidth, const char* szWant) {
+    uint16_t awName[32] = {};
+    for (size_t i = 0; szName[i]; ++i) {
+        awName[i] = static_cast<uint16_t>(szName[i]);
+    }
+    const int32_t nWidth = Portrait::TruncateNameToWidth(awName, 32, nMaxWidth, MeasureName);
+    size_t i = 0;
+    for (; szWant[i]; ++i) {
+        if (awName[i] != static_cast<uint16_t>(szWant[i])) {
+            return false;
+        }
+    }
+    return awName[i] == 0 && nWidth == MeasureName(awName);
+}
+
+void TestPortraitNames() {
+    CHECK(Name("XplayExpBarb", Portrait::kDefaultNameMaxWidth, "XplayExpBar"));
+    CHECK(Name("XplayExpBarb", Portrait::kPartyNameMaxWidth, "XplayExpBarb"));
+    CHECK(Name("XplayExpBarb123", Portrait::kPartyNameMaxWidth, "XplayExpBarb123"));
+    CHECK(Name("WWWWWWWWWWWWWWW", Portrait::kPartyNameMaxWidth, "WWWWWWWWWWWW"));
+    CHECK(Name("XplayExpBarb {CLAN}", Portrait::kPartyNameMaxWidth, "XplayExpBarb {CL"));
+
+    CHECK(Name("", Portrait::kPartyNameMaxWidth, ""));
+    CHECK(Name("Barb", 0, ""));
+    CHECK(Name("W", 7, ""));
+
+    CHECK(Portrait::TruncateNameToWidth(nullptr, 32, Portrait::kPartyNameMaxWidth, MeasureName) == 0);
+
+    uint16_t awOne[2] = {'A', 'B'};
+    CHECK(Portrait::TruncateNameToWidth(awOne, 1, Portrait::kPartyNameMaxWidth, MeasureName) == 0);
+    CHECK(awOne[0] == 0 && awOne[1] == 'B');
+
+    uint16_t awOpen[5] = {'A', 'B', 'C', 'D', 'E'};
+    CHECK(Portrait::TruncateNameToWidth(awOpen, 4, Portrait::kPartyNameMaxWidth, MeasureName) == 18);
+    CHECK(awOpen[3] == 0 && awOpen[4] == 'E');
+
+    CHECK(Portrait::PlaceCenteredPortraitNameX(Portrait::kPortraitStartX, 40) == 17);
+    CHECK(Portrait::PlaceCenteredPortraitNameX(Portrait::kPortraitStartX, 74) == 0);
+    CHECK(Portrait::PlaceCenteredPortraitNameX(Portrait::kPortraitStartX, 96) == 0);
+
+    for (int k = 0; k + 2 < 8; ++k) {
+        const int32_t nWidth = Portrait::kPartyNameMaxWidth;
+        const int32_t nPortrait = Portrait::kPortraitStartX + k * Portrait::kPortraitStepX;
+        const int32_t nEnd = Portrait::PlaceCenteredPortraitNameX(nPortrait, nWidth) + nWidth;
+        const int32_t nNext = Portrait::PlaceCenteredPortraitNameX(nPortrait + 2 * Portrait::kPortraitStepX, nWidth);
+        CHECK(nNext - nEnd >= (k == 0 ? 5 : 16));
+    }
+}
+
 }  // namespace
 
 int main() {
+    TestPortraitNames();
+
     CHECK(Clock(0, 0, "00:00"));
     CHECK(Clock(9, 5, "09:05"));
     CHECK(Clock(23, 59, "23:59"));
