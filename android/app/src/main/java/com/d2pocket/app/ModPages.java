@@ -50,8 +50,9 @@ final class ModPages {
      * (PhoneSetup.modIncoming). REFUSED shows a folder job's words, or others that end with OK.
      * OFFER to NOTHING are for characters from the separate app (CharacterMove): bring them over, one that exists, the
      * answer to "Check old app", and that there are none. KEPT tells of a last save that could not be completed.
+     * PATCH downloads the Median XL patch.
      */
-    enum Page { CHOOSE, MODS, ADD, PICK, FOUND, REFUSED, REMOVE, OFFER, REPLACE, CHECKED, NOTHING, KEPT }
+    enum Page { CHOOSE, MODS, ADD, PICK, FOUND, REFUSED, REMOVE, OFFER, REPLACE, CHECKED, NOTHING, KEPT, PATCH }
 
     /** Where Back leads from adding a mod. */
     private enum Way { FILES, MODS, GAME }
@@ -213,6 +214,24 @@ final class ModPages {
         mWay = Way.FILES;
     }
 
+    /** Whether no installed mod has the Median XL patch. */
+    boolean needsPatch() {
+        for (PhoneSetup.Game game : games()) {
+            if (game.installed && game.patchSha.equalsIgnoreCase(PatchDownloader.DEFAULT_PATCH_SHA256)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void downloadPatch() {
+        if (mPage == Page.MODS && mScreen.showsMods()) {
+            mWay = Way.MODS;
+        }
+        PatchJob.start(mScreen);
+        go(Page.PATCH);
+    }
+
     boolean isChoice() {
         return mPage == Page.CHOOSE || mPage == Page.MODS;
     }
@@ -220,7 +239,7 @@ final class ModPages {
     /** On the others a PC may go on. */
     boolean isWithoutServer() {
         return mPage == Page.CHOOSE || mPage == Page.MODS || mPage == Page.REMOVE || mPage == Page.OFFER
-                || mPage == Page.REPLACE || mPage == Page.CHECKED || mPage == Page.KEPT;
+                || mPage == Page.REPLACE || mPage == Page.CHECKED || mPage == Page.KEPT || mPage == Page.PATCH;
     }
 
     /** The screen was left, or another app beside it is in use. That can be the separate one, so what was checked is old. */
@@ -249,6 +268,10 @@ final class ModPages {
                 break;
             case PICK:
                 open(Page.ADD);
+                break;
+            case PATCH:
+                PatchJob.cancel();
+                leaveAdd();
                 break;
             case REFUSED:
             case NOTHING:
@@ -381,6 +404,9 @@ final class ModPages {
             case KEPT:
                 showKept();
                 break;
+            case PATCH:
+                showPatch();
+                break;
             case OFFER:
                 showOffer();
                 break;
@@ -494,6 +520,9 @@ final class ModPages {
             mScreen.addText(mScreen.getString(R.string.mods_none));
         }
         mScreen.addButton(R.string.setup_back, false, this::leaveList);
+        if (needsPatch()) {
+            mScreen.addButton(R.string.patch_download, false, this::downloadPatch);
+        }
         mScreen.addButton(R.string.mods_add, true, () -> {
             mWay = Way.MODS;
             open(Page.ADD);
@@ -589,6 +618,9 @@ final class ModPages {
             }
         }
         mScreen.addButton(R.string.setup_back, false, this::goBack);
+        if (needsPatch()) {
+            mScreen.addButton(R.string.patch_download, false, this::downloadPatch);
+        }
         mScreen.addButton(R.string.mods_pick_file, false, () -> mNoPicker = !mScreen.pickModFile());
         mScreen.addButton(R.string.folder_choose, true, () -> mNoPicker = !mScreen.pickModFolder());
         mScreen.end();
@@ -722,6 +754,53 @@ final class ModPages {
         mScreen.addDim(mNote);
         mScreen.addButton(R.string.setup_ok, true, this::goOn);
         mScreen.end();
+    }
+
+    // ---- the Median XL patch ----
+
+    private void showPatch() {
+        PatchJob job = PatchJob.current();
+        if (job == null) {
+            go(Page.MODS);  // the process was new
+            return;
+        }
+        if (job.isRunning()) {
+            long bytes = Math.max(0, job.bytes());
+            long total = PatchDownloader.DEFAULT_PATCH_SIZE;
+            PhoneSetup.Status status = new PhoneSetup.Status();
+            status.title = mScreen.getString(job.bytes() < 0 ? R.string.patch_preparing_title : R.string.patch_title);
+            status.note = mScreen.getString(R.string.patch_note);
+            status.current = PatchDownloader.DEFAULT_PATCH_FILENAME;
+            status.progress = mScreen.getString(R.string.patch_progress, bytes / 1000000, total / 1000000,
+                    (int) (bytes * 100 / total));
+            status.bytes = bytes;
+            status.totalBytes = total;
+            mScreen.showCopying(status, this::goBack);
+            return;
+        }
+        if (job.file() != null) {
+            PatchJob.cancel();
+            mScreen.importPatch(job.file());
+            return;
+        }
+        String text = mScreen.getString(whyNot(job.failure()));
+        if (!begin(R.string.patch_failed_title, text)) {
+            return;
+        }
+        mScreen.addText(text);
+        mScreen.addButton(R.string.setup_back, false, this::goBack);
+        mScreen.addButton(R.string.setup_try_again, true, this::downloadPatch);
+        mScreen.end();
+    }
+
+    private static int whyNot(PatchDownloader.Failure.Kind kind) {
+        if (kind == PatchDownloader.Failure.Kind.NETWORK) {
+            return R.string.patch_failed_network;
+        }
+        if (kind == PatchDownloader.Failure.Kind.MISMATCH) {
+            return R.string.patch_failed_mismatch;
+        }
+        return kind == PatchDownloader.Failure.Kind.NO_SPACE ? R.string.patch_failed_space : R.string.patch_failed_storage;
     }
 
     // ---- characters from the separate app ----

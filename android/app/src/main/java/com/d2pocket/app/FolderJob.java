@@ -13,6 +13,7 @@ import android.os.OperationCanceledException;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -665,6 +666,9 @@ final class FolderJob {
         PhoneSetup.FolderStatus status = PhoneSetup.folderStatus();
         String state = status.state;
         if (mMod) {
+            if (state.equals(PhoneSetup.MOD_FOUND) && FolderSource.isAppFile(mTree)) {
+                new File(mTree.getPath()).delete();  // the downloaded patch is in the mod now
+            }
             // What can be gone on with as it is: no room, or a folder that is away.
             if (!state.equals(PhoneSetup.NO_SPACE) && !state.equals(PhoneSetup.UNREADABLE)) {
                 write(mContext, null);
