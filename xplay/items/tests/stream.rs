@@ -565,6 +565,39 @@ fn a_stand_in_has_a_place_the_client_takes() {
 }
 
 #[test]
+fn an_item_at_a_place_the_client_does_not_take_is_refused() {
+    let passes = |action, mode, place| {
+        let mut item = plain(RING);
+        (item.mode, item.place) = (mode, place);
+        let bits = write_wire(&item, tables().view(Side::Native)).unwrap();
+        let owner = (action > 4).then_some((0, 77));
+        let opcode = if action > 4 { 0x9D } else { 0x9C };
+        let packet = Frame { opcode, action, component: 0, guid: 8, owner, bits: &bits }.encode().unwrap();
+        match &Run::new().push(&packet).take()[0] {
+            Output::Item { .. } => true,
+            Output::Refused { reason: Error::BadPlace, stand_in: None, .. } => false,
+            other => panic!("{other:?}"),
+        }
+    };
+    let stored = |body_loc, page| Place::Stored { body_loc, x: 0, y: 0, page };
+    let ground = Place::Ground { x: 9, y: 9 };
+    for page in 0..8 {
+        assert_eq!(passes(4, 0, stored(0, page)), page != 6);
+    }
+    for body_loc in 0..16 {
+        assert_eq!(passes(6, 1, stored(body_loc, 0)), body_loc < 13);
+        assert!(passes(5, 4, stored(body_loc, 0)));
+    }
+    for mode in [3, 5] {
+        assert!(passes(2, mode, ground));
+        assert!(!passes(4, mode, ground));
+        assert!(!passes(6, mode, ground));
+    }
+    assert!(!passes(2, 0, stored(0, 1)));
+    assert!(!passes(4, 7, stored(0, 1)));
+}
+
+#[test]
 fn frames_are_checked() {
     let t = tables();
     let bits = write_wire(&plain(RING), t.view(Side::Native)).unwrap();

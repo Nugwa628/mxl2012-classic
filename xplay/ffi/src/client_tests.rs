@@ -1,4 +1,5 @@
 //! The client with a realm that does what a test says. No network.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc;

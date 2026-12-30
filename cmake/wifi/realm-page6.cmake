@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # d2_realm_page6_rules_test: the page's messages, pace and moves as rules alone.
 add_executable(d2_realm_page6_rules_test EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/RealmPage6Rules.cpp")

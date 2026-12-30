@@ -76,6 +76,8 @@ pub enum Error {
     /// An owner the 1.14d client does not take: another unit type, or the item itself.
     BadOwner,
     BadGuid,
+    /// A place that the 1.14d client does not take with this action.
+    BadPlace,
 }
 
 impl Error {
@@ -110,6 +112,7 @@ impl Error {
             Self::BadAction { .. } => "an item action on which 1.14d stops",
             Self::BadOwner => "an item with an owner 1.14d does not take",
             Self::BadGuid => "an item without an id",
+            Self::BadPlace => "an item at a place 1.14d does not take",
         }
     }
 }
@@ -145,6 +148,7 @@ impl fmt::Display for Error {
             Self::BadAction { opcode, action } => write!(f, "message {opcode:#04x} with action {action:#04x}"),
             Self::BadOwner => f.write_str("an owner an item can't have"),
             Self::BadGuid => f.write_str("an item id that is none"),
+            Self::BadPlace => f.write_str("a place that does not go with the action"),
         }
     }
 }

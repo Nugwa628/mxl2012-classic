@@ -412,7 +412,7 @@ int32_t Send(const char* pFrame, uint32_t nSize) {
     const int32_t nResult = IsOurs() ? xp_send(XP_CHANNEL_REALM, (const uint8_t*)pFrame, nSize) : XP_E_STATE;
     if (g_bReady && (nResult == XP_E_STATE || nResult == XP_E_ENDED)) NoteFailure(nResult);
     // Create and join: their windows wait for an answer.
-    if (nResult != XP_OK && (pFrame[0] == 0x03 || pFrame[0] == 0x04)) g_bUnsent = true;
+    if (nResult != XP_OK && pFrame && nSize > 0 && (pFrame[0] == 0x03 || pFrame[0] == 0x04)) g_bUnsent = true;
     return nResult == XP_OK ? (int32_t)nSize : nResult;
 }
 

@@ -120,6 +120,7 @@ impl ItemTranslator for Items {
     fn reset(&mut self) {
         self.stream.reset();
         self.made.clear();
+        self.quiet_since = None;
     }
 
     fn skipped(&self) -> Vec<Skipped> {

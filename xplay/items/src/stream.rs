@@ -318,6 +318,9 @@ impl Translator {
         let packet =
             part.item.clone().and_then(|item| convert::to_legacy(&item, &self.tables, text, &mut events)).and_then(|mut item| {
                 convert::check_message(&item, &self.tables)?;
+                if !frame.takes_place(&item) {
+                    return Err(Error::BadPlace);
+                }
                 let effect = frame.effect(item.flags);
                 if effect == Effect::KeepsUnlessReload && self.stood_in.has(frame.guid) {
                     item.flags |= flag::RELOAD;

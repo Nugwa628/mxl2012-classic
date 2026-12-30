@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # d2_realm_page6_view_rules_test: pure geometry, hit squares, wrapping and scrollbar rules.
 add_executable(d2_realm_page6_view_rules_test EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/RealmPage6ViewRules.cpp")

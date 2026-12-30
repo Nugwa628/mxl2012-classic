@@ -33,7 +33,7 @@ Options:
                     (never D2Pocket's key or debug.keystore; never auto-generated)
   --xplay=MODE  Realm library backend: rust (default) or stub
   --offline     Pass CARGO_NET_OFFLINE=true without fetching crates first
-  --apk-only    Skip native CMake/Rust build and jniLibs staging; run Gradle only
+  --apk-only    Skip native CMake/Rust build and jniLibs staging; run Gradle only (never with --release)
   -h, --help    Show this help message and exit
 EOF
 }
@@ -73,6 +73,11 @@ done
 
 if [[ "${D2_XPLAY}" != "rust" && "${D2_XPLAY}" != "stub" ]]; then
     echo "Error: --xplay must be 'rust' or 'stub', got '${D2_XPLAY}'" >&2
+    exit 1
+fi
+
+if [[ "${RELEASE}" -eq 1 && "${APK_ONLY}" -eq 1 ]]; then
+    echo "Error: --release refuses --apk-only (it would package native libraries of an earlier build)" >&2
     exit 1
 fi
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # The compiler of the Windows build with SDL (cmake/desktop-windows.cmake): zig's clang with its own mingw-w64 headers and import libraries.
 #
 #   cmake -S . -B build-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/desktop-zig.cmake -DSDL3_DIR=<SDL3 for Windows>/cmake

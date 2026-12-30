@@ -1,5 +1,6 @@
 //! The whole way over loopback: sign in, choose a hero, join, play. The gateway and the game server are made up, with the
 //! real codecs.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 use d2_bnet::device_auth::SignedInAs;
 use xplay_core::abi::{CallError, Channel, PRINCIPAL_INVITED, SIGN_IN_INVITE, State};

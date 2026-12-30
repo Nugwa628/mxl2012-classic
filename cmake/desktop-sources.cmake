@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # The game's sources and include folders for the desktop builds (cmake/linux-modern.cmake, cmake/desktop-windows.cmake):
 #   D2_MODERN_SOURCES, D2_MODERN_INCLUDE_DIRS, _ogl_sources
 set(D2_MODERN_MODULES
