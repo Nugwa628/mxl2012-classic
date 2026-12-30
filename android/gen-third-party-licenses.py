@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from crate_licences import DESKTOP_FEATURES, licence, permission
+from crate_licences import licence
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -71,8 +71,6 @@ def collect_linked_crates(manifest_path: Path, cargo: str, toolchain: str, offli
         cmd.extend(["metadata", "--format-version", "1", "--locked"])
         if offline:
             cmd.append("--offline")
-        if "android" not in target:
-            cmd.extend(DESKTOP_FEATURES)
         cmd.extend(["--filter-platform", target, "--manifest-path", str(manifest_path)])
         proc = subprocess.run(cmd, check=True, capture_output=True, text=True)
         meta = json.loads(proc.stdout)
@@ -186,10 +184,6 @@ def generate_bundle(manifest_path: Path, cargo: str, toolchain: str, offline: bo
             header += f" — {repo}"
         header += " ---"
         out.append(header)
-        if permission(pkg):
-            out.append("Only in the Linux and Windows builds.")
-            out.append("")
-            continue
         if not lfiles:
             out.append(
                 f"No standalone LICENSE file packaged in crate archive; declared Cargo.toml license: {lic}. "

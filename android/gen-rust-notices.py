@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from crate_licences import DESKTOP_FEATURES, licence, permission
+from crate_licences import licence
 
 BEGIN = "<!-- BEGIN RUST CRATE NOTICES -->"
 END = "<!-- END RUST CRATE NOTICES -->"
@@ -37,7 +37,7 @@ def render_notice_block(manifest_path: Path, cargo: str, toolchain: str, offline
     cmd = [cargo]
     if toolchain:
         cmd.append(f"+{toolchain}")
-    cmd.extend(["metadata", "--format-version", "1", "--locked", *DESKTOP_FEATURES])
+    cmd.extend(["metadata", "--format-version", "1", "--locked"])
     if offline:
         cmd.append("--offline")
     cmd.extend(["--manifest-path", str(manifest_path)])
@@ -59,8 +59,6 @@ def render_notice_block(manifest_path: Path, cargo: str, toolchain: str, offline
             entry += f" — {authors}"
         if repo:
             entry += f" ({repo})"
-        if permission(pkg):
-            entry += " — only in the Linux and Windows builds"
         if is_local:
             local_crates.append(entry)
         else:

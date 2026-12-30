@@ -8,7 +8,6 @@ targets = [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc",
 ]
-features = ["xplay-ffi/owner-file"]
 
 [licenses]
 allow = [
@@ -51,15 +50,7 @@ exceptions = [
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-net" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-pages" },
     { allow = ["AGPL-3.0-or-later"], crate = "xplay-ffi" },
-    { allow = ["LicenseRef-none-declared-used-with-the-authors-permission"], name = "bnet-crypt-vm", version = "=0.5.0" },
 ]
-
-# The reference names no licence, it stands for: no licence declared by its author; used with the author's permission, as stated by the project owner on 29 Dec 2026
-[[licenses.clarify]]
-name = "bnet-crypt-vm"
-version = "=0.5.0"
-expression = "LicenseRef-none-declared-used-with-the-authors-permission"
-license-files = []
 
 [licenses.private]
 ignore = false
@@ -73,6 +64,3 @@ multiple-versions = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# cargo-deny does not compare the revision; net/Cargo.toml pins it and crate_licences.py knows no other.
-allow-git = ["https://github.com/5andr0/bnet-crypt-vm"]
-required-git-spec = "rev"

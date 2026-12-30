@@ -7,10 +7,6 @@ include_guard(GLOBAL)
 
 set(D2_XPLAY stub CACHE STRING "The realm library: stub (scripted, for tests) or rust")
 set_property(CACHE D2_XPLAY PROPERTY STRINGS stub rust)
-option(D2_XPLAY_RIG_PROOF "TEST ONLY: accept rig owner proofs (loopback only)" OFF)
-if(D2_XPLAY_RIG_PROOF AND D2_RELEASE_BUILD)
-    message(FATAL_ERROR "D2_XPLAY_RIG_PROOF cannot be enabled in a release build")
-endif()
 find_package(Threads REQUIRED)
 
 if(D2_XPLAY STREQUAL "stub")
@@ -91,16 +87,8 @@ elseif(D2_XPLAY STREQUAL "rust")
         set(_verb rustc --crate-type staticlib)
         set(_built "${_lib}")
     endif()
-    # The owner's login file is on a PC only; a phone signs in with a link code.
-    set(_features)
-    if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Windows)$")
-        set(_features --features owner-file)
-    endif()
-    if(D2_XPLAY_RIG_PROOF)
-        list(APPEND _features --features rig-proof)
-    endif()
     add_custom_target(d2_xplay_cargo
-        COMMAND "${CMAKE_COMMAND}" -E env ${_env} ${D2_XPLAY_CARGO} ${_verb} --release --locked -p xplay-ffi ${_features}
+        COMMAND "${CMAKE_COMMAND}" -E env ${_env} ${D2_XPLAY_CARGO} ${_verb} --release --locked -p xplay-ffi
             --target "${D2_XPLAY_RUST_TARGET}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/xplay"
         BYPRODUCTS "${_built}"
