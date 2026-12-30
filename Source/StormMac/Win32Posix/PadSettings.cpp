@@ -62,6 +62,10 @@ constexpr CommandMeta kCommands[] = {
     {"SkillTree", "Skill Tree"},
     {"Quests", "Quests"},
     {"SkillList", "Skill List"},
+    {"Chat", "Chat"},
+    {"DevMenu", "Developer Menu"},
+    {"BeltRefill", "Belt Refill On / Off"},
+    {"ToggleStats", "FPS and Ping"},
     {"MenuSelect", "Menu Select"},
     {"MenuUse", "Menu Use"},
     {"MenuBack", "Menu Back"},
@@ -175,6 +179,7 @@ Settings s_tSettings;
 bool s_bLoaded = false;
 LabelsState s_eLabelsState = kLabelsFiltered;
 bool s_bPlayersFixed = false;
+bool s_bBeltRefillOffered = false;
 
 std::string Trim(const char* szBegin, const char* szEnd) {
     while (szBegin < szEnd && (*szBegin == ' ' || *szBegin == '\t')) {
@@ -841,6 +846,14 @@ void SetPlayersFixed(bool bFixed) {
 
 bool ArePlayersFixed() {
     return s_bPlayersFixed;
+}
+
+void SetBeltRefillOffered(bool bOffered) {
+    s_bBeltRefillOffered = bOffered;
+}
+
+bool IsBeltRefillOffered() {
+    return s_bBeltRefillOffered;
 }
 
 void SetBinding(Settings* pSettings, Command eCommand, int nSlot, Binding tBinding) {

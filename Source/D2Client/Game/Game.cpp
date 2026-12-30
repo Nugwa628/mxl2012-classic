@@ -30,10 +30,13 @@
 #include "Source/D2Client/Source/ClientEngine.h"
 #include "Source/D2Client/UI/Automap.h"
 #include "Source/D2Client/UI/Chat.h"
+#include "Source/D2Client/UI/BeltRefill.h"
 #include "Source/D2Client/UI/CmdTbl.h"
+#include "Source/D2Client/UI/DevMenu.h"
 #include "Source/D2Client/UI/Draw.h"
 #include "Source/D2Client/UI/EscMenu.h"
 #include "Source/D2Client/UI/ExtraPages.h"
+#include "Source/D2Client/UI/HudExtras.h"
 #include "Source/D2Client/UI/MiniPanel.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/QuickMove.h"
@@ -965,6 +968,9 @@ void __fastcall InGameDraw(int32_t bSkipCursor) {
     }
 
     UI::Draw::DrawUI(D2GameView);
+    UI::HudExtras::Draw();
+    UI::BeltRefill::DrawIndicator();
+    UI::DevMenu::Draw();
 #if D2_WIFI_PLAY
     UI::WifiBoxes::Draw();
 #endif
@@ -2801,6 +2807,7 @@ uint32_t __stdcall GameLoopFrame(uint32_t dwUnused) {
 #if D2_WIFI_PLAY
     UI::WifiBoxes::Frame();
 #endif
+    UI::DevMenu::Frame();
     UI::RealmBoxes::Frame();
     D2Net::SRC::RealmLog::Step();
 #if D2_BACKEND_POSIX

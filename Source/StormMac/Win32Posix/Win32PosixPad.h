@@ -126,6 +126,10 @@ enum Command : uint8_t {
     kCmdSkillTree,
     kCmdQuests,
     kCmdSkillList,
+    kCmdChat,
+    kCmdDevMenu,
+    kCmdBeltRefill,
+    kCmdToggleStats,
     kCmdMenuSelect,  // left click, held as long as the button is
     kCmdMenuUse,     // right click
     kCmdMenuBack,    // Escape
@@ -207,6 +211,15 @@ struct Settings {
     bool bRefillPotions = false;
     bool bStickPicks = true;  // the right stick chooses an item on the ground while no enemy is on screen
     uint32_t nPlayers = 1;  // 1 to kMaxPlayersOption, of the running game: Diablo II and each mod have their own
+    bool bOrbNumbers = true;
+    bool bAreaLevel = true;
+    bool bItemLevel = true;
+    bool bClock = false;
+    bool bShowFps = false;
+    bool bBeltRefill = false;  // starts opted out
+    uint8_t nDevMenuKey = 0x7B;  // VK_F12; 0 = none
+    uint8_t nBeltRefillKey = 0;
+    uint8_t nStatsKey = 0;
     Binding aaBindings[kCommandCount][kBindingsPerCommand];
 };
 
@@ -252,6 +265,8 @@ inline bool AreAllLabelsShown() {
 // Whether Settings::nPlayers has no effect now, as in a game that is not single player: its row is grey. StepPlayersOption sets it.
 void SetPlayersFixed(bool bFixed);
 bool ArePlayersFixed();
+void SetBeltRefillOffered(bool bOffered);
+bool IsBeltRefillOffered();
 
 // ---- what a source asks for ----
 
@@ -573,6 +588,8 @@ struct TouchLayout {
     int nGameHeight;  // the game's own height, game pixels: the slots stay above its skill list. 0 is taken as 600
     bool bMove;    // menus: the Move button of the bigger stash is there, above Shift: a kTouchBar with kNoCommand (package 8)
     bool bMoveOn;  // it is on, drawn as Shift is when it is latched
+    bool bChat = false;
+    bool bDevMenu = false;
 };
 
 // What the first finger off the controls does as the mouse, in this step. One that comes down outside rcPicture is ignored until it lifts.
@@ -668,6 +685,8 @@ struct TouchView {
     char aszSlots[kTouchSlots][32];  // the name of the skill in each slot, UTF-8; empty for an empty slot
     bool bMove;    // the bigger stash is open: StashTabs::IsShown
     bool bMoveOn;  // StashTabs::IsMoveOn; the game has the state, the button shows it
+    bool bChat = false;
+    bool bDevMenu = false;
     PadRect aButtons[4];  // game pixels, the trade's buttons, Accept first: a finger held long on one is a tap too
     int nButtons;
     uint32_t nOffer;  // a tap on Accept counts only if the finger came down after this last changed

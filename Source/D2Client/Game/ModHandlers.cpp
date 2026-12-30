@@ -3,14 +3,17 @@
 
 #if D2_HOST_CHECKS
 
+#include "Source/D2Client/UI/BeltRefill.h"
+#include "Source/D2Client/UI/DevMenu.h"
+#include "Source/D2Client/UI/VendorRefresh.h"
 #include "xplay/include/d2_xplay_client.h"
 
 namespace D2Client::GAME::ModChannels {
 
 const Handler kHandlers[3] = {
-    {XP_DEVMENU_CHANNEL, nullptr, nullptr},
-    {XP_VENDOR_REFRESH_CHANNEL, nullptr, nullptr},
-    {XP_BELT_REFILL_CHANNEL, nullptr, nullptr},
+    {XP_DEVMENU_CHANNEL, UI::DevMenu::HandleMessage, UI::DevMenu::Reset},
+    {XP_VENDOR_REFRESH_CHANNEL, UI::VendorRefresh::HandleMessage, UI::VendorRefresh::Reset},
+    {XP_BELT_REFILL_CHANNEL, UI::BeltRefill::HandleMessage, UI::BeltRefill::Reset},
 };
 
 }  // namespace D2Client::GAME::ModChannels

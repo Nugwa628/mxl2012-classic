@@ -499,11 +499,13 @@ void TestIniOf021() {
     PAD_CHECK(tIn.eLootFilter == Loot::kFilterOff && !tIn.bRefillScrolls && !tIn.bRefillAmmo && !tIn.bRefillPotions && tIn.bStickPicks && tIn.nPlayers == 1);
     PAD_CHECK(SameLoot(tIn.tOwnLoot, Loot::kHideJunkList));
     PAD_CHECK(!tIn.bAutoGold && !tIn.bLabelToggle && !tIn.bLabelsShown && NearFloat(tIn.fLeftDeadZone, 0.31f));
-    // Saved again: the old text to the byte, then the bigger stash's button and the new sections.
+    // Saved again: the old text to the byte but for the new game commands, then the bigger stash's button and the new sections.
     PAD_CHECK(WriteSettingsFile(tIni.szPath, tIn, ""));
     const std::string sText = ReadAll(sPath);
-    PAD_CHECK(sText.compare(0, strlen(kIni021), kIni021) == 0);
-    PAD_CHECK(sText.substr(strlen(kIni021)) ==
+    std::string sOld = kIni021;
+    sOld.insert(sOld.find("[PadMenu]"), "Chat=None\r\nDevMenu=None\r\nBeltRefill=None\r\nToggleStats=None\r\n");
+    PAD_CHECK(sText.compare(0, sOld.size(), sOld) == 0);
+    PAD_CHECK(sText.substr(sOld.size()) ==
               "MenuSecond=LT\r\n"
               "[Items]\r\nFilter=Off\r\nStickPicks=1\r\nRefillScrolls=0\r\nRefillAmmo=0\r\nRefillPotions=0\r\n"
               "[LootFilter]\r\nLowQuality=Hide\r\nNormal=Hide\r\nSuperior=Show\r\nSockets=Show\r\nMagic=Show\r\nRare=Show\r\n"
