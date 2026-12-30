@@ -5,7 +5,8 @@
  * and a world of 60 seconds. A script makes it fail in every way the real one can. It comes from xp_stub_script or, without
  * that, from the environment variable D2_XPLAY_STUB when xp_open is called. Words with spaces between them:
  *
- *   sign_in=REASON[:DETAIL]    the next openings of BNET end so; NONE: they work (also realm=, game=)
+ *   sign_in=REASON[:DETAIL]    the next openings of BNET by xp_sign_in end so; NONE: they work (also realm=, game=)
+ *   create_account=REASON[:DETAIL]  the same for xp_create_account
  *   drop_bnet=MS:REASON        BNET ends so MS milliseconds after it opened (also drop_realm=, drop_game=)
  *   hang=bnet|realm|game       that channel never answers: NO_ANSWER after its limit
  *   delay=MS                   how long each opening takes, 50
@@ -13,16 +14,14 @@
  *   mcpHH=NUMBER               the result in the answer to realm message HH, hexadecimal; mcp04=0x2b: the game is full
  *   pages=0|1|refused          no charm page, a charm page (1), or a Welcome that refuses it
  *   seconds=N                  the world's length, 60; then GAME ends with GAME_OVER
- *   saved=none|owner|invited   the login that is saved on this device; without it the one that really is
- *   storage=0                  the login can't be saved: STORAGE
- *   owner_file=0               a build that can't use an owner's file; xp_sign_in_methods says so once xp_open has the script
  *   stall=1                    nothing that is sent gets taken: XP_E_FULL after 256 KiB
  *   fault=1                    the next call fails inside: XP_E_INTERNAL
  *   strict=1                   as the real library: GAME ends with INTERNAL unless xp_set_tables brought every kind, and
  *                              xp_open refuses a fingerprint of zeros with NO_REALM; else each is only a line in the log
  *
- * REASON is a name from the header without XP_REASON_, or its number. For trying the menus by hand: a code or an account name
- * that is such a name without underscores (BADCODE, RATELIMITED) ends the sign-in with it. Any other one is good. */
+ * REASON is a name from the header without XP_REASON_, or its number. For trying the menus by hand: an account name that is
+ * such a name without underscores (NOACCOUNT, RATELIMITED) ends xp_sign_in and xp_create_account with it. Any other one is
+ * good, with any password. */
 #ifndef D2_XPLAY_STUB_H
 #define D2_XPLAY_STUB_H
 

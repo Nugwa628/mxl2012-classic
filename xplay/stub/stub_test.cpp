@@ -1,5 +1,6 @@
 // The scripted library does what d2_xplay_client.h and contracts/ABI.md say.
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -87,18 +88,22 @@ xp_channel_info Ended(int32_t n) {
     return Info(n);
 }
 
-xp_sign_in_request Invite(const char* szCode, const char* szAccount) {
-    xp_sign_in_request t = {};
+xp_credentials Login(const char* szAccount, const char* szPassword) {
+    xp_credentials t = {};
     t.struct_size = sizeof(t);
-    t.method = XP_SIGN_IN_INVITE;
-    t.code = szCode;
     t.account = szAccount;
+    t.password = szPassword;
     return t;
 }
 
-int32_t SignIn(const char* szCode = "GOOD-CODE", const char* szAccount = "Tester") {
-    xp_sign_in_request t = Invite(szCode, szAccount);
+int32_t SignIn(const char* szAccount = "Tester", const char* szPassword = "made up") {
+    xp_credentials t = Login(szAccount, szPassword);
     return xp_sign_in(&t);
+}
+
+int32_t Create(const char* szAccount = "Tester", const char* szPassword = "made up") {
+    xp_credentials t = Login(szAccount, szPassword);
+    return xp_create_account(&t);
 }
 
 Bytes Recv(int32_t n, int32_t nWant = XP_OK, uint32_t nWait = 1000) {
@@ -157,9 +162,14 @@ void Arguments() {
     SAME(strncmp(xp_build_info(), "stub", 4), 0);
     SAME(xp_stub_script("delay=1 nonsense"), XP_E_ARGUMENT);
     SAME(xp_stub_script("sign_in=NO_SUCH_REASON"), XP_E_ARGUMENT);
+    SAME(xp_stub_script("create_account=NO_SUCH_REASON"), XP_E_ARGUMENT);
+    SAME(xp_stub_script("create_account=EXISTS:x"), XP_E_ARGUMENT);
     SAME(xp_stub_script("drop_game=5"), XP_E_ARGUMENT);
+    for (const char* sz : {"saved=none", "storage=0", "owner_file=0"}) SAME(xp_stub_script(sz), XP_E_ARGUMENT);
+    for (int n : {30, 32, 40, 43, 44, 45, 46, 47, 48}) SAME(xp_stub_script(("sign_in=" + std::to_string(n)).c_str()), XP_E_ARGUMENT);
     SAME(xp_stub_script("delay=1"), XP_OK);
     SAME(SignIn(), XP_E_STATE);
+    SAME(Create(), XP_E_STATE);
     SAME(xp_sign_out(), XP_E_STATE);
     SAME(xp_open_channel(XP_CHANNEL_REALM), XP_E_STATE);
     SAME(xp_open(nullptr), XP_E_ARGUMENT);
@@ -168,7 +178,7 @@ void Arguments() {
         fnChange(t);
         SAME(xp_open(&t), nWant);
     };
-    Bad([](xp_config& t) { t.abi_version = 9; }, XP_E_ABI);
+    Bad([](xp_config& t) { t.abi_version = XP_ABI_VERSION - 1; }, XP_E_ABI);
     Bad([](xp_config& t) { --t.struct_size; });
     Bad([](xp_config& t) { t.host = nullptr; });
     Bad([](xp_config& t) { t.host = ""; }, XP_E_NO_REALM);
@@ -176,27 +186,43 @@ void Arguments() {
     Bad([](xp_config& t) { t.trust = nullptr; });
     Bad([](xp_config& t) { t.trust_size = 31; });
     Bad([](xp_config& t) { t.trust_kind = 3; });
-    Bad([](xp_config& t) { t.data_dir = nullptr; });
+    Bad([](xp_config& t) { t.data_dir = ""; });
+    Bad([](xp_config& t) { t.data_dir = "\xff"; });
     Bad([](xp_config& t) { t.client_version = "123456789012345678901234567890123"; });
-    Fresh("delay=1");
     xp_config tConfig = Config();
+    tConfig.data_dir = nullptr;
+    SAME(xp_open(&tConfig), XP_OK);
+    SAME(SignIn(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    Fresh("delay=1");
     SAME(xp_open(&tConfig), XP_E_STATE);
 
-    SAME(xp_sign_in(nullptr), XP_E_ARGUMENT);
-    auto BadLogin = [](auto fnChange) {
-        xp_sign_in_request t = Invite("CODE", "Tester");
-        fnChange(t);
-        SAME(xp_sign_in(&t), XP_E_ARGUMENT);
-    };
-    BadLogin([](xp_sign_in_request& t) { t.struct_size = 0; });
-    BadLogin([](xp_sign_in_request& t) { t.method = 0; });
-    BadLogin([](xp_sign_in_request& t) { t.method = 5; });
-    BadLogin([](xp_sign_in_request& t) { t.reserved = 1; });
-    BadLogin([](xp_sign_in_request& t) { t.code = nullptr; });
-    BadLogin([](xp_sign_in_request& t) { t.account = "1234567890123456"; });
-    BadLogin([](xp_sign_in_request& t) { t.account = "a\xc0\xaf"; });
-    BadLogin([](xp_sign_in_request& t) { t.device_label = "123456789012345678901234567890123"; });
-    BadLogin([](xp_sign_in_request& t) { t.method = XP_SIGN_IN_OWNER_FILE; });
+    const std::string s15(15, 'a'), s16(16, 'a'), s31(31, 'a'), s32(32, 'a'), s64(64, 'p'), s65(65, 'p');
+    for (auto fnEnter : {xp_sign_in, xp_create_account}) {
+        SAME(fnEnter(nullptr), XP_E_ARGUMENT);
+        auto BadLogin = [&](auto fnChange) {
+            xp_credentials t = Login("Tester", "made up");
+            fnChange(t);
+            SAME(fnEnter(&t), XP_E_ARGUMENT);
+        };
+        BadLogin([](xp_credentials& t) { t.struct_size = 0; });
+        BadLogin([](xp_credentials& t) { ++t.struct_size; });
+        BadLogin([](xp_credentials& t) { t.reserved = 1; });
+        BadLogin([](xp_credentials& t) { t.account = nullptr; });
+        BadLogin([](xp_credentials& t) { t.account = ""; });
+        BadLogin([](xp_credentials& t) { t.account = "a\xc0\xaf"; });
+        BadLogin([&](xp_credentials& t) { t.account = s32.c_str(); });
+        BadLogin([](xp_credentials& t) { t.password = nullptr; });
+        BadLogin([](xp_credentials& t) { t.password = ""; });
+        BadLogin([](xp_credentials& t) { t.password = "a\xff"; });
+        BadLogin([&](xp_credentials& t) { t.password = s65.c_str(); });
+    }
+    SAME(Create(s16.c_str()), XP_E_ARGUMENT);
+    SAME(Info(XP_CHANNEL_BNET).state, XP_STATE_CLOSED);
+    SAME(Create(s15.c_str(), s64.c_str()), XP_OK);
+    SAME(xp_sign_out(), XP_OK);
+    SAME(SignIn(s31.c_str(), s64.c_str()), XP_OK);
+    SAME(xp_sign_out(), XP_OK);
 
     xp_channel_info tInfo = {};
     SAME(xp_get_channel(0, &tInfo), XP_E_ARGUMENT);
@@ -218,90 +244,84 @@ void Arguments() {
 }
 
 void Logins() {
-    Fresh("delay=1");
-    SAME(xp_sign_out(), XP_OK);
+    Fresh("delay=20");
     xp_login_info t = {};
-    SAME(xp_saved_login(&t), XP_E_ARGUMENT);
+    SAME(xp_signed_in(nullptr), XP_E_ARGUMENT);
+    SAME(xp_signed_in(&t), XP_E_ARGUMENT);
     t.struct_size = sizeof(t);
-    SAME(xp_saved_login(&t), XP_E_EMPTY);
     SAME(xp_signed_in(&t), XP_E_STATE);
-    xp_sign_in_request tSaved = {};
-    tSaved.struct_size = sizeof(tSaved);
-    tSaved.method = XP_SIGN_IN_SAVED;
-    SAME(xp_sign_in(&tSaved), XP_OK);
-    SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_NO_SAVED_LOGIN);
+    SAME(xp_sign_out(), XP_OK);
 
-    // An invited player; the login outlives the client.
+    const std::string sLongest(31, 'a');
+    struct { int32_t (*fnEnter)(const char*, const char*); const char* szAccount; } aWays[] = {
+        {SignIn, "Tester"}, {Create, "Newcomer"}, {SignIn, sLongest.c_str()}, {Create, "J\xc3\xb6rg"}};
+    for (auto& tWay : aWays) {
+        SAME(tWay.fnEnter(tWay.szAccount, "made up"), XP_OK);
+        SAME(Info(XP_CHANNEL_BNET).state, XP_STATE_OPENING);
+        SAME(xp_signed_in(&t), XP_E_STATE);
+        SAME(SignIn(), XP_E_STATE);
+        SAME(Create(), XP_E_STATE);
+        SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+        SAME(SignIn(), XP_E_STATE);
+        SAME(Create(), XP_E_STATE);
+        SAME(xp_signed_in(&t), XP_OK);
+        CHECK(t.struct_size == sizeof(t) && !t.reserved && !strcmp(t.account, tWay.szAccount));
+        SAME(xp_open_channel(XP_CHANNEL_REALM), XP_OK);
+        SAME(Settle(XP_CHANNEL_REALM).state, XP_STATE_OPEN);
+        SAME(xp_sign_out(), XP_OK);
+        for (int n = 0; n < XP_CHANNEL_COUNT; ++n) SAME(Info(n).state, XP_STATE_CLOSED);
+        SAME(xp_signed_in(&t), XP_E_STATE);
+    }
+
+    // A failed or lost sign-in leaves nobody signed in, and the next one may start.
+    SAME(SignIn("WRONGPASSWORD"), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_WRONG_PASSWORD);
+    SAME(xp_signed_in(&t), XP_E_STATE);
+    SAME(xp_stub_script("delay=1 drop_bnet=30:LOST"), XP_OK);
     SAME(SignIn(), XP_OK);
-    SAME(SignIn(), XP_E_STATE);
-    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
-    SAME(SignIn(), XP_E_STATE);
-    SAME(xp_signed_in(&t), XP_OK);
-    CHECK(t.principal == XP_PRINCIPAL_INVITED && t.method == XP_SIGN_IN_INVITE && !strcmp(t.account, "Tester"));
+    SAME(Ended(XP_CHANNEL_BNET).reason, XP_REASON_LOST);
+    SAME(xp_signed_in(&t), XP_E_STATE);
+    SAME(Create(), XP_OK);
+
+    // A new client starts signed out, and nothing was written.
     Fresh("delay=1");
-    SAME(xp_saved_login(&t), XP_OK);
-    CHECK(t.principal == XP_PRINCIPAL_INVITED && !strcmp(t.account, "Tester"));
-    SAME(xp_sign_in(&tSaved), XP_OK);
-    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
-    SAME(xp_sign_out(), XP_OK);
-    SAME(Info(XP_CHANNEL_BNET).state, XP_STATE_CLOSED);
-    SAME(xp_saved_login(&t), XP_E_EMPTY);
-
-    // The owner's file saves nothing.
-    const uint8_t aFile[4] = {1, 2, 3, 4};
-    xp_sign_in_request tOwner = {};
-    tOwner.struct_size = sizeof(tOwner);
-    tOwner.method = XP_SIGN_IN_OWNER_FILE;
-    tOwner.account = "Boss";
-    tOwner.password = "made up";
-    tOwner.owner_file = aFile;
-    tOwner.owner_file_size = sizeof(aFile);
-    SAME(xp_sign_in(&tOwner), XP_OK);
-    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
-    SAME(xp_signed_in(&t), XP_OK);
-    CHECK(t.principal == XP_PRINCIPAL_OWNER && !strcmp(t.account, "Boss"));
-    SAME(xp_saved_login(&t), XP_E_EMPTY);
-
-    SAME(xp_sign_in_methods(), 0x1e);
-
-    // A build without it.
-    Fresh("delay=1 owner_file=0");
-    SAME(xp_sign_in_methods(), 0xe);
-    SAME(xp_sign_in(&tOwner), XP_OK);
-    SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_NOT_ALLOWED);
-    SAME(SignIn(), XP_OK);
-    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
-    SAME(xp_sign_out(), XP_OK);
-
-    Fresh("delay=1 storage=0");
-    SAME(SignIn(), XP_OK);
-    SAME(Settle(XP_CHANNEL_BNET).reason, XP_REASON_STORAGE);
-    Fresh("delay=1 saved=owner");
-    SAME(xp_saved_login(&t), XP_OK);
-    SAME(t.principal, XP_PRINCIPAL_OWNER);
+    SAME(xp_signed_in(&t), XP_E_STATE);
+    CHECK(std::filesystem::is_empty(g_sFolder));
 }
 
-// Each reason of the header on each channel, by script, and by code from the menu.
+// Each reason of the header, by script and by account name, for both ways in.
 void Reasons() {
     struct { const char* sz; int32_t n; } aAll[] = {
 #define R(name) {#name, XP_REASON_##name},
         R(INTERNAL) R(PROTOCOL) R(CLOSED) R(LOST) R(NO_NETWORK) R(NO_ADDRESS) R(NO_ANSWER) R(CERTIFICATE) R(CLASSIC_OFF)
-        R(CLIENT_TOO_OLD) R(UNAVAILABLE) R(BAD_CODE) R(BAD_PROOF) R(UNKNOWN_DEVICE) R(NAME_TAKEN) R(INVALID_NAME) R(RATE_LIMITED)
-        R(BANNED) R(OWNER_PROOF_STALE) R(ACCOUNT_IN_USE) R(NOT_ALLOWED) R(TOO_MANY_DEVICES) R(BAD_PASSWORD) R(OWNER_FILE_BROKEN)
-        R(OWNER_REFUSED) R(NO_SAVED_LOGIN) R(STORAGE) R(OWNER_FILE_OLD) R(OTHER_OWNER) R(NO_ENDPOINT) R(TICKET) R(WARLOCK) R(AREA)
+        R(CLIENT_TOO_OLD) R(UNAVAILABLE) R(BAD_PROOF) R(EXISTS) R(INVALID_NAME) R(RATE_LIMITED)
+        R(BANNED) R(ACCOUNT_CLOSED) R(IN_USE) R(NOT_ALLOWED) R(WRONG_PASSWORD) R(NO_ACCOUNT) R(NO_ENDPOINT) R(TICKET) R(WARLOCK) R(AREA)
         R(MODS) R(SEAT_PROOF) R(GAME_FULL) R(GAME_OVER) R(REVOKED) R(NEEDS_EXPANSION) R(NOT_TRANSLATABLE) R(TOO_SLOW) R(PAGE)
 #undef R
     };
-    for (auto& t : aAll) {
-        Fresh(("delay=0 sign_in=" + std::string(t.sz) + ":7").c_str());
-        SAME(SignIn(), XP_OK);
-        xp_channel_info tInfo = Settle(XP_CHANNEL_BNET);
-        CHECK(tInfo.state == XP_STATE_ENDED && tInfo.detail == 7);
-        SAME(tInfo.reason, t.n);
-        SAME(xp_stub_script("delay=0"), XP_OK);
-        SAME(SignIn(t.sz), XP_OK);
-        SAME(Settle(XP_CHANNEL_BNET).reason, t.n);
+    struct { const char* szWord; int32_t (*fnEnter)(const char*, const char*); } aWays[] = {{"sign_in", SignIn}, {"create_account", Create}};
+    for (auto& tWay : aWays) {
+        for (auto& t : aAll) {
+            Fresh(("delay=0 " + std::string(tWay.szWord) + "=" + t.sz + ":7").c_str());
+            SAME(tWay.fnEnter("Tester", "made up"), XP_OK);
+            xp_channel_info tInfo = Settle(XP_CHANNEL_BNET);
+            CHECK(tInfo.state == XP_STATE_ENDED && tInfo.detail == 7);
+            SAME(tInfo.reason, t.n);
+            SAME(xp_stub_script("delay=0"), XP_OK);
+            std::string sName = t.sz;
+            sName.erase(std::remove(sName.begin(), sName.end(), '_'), sName.end());
+            SAME(tWay.fnEnter(sName.c_str(), "made up"), XP_OK);
+            SAME(Settle(XP_CHANNEL_BNET).reason, t.n);
+        }
     }
+
+    // Each word is for its own way in.
+    Fresh("delay=0 sign_in=WRONG_PASSWORD");
+    SAME(Create(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
+    Fresh("delay=0 create_account=EXISTS");
+    SAME(SignIn(), XP_OK);
+    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
     Fresh("delay=0 realm=UNAVAILABLE");
     SAME(SignIn(), XP_OK);
     SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
@@ -502,26 +522,6 @@ void NoRealm() {
     SAME(xp_open(&t), XP_OK);
 }
 
-// Linked, but the owner's PC is still signed in: the login is there, and the next sign-in uses it.
-void Linked() {
-    Fresh("delay=5");
-    SAME(xp_sign_out(), XP_OK);
-    xp_sign_in_request t = Invite("LINKED", nullptr);
-    t.method = XP_SIGN_IN_LINK_CODE;
-    SAME(xp_sign_in(&t), XP_OK);
-    SAME(Ended(XP_CHANNEL_BNET).reason, XP_REASON_LINKED);
-    xp_login_info tSaved = {};
-    tSaved.struct_size = sizeof(tSaved);
-    SAME(xp_saved_login(&tSaved), XP_OK);
-    SAME(tSaved.method, XP_SIGN_IN_LINK_CODE);
-    t = {};
-    t.struct_size = sizeof(t);
-    t.method = XP_SIGN_IN_SAVED;
-    SAME(xp_sign_in(&t), XP_OK);
-    SAME(Settle(XP_CHANNEL_BNET).state, XP_STATE_OPEN);
-    SAME(xp_sign_out(), XP_OK);
-}
-
 void Queues() {
     Fresh("delay=1 stall=1");
     SAME(SignIn(), XP_OK);
@@ -601,7 +601,8 @@ void Threads() {
                 int32_t r = 0;
                 switch (k % 11) {
                 case 0: r = xp_open(&tConfig); break;
-                case 1: case 2: r = SignIn(); break;
+                case 1: r = SignIn(); break;
+                case 2: r = Create(); break;
                 case 3: r = xp_open_channel(XP_CHANNEL_REALM); break;
                 case 4: r = xp_recv(k % 3, a, sizeof(a), &n, k % 5); break;
                 case 5: a[0] = 0x12; r = xp_send(XP_CHANNEL_REALM, a, 1); break;
@@ -628,7 +629,10 @@ void Logs() {
     uint32_t n;
     while (xp_next_log(sz, sizeof(sz), &n) == XP_OK) {}
     Fresh("delay=1");
-    SAME(SignIn("SECRET-CODE-1234"), XP_OK);
+    SAME(SignIn("Tester", "SECRET-1234"), XP_OK);
+    Settle(XP_CHANNEL_BNET);
+    SAME(xp_sign_out(), XP_OK);
+    SAME(Create("Tester", "SECRET-1234"), XP_OK);
     Settle(XP_CHANNEL_BNET);
     xp_close();
     SAME(xp_next_log(sz, 4, &n), XP_E_SPACE);
@@ -650,7 +654,7 @@ void Logs() {
 int main(int argc, char** argv) {
     struct { const char* sz; void (*fn)(); } aTests[] = {
         {"arguments", Arguments}, {"logins", Logins}, {"reasons", Reasons}, {"chat", Chat}, {"heroes", Heroes},
-        {"game", Game}, {"tables", Tables}, {"no realm", NoRealm}, {"linked", Linked}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
+        {"game", Game}, {"tables", Tables}, {"no realm", NoRealm}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
     };
     std::filesystem::path tFolder = std::filesystem::temp_directory_path() /
         ("xplay-stub-test-" + std::to_string(Clock::now().time_since_epoch().count()));

@@ -27,25 +27,16 @@ constexpr Reason kReasons[] = {
     R(CLASSIC_OFF),
     R(CLIENT_TOO_OLD),
     R(UNAVAILABLE),
-    R(BAD_CODE),
     R(BAD_PROOF),
-    R(UNKNOWN_DEVICE),
-    R(NAME_TAKEN),
+    R(EXISTS),
     R(INVALID_NAME),
     R(RATE_LIMITED),
     R(BANNED),
-    R(OWNER_PROOF_STALE),
-    R(ACCOUNT_IN_USE),
+    R(ACCOUNT_CLOSED),
+    R(IN_USE),
     R(NOT_ALLOWED),
-    R(TOO_MANY_DEVICES),
-    R(BAD_PASSWORD),
-    R(OWNER_FILE_BROKEN),
-    R(OWNER_REFUSED),
-    R(NO_SAVED_LOGIN),
-    R(STORAGE),
-    R(OWNER_FILE_OLD),
-    R(OTHER_OWNER),
-    R(LINKED),
+    R(WRONG_PASSWORD),
+    R(NO_ACCOUNT),
     R(NO_ENDPOINT),
     R(TICKET),
     R(WARLOCK),
@@ -108,6 +99,7 @@ int Channel(std::string_view s) {
 bool Word(std::string_view sKey, std::string_view s, Script* p) {
     uint32_t n = 0;
     if (int i = Channel(sKey); i >= 0 && sKey != "bnet") return ReadEnd(s, &p->atEnd[i]);
+    if (sKey == "create_account") return ReadEnd(s, &p->tCreateEnd);
     if (sKey.substr(0, 5) == "drop_") {
         int i = Channel(sKey.substr(5));
         size_t nColon = s.find(':');
@@ -128,18 +120,12 @@ bool Word(std::string_view sKey, std::string_view s, Script* p) {
         p->ePages = s == "1" ? Script::kPages : s == "refused" ? Script::kRefusedPages : Script::kNoPages;
         return s == "0" || s == "1" || s == "refused";
     }
-    if (sKey == "saved") {
-        p->nSaved = s == "owner" ? XP_PRINCIPAL_OWNER : s == "invited" ? XP_PRINCIPAL_INVITED : XP_PRINCIPAL_NONE;
-        return s == "none" || s == "owner" || s == "invited";
-    }
     if (sKey == "limit") {
         p->nLimitMs = 0;
         return Number(s, &*p->nLimitMs);
     }
     if (sKey == "delay") return Number(s, &p->nDelayMs);
     if (sKey == "seconds") return Number(s, &p->nSeconds);
-    if (sKey == "storage") return Flag(s, &p->bStorage);
-    if (sKey == "owner_file") return Flag(s, &p->bOwnerFile);
     if (sKey == "stall") return Flag(s, &p->bStall);
     if (sKey == "fault") return Flag(s, &p->bFault);
     if (sKey == "strict") return Flag(s, &p->bStrict);

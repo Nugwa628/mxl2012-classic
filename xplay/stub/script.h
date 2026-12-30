@@ -17,6 +17,7 @@ struct End {
 
 struct Script {
     End atEnd[3];                       // how an opening ends; reason 0: it works
+    End tCreateEnd;                     // the same for BNET opened by xp_create_account
     std::optional<uint32_t> anDrop[3];  // milliseconds after opening
     End atDrop[3];
     bool abHang[3] = {};
@@ -25,16 +26,13 @@ struct Script {
     std::map<uint8_t, uint32_t> tResults;
     enum { kNoPages, kPages, kRefusedPages } ePages = kPages;
     uint32_t nSeconds = 60;
-    std::optional<uint32_t> nSaved;     // XP_PRINCIPAL_*
-    bool bStorage = true;
-    bool bOwnerFile = true;
     bool bStall = false;
     bool bFault = false;
     bool bStrict = false;
 };
 
 std::optional<Script> ParseScript(std::string_view sWords);
-// A code or an account name that is a reason's name; case, spaces, hyphens and underscores don't matter. 0: none.
+// An account name that is a reason's name; case, spaces, hyphens and underscores don't matter. 0: none.
 int32_t ReasonNamed(std::string_view sText);
 
 }  // namespace xpstub

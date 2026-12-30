@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Raised by any change that an older caller or library can't take. New reasons and log lines don't raise it. */
-#define XP_ABI_VERSION 1u
+#define XP_ABI_VERSION 2u
 
 /* ---- results: 0 or more is good, below 0 is one of these ---- */
 #define XP_OK          0
@@ -69,7 +69,7 @@ extern "C" {
 #define XP_MAX_REALM_FRAME  1024
 #define XP_MAX_GAME_FRAME   512
 
-/* ---- why a channel ended. Values never change meaning. An unknown one is to be shown like XP_REASON_PROTOCOL. ---- */
+/* ---- why a channel ended. Values never change meaning within an ABI version. Show an unknown one like PROTOCOL. ---- */
 #define XP_REASON_NONE               0
 #define XP_REASON_INTERNAL           1
 #define XP_REASON_PROTOCOL           2  /* the other side sent something broken */
@@ -85,27 +85,16 @@ extern "C" {
 #define XP_REASON_CLIENT_TOO_OLD    21
 #define XP_REASON_UNAVAILABLE       22  /* full, or down for maintenance; try later */
 
-#define XP_REASON_BAD_CODE          30  /* unknown, used or expired; the realm doesn't say which */
 #define XP_REASON_BAD_PROOF         31
-#define XP_REASON_UNKNOWN_DEVICE    32  /* this device's login was revoked or never known */
-#define XP_REASON_NAME_TAKEN        33
+#define XP_REASON_EXISTS            33  /* account name already exists */
 #define XP_REASON_INVALID_NAME      34
 #define XP_REASON_RATE_LIMITED      35  /* detail: seconds to wait, 0 if not told */
 #define XP_REASON_BANNED            36
-#define XP_REASON_OWNER_PROOF_STALE 37  /* the PC that linked this device has to sign in again */
-#define XP_REASON_ACCOUNT_IN_USE    38
+#define XP_REASON_ACCOUNT_CLOSED    37  /* account has been closed */
+#define XP_REASON_IN_USE            38  /* account already signed in elsewhere */
 #define XP_REASON_NOT_ALLOWED       39
-#define XP_REASON_TOO_MANY_DEVICES  40
-#define XP_REASON_BAD_PASSWORD      41  /* or an unknown account name */
-#define XP_REASON_OWNER_FILE_BROKEN 42  /* can't be read, or belongs to another PC */
-#define XP_REASON_OWNER_REFUSED     43  /* the realm did not accept the proof of ownership */
-#define XP_REASON_NO_SAVED_LOGIN    44
-#define XP_REASON_STORAGE           45  /* the login could not be saved on this device */
-#define XP_REASON_OWNER_FILE_OLD    46  /* start D2R once on that PC, then take the file again */
-#define XP_REASON_OTHER_OWNER       47  /* this account belongs to another copy of D2R */
-#define XP_REASON_LINKED            48  /* good news that ends a sign-in with a link code: this device is linked, its login is
-                                         * saved and the code is used up, but the owner's PC is still signed in. Sign out
-                                         * there, then XP_SIGN_IN_SAVED; never the code again */
+#define XP_REASON_WRONG_PASSWORD    41
+#define XP_REASON_NO_ACCOUNT        42  /* account does not exist */
 
 #define XP_REASON_NO_ENDPOINT       60  /* the game channel was opened without a joined game */
 #define XP_REASON_TICKET            61  /* expired or refused; join again */
@@ -115,7 +104,7 @@ extern "C" {
 #define XP_REASON_SEAT_PROOF        65
 #define XP_REASON_GAME_FULL         66
 #define XP_REASON_GAME_OVER         67
-#define XP_REASON_REVOKED           68  /* the seat was taken away: ban, revoked device or a login elsewhere */
+#define XP_REASON_REVOKED           68  /* the server ended the seat, e.g. the account was closed or banned */
 #define XP_REASON_NEEDS_EXPANSION   69  /* the game needs an expansion that this account doesn't have */
 #define XP_REASON_NOT_TRANSLATABLE  70  /* the server sent something 1.14d can't show and that can't be left out */
 #define XP_REASON_TOO_SLOW          71  /* the game did not fetch its frames in time */
@@ -134,41 +123,22 @@ typedef struct xp_config {
     const uint8_t* trust;
     uint32_t       trust_size;
     uint32_t       trust_kind;
-    const char*    data_dir;        /* a folder only this app can read, for this realm's login; it exists */
+    const char*    data_dir;        /* optional, may be null: a folder only this app can read; it never holds login secrets */
     const char*    client_version;  /* as shown to the player, for the realm's list of versions; 1..32 bytes */
 } xp_config;
 
-#define XP_SIGN_IN_SAVED       1u  /* with the login saved on this device */
-#define XP_SIGN_IN_INVITE      2u  /* code and account; makes the account and saves the login */
-#define XP_SIGN_IN_LINK_CODE   3u  /* code from the owner's PC; saves the login */
-#define XP_SIGN_IN_OWNER_FILE  4u  /* account, password and the owner's D2R file; saves nothing */
-/* There is no way in with an account and a password alone: the realm asks every such account for the owner's proof too.
- * XP_SIGN_IN_SAVED ignores account and password, so it is never a way out for them. */
-
-typedef struct xp_sign_in_request {
-    uint32_t       struct_size;
-    uint32_t       method;
-    const char*    code;            /* as typed: case, spaces and hyphens don't matter */
-    const char*    account;
-    const char*    password;
-    const char*    device_label;    /* shown to the owner in the list of devices; 0..32 bytes; null: none */
-    const uint8_t* owner_file;
-    uint32_t       owner_file_size; /* at most 65536 */
-    uint32_t       reserved;        /* 0 */
-    const char*    owner_machine;   /* the machine id of the PC the file is from; null: this PC's */
-    const char*    owner_volume;    /* that PC's volume serial number, hexadecimal; null: this PC's */
-} xp_sign_in_request;
-
-#define XP_PRINCIPAL_NONE     0u
-#define XP_PRINCIPAL_OWNER    1u
-#define XP_PRINCIPAL_INVITED  2u
+/* For xp_sign_in and xp_create_account; UTF-8 with a zero byte. */
+typedef struct xp_credentials {
+    uint32_t    struct_size;
+    uint32_t    reserved;        /* 0 */
+    const char* account;         /* 1..15 bytes to create, 1..31 to sign in */
+    const char* password;        /* 1..64 bytes */
+} xp_credentials;
 
 typedef struct xp_login_info {
     uint32_t struct_size;
-    uint32_t principal;
-    uint32_t method;                /* of the login: XP_SIGN_IN_*; a saved one: how it was made */
     uint32_t reserved;
-    char     account[32];           /* ends with a zero byte */
+    char     account[32];        /* ends with a zero byte */
 } xp_login_info;
 
 typedef struct xp_channel_info {
@@ -218,21 +188,15 @@ XP_API int32_t XP_CALL xp_open(const xp_config* config) XP_NOEXCEPT;
  * After it xp_open may be called again. */
 XP_API int32_t XP_CALL xp_close(void) XP_NOEXCEPT;
 
-/* ---- sign-in: opens XP_CHANNEL_BNET ---- */
+/* ---- sign-in: both ways open XP_CHANNEL_BNET, whose state tells the rest. XP_E_STATE while it is OPENING or OPEN. ---- */
 
-/* The ways to sign in that this build has: bit n for method n, so 1u << XP_SIGN_IN_SAVED and so on. The same at every call,
- * good at any time. A menu offers no other. One that is missing ends the sign-in with XP_REASON_NOT_ALLOWED before anything
- * is sent. */
-XP_API uint32_t XP_CALL xp_sign_in_methods(void) XP_NOEXCEPT;
-
-/* Starts it; the state of XP_CHANNEL_BNET tells the rest. XP_E_STATE while that channel is OPENING or OPEN. */
-XP_API int32_t XP_CALL xp_sign_in(const xp_sign_in_request* request) XP_NOEXCEPT;
+/* Signs in to an account that exists. */
+XP_API int32_t XP_CALL xp_sign_in(const xp_credentials* credentials) XP_NOEXCEPT;
+/* Makes the account and signs in to it. */
+XP_API int32_t XP_CALL xp_create_account(const xp_credentials* credentials) XP_NOEXCEPT;
 /* The one signed in now. XP_E_STATE if nobody is. */
 XP_API int32_t XP_CALL xp_signed_in(xp_login_info* out) XP_NOEXCEPT;
-/* The login saved on this device for this realm. XP_E_EMPTY if there is none. */
-XP_API int32_t XP_CALL xp_saved_login(xp_login_info* out) XP_NOEXCEPT;
-/* Closes all channels and removes the saved login from this device, at most 3 seconds. The account stays. XP_OK also
- * without one; XP_E_STATE before xp_open. */
+/* Closes all channels and clears the active session, at most 3 seconds. XP_OK also without one; XP_E_STATE before xp_open. */
 XP_API int32_t XP_CALL xp_sign_out(void) XP_NOEXCEPT;
 
 /* ---- the engine's tables ---- */
@@ -252,7 +216,7 @@ XP_API int32_t XP_CALL xp_set_tables(uint32_t kind, uint32_t row_size, uint32_t 
 /* XP_CHANNEL_REALM: needs an open BNET channel. XP_CHANNEL_GAME: goes to the game of the last good answer to a join on
  * the realm channel; each join is good for one opening, and without one the channel ends with
  * XP_REASON_NO_ENDPOINT. XP_E_STATE while the channel is OPENING or OPEN.
- * XP_CHANNEL_BNET is opened by xp_sign_in only: XP_E_ARGUMENT. */
+ * XP_CHANNEL_BNET is opened by xp_sign_in and xp_create_account only: XP_E_ARGUMENT. */
 XP_API int32_t XP_CALL xp_open_channel(int32_t channel) XP_NOEXCEPT;
 /* Returns at once. Frames already taken by xp_send still go out if the connection allows it; waiting ones to read are
  * dropped. A closed BNET channel ends REALM too, never GAME. Good in every state. */

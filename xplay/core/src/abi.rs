@@ -3,7 +3,7 @@
 
 use std::ffi::c_char;
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 pub const MAX_BNET_FRAME: usize = 8192;
 pub const MAX_REALM_FRAME: usize = 1024;
@@ -12,15 +12,6 @@ pub const MAX_GAME_FRAME: usize = 512;
 
 pub const TRUST_FINGERPRINT: u32 = 1;
 pub const TRUST_CA: u32 = 2;
-
-pub const SIGN_IN_SAVED: u32 = 1;
-pub const SIGN_IN_INVITE: u32 = 2;
-pub const SIGN_IN_LINK_CODE: u32 = 3;
-pub const SIGN_IN_OWNER_FILE: u32 = 4;
-
-pub const PRINCIPAL_NONE: u32 = 0;
-pub const PRINCIPAL_OWNER: u32 = 1;
-pub const PRINCIPAL_INVITED: u32 = 2;
 
 pub const EVENT_BACKGROUND: i32 = 1;
 pub const EVENT_FOREGROUND: i32 = 2;
@@ -108,25 +99,16 @@ numbers! {
         ClassicOff = 20,
         ClientTooOld = 21,
         Unavailable = 22,
-        BadCode = 30,
         BadProof = 31,
-        UnknownDevice = 32,
-        NameTaken = 33,
+        Exists = 33,
         InvalidName = 34,
         RateLimited = 35,
         Banned = 36,
-        OwnerProofStale = 37,
-        AccountInUse = 38,
+        AccountClosed = 37,
+        InUse = 38,
         NotAllowed = 39,
-        TooManyDevices = 40,
-        BadPassword = 41,
-        OwnerFileBroken = 42,
-        OwnerRefused = 43,
-        NoSavedLogin = 44,
-        Storage = 45,
-        OwnerFileOld = 46,
-        OtherOwner = 47,
-        Linked = 48,
+        WrongPassword = 41,
+        NoAccount = 42,
         NoEndpoint = 60,
         Ticket = 61,
         Warlock = 62,
@@ -198,29 +180,20 @@ pub struct Config {
     pub client_version: *const c_char,
 }
 
-/// Holds pointers to secrets, so it has no `Debug`.
+/// Holds a pointer to the password, so it has no `Debug`.
 #[derive(Clone, Copy)]
 #[repr(C)]
-pub struct SignInRequest {
+pub struct Credentials {
     pub struct_size: u32,
-    pub method: u32,
-    pub code: *const c_char,
+    pub reserved: u32,
     pub account: *const c_char,
     pub password: *const c_char,
-    pub device_label: *const c_char,
-    pub owner_file: *const u8,
-    pub owner_file_size: u32,
-    pub reserved: u32,
-    pub owner_machine: *const c_char,
-    pub owner_volume: *const c_char,
 }
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct LoginInfo {
     pub struct_size: u32,
-    pub principal: u32,
-    pub method: u32,
     pub reserved: u32,
     pub account: [u8; 32],
 }

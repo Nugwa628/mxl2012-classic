@@ -11,8 +11,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -50,12 +48,6 @@ constexpr uint8_t kGameSizes[] = {
     1, 3, 5, 5, 0, 0, 255, 0, 37, 1, 1, 1, 0, 13, 1, 0, 0,  // 60
 };
 
-struct Login {
-    uint32_t nPrincipal = XP_PRINCIPAL_NONE;
-    uint32_t nMethod = 0;
-    std::string sAccount;
-};
-
 struct Channel {
     int32_t nState = XP_STATE_CLOSED;
     End tEnd;
@@ -74,11 +66,10 @@ struct Client {
     std::condition_variable tWork, tNews;
     std::thread tThread;
     bool bOpen = false, bStop = false;
-    std::filesystem::path tLoginFile;
     std::optional<Script> tGiven;
     Script tScript;
     Channel aChannels[XP_CHANNEL_COUNT];
-    std::optional<Login> tLogin, tPending;
+    std::optional<std::string> sAccount, sPending;  // signed in; on the way
     Realm tRealm;
     std::optional<World> tWorld;
     uint64_t nGameOpen = 0;
@@ -125,8 +116,8 @@ void EndChannel(int32_t n, End tEnd) {
     C.tNews.notify_all();
     // The world stays: it may be the one that calls.
     if (n == XP_CHANNEL_BNET) {
-        C.tLogin.reset();
-        C.tPending.reset();
+        C.sAccount.reset();
+        C.sPending.reset();
         EndChannel(XP_CHANNEL_REALM, tEnd);
     }
 }
@@ -140,15 +131,14 @@ void CloseChannel(int32_t n) {
     C.tNews.notify_all();
     if (n == XP_CHANNEL_GAME) C.tWorld.reset();
     if (n == XP_CHANNEL_BNET) {
-        C.tLogin.reset();
-        C.tPending.reset();
+        C.sAccount.reset();
+        C.sPending.reset();
         CloseChannel(XP_CHANNEL_REALM);
     }
 }
 
 void OpenChannel(int32_t n, End tOutcome) {
     Channel& t = C.aChannels[n];
-    if (tOutcome.nReason == XP_REASON_NONE) tOutcome = C.tScript.atEnd[n];
     Empty(t);
     t.nState = XP_STATE_OPENING;
     t.tEnd = {};
@@ -170,37 +160,13 @@ void Receive(int32_t n, const uint8_t* pBytes, uint32_t nBytes) {
     C.tNews.notify_all();
 }
 
-// ---- the saved login: principal, method and account, one line each ----
-
-std::optional<Login> SavedLogin() {
-    if (C.tScript.nSaved) {
-        if (*C.tScript.nSaved == XP_PRINCIPAL_NONE) return std::nullopt;
-        bool bOwner = *C.tScript.nSaved == XP_PRINCIPAL_OWNER;
-        return Login{*C.tScript.nSaved, bOwner ? XP_SIGN_IN_LINK_CODE : XP_SIGN_IN_INVITE, bOwner ? "Owner" : "Guest"};
-    }
-    std::ifstream tFile(C.tLoginFile);
-    Login t;
-    if (!(tFile >> t.nPrincipal >> t.nMethod >> t.sAccount) || t.sAccount.size() > 31) return std::nullopt;
-    return t;
-}
-
-bool SaveLogin(const Login& t) {
-    if (!C.tScript.bStorage) return false;
-    std::ofstream tFile(C.tLoginFile, std::ios::trunc);
-    tFile << t.nPrincipal << '\n' << t.nMethod << '\n' << t.sAccount << '\n';
-    return (bool)tFile.flush();
-}
-
 // ---- the thread ----
 
 void Opened(int32_t n) {
     Channel& t = C.aChannels[n];
     if (n == XP_CHANNEL_BNET) {
-        if (C.tPending->nMethod == XP_SIGN_IN_INVITE || C.tPending->nMethod == XP_SIGN_IN_LINK_CODE) {
-            if (!C.tScript.nSaved && !SaveLogin(*C.tPending)) return EndChannel(n, {XP_REASON_STORAGE, 0});
-        }
-        C.tLogin.swap(C.tPending);
-        C.tRealm.SignIn(C.tLogin->sAccount);
+        C.sAccount.swap(C.sPending);
+        C.tRealm.SignIn(*C.sAccount);
     }
     if (n == XP_CHANNEL_REALM) C.tRealm.Begin();
     t.nState = XP_STATE_OPEN;
@@ -235,11 +201,7 @@ bool Step() {
             if (C.tScript.abHang[n] || t.nOpenAt >= t.nLimitAt) {
                 if (Now() >= t.nLimitAt) EndChannel(n, {XP_REASON_NO_ANSWER, 0});
             } else if (Now() >= t.nOpenAt) {
-                // The code did its work, so the login is there for the next time.
-                if (t.tOutcome.nReason == XP_REASON_LINKED && n == XP_CHANNEL_BNET && C.tPending &&
-                    C.tPending->nMethod == XP_SIGN_IN_LINK_CODE && !C.tScript.nSaved && !SaveLogin(*C.tPending))
-                    EndChannel(n, {XP_REASON_STORAGE, 0});
-                else if (t.tOutcome.nReason != XP_REASON_NONE) EndChannel(n, t.tOutcome);
+                if (t.tOutcome.nReason != XP_REASON_NONE) EndChannel(n, t.tOutcome);
                 else Opened(n);
             }
         }
@@ -334,13 +296,20 @@ int32_t CheckFrame(int32_t nChannel, const uint8_t* p, uint32_t n) {
     return n >= 3 ? XP_OK : XP_E_ARGUMENT;
 }
 
-int32_t PutLogin(const std::optional<Login>& t, xp_login_info* pOut, int32_t nWithout) {
-    if (!pOut || pOut->struct_size != sizeof(*pOut)) return XP_E_ARGUMENT;
-    if (!t) return nWithout;
-    xp_login_info tInfo = {sizeof(tInfo), t->nPrincipal, t->nMethod, 0, {}};
-    memcpy(tInfo.account, t->sAccount.data(), std::min(t->sAccount.size(), sizeof(tInfo.account) - 1));
-    *pOut = tInfo;
-    return XP_OK;
+int32_t Enter(const xp_credentials* pLogin, bool bCreate) noexcept {
+    return Call([&](Lock&) -> int32_t {
+        if (!pLogin || pLogin->struct_size != sizeof(*pLogin) || pLogin->reserved || !IsText(pLogin->account, 1, bCreate ? 15 : 31) ||
+            !IsText(pLogin->password, 1, 64))
+            return XP_E_ARGUMENT;
+        const int32_t nState = C.aChannels[XP_CHANNEL_BNET].nState;
+        if (!IsOpen() || nState == XP_STATE_OPENING || nState == XP_STATE_OPEN) return XP_E_STATE;
+        End tOutcome{ReasonNamed(pLogin->account), 0};
+        if (tOutcome.nReason == XP_REASON_NONE) tOutcome = bCreate ? C.tScript.tCreateEnd : C.tScript.atEnd[XP_CHANNEL_BNET];
+        C.sAccount.reset();
+        C.sPending = pLogin->account;
+        OpenChannel(XP_CHANNEL_BNET, tOutcome);
+        return XP_OK;
+    });
 }
 
 }  // namespace
@@ -391,7 +360,7 @@ int32_t XP_CALL xp_open(const xp_config* config) noexcept {
         const bool bTrust = t.trust && ((t.trust_kind == XP_TRUST_FINGERPRINT && t.trust_size == 32) ||
                                         (t.trust_kind == XP_TRUST_CA && t.trust_size && t.trust_size <= 65536));
         if (t.struct_size != sizeof(t) || !IsText(t.host, 0, 255) || (t.server_name && !IsText(t.server_name, 1, 255)) || !bTrust ||
-            !IsText(t.data_dir, 1, 4096) || !IsText(t.client_version, 1, 32))
+            (t.data_dir && !IsText(t.data_dir, 1, 4096)) || !IsText(t.client_version, 1, 32))
             return XP_E_ARGUMENT;
         if (C.bOpen) return XP_E_STATE;
         if (!*t.host) return XP_E_NO_REALM;
@@ -405,7 +374,6 @@ int32_t XP_CALL xp_open(const xp_config* config) noexcept {
             Log("a fingerprint of zeros: the real library refuses it");
             if (C.tScript.bStrict) return XP_E_NO_REALM;
         }
-        C.tLoginFile = std::filesystem::u8path(t.data_dir) / "xplay-stub-login";
         C.bStop = false;
         C.tThread = std::thread(Run);
         C.bOpen = true;
@@ -433,67 +401,21 @@ int32_t XP_CALL xp_close(void) noexcept {
     });
 }
 
-uint32_t XP_CALL xp_sign_in_methods(void) noexcept {
-    uint32_t nMethods = 1u << XP_SIGN_IN_SAVED | 1u << XP_SIGN_IN_INVITE | 1u << XP_SIGN_IN_LINK_CODE;
-    try {
-        Lock tLock(C.tLock);
-        if (C.tScript.bOwnerFile) nMethods |= 1u << XP_SIGN_IN_OWNER_FILE;
-    } catch (...) {
-    }
-    return nMethods;
+int32_t XP_CALL xp_sign_in(const xp_credentials* credentials) noexcept {
+    return Enter(credentials, false);
 }
 
-int32_t XP_CALL xp_sign_in(const xp_sign_in_request* request) noexcept {
-    return Call([&](Lock&) -> int32_t {
-        if (!request || request->struct_size != sizeof(*request)) return XP_E_ARGUMENT;
-        const xp_sign_in_request& t = *request;
-        if (t.reserved || (t.device_label && !IsText(t.device_label, 0, 32))) return XP_E_ARGUMENT;
-        End tOutcome;
-        std::optional<Login> tLogin;
-        switch (t.method) {
-        case XP_SIGN_IN_SAVED:
-            break;
-        case XP_SIGN_IN_INVITE:
-            if (!IsText(t.code, 1, 40) || !IsText(t.account, 1, 15)) return XP_E_ARGUMENT;
-            tLogin = Login{XP_PRINCIPAL_INVITED, t.method, t.account};
-            break;
-        case XP_SIGN_IN_LINK_CODE:
-            if (!IsText(t.code, 1, 40)) return XP_E_ARGUMENT;
-            tLogin = Login{XP_PRINCIPAL_OWNER, t.method, "Owner"};
-            break;
-        case XP_SIGN_IN_OWNER_FILE:
-            if (!IsText(t.account, 1, 31) || !IsText(t.password, 1, 64) || !t.owner_file || !t.owner_file_size || t.owner_file_size > 65536 ||
-                (t.owner_machine && !IsText(t.owner_machine, 1, 255)) || (t.owner_volume && !IsText(t.owner_volume, 1, 255)))
-                return XP_E_ARGUMENT;
-            tLogin = Login{XP_PRINCIPAL_OWNER, t.method, t.account};
-            break;
-        default:
-            return XP_E_ARGUMENT;
-        }
-        const int32_t nState = C.aChannels[XP_CHANNEL_BNET].nState;
-        if (!IsOpen() || nState == XP_STATE_OPENING || nState == XP_STATE_OPEN) return XP_E_STATE;
-        if (t.method == XP_SIGN_IN_SAVED) {
-            tLogin = SavedLogin();
-            if (!tLogin) tOutcome.nReason = XP_REASON_NO_SAVED_LOGIN;
-        }
-        if (t.method == XP_SIGN_IN_INVITE || t.method == XP_SIGN_IN_LINK_CODE) tOutcome.nReason = ReasonNamed(t.code);
-        if (t.account && t.method != XP_SIGN_IN_SAVED && !tOutcome.nReason) tOutcome.nReason = ReasonNamed(t.account);
-        if (t.method == XP_SIGN_IN_OWNER_FILE && !C.tScript.bOwnerFile) tOutcome.nReason = XP_REASON_NOT_ALLOWED;
-        OpenChannel(XP_CHANNEL_BNET, tOutcome);
-        C.tLogin.reset();
-        C.tPending = tLogin;
-        return XP_OK;
-    });
+int32_t XP_CALL xp_create_account(const xp_credentials* credentials) noexcept {
+    return Enter(credentials, true);
 }
 
 int32_t XP_CALL xp_signed_in(xp_login_info* out) noexcept {
-    return Call([&](Lock&) { return PutLogin(C.tLogin, out, XP_E_STATE); });
-}
-
-int32_t XP_CALL xp_saved_login(xp_login_info* out) noexcept {
     return Call([&](Lock&) -> int32_t {
-        if (!C.bOpen) return XP_E_STATE;
-        return PutLogin(SavedLogin(), out, XP_E_EMPTY);
+        if (!out || out->struct_size != sizeof(*out)) return XP_E_ARGUMENT;
+        if (!C.sAccount) return XP_E_STATE;
+        *out = {sizeof(*out), 0, {}};
+        memcpy(out->account, C.sAccount->data(), std::min(C.sAccount->size(), sizeof(out->account) - 1));
+        return XP_OK;
     });
 }
 
@@ -503,9 +425,6 @@ int32_t XP_CALL xp_sign_out(void) noexcept {
     return Call([&](Lock&) -> int32_t {
         if (!C.bOpen) return XP_E_STATE;
         for (int32_t n = 0; n < XP_CHANNEL_COUNT; ++n) CloseChannel(n);
-        if (C.tScript.nSaved) C.tScript.nSaved = XP_PRINCIPAL_NONE;
-        std::error_code tError;
-        std::filesystem::remove(C.tLoginFile, tError);
         return XP_OK;
     });
 }
@@ -531,7 +450,7 @@ int32_t XP_CALL xp_open_channel(int32_t channel) noexcept {
         if (!IsOpen() || nState == XP_STATE_OPENING || nState == XP_STATE_OPEN) return XP_E_STATE;
         if (channel == XP_CHANNEL_REALM) {
             if (C.aChannels[XP_CHANNEL_BNET].nState != XP_STATE_OPEN) return XP_E_STATE;
-            OpenChannel(channel, {});
+            OpenChannel(channel, C.tScript.atEnd[channel]);
             return XP_OK;
         }
         std::optional<Hero> tHero = C.tRealm.TakeJoined();
@@ -543,10 +462,10 @@ int32_t XP_CALL xp_open_channel(int32_t channel) noexcept {
             tPlan.bCharmPage = C.tScript.ePages == Script::kPages;
             C.tWorld.emplace(tPlan, [](const uint8_t* p, uint32_t n) { Receive(XP_CHANNEL_GAME, p, n); });
         }
-        End tOutcome{tHero ? XP_REASON_NONE : XP_REASON_NO_ENDPOINT, 0};
+        End tOutcome = tHero ? C.tScript.atEnd[channel] : End{XP_REASON_NO_ENDPOINT, 0};
         if (tHero && C.nTables != kAllTables) {
             Log("a game without all of the engine's tables");
-            if (C.tScript.bStrict) tOutcome.nReason = XP_REASON_INTERNAL;
+            if (C.tScript.bStrict) tOutcome = {XP_REASON_INTERNAL, 0};
         }
         OpenChannel(channel, tOutcome);
         return XP_OK;

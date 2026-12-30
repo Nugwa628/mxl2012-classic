@@ -41,9 +41,8 @@ fn screaming(name: &str) -> String {
 fn every_number_is_the_headers() {
     let mut ours = BTreeMap::new();
     macro_rules! same { ($($name:ident)*) => { $(ours.insert(stringify!($name).to_owned(), i64::from($name));)* } }
-    same!(ABI_VERSION TRUST_FINGERPRINT TRUST_CA SIGN_IN_SAVED SIGN_IN_INVITE SIGN_IN_LINK_CODE SIGN_IN_OWNER_FILE);
-    same!(MAX_TABLE_ROWS);
-    same!(PRINCIPAL_NONE PRINCIPAL_OWNER PRINCIPAL_INVITED EVENT_BACKGROUND EVENT_FOREGROUND EVENT_NETWORK_CHANGED PAGES_CHANNEL);
+    same!(ABI_VERSION TRUST_FINGERPRINT TRUST_CA MAX_TABLE_ROWS);
+    same!(EVENT_BACKGROUND EVENT_FOREGROUND EVENT_NETWORK_CHANGED PAGES_CHANNEL);
     macro_rules! sizes { ($($name:ident)*) => { $(ours.insert(stringify!($name).to_owned(), $name as i64);)* } }
     sizes!(MAX_BNET_FRAME MAX_REALM_FRAME MAX_GAME_FRAME PAGES_HEADER PAGES_MAX_PAYLOAD);
     macro_rules! list {
@@ -79,9 +78,8 @@ fn a_c_compiler_lays_it_out_the_same_way() {
         };
     }
     layout!(Config "xp_config" struct_size abi_version host server_name trust trust_size trust_kind data_dir client_version);
-    layout!(SignInRequest "xp_sign_in_request" struct_size method code account password device_label owner_file
-        owner_file_size reserved owner_machine owner_volume);
-    layout!(LoginInfo "xp_login_info" struct_size principal method reserved account);
+    layout!(Credentials "xp_credentials" struct_size reserved account password);
+    layout!(LoginInfo "xp_login_info" struct_size reserved account);
     layout!(ChannelInfo "xp_channel_info" struct_size state reason detail opened waiting);
     for (compiler, flags, define) in [
         ("cc", ["-xc", "-std=c11"], "#define CHECK(x) _Static_assert(x, #x)\n#define ALIGN(x) _Alignof(x)\n"),
