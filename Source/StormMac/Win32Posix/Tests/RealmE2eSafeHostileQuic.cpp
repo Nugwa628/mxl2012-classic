@@ -518,23 +518,13 @@ bool OpenClient(const std::string& sAddr, const std::string& sFpHex, const std::
     return xp_open(&cfg) == XP_OK;
 }
 
-bool StartSignIn(bool bOwner) {
-    static const uint8_t kRigOwner[] = {'R','I','G','P',1, 7,0,0,0, 5,'R','i','g','b','y'};
-    xp_sign_in_request req{};
-    req.struct_size = sizeof(req);
-    if (bOwner) {
-        req.method = XP_SIGN_IN_OWNER_FILE;
-        req.account = "OwnerOne";
-        req.password = "pass1234";
-        req.owner_file = kRigOwner;
-        req.owner_file_size = sizeof(kRigOwner);
-    } else {
-        req.method = XP_SIGN_IN_INVITE;
-        req.code = "ABCD-EFGH-JKLM-NPQR";
-        req.account = "GuestOne";
-        req.device_label = "testbox";
-    }
-    return xp_sign_in(&req) == XP_OK;
+bool StartSignIn(bool bCreate = false) {
+    xp_credentials cred{};
+    cred.struct_size = sizeof(cred);
+    cred.reserved = 0;
+    cred.account = bCreate ? "NewPlayerOne" : "PlayerOne";
+    cred.password = "pass1234";
+    return (bCreate ? xp_create_account(&cred) : xp_sign_in(&cred)) == XP_OK;
 }
 
 bool RecvOne(int32_t nCh, Bytes& aOut, int32_t* pnRc = nullptr, uint32_t nWaitMs = 1000) {
@@ -629,8 +619,8 @@ void TestGatewayHandshakes(HostileController& ctrl) {
         Check(st["gw_proof"] == "0", "wrong gw cert never signs proof");
     }
 
-    // 1b. Every BNCS handshake mutation (device-key flow)
-    struct GwCase { const char* szScen; bool bOwner; std::vector<int32_t> aAllow; bool bNoProof; };
+    // 1b. Every BNCS handshake mutation (classic 0xE8 ClassicBind + 0x3A/0x3D flow)
+    struct GwCase { const char* szScen; bool bCreate; std::vector<int32_t> aAllow; bool bNoProof; };
     const GwCase aCases[] = {
         {"bncs_50_bad_magic", false, {XP_REASON_PROTOCOL}, true},
         {"bncs_50_truncated", false, {XP_REASON_LOST, XP_REASON_PROTOCOL}, true},
@@ -647,28 +637,25 @@ void TestGatewayHandshakes(HostileController& ctrl) {
         {"bncs_e8_unknown_reason", false, {XP_REASON_PROTOCOL}, true},
         {"bncs_e8_trailing_bytes", false, {XP_REASON_PROTOCOL}, true},
         {"bncs_e8_zero_nonce", false, {XP_REASON_PROTOCOL}, true},
-        {"bncs_e8_signed_in_before_announced", false, {XP_REASON_PROTOCOL}, true},
+        {"bncs_e8_bound_before_announced", false, {XP_REASON_PROTOCOL}, true},
         {"bncs_e8_disabled", false, {XP_REASON_CLASSIC_OFF}, true},
         {"bncs_e8_eof_after_announce", false, {XP_REASON_CLASSIC_OFF}, true},
         {"bncs_e8_eof_after_proof", false, {XP_REASON_CLOSED, XP_REASON_LOST}, false},
-        {"bncs_e8_bad_code", false, {XP_REASON_BAD_CODE}, false},
-        {"bncs_3a_truncated", true, {XP_REASON_LOST, XP_REASON_PROTOCOL}, true},
-        {"bncs_3a_wrong_pw", true, {XP_REASON_BAD_PASSWORD}, true},
-        {"bncs_3a_eof", true, {XP_REASON_CLOSED, XP_REASON_LOST}, true},
-        {"bncs_e6_truncated", true, {XP_REASON_PROTOCOL}, true},
-        {"bncs_e6_wrong_kind", true, {XP_REASON_PROTOCOL}, true},
-        {"bncs_e6_short_nonce", true, {XP_REASON_PROTOCOL}, true},
-        {"bncs_e6_eof", true, {XP_REASON_CLOSED, XP_REASON_LOST}, true},
-        {"bncs_e6_expired", true, {XP_REASON_OWNER_FILE_OLD}, false},
-        {"bncs_e6_other_owner", true, {XP_REASON_OTHER_OWNER}, false},
-        {"bncs_e6_bogus_result", true, {XP_REASON_PROTOCOL}, false},
+        {"bncs_e8_bad_proof", false, {XP_REASON_BAD_PROOF}, false},
+        {"bncs_3a_truncated", false, {XP_REASON_LOST, XP_REASON_PROTOCOL}, false},
+        {"bncs_3a_wrong_pw", false, {XP_REASON_WRONG_PASSWORD}, false},
+        {"bncs_3a_no_account", false, {XP_REASON_NO_ACCOUNT}, false},
+        {"bncs_3a_account_closed", false, {XP_REASON_ACCOUNT_CLOSED}, false},
+        {"bncs_3a_eof", false, {XP_REASON_CLOSED, XP_REASON_LOST}, false},
+        {"bncs_3d_exists", true, {XP_REASON_EXISTS}, false},
+        {"bncs_3d_invalid_name", true, {XP_REASON_INVALID_NAME}, false},
     };
     for (const auto& c : aCases) {
-        auto m = ctrl.Cmd(std::string("GW ") + c.szScen + (c.bOwner ? " owner=1" : ""));
+        auto m = ctrl.Cmd(std::string("GW ") + c.szScen);
         Check(m["_status"] == "OK", std::string("GW start ") + c.szScen);
         std::string sDir = MakeDataDir();
         Check(OpenClient(m["addr"], m["fp"], sDir), std::string("xp_open ") + c.szScen);
-        Check(StartSignIn(c.bOwner), std::string("xp_sign_in ") + c.szScen);
+        Check(StartSignIn(c.bCreate), std::string("xp_sign_in ") + c.szScen);
         xp_channel_info info = WaitStateNot(XP_CHANNEL_BNET, XP_STATE_OPENING);
         bool bReasonOk = std::find(c.aAllow.begin(), c.aAllow.end(), info.reason) != c.aAllow.end();
         Check(info.state == XP_STATE_ENDED && bReasonOk,
@@ -913,61 +900,56 @@ void TestHostilePostLoginBnetAndMcp(HostileController& ctrl) {
 void TestHostileNodeHandshakes(HostileController& ctrl) {
     fprintf(stderr, "[quic] 3. Hostile node handshake, proof-downgrade, mod-negotiation & 0xAF/compression...\n");
 
-    struct NodeCase { const char* szScen; bool bOwner; std::vector<int32_t> aAllow; bool bMustNotSendProof; const char* szMustName; };
+    struct NodeCase { const char* szScen; std::vector<int32_t> aAllow; bool bMustNotSendProof; const char* szMustName; };
     const NodeCase aCases[] = {
-        {"preface_close", false, {XP_REASON_TICKET, XP_REASON_CLOSED}, true, nullptr},
-        {"preface_garbage", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"preface_early_af01", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"preface_oversized", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"d2rx_bad_magic", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"d2rx_bad_kind", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"d2rx_bad_status", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"d2rx_missing_wide_stats", false, {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
-        {"d2rx_missing_realm_proof", false, {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
-        {"d2rx_unexpected_shared_stash", false, {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
-        {"d2rx_bad_build", false, {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
-        {"d2rx_bad_save_ver", false, {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
-        {"d2rx_unknown_flags", false, {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
-        {"d2rx_truncated", false, {XP_REASON_TICKET, XP_REASON_CLOSED, XP_REASON_LOST, XP_REASON_PROTOCOL}, true, nullptr},
-        {"d2rx_reject_selection", false, {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
-        {"d2rx_corrupt_accept", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        // Proof-type downgrade & skip attacks
-        {"ed_downgrade_owner_to_device", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"ed_downgrade_device_to_owner", true, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"ed_skip_to_e9", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"ed_skip_to_af", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        // Malformed 0xED
-        {"ed_bad_version", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"ed_bad_flags", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"ed_ttl_zero", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"ed_ttl_over_300", false, {XP_REASON_PROTOCOL}, true, nullptr},
-        {"ed_truncated_nonce", false, {XP_REASON_CLOSED, XP_REASON_LOST, XP_REASON_PROTOCOL}, true, nullptr},
-        {"ed_eof_before_challenge", false, {XP_REASON_CLOSED, XP_REASON_LOST}, true, nullptr},
-        {"ed_bogus_result", false, {XP_REASON_PROTOCOL}, false, nullptr},
-        {"ed_reject_expired", false, {XP_REASON_TICKET}, false, nullptr},
-        {"ed_reject_invalid", false, {XP_REASON_SEAT_PROOF}, false, nullptr},
-        // Hostile 0xE9..0xEB mod negotiation
-        {"mod_unknown_required", false, {XP_REASON_MODS}, false, "unknown-hostile-mod"},
-        {"mod_wrong_version", false, {XP_REASON_MODS}, false, "player-pages"},
-        {"mod_dev_menu", false, {XP_REASON_MODS}, false, "dev-menu"},
-        {"mod_dup_channel", false, {XP_REASON_PROTOCOL}, false, nullptr},
-        {"mod_dup_id", false, {XP_REASON_PROTOCOL}, false, nullptr},
-        {"mod_channel_zero", false, {XP_REASON_PROTOCOL}, false, nullptr},
-        {"mod_malformed_utf8", false, {XP_REASON_PROTOCOL}, false, nullptr},
-        {"mod_oversized_manifest", false, {XP_REASON_PROTOCOL}, false, nullptr},
-        {"mod_eb_refuse", false, {XP_REASON_MODS}, false, nullptr},
-        {"mod_eb_corrupt", false, {XP_REASON_PROTOCOL}, false, nullptr},
-        {"mod_eof_before_manifest", false, {XP_REASON_CLOSED, XP_REASON_LOST}, false, nullptr},
-        // Hostile 0xAF greeting
-        {"af_truncated", false, {XP_REASON_CLOSED, XP_REASON_LOST, XP_REASON_NO_ANSWER, XP_REASON_PROTOCOL}, false, nullptr},
-        {"af_wrong_first_opcode", false, {XP_REASON_PROTOCOL}, false, nullptr},
+        {"preface_close", {XP_REASON_TICKET, XP_REASON_CLOSED}, true, nullptr},
+        {"preface_garbage", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"preface_early_af01", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"preface_oversized", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"d2rx_bad_magic", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"d2rx_bad_kind", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"d2rx_bad_status", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"d2rx_missing_wide_stats", {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
+        {"d2rx_missing_realm_proof", {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
+        {"d2rx_unexpected_shared_stash", {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
+        {"d2rx_bad_build", {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
+        {"d2rx_bad_save_ver", {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
+        {"d2rx_unknown_flags", {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
+        {"d2rx_truncated", {XP_REASON_TICKET, XP_REASON_CLOSED, XP_REASON_LOST, XP_REASON_PROTOCOL}, true, nullptr},
+        {"d2rx_reject_selection", {XP_REASON_CLIENT_TOO_OLD}, true, nullptr},
+        {"d2rx_corrupt_accept", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_downgrade_action1", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_skip_to_e9", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_skip_to_af", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_bad_version", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_bad_flags", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_ttl_zero", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_ttl_over_300", {XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_truncated_nonce", {XP_REASON_CLOSED, XP_REASON_LOST, XP_REASON_PROTOCOL}, true, nullptr},
+        {"ed_eof_before_challenge", {XP_REASON_CLOSED, XP_REASON_LOST}, true, nullptr},
+        {"ed_bogus_result", {XP_REASON_PROTOCOL}, false, nullptr},
+        {"ed_reject_expired", {XP_REASON_TICKET}, false, nullptr},
+        {"ed_reject_invalid", {XP_REASON_SEAT_PROOF}, false, nullptr},
+        {"mod_unknown_required", {XP_REASON_MODS}, false, "unknown-hostile-mod"},
+        {"mod_wrong_version", {XP_REASON_MODS}, false, "player-pages"},
+        {"mod_dev_menu", {XP_REASON_MODS}, false, "dev-menu"},
+        {"mod_dup_channel", {XP_REASON_PROTOCOL}, false, nullptr},
+        {"mod_dup_id", {XP_REASON_PROTOCOL}, false, nullptr},
+        {"mod_channel_zero", {XP_REASON_PROTOCOL}, false, nullptr},
+        {"mod_malformed_utf8", {XP_REASON_PROTOCOL}, false, nullptr},
+        {"mod_oversized_manifest", {XP_REASON_PROTOCOL}, false, nullptr},
+        {"mod_eb_refuse", {XP_REASON_MODS}, false, nullptr},
+        {"mod_eb_corrupt", {XP_REASON_PROTOCOL}, false, nullptr},
+        {"mod_eof_before_manifest", {XP_REASON_CLOSED, XP_REASON_LOST}, false, nullptr},
+        {"af_truncated", {XP_REASON_CLOSED, XP_REASON_LOST, XP_REASON_NO_ANSWER, XP_REASON_PROTOCOL}, false, nullptr},
+        {"af_wrong_first_opcode", {XP_REASON_PROTOCOL}, false, nullptr},
     };
 
     for (const auto& c : aCases) {
-        auto m = ctrl.Cmd(std::string("PAIR good ") + c.szScen + (c.bOwner ? " owner=1" : ""));
+        auto m = ctrl.Cmd(std::string("PAIR good ") + c.szScen);
         Check(m["_status"] == "OK", std::string("PAIR ") + c.szScen);
         std::string sDir = MakeDataDir();
-        Check(OpenClient(m["gw_addr"], m["gw_fp"], sDir) && StartSignIn(c.bOwner), std::string("sign_in ") + c.szScen);
+        Check(OpenClient(m["gw_addr"], m["gw_fp"], sDir) && StartSignIn(false), std::string("sign_in ") + c.szScen);
         Check(WaitStateNot(XP_CHANNEL_BNET, XP_STATE_OPENING).state == XP_STATE_OPEN, std::string("bnet ") + c.szScen);
         Check(DoRealmJoinToGame(true), std::string("join ") + c.szScen);
         PushAllXplayTables();
@@ -1410,9 +1392,6 @@ int main() {
     const char* szInfo = xp_build_info();
     fprintf(stderr, "[quic] xp_build_info = %s\n", szInfo ? szInfo : "(null)");
     Check(szInfo && strncmp(szInfo, "stub", 4) != 0, "real Rust xplay linked (not stub)");
-    const uint32_t nMethods = xp_sign_in_methods();
-    Check((nMethods & (1u << XP_SIGN_IN_INVITE)) && (nMethods & (1u << XP_SIGN_IN_OWNER_FILE)),
-          "real Rust xplay supports invite + owner-file");
 
     const char* szBin = getenv("D2_HOSTILE_SERVER_BIN");
     const char* szReq = getenv("D2_HOSTILE_SERVER_REQUIRED");

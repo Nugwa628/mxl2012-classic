@@ -981,15 +981,15 @@ class GateTests(TempDirCase):
 
 
 class WalkCatalogTests(unittest.TestCase):
-    def test_all_34_walk_cases_present(self) -> None:
+    def test_all_31_walk_cases_present(self) -> None:
         expected = {
             "exit_offline", "chooser_back", "round_trip", "bnet_ends_in_game", "bnet_lost_in_game",
             "world_ends", "bnet_ends_at_chars", "realm_ends_at_chars", "bnet_ends_in_lobby",
             "bnet_closed_in_lobby", "bnet_lost_in_lobby", "bnet_ends_before_list", "realm_ends_in_lobby",
             "create_refused", "join_refused", "create_unanswered", "join_unanswered", "join_timeout",
             "bnet_ends_in_profile", "realm_ends_loading", "realm_refused", "realm_hangs", "hero_refused",
-            "panel_after_chars", "owner_hint", "owner_hint_640", "warlock", "phone_twice",
-            "unknown_device", "old_reason", "warlock_select",
+            "panel_after_chars", "warlock", "phone_twice",
+            "old_reason", "warlock_select",
             "realm_silent_loading_exit", "game_ends_join_wait", "two_ends_then_game",
         }
         self.assertEqual(set(walks.CASES.keys()), expected)

@@ -169,10 +169,11 @@ int32_t State(int32_t nChannel) {
 // What the menus do before a game: signed in, a hero chosen, a game joined.
 void Join() {
     if (State(XP_CHANNEL_BNET) != XP_STATE_OPEN) {
-        xp_sign_in_request t = {};
+        xp_credentials t = {};
         t.struct_size = sizeof(t);
-        t.method = XP_SIGN_IN_LINK_CODE;
-        t.code = "K7M4P2W9";
+        t.reserved = 0;
+        t.account = "Tester";
+        t.password = "secret123";
         Check(xp_sign_in(&t) == XP_OK && Wait([] { return State(XP_CHANNEL_BNET) == XP_STATE_OPEN; }), "signs in");
     }
     xp_close_channel(XP_CHANNEL_REALM);

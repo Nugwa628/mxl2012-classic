@@ -18,11 +18,10 @@ if str(HERE) not in sys.path:
 import runner
 
 SPLASH, SINGLE, MULTI, REALM = (465, 307), (400, 307), (400, 355), (400, 396)
-LINK, SAVED, NEXT, BACK = (400, 185), (330, 112), (644, 557), (84, 557)
+USER_FIELD, PASS_FIELD, NEXT, BACK = (485, 173), (485, 231), (644, 557), (84, 557)
 STUBBY, HEXER, OK, EXIT, NEWCHAR, BOXOK = (170, 150), (350, 220), (690, 555), (98, 555), (117, 490), (400, 322)
 CREATE, JOIN, QUIT, GAMENAME, GO, FIRSTGAME, LEAVE = (592, 460), (711, 460), (733, 480), (520, 151), (680, 419), (480, 230), (400, 260)
 LOBBYOK, REFUSEDOK = (400, 322), (400, 322)
-OWNER = (400, 398)
 BROKEN = {"bnet": "ff0a050061", "realm": "0e" + "00" * 5}
 PHONE = {"D2_PHONE_MENU": "1"}
 REG_640 = "[HKEY_CURRENT_USER\\Software\\Blizzard Entertainment\\Diablo II]\nResolution=dword:00000000\n"
@@ -113,13 +112,12 @@ class Walk:
 
     def signin(self, saved: bool = False) -> None:
         self.click(getattr(self, "realm", REALM), 0.5)
-        if saved:
-            self.click(SAVED, 0.2)
-        else:
-            self.click(LINK, 0.4)
-            time.sleep(0.4)
-            self.type("K7M4P2W9")
-            self.click(NEXT, 0.2)
+        if not saved:
+            self.click(USER_FIELD, 0.2)
+            self.type("Tester")
+        self.click(PASS_FIELD, 0.2)
+        self.type("secret123")
+        self.click(NEXT, 0.2)
         self.state("bnet", 2, "sign-in")
 
     def chars(self, saved: bool = False) -> None:
@@ -543,25 +541,6 @@ def panel_after_chars(w: Walk) -> None:
     w.title()
 
 
-def owner_hint(w: Walk) -> None:
-    w.click(REALM, 0.5)
-    w.click((400, 350), 0.6)
-    w.shot("owner")
-    im = Image.open(sorted(w.d.glob("*owner.png"))[-1]).convert("L")
-    W, H = im.size
-    for x in (0, W * 46 // 800, W * 742 // 800):
-        b = im.crop((x, H * 140 // 600, x + W * 12 // 800, H * 228 // 600))
-        w.check(b.getextrema()[1] < 170, f"text beside the box at x {x}, {b.getextrema()}")
-    w.click(BACK, 0.6)
-    w.click(BACK, 0.6)
-    w.title()
-
-
-def owner_hint_640(w: Walk) -> None:
-    w.check("Resolution=dword:00000000" in w.s.registry_path.read_text(encoding="ascii"), "the small resolution is kept")
-    owner_hint(w)
-
-
 def warlock(w: Walk) -> None:
     w.chars()
     w.click(HEXER, 0.3)
@@ -598,41 +577,22 @@ def phone_twice(w: Walk) -> None:
         w.title()
 
 
-def unknown_device(w: Walk) -> None:
-    w.chars()
-    w.click(EXIT, 0.8)
-    w.title()
-    for r in ("UNKNOWN_DEVICE", "NO_SAVED_LOGIN"):
-        w.script("delay=20 sign_in=" + r)
-        w.click(REALM, 0.6)
-        w.shot("chooser")
-        w.click(SAVED, 1.0)
-        w.shot("refused")
-        n = w.info("bnet").get("opened")
-        w.click(NEXT, 1.0)
-        w.shot("after")
-        w.check(w.info("bnet").get("opened") == n, r + ": the refused login is not sent again")
-        w.check(same(w, "chooser", "after", (24, 160, 360, 350)), r + ": the chooser is shown")
-        w.click(BACK, 0.6)
-        w.title()
-
-
 def old_reason(w: Walk) -> None:
-    w.script("delay=20 sign_in=BAD_CODE")
+    w.script("delay=20 sign_in=WRONG_PASSWORD")
     w.click(REALM, 0.5)
-    w.click(LINK, 0.4)
-    w.type("K7M4P2W9")
+    w.click(USER_FIELD, 0.2)
+    w.type("Tester")
+    w.click(PASS_FIELD, 0.2)
+    w.type("badpass")
     w.click(NEXT, 1.0)
-    w.shot("badcode")
+    w.shot("wrongpw")
     w.click(BACK, 0.6)
-    w.click(BACK, 0.6)
-    w.shot("chooser")
-    w.click(OWNER, 0.6)
-    w.shot("owner")
-    w.click((225, 374), 0.8)
-    w.shot("nofile")
-    w.check(not same(w, "badcode", "nofile", (150, 250, 650, 340)), "the missing file is not reported as a bad code")
-    w.click(BACK, 0.6)
+    w.script("delay=20 sign_in=NO_ACCOUNT")
+    w.click(PASS_FIELD, 0.2)
+    w.type("badpass")
+    w.click(NEXT, 1.0)
+    w.shot("noacc")
+    w.check(not same(w, "wrongpw", "noacc", (150, 250, 650, 340)), "distinct reasons show distinct words")
     w.click(BACK, 0.6)
     w.click(BACK, 0.6)
     w.title()
@@ -751,8 +711,8 @@ CASES = {
         bnet_lost_in_lobby, bnet_ends_before_list, realm_ends_in_lobby, create_refused, join_refused,
         create_unanswered, join_unanswered, join_timeout, bnet_ends_in_profile,
         realm_ends_loading, realm_refused, realm_hangs,
-        hero_refused, panel_after_chars, owner_hint, owner_hint_640, warlock, phone_twice,
-        unknown_device, old_reason, warlock_select,
+        hero_refused, panel_after_chars, warlock, phone_twice,
+        old_reason, warlock_select,
         realm_silent_loading_exit, game_ends_join_wait, two_ends_then_game,
     )
 }

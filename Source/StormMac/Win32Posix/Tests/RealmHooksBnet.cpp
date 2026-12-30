@@ -219,11 +219,11 @@ void OpenLibrary() {
 
 void OpenBnet(const char* szScript = "delay=1") {
     Same(xp_stub_script(szScript), XP_OK, szScript);
-    xp_sign_in_request t{};
+    xp_credentials t{};
     t.struct_size = sizeof(t);
-    t.method = XP_SIGN_IN_INVITE;
-    t.code = "ABCD-EFGH";
+    t.reserved = 0;
     t.account = "Tester";
+    t.password = "secret123";
     Same(xp_sign_in(&t), XP_OK, "xp_sign_in");
     Check(Until([] { return Info(XP_CHANNEL_BNET).state != XP_STATE_OPENING; }), "BNET opens");
 }

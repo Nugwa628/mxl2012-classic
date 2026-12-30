@@ -61,12 +61,12 @@ bool OpenStubClient(const std::string& sDataDir) {
 }
 
 bool SignInGood() {
-    xp_sign_in_request tReq{};
-    tReq.struct_size = sizeof(tReq);
-    tReq.method = XP_SIGN_IN_LINK_CODE;
-    tReq.code = "K7M4P2W9";
-    tReq.device_label = "HooksTest";
-    if (xp_sign_in(&tReq) != XP_OK) {
+    xp_credentials tCred{};
+    tCred.struct_size = sizeof(tCred);
+    tCred.reserved = 0;
+    tCred.account = "Tester";
+    tCred.password = "secret123";
+    if (xp_sign_in(&tCred) != XP_OK) {
         return false;
     }
     return WaitChannelState(XP_CHANNEL_BNET, XP_STATE_OPEN, 2000, nullptr);
@@ -121,19 +121,26 @@ void TestControlCommandsAndStubPhases(const std::string& sDataDir) {
     Check(ExecuteCommand("script delay=5 seconds=5") == "OK rc=0", "valid stub script accepted");
     Check(OpenStubClient(sDataDir), "xp_open succeeds with stub");
 
-    Check(ExecuteCommand("script delay=5 sign_in=BAD_CODE") == "OK rc=0", "configure sign_in=BAD_CODE");
-    xp_sign_in_request tReq{};
-    tReq.struct_size = sizeof(tReq);
-    tReq.method = XP_SIGN_IN_LINK_CODE;
-    tReq.code = "K7M4P2W9";
-    Check(xp_sign_in(&tReq) == XP_OK, "xp_sign_in starts");
+    Check(ExecuteCommand("script delay=5 sign_in=WRONG_PASSWORD") == "OK rc=0", "configure sign_in=WRONG_PASSWORD");
+    xp_credentials tCred{};
+    tCred.struct_size = sizeof(tCred);
+    tCred.reserved = 0;
+    tCred.account = "Tester";
+    tCred.password = "secret123";
+    Check(xp_sign_in(&tCred) == XP_OK, "xp_sign_in starts");
     xp_channel_info tCh{};
-    Check(WaitChannelState(XP_CHANNEL_BNET, XP_STATE_ENDED, 2000, &tCh), "BNET ends on BAD_CODE");
-    Check(tCh.reason == XP_REASON_BAD_CODE, "BNET reason is BAD_CODE", std::to_string(tCh.reason));
-    Check(ExecuteCommand("info bnet").find("reason=30") != std::string::npos, "info bnet reports reason 30");
+    Check(WaitChannelState(XP_CHANNEL_BNET, XP_STATE_ENDED, 2000, &tCh), "BNET ends on WRONG_PASSWORD");
+    Check(tCh.reason == XP_REASON_WRONG_PASSWORD, "BNET reason is WRONG_PASSWORD", std::to_string(tCh.reason));
+    Check(ExecuteCommand("info bnet").find("reason=41") != std::string::npos, "info bnet reports reason 41");
+
+    Check(ExecuteCommand("script delay=5 create_account=EXISTS") == "OK rc=0", "configure create_account=EXISTS");
+    Check(xp_create_account(&tCred) == XP_OK, "xp_create_account starts");
+    Check(WaitChannelState(XP_CHANNEL_BNET, XP_STATE_ENDED, 2000, &tCh), "BNET ends on EXISTS");
+    Check(tCh.reason == XP_REASON_EXISTS, "BNET reason is EXISTS", std::to_string(tCh.reason));
+    Check(ExecuteCommand("info bnet").find("reason=33") != std::string::npos, "info bnet reports reason 33");
 
     Check(ExecuteCommand("script delay=5 hang=bnet limit=80") == "OK rc=0", "configure hang=bnet");
-    Check(xp_sign_in(&tReq) == XP_OK, "xp_sign_in starts for hang");
+    Check(xp_sign_in(&tCred) == XP_OK, "xp_sign_in starts for hang");
     Check(WaitChannelState(XP_CHANNEL_BNET, XP_STATE_ENDED, 2000, &tCh), "BNET ends after hang limit");
     Check(tCh.reason == XP_REASON_NO_ANSWER, "hang=bnet ends with NO_ANSWER", std::to_string(tCh.reason));
 

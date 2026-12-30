@@ -258,42 +258,21 @@ void Open() {
 
 void StartSignIn() {
     const std::string sMethod = Text("method", 16);
-    std::string sCode, sAccount, sPassword, sMachine, sVolume;
-    std::vector<uint8_t> aFile;
-    xp_sign_in_request tRequest{};
-    tRequest.struct_size = sizeof(tRequest);
-    if (sMethod == "saved") {
-        tRequest.method = XP_SIGN_IN_SAVED;
-    } else if (sMethod == "invite") {
-        tRequest.method = XP_SIGN_IN_INVITE;
-        sCode = Text("code", 64);
-        sAccount = Text("account", 31);
-        tRequest.code = sCode.c_str();
-        tRequest.account = sAccount.c_str();
-    } else if (sMethod == "owner_file") {
-        tRequest.method = XP_SIGN_IN_OWNER_FILE;
-        sAccount = Text("account", 31);
-        sPassword = Text("password", 255);
-        // Without them the library would take this computer's own.
-        sMachine = Text("owner_machine", 255);
-        sVolume = Text("owner_volume", 255);
-        std::ifstream tFile(Text("owner_file_path", 4000), std::ios::binary);
-        aFile.assign(std::istreambuf_iterator<char>(tFile), {});
-        if (aFile.empty()) {
-            Fail("owner_file_path can't be read");
-        }
-        tRequest.account = sAccount.c_str();
-        tRequest.password = sPassword.c_str();
-        tRequest.owner_file = aFile.data();
-        tRequest.owner_file_size = (uint32_t)aFile.size();
-        tRequest.owner_machine = sMachine.c_str();
-        tRequest.owner_volume = sVolume.c_str();
-    } else {
-        Fail("method has to be invite, saved or owner_file");
+    if (sMethod != "sign_in" && sMethod != "create_account") {
+        Fail("method has to be sign_in or create_account");
     }
-    const int32_t nResult = xp_sign_in(&tRequest);
+    const bool bCreate = (sMethod == "create_account");
+    const char* szAccountKey = g_tConfig.count("account") ? "account" : "username";
+    const std::string sAccount = Text(szAccountKey, bCreate ? 15 : 31);
+    const std::string sPassword = Text("password", 64);
+    xp_credentials tCred{};
+    tCred.struct_size = sizeof(tCred);
+    tCred.reserved = 0;
+    tCred.account = sAccount.c_str();
+    tCred.password = sPassword.c_str();
+    const int32_t nResult = bCreate ? xp_create_account(&tCred) : xp_sign_in(&tCred);
     if (nResult != XP_OK) {
-        Fail("xp_sign_in: " + std::to_string(nResult));
+        Fail(std::string(bCreate ? "xp_create_account: " : "xp_sign_in: ") + std::to_string(nResult));
     }
 }
 
