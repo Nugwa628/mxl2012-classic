@@ -57,7 +57,7 @@ while [[ $# -gt 0 ]]; do
         --offline) OFFLINE=1; shift; continue ;;
         -h|--help) usage; exit 0 ;;
     esac
-    [[ $# -ge 2 && -n "$2" ]] || die "$1 needs a value (or is unknown); see --help"
+    [[ $# -ge 2 && -n "$2" ]] || die "an option needs a value or is unknown; see --help"
     case "$1" in
         --tag) TAG="$2" ;;
         --out-dir) OUT_DIR="$2" ;;
@@ -71,7 +71,7 @@ while [[ $# -gt 0 ]]; do
         --patch-file) PATCH_FILE="$2" ;;
         --macos-arm64-zip) MAC_ARM_ZIP="$2" ;;
         --macos-x64-zip) MAC_X64_ZIP="$2" ;;
-        *) die "unknown argument: $1" ;;
+        *) die "unknown argument; see --help" ;;
     esac
     shift 2
 done
@@ -79,6 +79,17 @@ done
 [[ -n "$TAG" ]] || die "--tag is required"
 [[ "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$TAG" != *..* ]] || die "invalid --tag: $TAG"
 [[ -n "$OUT_DIR" ]] || die "--out-dir is required"
+# The URL goes through the environment so it never shows in a process list or a log.
+CHECK_URL="$SOURCE_URL" python3 -B - "$SCRIPT_DIR/gen-classic-feeds.py" <<'PY' || die "--source-url was refused"
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("feeds", sys.argv[1])
+feeds = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(feeds)
+try:
+    feeds.check_url(os.environ["CHECK_URL"], "--source-url")
+except feeds.FeedError as e:
+    sys.exit(f"ERROR: {e}")
+PY
 [[ -n "$REALM_HOST" ]] || die "--realm-host (or D2_REALM_HOST) is required"
 [[ "$REALM_TRUST" =~ ^[0-9a-f]{64}$ && ! "$REALM_TRUST" =~ ^0+$ ]] ||
     die "--realm-trust (or D2_REALM_TRUST) must be a non-zero lowercase 64-hex fingerprint"

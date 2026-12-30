@@ -6,8 +6,10 @@ Every path in the output is relative to the CDN site root (https://files.wyrd.ga
 mirror https://dl.wyrd.games/median-xl-2012/); upload the content of --out-dir to that root.
 """
 import argparse
+import contextlib
 import datetime
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -15,6 +17,8 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -44,17 +48,17 @@ class FeedError(Exception):
 
 
 def hash_stream(stream):
-    """(size, sha256, has MPQ magic on a 512-byte boundary of the first 4096 bytes)."""
+    """(size, sha256, has MPQ magic at any 512-byte aligned offset of the stream)."""
     digest = hashlib.sha256()
-    head = stream.read(4096)
-    mpq = any(head[o:o + 4] in MPQ_MAGIC for o in range(0, len(head), 512))
-    size = 0
-    chunk = head
-    while chunk:
+    size, mpq, tail = 0, False, b""
+    while chunk := stream.read(CHUNK):
         digest.update(chunk)
         size += len(chunk)
-        chunk = stream.read(CHUNK)
-    return size, digest.hexdigest(), mpq
+        data = tail + chunk
+        whole = len(data) - len(data) % 512
+        mpq = mpq or any(data[o:o + 4] in MPQ_MAGIC for o in range(0, whole, 512))
+        tail = data[whole:]
+    return size, digest.hexdigest(), mpq or tail[:4] in MPQ_MAGIC
 
 
 def hash_file(path):
@@ -195,21 +199,58 @@ def dump(data):
     return (json.dumps(data, indent=2) + "\n").encode("utf-8")
 
 
+@contextlib.contextmanager
+def atomic_output(target):
+    """An exclusively created temporary file that replaces target only if the block succeeds."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp", delete=False)
+    temp = Path(handle.name)
+    try:
+        with handle:
+            yield handle
+        os.chmod(temp, 0o644)
+        os.replace(temp, target)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+
+
 def write_atomic(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".tmp")
-    temp.write_bytes(data)
-    os.replace(temp, path)
+    with atomic_output(path) as out:
+        out.write(data)
 
 
 def copy_artifact(source, target, sha):
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temp = target.with_name(target.name + ".tmp")
-    shutil.copyfile(source, temp)
-    if hash_file(temp)[1] != sha:
-        temp.unlink()
-        raise FeedError(f"{source.name}: changed while being copied")
-    os.replace(temp, target)
+    with atomic_output(target) as out:
+        with open(source, "rb") as f:
+            shutil.copyfileobj(f, out, CHUNK)
+        out.flush()
+        if hash_file(out.name)[1] != sha:
+            raise FeedError(f"{source.name}: changed while being copied")
+
+
+def check_url(value, what):
+    """Public https URL without credentials, query or fragment; the value is never put in an error."""
+    refused = FeedError(f"invalid {what} (value not shown): need a public https URL "
+                        "without credentials, query or fragment")
+    if any(c <= " " or c in "\\?#\x7f" for c in value):
+        raise refused
+    try:
+        url = urllib.parse.urlsplit(value)
+        host = (url.hostname or "").rstrip(".")
+        url.port
+    except ValueError:
+        raise refused from None
+    if url.scheme != "https" or not host or "@" in url.netloc:
+        raise refused
+    if host == "localhost" or host.endswith(".localhost") or any(w in host for w in ("unconfigured", "placeholder", "todo")):
+        raise refused
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return
+    if address.is_loopback or address.is_unspecified:
+        raise refused
 
 
 def check(value, pattern, what):
@@ -225,8 +266,8 @@ def validate(args):
     check(args.d2_proto_rev, r"[0-9a-f]{40}", "--d2-proto-rev")
     check(args.realm_trust, r"(?!0{64})[0-9a-f]{64}", "--realm-trust")
     check(args.realm_host, r"[A-Za-z0-9.-]+(:\d{1,5})?", "--realm-host")
-    check(args.source_url, r"https://\S+", "--source-url")
-    check(args.release_notes_url, r"https://\S+", "--release-notes-url")
+    check_url(args.source_url, "--source-url")
+    check_url(args.release_notes_url, "--release-notes-url")
     check(args.patch_id, safe, "--patch-id")
     check(args.patch_filename, safe, "--patch-filename")
     check(args.patch_path, rf"{safe}(/{safe})*", "--patch-path")
@@ -234,6 +275,12 @@ def validate(args):
     check(args.published_at, r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "--published-at")
     if args.android_signing_cert_sha256 is not None:
         check(args.android_signing_cert_sha256, r"[0-9a-f]{64}", "--android-signing-cert-sha256")
+    if args.patch_id == PATCH_ID:
+        locked = {"--patch-filename": (args.patch_filename, PATCH_FILENAME), "--patch-path": (args.patch_path, PATCH_PATH),
+                  "--patch-size": (args.patch_size, PATCH_SIZE), "--patch-sha256": (args.patch_sha256, PATCH_SHA256)}
+        wrong = [name for name, (value, expected) in locked.items() if value != expected]
+        if wrong:
+            raise FeedError(f"{', '.join(wrong)} contradicts the locked {PATCH_ID} patch")
     channels = args.channels.split(",")
     if len(set(channels)) != len(channels) or any(c not in CHANNELS for c in channels):
         raise FeedError(f"invalid --channels {args.channels!r}: use {', '.join(CHANNELS)}")

@@ -198,22 +198,75 @@ class Refusals(Base):
                              ("foo\\bar", "backslash"), ("nul\0name", "NUL")):
             self.refused({name: b"x"}, reason)
 
+    def test_mpq_magic_deep_in_member(self):
+        for offset in (4096, 4608, gen.CHUNK, gen.CHUNK + 512):
+            self.refused({"innocent.bin": bytes(offset) + b"MPQ\x1a"}, "MPQ magic bytes")
+
+    def test_mpq_magic_across_short_reads(self):
+        class Short(io.BytesIO):
+            def read(self, size=-1):
+                return super().read(333)
+
+        data = bytes(4608) + b"MPQ\x1a" + bytes(100)
+        self.assertEqual(gen.hash_stream(Short(data)), (len(data), sha(data), True))
+        self.assertFalse(gen.hash_stream(Short(bytes(4609) + b"MPQ\x1a"))[2])
+
     def test_symlink(self):
         self.refused({"link": b"target"}, "symlink", {"link": stat.S_IFLNK | 0o777})
 
 
+class Urls(Base):
+    def test_refused_urls_are_not_echoed(self):
+        for url in ("https://user:secret@example.com/repo", "https://host/repo?token=abc", "https://host/repo#frag",
+                    "https://@host/repo", "http://host/repo", "https:///repo", "https://ho st/repo",
+                    "https://localhost/repo", "https://127.0.0.1/repo", "https://[::1]/repo", "https://todo.example/repo",
+                    "https://host:secret/repo", "https://[secret/repo"):
+            for flag in ("--source-url", "--release-notes-url"):
+                code, err = self.run_gen(flag, url)
+                self.assertEqual(code, 1, url)
+                self.assertIn(f"invalid {flag} (value not shown)", err)
+                self.assertNotIn(url, err)
+                self.assertNotIn("secret", err)
+                self.assertFalse(self.out.exists())
+
+
+class Outputs(Base):
+    def test_predictable_temp_symlink_is_not_followed(self):
+        victim = self.dir / "victim"
+        victim.write_bytes(b"keep")
+        channel = self.out / "classic/channels"
+        channel.mkdir(parents=True)
+        (channel / "stable.json.tmp").symlink_to(victim)
+        code, err = self.run_gen("--copy-artifacts")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(victim.read_bytes(), b"keep")
+        self.assertEqual(stat.S_IMODE((channel / "stable.json").stat().st_mode), 0o644)
+        self.assertEqual([p.name for p in self.out.rglob(".*.tmp")], [])
+
+
 class PatchFile(Base):
+    OTHER = ("--patch-id", "test-patch", "--patch-path", "classic/patches/test-patch/Patch_D2.mpq",
+             "--patch-size", "11", "--patch-sha256", sha(b"patch bytes"))
+
+    def test_locked_patch_refuses_overrides(self):
+        for flag, value in (("--patch-size", "11"), ("--patch-sha256", "e" * 64),
+                            ("--patch-filename", "Other.mpq"), ("--patch-path", "classic/patches/x/Patch_D2.mpq")):
+            code, err = self.run_gen(flag, value)
+            self.assertEqual(code, 1, flag)
+            self.assertIn(f"{flag} contradicts the locked median-v005", err)
+            self.assertFalse(self.out.exists())
+
     def test_verified_patch(self):
         patch = self.dir / "patch"
         patch.write_bytes(b"patch bytes")
-        code, err = self.run_gen("--patch-file", str(patch), "--patch-size", "11", "--patch-sha256", sha(b"patch bytes"))
+        code, err = self.run_gen("--patch-file", str(patch), *self.OTHER)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.manifest()["patch"]["size"], 11)
 
     def test_corrupt_patch(self):
         patch = self.dir / "patch"
         patch.write_bytes(b"patch bytez")
-        code, err = self.run_gen("--patch-file", str(patch), "--patch-size", "11", "--patch-sha256", sha(b"patch bytes"))
+        code, err = self.run_gen("--patch-file", str(patch), *self.OTHER)
         self.assertEqual(code, 1)
         self.assertIn("does not match", err)
         self.assertFalse(self.out.exists())

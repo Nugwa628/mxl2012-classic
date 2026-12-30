@@ -20,6 +20,8 @@ final class ClassicFeed {
     static final String CHANNEL_PATH = "classic/channels/stable.json";
     static final String RELEASES_URL = "https://github.com/Nugwa628/mxl2012-classic/releases";
 
+    private static final String PRODUCT = "median-xl-2012-classic";
+    private static final String CHANNEL = "stable";
     private static final int MAX_BYTES = 256 * 1024;
     private static final int READ_MS = 8000;
 
@@ -51,7 +53,7 @@ final class ClassicFeed {
         IOException last = new IOException("no site to ask");
         for (String root : roots) {
             try {
-                ClassicFeed feed = parse(get(CdnHttp.join(root, CHANNEL_PATH)));
+                ClassicFeed feed = parse(get(CdnHttp.join(root, CHANNEL_PATH), roots));
                 feed.siteRoot = root;
                 return feed;
             } catch (IOException e) {
@@ -61,8 +63,8 @@ final class ClassicFeed {
         throw last;
     }
 
-    private static String get(String url) throws IOException {
-        HttpURLConnection connection = CdnHttp.open(url, READ_MS);
+    private static String get(String url, List<String> roots) throws IOException {
+        HttpURLConnection connection = CdnHttp.open(url, READ_MS, roots);
         try (InputStream in = connection.getInputStream()) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] part = new byte[8192];
@@ -83,6 +85,9 @@ final class ClassicFeed {
             Map<?, ?> json = object(Json.parse(text));
             if (number(json, "schemaVersion") != 1) {
                 throw new IllegalArgumentException("another schemaVersion");
+            }
+            if (!string(json, "product").equals(PRODUCT) || !string(json, "channel").equals(CHANNEL)) {
+                throw new IllegalArgumentException("another product or channel");
             }
             ClassicFeed feed = new ClassicFeed();
             feed.version = string(json, "version");

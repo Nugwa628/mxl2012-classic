@@ -18,7 +18,11 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class ClassicFeedAndPatchTest {
     private static final String SHA = repeat("a", 64);
@@ -29,6 +33,9 @@ public final class ClassicFeedAndPatchTest {
             + "\"android\":{\"versionCode\":2,\"versionName\":\"1.0.0-beta.1\",\"path\":\"classic/releases/x/app.apk\","
             + "\"size\":5,\"sha256\":\"" + SHA + "\",\"downloadPageUrl\":\"https://example.org/page\",\"extra\":\"\\u0041\"}}";
 
+    private static final String BARE =
+            "{\"schemaVersion\":1,\"product\":\"median-xl-2012-classic\",\"channel\":\"stable\",\"version\":\"v\"}";
+
     private static int sChecks;
 
     public static void main(String[] args) throws Exception {
@@ -38,6 +45,8 @@ public final class ClassicFeedAndPatchTest {
         try (Site primary = new Site(); Site mirror = new Site()) {
             feedFetch(primary, mirror);
             downloads(primary, mirror);
+            redirects(primary, mirror);
+            overlapping(primary);
         }
         System.out.println("OK: " + sChecks + " checks");
     }
@@ -57,12 +66,14 @@ public final class ClassicFeedAndPatchTest {
         check(PatchDownloader.pathFor(null).equals(PatchDownloader.DEFAULT_PATCH_PATH), "no feed");
         check(ClassicFeed.parse(FEED.replace("https://example.org/page", "http://example.org/page")).downloadPageUrl()
                 .equals("https://example.org/notes"), "http page falls back to notes");
-        check(ClassicFeed.parse("{\"schemaVersion\":1,\"version\":\"v\"}").downloadPageUrl().equals(ClassicFeed.RELEASES_URL),
+        check(ClassicFeed.parse(BARE).downloadPageUrl().equals(ClassicFeed.RELEASES_URL),
                 "default page");
         for (String bad : new String[] {"", "{", "[]", "null", "{}", FEED + "x",
                 FEED.replace("\"schemaVersion\":1", "\"schemaVersion\":2"),
                 FEED.replace("\"versionCode\":2", "\"versionCode\":\"2\""), FEED.replace(SHA, "abc"),
-                FEED.replace("\"size\":5", "\"size\":0"), repeat("[", 100000)}) {
+                FEED.replace("\"size\":5", "\"size\":0"), repeat("[", 100000),
+                FEED.replace("median-xl-2012-classic", "median-xl-2012"), FEED.replace("\"channel\":\"stable\"", "\"channel\":\"test\""),
+                FEED.replace("\"product\":\"median-xl-2012-classic\",", ""), FEED.replace("\"channel\":\"stable\",", "")}) {
             rejects(bad);
         }
     }
@@ -73,7 +84,7 @@ public final class ClassicFeedAndPatchTest {
         check(!ClassicFeed.isUpdateAvailable(feed, 2), "same");
         check(!ClassicFeed.isUpdateAvailable(feed, 3), "older");
         check(!ClassicFeed.isUpdateAvailable(null, 1), "no feed");
-        check(!ClassicFeed.isUpdateAvailable(ClassicFeed.parse("{\"schemaVersion\":1,\"version\":\"v\"}"), 1), "no android");
+        check(!ClassicFeed.isUpdateAvailable(ClassicFeed.parse(BARE), 1), "no android");
     }
 
     private static void paths() throws Exception {
@@ -166,6 +177,124 @@ public final class ClassicFeedAndPatchTest {
         kept(dir, target, old);
     }
 
+    private static void redirects(Site primary, Site other) throws Exception {
+        List<String> roots = Arrays.asList(primary.root);
+        byte[] good = bytes("patch bytes");
+        String sha = sha(good);
+        File dir = folder();
+
+        primary.redirects.put("/site/p", "/site/q");
+        primary.files.put("/site/q", good);
+        File got = PatchDownloader.download(roots, "p", dir, "Patch_D2.mpq", good.length, sha, (d, t) -> { },
+                new AtomicBoolean());
+        check(Arrays.equals(Files.readAllBytes(got.toPath()), good), "same origin redirect");
+
+        other.files.put("/site/q", good);
+        primary.redirects.put("/site/p", other.root + "q");
+        int asked = other.requests.get();
+        fails(PatchDownloader.Failure.Kind.NETWORK, roots, "p", dir, "Patch_D2.mpq", good.length, sha);
+        check(other.requests.get() == asked, "another origin is not asked");
+        PatchDownloader.download(Arrays.asList(primary.root, other.root), "p", dir, "Patch_D2.mpq", good.length, sha,
+                (d, t) -> { }, new AtomicBoolean());
+        check(other.requests.get() == asked + 1, "another root's origin is followed");
+
+        primary.redirects.put("/site/p", "/site/p");
+        asked = primary.requests.get();
+        refused(primary.root + "p", roots, "HTTP 302");
+        check(primary.requests.get() == asked + 4, "three redirects at most");
+        primary.redirects.put("/site/p", primary.root.replace("://", "://user:pass@") + "q");
+        refused(primary.root + "p", roots, "not an allowed address");
+        for (String url : new String[] {"http://example.org/x", "http://127.0.0.1.example.org/x"}) {
+            refused(url, Arrays.asList(url), "not an allowed address");
+        }
+        primary.redirects.put("/site/p", "http://example.org/x");
+        refused(primary.root + "p", Arrays.asList(primary.root, "http://example.org/"), "not an allowed address");
+        primary.redirects.clear();
+    }
+
+    private static void refused(String url, List<String> roots, String why) {
+        try {
+            CdnHttp.open(url, 2000, roots).disconnect();
+            check(false, "opened " + url);
+        } catch (IOException e) {
+            check(why.equals(e.getMessage()), url + ": " + e.getMessage());
+        }
+    }
+
+    /** A cancelled download that is still running beside its retry. */
+    private static void overlapping(Site site) throws Exception {
+        List<String> roots = Arrays.asList(site.root);
+        byte[] good = new byte[300000];
+        new java.util.Random(2).nextBytes(good);
+        String sha = sha(good);
+        File dir = folder();
+        Slow first = new Slow(site, "first", good, sha, roots, dir);
+        first.cancelled.set(true);
+        Slow second = new Slow(site, "second", good, sha, roots, dir);
+        check(temps(dir) == 2, "each has its own file");
+        first.finish();
+        check(first.failure.get().kind == PatchDownloader.Failure.Kind.CANCELLED, "first is cancelled");
+        check(temps(dir) == 1, "the second's file stays");
+        second.finish();
+        check(second.failure.get() == null, "second is done");
+        check(Arrays.equals(Files.readAllBytes(new File(dir, "Patch_D2.mpq").toPath()), good), "second's output");
+        clean(dir);
+
+        AtomicBoolean cancelled = new AtomicBoolean();
+        byte[] old = bytes("old patch");
+        File target = new File(dir, "Patch_D2.mpq");
+        Files.write(target.toPath(), old);
+        site.files.put("/site/p", good);
+        try {
+            PatchDownloader.download(roots, "p", dir, "Patch_D2.mpq", good.length, sha, (done, total) -> {
+                if (done == total) {
+                    cancelled.set(true);
+                }
+            }, cancelled);
+            check(false, "cancel after the last byte");
+        } catch (PatchDownloader.Failure e) {
+            check(e.kind == PatchDownloader.Failure.Kind.CANCELLED, "cancel at the end " + e.kind);
+        }
+        kept(dir, target, old);
+    }
+
+    private static int temps(File dir) {
+        return (int) Arrays.stream(dir.list()).filter(name -> name.endsWith(PatchDownloader.TEMP_SUFFIX)).count();
+    }
+
+    /** A download on its own thread, held by the site halfway until finish(). */
+    private static final class Slow {
+        final AtomicBoolean cancelled = new AtomicBoolean();
+        final AtomicReference<PatchDownloader.Failure> failure = new AtomicReference<>();
+        private final CountDownLatch mRest = new CountDownLatch(1);
+        private final Thread mThread;
+
+        Slow(Site site, String path, byte[] body, String sha, List<String> roots, File dir) throws Exception {
+            site.files.put("/site/" + path, body);
+            site.stalls.put("/site/" + path, mRest);
+            CountDownLatch halfway = new CountDownLatch(1);
+            mThread = new Thread(() -> {
+                try {
+                    PatchDownloader.download(roots, path, dir, "Patch_D2.mpq", body.length, sha, (done, total) -> {
+                        if (done == body.length / 2) {
+                            halfway.countDown();
+                        }
+                    }, cancelled);
+                } catch (PatchDownloader.Failure e) {
+                    failure.set(e);
+                }
+            });
+            mThread.start();
+            check(halfway.await(10, TimeUnit.SECONDS), path + " started");
+        }
+
+        void finish() throws InterruptedException {
+            mRest.countDown();
+            mThread.join(10000);
+            check(!mThread.isAlive(), "ended");
+        }
+    }
+
     private static void kept(File dir, File target, byte[] old) throws IOException {
         check(Arrays.equals(Files.readAllBytes(target.toPath()), old), "old file untouched");
         clean(dir);
@@ -232,6 +361,9 @@ public final class ClassicFeedAndPatchTest {
     /** A loopback CDN: what is not in files answers 500. */
     private static final class Site implements AutoCloseable {
         final Map<String, byte[]> files = new ConcurrentHashMap<>();
+        final Map<String, String> redirects = new ConcurrentHashMap<>();
+        final Map<String, CountDownLatch> stalls = new ConcurrentHashMap<>();
+        final AtomicInteger requests = new AtomicInteger();
         private final ServerSocket mServer;
         final String root;
 
@@ -245,15 +377,24 @@ public final class ClassicFeedAndPatchTest {
 
         private void serve() {
             while (!mServer.isClosed()) {
-                try (Socket client = mServer.accept()) {
-                    answer(client);
-                } catch (IOException gone) {
-                    // The client stopped reading, or the site was closed.
+                try {
+                    Socket client = mServer.accept();
+                    Thread thread = new Thread(() -> {
+                        try (Socket open = client) {
+                            answer(open);
+                        } catch (IOException | InterruptedException gone) {
+                            // The client stopped reading.
+                        }
+                    });
+                    thread.setDaemon(true);
+                    thread.start();
+                } catch (IOException closed) {
+                    return;
                 }
             }
         }
 
-        private void answer(Socket client) throws IOException {
+        private void answer(Socket client) throws IOException, InterruptedException {
             BufferedReader in = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.US_ASCII));
             String request = in.readLine();
             for (String line = request; line != null && !line.isEmpty(); ) {
@@ -262,11 +403,25 @@ public final class ClassicFeedAndPatchTest {
             if (request == null) {
                 return;
             }
-            byte[] body = files.get(request.split(" ")[1]);
+            requests.incrementAndGet();
+            String path = request.split(" ")[1];
+            byte[] body = files.get(path);
             OutputStream out = client.getOutputStream();
+            String location = redirects.get(path);
+            if (location != null) {
+                out.write(bytes("HTTP/1.1 302 Found\r\nLocation: " + location + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                out.flush();
+                return;
+            }
             String head = body == null ? "500 Error\r\nContent-Length: 0" : "200 OK";
             out.write(bytes("HTTP/1.1 " + head + "\r\nConnection: close\r\n\r\n"));
-            if (body != null) {
+            CountDownLatch rest = stalls.get(path);
+            if (body != null && rest != null) {
+                out.write(body, 0, body.length / 2);
+                out.flush();
+                rest.await(20, TimeUnit.SECONDS);
+                out.write(body, body.length / 2, body.length - body.length / 2);
+            } else if (body != null) {
                 out.write(body);
             }
             out.flush();

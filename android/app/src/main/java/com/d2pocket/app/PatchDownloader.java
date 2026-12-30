@@ -7,7 +7,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
@@ -68,14 +67,9 @@ final class PatchDownloader {
         if (!CdnHttp.isSafePath(path) || !isFileName(filename) || size <= 0 || !isSha256(sha256)) {
             throw new Failure(Failure.Kind.INVALID, "bad patch description");
         }
+        check(cancelled);
         if (!destDir.isDirectory() && !destDir.mkdirs()) {
             throw new Failure(Failure.Kind.STORAGE, "no download folder");
-        }
-        File[] old = destDir.listFiles((dir, name) -> name.endsWith(TEMP_SUFFIX));
-        if (old != null) {
-            for (File file : old) {
-                file.delete();
-            }
         }
         long free = destDir.getUsableSpace();
         if (free > 0 && free < size) {
@@ -84,7 +78,7 @@ final class PatchDownloader {
         Failure last = new Failure(Failure.Kind.NETWORK, "no site to ask");
         for (String root : roots) {
             try {
-                return from(CdnHttp.join(root, path), destDir, filename, size, sha256, progress, cancelled);
+                return from(CdnHttp.join(root, path), roots, destDir, filename, size, sha256, progress, cancelled);
             } catch (Failure e) {
                 if (e.kind != Failure.Kind.NETWORK) {
                     throw e;
@@ -95,7 +89,7 @@ final class PatchDownloader {
         throw last;
     }
 
-    private static File from(String url, File destDir, String filename, long size, String sha256,
+    private static File from(String url, List<String> roots, File destDir, String filename, long size, String sha256,
             ProgressListener progress, AtomicBoolean cancelled) throws Failure {
         check(cancelled);
         File temp;
@@ -108,7 +102,7 @@ final class PatchDownloader {
         try {
             MessageDigest digest = sha();
             long got = 0;
-            connection = CdnHttp.open(url, READ_MS);
+            connection = CdnHttp.open(url, READ_MS, roots);
             try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(temp)) {
                 byte[] part = new byte[PART];
                 progress.onProgress(0, size);
@@ -140,6 +134,7 @@ final class PatchDownloader {
                 throw new Failure(Failure.Kind.MISMATCH, "wrong SHA-256");
             }
             File whole = new File(destDir, filename);
+            check(cancelled);
             try {
                 move(temp, whole);
             } catch (IOException e) {
@@ -184,11 +179,7 @@ final class PatchDownloader {
     }
 
     private static void move(File from, File to) throws IOException {
-        try {
-            Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
     private static Failure writeFailure(File dir, IOException e) {

@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** The download of the Median XL patch: one at a time, in the process, so the screen may come and go. */
 final class PatchJob {
     private static PatchJob sCurrent;
+    private static final Object FOLDER_LOCK = new Object();  // a cancelled worker ends before the next one starts
 
     private final AtomicBoolean mCancelled = new AtomicBoolean();
     private volatile boolean mRunning = true;
@@ -46,6 +47,18 @@ final class PatchJob {
 
     private void run(File dir) {
         try {
+            synchronized (FOLDER_LOCK) {
+                if (!mCancelled.get()) {
+                    fetch(dir);
+                }
+            }
+        } finally {
+            mRunning = false;
+        }
+    }
+
+    private void fetch(File dir) {
+        try {
             File file = new File(dir, PatchDownloader.DEFAULT_PATCH_FILENAME);
             // One that came in before and was not added yet.
             if (!PatchDownloader.verifyInstalledPatch(file, PatchDownloader.DEFAULT_PATCH_SIZE,
@@ -60,11 +73,11 @@ final class PatchJob {
                         PatchDownloader.DEFAULT_PATCH_FILENAME, PatchDownloader.DEFAULT_PATCH_SIZE,
                         PatchDownloader.DEFAULT_PATCH_SHA256, (done, total) -> mBytes = done, mCancelled);
             }
-            mFile = file;
+            if (!mCancelled.get()) {
+                mFile = file;
+            }
         } catch (PatchDownloader.Failure e) {
             mFailure = e.kind;
-        } finally {
-            mRunning = false;
         }
     }
 
