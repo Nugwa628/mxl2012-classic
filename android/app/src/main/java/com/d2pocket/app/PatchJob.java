@@ -35,7 +35,6 @@ final class PatchJob {
             File dir = app.getNoBackupFilesDir();  // a new phone starts afresh
             File held = new File(dir, "patch-held");
             File due = new File(dir, "patch-due");
-            File importing = new File(dir, "patch-importing");
             sSetup = new PatchSetup(new PatchSetup.Phone() {
                 @Override
                 public boolean held() {
@@ -46,7 +45,6 @@ final class PatchJob {
                 public void hold() {
                     set(held, true);
                     set(due, false);
-                    set(importing, false);
                 }
 
                 @Override
@@ -55,14 +53,8 @@ final class PatchJob {
                 }
 
                 @Override
-                public boolean importing() {
-                    return importing.exists();
-                }
-
-                @Override
-                public void note(boolean atImport) {
+                public void note() {
                     set(due, true);
-                    set(importing, atImport);
                     set(held, false);
                 }
 

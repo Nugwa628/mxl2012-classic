@@ -221,6 +221,9 @@
     <string name="patch_stopped_title">The download was stopped</string>
     <string name="patch_stopped_text">Median XL 2012 was not added. Try again when you like.</string>
     <string name="patch_own_file">No internet? You can also choose your own patch_d2.mpq on this phone.</string>
+    <string name="patch_other_first">Add or cancel this mod first. Median XL 2012 is downloaded after that.</string>
+    <string name="patch_other_half_title">Another mod is only partly here</string>
+    <string name="patch_other_half_text">Finish adding it first. Median XL 2012 can be downloaded after that.</string>
     <string name="patch_failed_title">The patch was not downloaded</string>
     <string name="patch_failed_network">The download server could not be reached or the connection broke. Check the internet connection, then try again.</string>
     <string name="patch_failed_mismatch">The downloaded file is not the expected patch (size or SHA-256 differs), so it was deleted. Try again later.</string>

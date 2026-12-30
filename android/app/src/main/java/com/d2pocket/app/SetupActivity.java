@@ -377,6 +377,12 @@ public class SetupActivity extends Activity {
         if (mOpen != null && !mOpen.equals(PAGE_ANY) && FolderJob.current() == null) {
             mPage = Page.STATUS;  // not the folder's page from before
         }
+        // The downloaded patch's import has no grant to go on with: the download's own recovery takes over.
+        if (PatchJob.setup(this).isLostImport(mPage == Page.FOLDER, FolderJob.current() != null,
+                FolderJob.record(this) != null) && startPatchByItself(PhoneSetup.hasAllFiles(AppSupport.dataDir(this)))) {
+            mPage = Page.STATUS;
+            return;
+        }
         if (mPage == Page.FOLDER || FolderJob.current() != null) {
             openFolder();
             return;
@@ -612,7 +618,8 @@ public class SetupActivity extends Activity {
 
     /** For when setup has the originals. True: the screen is taken, to look at the files first. */
     boolean startPatchByItself(boolean originals) {
-        if (!PatchJob.setup(this).check(originals)) {
+        // Not while the screen closes, as for the game's start: the download stays due.
+        if (sThen != null || sClosing || !PatchJob.setup(this).check(originals)) {
             return false;
         }
         lookForPatch(false);

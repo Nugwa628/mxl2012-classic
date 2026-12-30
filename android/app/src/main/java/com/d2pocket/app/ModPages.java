@@ -250,8 +250,24 @@ final class ModPages {
             case IMPORT:
                 addDownloaded();
                 break;
+            case RESOLVE:
+                showOtherMod();
+                break;
             default:
                 mScreen.enter();  // the page from before
+        }
+    }
+
+    /** Another mod waits or is half here: it is dealt with first. */
+    private void showOtherMod() {
+        mWay = Way.FILES;
+        if (hasIncoming()) {
+            mName = null;
+            mProblem = mScreen.getString(R.string.patch_other_first);
+            go(Page.FOUND);
+        } else {
+            say(mScreen.getString(R.string.patch_other_half_title), mScreen.getString(R.string.patch_other_half_text), "",
+                    Page.ADD);
         }
     }
 
@@ -327,7 +343,7 @@ final class ModPages {
             case REMOVE:
             case REPLACE:
             case CHECKED:
-                go(Page.MODS);
+                PatchJob.setup(mScreen).afterMod(true, () -> go(Page.MODS), this::lookAgain);
                 break;
             default:
                 leaveAdd();
@@ -359,12 +375,20 @@ final class ModPages {
         go(page);
     }
 
+    /** The one way on after a mod, also past the offer of characters and its outcomes. */
     private void goOn() {
-        if (mNext == Page.CHOOSE && !PhoneSetup.hasAllFiles(dataDir())) {
-            mScreen.openServer(false);
-        } else {
-            open(mNext);
-        }
+        PatchJob.setup(mScreen).afterMod(mNext == Page.CHOOSE || mNext == Page.MODS, () -> {
+            if (mNext == Page.CHOOSE && !PhoneSetup.hasAllFiles(dataDir())) {
+                mScreen.openServer(false);
+            } else {
+                open(mNext);
+            }
+        }, this::lookAgain);
+    }
+
+    /** For a download that was put off or cut off. */
+    private void lookAgain() {
+        mScreen.startPatchByItself(PhoneSetup.hasAllFiles(dataDir()));
     }
 
     private void leaveList() {
@@ -798,7 +822,7 @@ final class ModPages {
             PhoneSetup.MoveSummary summary = info.app ? info.mods.get(added.id) : null;
             if (summary != null && summary.moved == 0) {
                 go(Page.OFFER);
-            } else if (!startPutOff()) {
+            } else {
                 goOn();
             }
         } else if (hasIncoming()) {
@@ -818,15 +842,10 @@ final class ModPages {
             setup.cancel();  // it is the downloaded one that goes
         }
         mScreen.work(() -> PhoneSetup.modDrop(dataDir, sharedDir), (screen, dropped) -> {
-            PatchJob.setup(screen).resolved();
-            screen.mods().leaveAdd();
-            screen.mods().startPutOff();
+            PatchSetup patch = PatchJob.setup(screen);
+            patch.resolved();
+            patch.afterMod(true, screen.mods()::leaveAdd, screen.mods()::lookAgain);
         });
-    }
-
-    /** The download that waited for another mod. */
-    private boolean startPutOff() {
-        return PatchJob.setup(mScreen).due() && mScreen.startPatchByItself(PhoneSetup.hasAllFiles(dataDir()));
     }
 
     private void showWords() {
@@ -851,6 +870,13 @@ final class ModPages {
             }
             File file = job.file();
             if (file != null) {
+                // The server's page may have taken another mod meanwhile, which the import would delete.
+                if (hasIncoming() || (incomingState().equals(PhoneSetup.Incoming.COMING)
+                        && !PatchSetup.isOwnHalf(new File(dataDir()), PatchDownloader.DEFAULT_PATCH_SIZE))) {
+                    setup.putOff();
+                    showOtherMod();
+                    return;
+                }
                 setup.downloaded();
                 mScreen.importPatch(file);
                 return;

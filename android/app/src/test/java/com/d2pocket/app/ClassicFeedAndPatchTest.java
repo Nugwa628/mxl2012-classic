@@ -111,6 +111,10 @@ public final class ClassicFeedAndPatchTest {
         failuresAndCancel();
         restarts();
         otherMod();
+        tapWithOtherMod();
+        afterTheOffer();
+        lostFolderPage();
+        halfCopies();
         transfers();
         digests();
     }
@@ -128,7 +132,7 @@ public final class ClassicFeedAndPatchTest {
         setup = begun(phone);
         check(setup.state() == PatchSetup.State.RUNNING && phone.starts == 1 && !setup.check(true), "one at a time");
         setup.downloaded();
-        check(setup.state() == PatchSetup.State.IMPORTING && !phone.held && phone.importing && phone.ends == 1,
+        check(setup.state() == PatchSetup.State.IMPORTING && !phone.held && phone.due && phone.ends == 1,
                 "downloaded is not done");
         setup.installed("median");
         check(setup.state() == PatchSetup.State.DONE && phone.held && !phone.due, "installed");
@@ -185,7 +189,7 @@ public final class ClassicFeedAndPatchTest {
             }
             // The process dies here: only what the phone keeps is left.
             PatchSetup next = new PatchSetup(phone);
-            check(next.due() && next.importing() == atImport, "due after a restart");
+            check(next.due(), "due after a restart");
             check(next.takeResume() && !next.takeResume(), "the game's start goes to the setup once");
             check(next.check(true) && next.looked(ABSENT, false) == PatchSetup.Next.DOWNLOAD, "resumes");
         }
@@ -248,15 +252,83 @@ public final class ClassicFeedAndPatchTest {
                 "another's half copy");
         Files.write(incoming.toPath(), good);
         check(setup.look(data, mods, true, false, good.length, sha) == PatchSetup.Found.OWN_INCOMING, "own, waiting");
+    }
+
+    private static void tapWithOtherMod() {
         FakePhone phone = new FakePhone();
-        phone.importing = true;
-        check(new PatchSetup(phone).look(data, mods, false, true, good.length, sha) == ABSENT, "own half copy");
+        phone.held = true;  // after a cancel, the player taps Download
+        PatchSetup setup = new PatchSetup(phone);
+        setup.tap();
+        check(setup.looked(PatchSetup.Found.OTHER_INCOMING, true) == PatchSetup.Next.RESOLVE, "resolve first");
+        check(phone.starts == 0 && setup.state() == PatchSetup.State.DEFERRED && !phone.held && phone.due,
+                "nothing starts, and it stays due");
+        setup.tap();
+        check(setup.looked(PatchSetup.Found.OTHER_INCOMING, true) == PatchSetup.Next.RESOLVE && phone.starts == 0,
+                "a second tap neither");
+
+        setup = begun(phone = new FakePhone());
+        setup.putOff();
+        check(setup.state() == PatchSetup.State.DEFERRED && phone.ends == 1 && phone.due && !phone.held,
+                "another mod came during the download");
+    }
+
+    private static void afterTheOffer() {
+        // Not now and every end of a transfer leave through afterMod, to the choice of the game or the mods.
+        for (boolean tapped : new boolean[] {false, true}) {
+            FakePhone phone = new FakePhone();
+            PatchSetup setup = new PatchSetup(phone);
+            if (tapped) {
+                setup.tap();
+            } else {
+                setup.check(true);
+            }
+            setup.looked(PatchSetup.Found.OTHER_INCOMING, tapped);
+            setup.resolved();
+            List<String> order = new ArrayList<>();
+            PatchSetup now = setup;
+            setup.afterMod(true, () -> order.add("page"), () -> order.add(now.check(true) ? "look" : "none"));
+            check(order.equals(Arrays.asList("page", "look")), "looks after the page: " + order);
+            check(setup.looked(ABSENT, false) == PatchSetup.Next.DOWNLOAD && phone.starts == 1, "and downloads");
+        }
+        FakePhone phone = new FakePhone();
+        List<String> order = new ArrayList<>();
+        new PatchSetup(phone).afterMod(true, () -> order.add("page"), () -> order.add("look"));
+        phone.due = true;
+        new PatchSetup(phone).afterMod(false, () -> order.add("page"), () -> order.add("look"));
+        check(order.equals(Arrays.asList("page", "page")), "nothing due, or another way on");
+    }
+
+    private static void lostFolderPage() {
+        FakePhone phone = new FakePhone();
+        check(!new PatchSetup(phone).isLostImport(true, false, false), "nothing due: the folder's page");
+        begun(phone).downloaded();
+        PatchSetup next = new PatchSetup(phone);
+        check(next.isLostImport(true, false, false), "due: recover");
+        check(!next.isLostImport(false, false, false), "another page");
+        check(!next.isLostImport(true, true, false), "a live job");
+        check(!next.isLostImport(true, false, true), "a record to go on with");
+        phone.hold();
+        check(!next.isLostImport(true, false, false), "held");
+    }
+
+    private static void halfCopies() throws Exception {
+        File data = folder();
+        File source = new File(data, "Mods/.new/source");
+        check(source.getParentFile().mkdirs(), "folders");
+        PatchSetup setup = new PatchSetup(new FakePhone());
+        List<String> mods = new ArrayList<>();
+        check(setup.look(data, mods, false, true, 17, SHA) == PatchSetup.Found.OTHER_INCOMING, "unknown stays");
+        Files.write(source.toPath(), bytes("Name=x\nDataLeftOut=0\nPatchSha=\nFile=patch_d2 17 5\n"));
+        check(setup.look(data, mods, false, true, 17, SHA) == ABSENT, "own half copy");
+        Files.write(source.toPath(), bytes("Name=x\nFile=patch_d2 18 5\n"));
+        check(setup.look(data, mods, false, true, 17, SHA) == PatchSetup.Found.OTHER_INCOMING, "another patch");
+        Files.write(source.toPath(), bytes("Name=x\nFile=patch_d2 17 5\nFile=d2exp 9 5\n"));
+        check(setup.look(data, mods, false, true, 17, SHA) == PatchSetup.Found.OTHER_INCOMING, "more than the patch");
     }
 
     private static final class FakePhone implements PatchSetup.Phone {
         boolean held;
         boolean due;
-        boolean importing;
         int starts;
         int ends;
 
@@ -269,7 +341,6 @@ public final class ClassicFeedAndPatchTest {
         public void hold() {
             held = true;
             due = false;
-            importing = false;
         }
 
         @Override
@@ -278,14 +349,8 @@ public final class ClassicFeedAndPatchTest {
         }
 
         @Override
-        public boolean importing() {
-            return importing;
-        }
-
-        @Override
-        public void note(boolean atImport) {
+        public void note() {
             due = true;
-            importing = atImport;
             held = false;
         }
 

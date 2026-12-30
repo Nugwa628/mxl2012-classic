@@ -2,6 +2,9 @@
 package com.d2pocket.app;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,15 +19,14 @@ final class PatchSetup {
     /** What the files say. */
     enum Found { INSTALLED, OWN_INCOMING, OTHER_INCOMING, ABSENT }
 
-    enum Next { NOTHING, DOWNLOAD, IMPORT }
+    enum Next { NOTHING, DOWNLOAD, IMPORT, RESOLVE }  // RESOLVE: the player deals with the other mod
 
     /** What this needs of the phone; all but the download outlives the process. */
     interface Phone {
         boolean held();
         void hold();                    // and nothing is due any more
         boolean due();                  // one was begun or put off, and has not ended
-        boolean importing();            // it was at the import
-        void note(boolean importing);   // due from now on, and not held
+        void note();                    // due from now on, and not held
         void startDownload();
         void endDownload();
     }
@@ -61,10 +63,6 @@ final class PatchSetup {
 
     boolean due() {
         return !mPhone.held() && mPhone.due();
-    }
-
-    boolean importing() {
-        return mPhone.importing();
     }
 
     /** For the game's start: true once in a process when one is due, so that the game can still be chosen after it. */
@@ -111,8 +109,22 @@ final class PatchSetup {
         if (pending) {
             return isRight(new File(dataDir, "Mods/.new"), size, sha) ? Found.OWN_INCOMING : Found.OTHER_INCOMING;
         }
-        // A half copy is the download's own only when the process ended during its import.
-        return coming && !mPhone.importing() ? Found.OTHER_INCOMING : Found.ABSENT;
+        return coming && !isOwnHalf(dataDir, size) ? Found.OTHER_INCOMING : Found.ABSENT;
+    }
+
+    /** Whether the half copy in .new is of the patch alone, as its source file lists it: safe to write over. */
+    static boolean isOwnHalf(File dataDir, long size) {
+        List<String> files = new ArrayList<>();
+        try {
+            for (String line : Files.readAllLines(new File(dataDir, "Mods/.new/source").toPath())) {
+                if (line.startsWith("File=")) {
+                    files.add(line);
+                }
+            }
+        } catch (IOException e) {
+            return false;  // not known as ours, so it stays
+        }
+        return files.size() == 1 && files.get(0).startsWith("File=patch_d2 " + size + " ");
     }
 
     private static boolean isRight(File dir, long size, String sha) {
@@ -134,18 +146,40 @@ final class PatchSetup {
         }
         if (found == Found.OWN_INCOMING) {
             mState = State.IMPORTING;
-            mPhone.note(true);
+            mPhone.note();
             return Next.IMPORT;
         }
-        if (found == Found.OTHER_INCOMING && !byTap) {
+        // An import would delete the other mod, so not even the player's tap starts one.
+        if (found == Found.OTHER_INCOMING) {
             mState = State.DEFERRED;
-            mPhone.note(false);
-            return Next.NOTHING;
+            mPhone.note();
+            return byTap ? Next.RESOLVE : Next.NOTHING;
         }
         mState = State.RUNNING;
-        mPhone.note(false);
+        mPhone.note();
         mPhone.startDownload();
         return Next.DOWNLOAD;
+    }
+
+    /** Another mod has come while the download ran. */
+    void putOff() {
+        if (mState == State.RUNNING) {
+            mPhone.endDownload();
+            mState = State.DEFERRED;
+        }
+    }
+
+    /** Where setup goes on after a mod: the page first, so that a look that finds nothing leaves it there. */
+    void afterMod(boolean toGames, Runnable page, Runnable look) {
+        page.run();
+        if (toGames && due()) {
+            look.run();
+        }
+    }
+
+    /** A folder page from before the process ended, with no job and no record: the download's import was lost. */
+    boolean isLostImport(boolean folderPage, boolean liveJob, boolean record) {
+        return folderPage && !liveJob && !record && mayStartByItself() && due();
     }
 
     /** The mod that was waiting is added or gone. */
@@ -158,7 +192,6 @@ final class PatchSetup {
     void downloaded() {
         if (mState == State.RUNNING) {
             mState = State.IMPORTING;
-            mPhone.note(true);
             mPhone.endDownload();
         }
     }
