@@ -193,4 +193,8 @@ This project is free software licensed as a whole under the **GNU Affero General
 - **Corresponding Source:** Complete matching source code and build scripts for every release are publicly available here at no charge under AGPLv3 Sections 6 and 13 (`D2_SOURCE_URL` populates [`android/SOURCE_OFFER.txt`](android/SOURCE_OFFER.txt), the Android **About** screen, and desktop menus).
 - **Median XL 2012** by Brother Laz.
 
+### Classic Warlock
+
+Special thanks to **Legbreak** ([CaptainLegbreak](https://github.com/CaptainLegbreak)) for the Warlock / Reign of the Warlock backport reference work ([Iblis-2R](https://github.com/CaptainLegbreak/Iblis-2R) / [Iblis-2R-Debug](https://github.com/CaptainLegbreak/Iblis-2R-Debug)) that the classic Warlock work builds on. `Iblis-2R` and `Iblis-2R-Debug` are used strictly as a read-only reference for Reign of the Warlock rules, formulas, timing, and UI behavior; no Iblis-2R code is included.
+
 <sub>Diablo, Diablo II, Lord of Destruction, Diablo II: Resurrected, and Blizzard Entertainment are trademarks of Blizzard Entertainment, Inc. This project is not affiliated with or endorsed by Blizzard Entertainment.</sub>
