@@ -68,10 +68,20 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
     set_target_properties(d2_realm_world_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
     # The recording is made where cargo and the realm's crates are; elsewhere the test skips, or fails with D2_REALM_WORLD_REQUIRED=1.
     set(_recording)
-    execute_process(COMMAND cargo +1.99.1 --version RESULT_VARIABLE _no_cargo OUTPUT_QUIET ERROR_QUIET)
+    find_program(_d2_cargo_exe cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin")
+    set(_no_cargo 1)
+    if(_d2_cargo_exe)
+        execute_process(COMMAND "${_d2_cargo_exe}" +1.99.1 --version RESULT_VARIABLE _no_cargo OUTPUT_QUIET ERROR_QUIET)
+    endif()
     if(NOT _no_cargo AND EXISTS "${CMAKE_SOURCE_DIR}/../d2-proto/crates/d2-gs/Cargo.toml")
         set(_recording "${CMAKE_BINARY_DIR}/realm-world.bin")
+        get_filename_component(_d2_cargo_dir "${_d2_cargo_exe}" DIRECTORY)
         set(_env "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/realm-world-cargo")
+        if(DEFINED ENV{PATH} AND NOT "$ENV{PATH}" STREQUAL "")
+            list(APPEND _env "PATH=${_d2_cargo_dir}:$ENV{PATH}")
+        else()
+            list(APPEND _env "PATH=${_d2_cargo_dir}:/usr/bin:/bin")
+        endif()
         foreach(_home CARGO_HOME:.cargo RUSTUP_HOME:.rustup)
             string(REPLACE ":" ";" _home "${_home}")
             list(GET _home 0 _name)
@@ -83,7 +93,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
             endif()
         endforeach()
         add_test(NAME d2_realm_world_recording
-            COMMAND "${CMAKE_COMMAND}" -E env ${_env} cargo +1.99.1 run --locked -p xplay-world --example recording -- "${_recording}"
+            COMMAND "${CMAKE_COMMAND}" -E env ${_env} "${_d2_cargo_exe}" +1.99.1 run --locked -p xplay-world --example recording -- "${_recording}"
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/xplay")
         set_tests_properties(d2_realm_world_recording PROPERTIES LABELS unit FIXTURES_SETUP realm_world TIMEOUT 1200)
     endif()
