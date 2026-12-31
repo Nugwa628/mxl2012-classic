@@ -15,6 +15,7 @@
 #include "Source/D2Common/DataTbls/ObjectTbls.h"
 #include "Source/D2Common/DataTbls/OverlayTbls.h"
 #include "Source/D2Common/DataTbls/TokTbls.h"
+#include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/D2Common/Txt/Cube.h"
 #include "Source/D2Common/Skills/Skills.h"
 #include "Source/D2Hell/D2Hell.h"
@@ -1656,6 +1657,7 @@ void __stdcall AllocTxtSkillSkilldesc(D2PoolManagerStrc * pMemory) {
       UnloadBin(pSkillDescTable);
     }
 
+    WarlockTbls::LoadSkills(pMemory);
     SaveTableToBinFile(pMemory, "skillscode", (D2ArchiveStrc**)&MonsterTbls::sgtDataTable.pSkillsCode, &MonsterTbls::sgtDataTable.nSkillsCodeSize, &MonsterTbls::sgtDataTable.nSkillsCodeCapacity);
     SaveTableToBinFile(pMemory, "skilldesccode", (D2ArchiveStrc**)&MonsterTbls::sgtDataTable.pSkillDescCode, &MonsterTbls::sgtDataTable.nSkillDescCodeSize, &MonsterTbls::sgtDataTable.nSkillDescCodeCapacity);
     MonsterTbls::sgtDataTable.pSkillsPerClassCounter = D2_NEW_POOL_AT(nullptr, D2SkillsPerClassCounter, ".\\DATATBLS\\DataTbls.cpp", 0x556);
@@ -1906,7 +1908,7 @@ void __fastcall AllocTxtStates(D2PoolManagerStrc * pMemory) {
     };
     MonsterTbls::sgtDataTable.pTxtStatesLink = Fog::Src::Excel::CreateTxtLinkStrc(".\\DATATBLS\\DataTbls.cpp", 0x6c7);
     MonsterTbls::sgtDataTable.pTxtStates = (D2StatesTxt*)CompileTxt(pMemory, "states", states, &MonsterTbls::sgtDataTable.nTxtStatesSize, 0x3c);
-    if (MonsterTbls::sgtDataTable.nTxtStatesSize >= 0x100) {
+    if (MonsterTbls::sgtDataTable.nTxtStatesSize > 0x200) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x6c9);
       exit(-1);
     }
@@ -2046,6 +2048,7 @@ void __stdcall FreeTables() {
 
     MissileTbls::FreeTxt();
     OverlayTbls::FreeOverlayTables();
+    WarlockTbls::Free();
     FreeSkillsTxtTables();
     ItemTbls::FreeItemStatCost();
     FreeStatesTxtTables();
@@ -2131,6 +2134,7 @@ void __stdcall InitTxtFiles(D2PoolManagerStrc * pMemory, int32_t nZero2, int32_t
     MonsterTbls::AllocTxtSounds(pMemory);
     AllocTxtPettype(pMemory);
     OverlayTbls::AllocTxtOverlay(pMemory);
+    WarlockTbls::LoadOverlays(pMemory);
     ItemTbls::AllocTxtItemstatcost(pMemory);
     ItemTbls::AllocTxtProperties(pMemory);
     MissileTbls::AllocTxtMissiles(pMemory);
@@ -2181,6 +2185,7 @@ void __stdcall InitTxtFiles(D2PoolManagerStrc * pMemory, int32_t nZero2, int32_t
     Txt::Cube::FieldTblsInitTxtFiles(pMemory);
     Txt::Cube::LoadCubeMainTable(pMemory);
     AllocTxtDifficultylevels(pMemory);
+    WarlockTbls::Validate();
     MonsterTbls::FreeTxtSounds();
 }
 
