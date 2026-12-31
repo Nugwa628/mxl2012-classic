@@ -184,7 +184,7 @@ void COGLAGPTEXTURES_Construct(::COGLAGPTextures * pThis) {
         glTexParameteri(0x84f5, 0x2802, 0x812f);
         glTexParameteri(0x84f5, 0x2803, 0x812f);
         if (!pThis->bPackedPixels) {
-          glTexImage2D(pThis->eTarget, 0, 0x8057, width, height, 0, 0x1908, 0x1401, pPixels);
+          glTexImage2D(pThis->eTarget, 0, 0x8058, width, height, 0, 0x1908, 0x1401, pPixels);
         } else {
           glTexImage2D(pThis->eTarget, 0, 0x8057, width, height, 0, 0x80e1, 0x8366, pPixels);
         }
@@ -227,7 +227,7 @@ void COGLAGPTEXTURES_Construct(::COGLAGPTextures * pThis) {
           glTexParameteri(0xde1, 0x2802, 0x812f);
           glTexParameteri(0xde1, 0x2803, 0x812f);
           if (!pThis->bPackedPixels) {
-            glTexImage2D(0xde1, 0, 0x8057, 0x100, 0x80, 0, 0x1908, 0x1401, pThis->pPageBuffer);
+            glTexImage2D(0xde1, 0, 0x8058, 0x100, 0x80, 0, 0x1908, 0x1401, pThis->pPageBuffer);
           } else {
             glTexImage2D(0xde1, 0, 0x8057, 0x100, 0x80, 0, 0x80e1, 0x8366, pThis->pPageBuffer);
           }
