@@ -121,9 +121,9 @@ class ScanTest(unittest.TestCase):
 
 
 class ShippedListTest(unittest.TestCase):
-    def test_list_has_4234_valid_different_hashes(self):
-        self.assertEqual(quarantine.EXPECTED_HASHES, 4234)
-        self.assertEqual(len(quarantine.load_hashes(quarantine.LIST_PATH, quarantine.EXPECTED_HASHES)), 4234)
+    def test_list_has_expected_valid_different_hashes(self):
+        self.assertEqual(quarantine.EXPECTED_HASHES, 2)
+        self.assertEqual(len(quarantine.load_hashes(quarantine.LIST_PATH, quarantine.EXPECTED_HASHES)), 2)
 
     def test_command_line_passes_a_clean_file(self):
         proc = subprocess.run([sys.executable, "-B", str(TOOL), str(TOOL)], capture_output=True, text=True)

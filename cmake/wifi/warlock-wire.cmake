@@ -10,7 +10,6 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         ${_posix_rest_objs} $<TARGET_OBJECTS:d2_modern_link_deps> ${_media_objs} ${_ogl_objs})
     d2_modern_game_setup(d2_warlock_wire_test)
     target_link_libraries(d2_warlock_wire_test PRIVATE d2_mbedtls SDL3::SDL3 OpenGL::GL OpenGL::GLU Threads::Threads ${CMAKE_DL_LIBS} m
-        -Wl,--wrap=_ZN5D2Net3SRC9RealmLink8IsActiveEv
         -Wl,--wrap=_ZN5D2Net3SRC6Client12SetConnectedEi
         -Wl,--wrap=_ZN8D2Client4UNIT5CUnit13UnitGetFromIdEij
         -Wl,--wrap=_ZN8D2Client4UNIT9PlrSkills20StatesSetStateOnUnitEP10D2UnitStrcj

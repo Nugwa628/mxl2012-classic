@@ -299,7 +299,7 @@ void TestRules() {
     for (size_t nPayload = 0; nPayload <= 507; nPayload++) {
         Check(Rule(Mod(6, nPayload)) == (nPayload <= 224 ? "" : "realm.mod"), "mod message with payload " + std::to_string(nPayload));
     }
-    for (int n : {0, 5, 7, 12, 0x106, 0x108, 0x600, 0xffff}) {
+    for (int n : {0, 5, 7, 13, 0x106, 0x108, 0x600, 0xffff}) {
         Check(Rule(Mod((uint16_t)n, 10)) == "realm.mod", "mod message on channel " + std::to_string(n));
     }
     for (uint16_t nChannel : {8, 9, 10, 11}) {
@@ -307,6 +307,10 @@ void TestRules() {
             Check(Rule(Mod(nChannel, nPayload)) == (nPayload >= 1 && nPayload <= 224 ? "" : "realm.mod"),
                   "channel " + std::to_string(nChannel) + " with payload " + std::to_string(nPayload));
         }
+    }
+    for (size_t nPayload = 0; nPayload <= 507; nPayload++) {
+        Check(Rule(Mod(12, nPayload)) == (nPayload >= 1 && nPayload <= 255 ? "" : "realm.mod"),
+              "channel 12 with payload " + std::to_string(nPayload));
     }
     s_nSharedStash = 1;
     for (size_t n = 1; n <= 512; n++) {

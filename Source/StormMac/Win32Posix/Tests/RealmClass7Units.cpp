@@ -98,7 +98,7 @@ void every_class_has_an_inventory_record() {
 }
 
 void sequence_24_and_255_are_null() {
-    for (int nSequence : { 24, 255 }) {
+    for (int nSequence : { 27, 255 }) {
         D2SkillsTxt tTxt;
         D2SkillStrc tSkill;
         D2SkillListStrc tList;

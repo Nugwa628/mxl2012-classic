@@ -196,7 +196,7 @@ This project is free software licensed as a whole under the **GNU Affero General
 
 ### Classic Warlock
 
-Special thanks to **Legbreak** ([CaptainLegbreak](https://github.com/CaptainLegbreak)). Parts of the Classic Warlock and Reign of the Warlock client code are adapted from his repositories and modified for this project:
+Special thanks to **Legbreak** ([CaptainLegbreak](https://github.com/CaptainLegbreak)). Parts of the Classic Warlock and Reign of the Warlock client code — as well as the separately distributed open-source Classic Warlock art pack (excluding Blizzard-owned assets) — are adapted from his work and modified for this project:
 
 - [Iblis-Engine](https://github.com/CaptainLegbreak/Iblis-Engine) (commit `515014b13e92bceeda884da80eb01051983c8fb1`), GNU General Public License v3.0
 - [Iblis-2R-Debug](https://github.com/CaptainLegbreak/Iblis-2R-Debug) (commit `7b4dc083eff8a1782cb1411d35b40dcb6b419faf`), MIT

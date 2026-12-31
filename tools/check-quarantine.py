@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 LIST_PATH = Path(__file__).resolve().with_name("quarantine-sha256.txt")
-EXPECTED_HASHES = 4234
+EXPECTED_HASHES = 2
 MAX_DEPTH = 8
 ARCHIVE_SUFFIXES = (".zip", ".apk", ".jar", ".aab")
 

@@ -18,6 +18,7 @@
 #include "Source/D2Common/D2UnitStrc.h"
 #include "Source/D2Headers/d2_enums.h"
 #include "Source/D2Net/Src/RealmGame.h"
+#include "Source/D2Net/Src/RealmLink.h"
 #include "Source/StormMac/Win32Posix/Tests/PadTest.h"
 #include "xplay/include/d2_xplay_client.h"
 
@@ -167,8 +168,6 @@ std::vector<uint8_t> MakeSuccessPayload(uint32_t nOwner, uint16_t nSkill, uint32
 
 extern "C" {
 
-bool __wrap__ZN5D2Net3SRC9RealmLink8IsActiveEv() { return true; }
-
 void __wrap__ZN5D2Net3SRC6Client12SetConnectedEi(int) {}
 
 D2UnitStrc* __wrap__ZN8D2Client4UNIT5CUnit13UnitGetFromIdEij(int32_t nGuid, uint32_t eType) {
@@ -259,6 +258,7 @@ int main() {
     tTables.nTxtSkillsCount = 1078;
     tTables.nTxtMonStatsSize = 1825;
     D2Common::ITEMS::Items::sgptDataTable = &tTables;
+    D2Net::SRC::RealmLink::SetActive(true);
 
     // 1. Channel limits & optional/send rules
     PAD_CHECK(ModChannels::MaxPayload(XP_WARLOCK_CHANNEL) == 255);
