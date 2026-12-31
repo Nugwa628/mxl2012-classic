@@ -23,6 +23,7 @@ Usage: build-classic-release.sh --tag TAG --out-dir DIR --realm-host HOST:PORT -
   --macos-x64-zip PATH      prebuilt macOS x64 archive to add to the feeds
   --channels CSV            default stable,test
   --source-url URL          default https://github.com/Nugwa628/mxl2012-classic
+  --source-commit SHA       40-hex client HEAD commit (or D2_SOURCE_COMMIT)
   --realm-host HOST:PORT    realm the programs connect to (or D2_REALM_HOST)
   --realm-trust HEX         64-hex realm certificate fingerprint (or D2_REALM_TRUST)
   --expect-d2-proto-sha SHA require ../d2-proto to be clean at this commit (prefix allowed)
@@ -46,6 +47,7 @@ TAG= OUT_DIR= BUILD_ROOT= PATCH_FILE= EXPECT_PROTO= MAC_ARM_ZIP= MAC_X64_ZIP=
 PLATFORMS=linux-x64,windows-x64,android-universal
 CHANNELS=stable,test
 SOURCE_URL=https://github.com/Nugwa628/mxl2012-classic
+SOURCE_COMMIT="${D2_SOURCE_COMMIT:-}"
 REALM_HOST="${D2_REALM_HOST:-}"
 REALM_TRUST="${D2_REALM_TRUST:-}"
 SKIP_DENY=0 SKIP_SIGN=0 OFFLINE=0
@@ -65,6 +67,7 @@ while [[ $# -gt 0 ]]; do
         --platforms) PLATFORMS="$2" ;;
         --channels) CHANNELS="$2" ;;
         --source-url) SOURCE_URL="$2" ;;
+        --source-commit) SOURCE_COMMIT="$2" ;;
         --realm-host) REALM_HOST="$2" ;;
         --realm-trust) REALM_TRUST="$2" ;;
         --expect-d2-proto-sha) EXPECT_PROTO="$2" ;;
@@ -93,6 +96,8 @@ PY
 [[ -n "$REALM_HOST" ]] || die "--realm-host (or D2_REALM_HOST) is required"
 [[ "$REALM_TRUST" =~ ^[0-9a-f]{64}$ && ! "$REALM_TRUST" =~ ^0+$ ]] ||
     die "--realm-trust (or D2_REALM_TRUST) must be a non-zero lowercase 64-hex fingerprint"
+[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+    die "--source-commit (or D2_SOURCE_COMMIT) is required and must be a 40-hex commit matching HEAD"
 
 WANT_LINUX=0 WANT_WINDOWS=0 WANT_ANDROID=0
 IFS=, read -r -a platform_list <<< "$PLATFORMS"
@@ -153,8 +158,8 @@ if [[ -n "$EXPECT_PROTO" ]]; then
     [[ "$PROTO_SHA" == "$EXPECT_PROTO"* ]] || die "d2-proto is at $PROTO_SHA, expected $EXPECT_PROTO"
     [[ -z "$(git -C "$PROTO_DIR" status --porcelain)" ]] || die "d2-proto has uncommitted changes"
 fi
-[[ -z "${D2_SOURCE_COMMIT:-}" || "$D2_SOURCE_COMMIT" == "$CLIENT_SHA" ]] ||
-    die "D2_SOURCE_COMMIT is $D2_SOURCE_COMMIT, but the client HEAD is $CLIENT_SHA"
+[[ "$SOURCE_COMMIT" == "$CLIENT_SHA" ]] ||
+    die "D2_SOURCE_COMMIT is $SOURCE_COMMIT, but the client HEAD is $CLIENT_SHA"
 TREE_CHANGES="$(git --no-optional-locks -C "$REPO_ROOT" status --porcelain)" || die "cannot read the state of the client tree"
 [[ -z "$TREE_CHANGES" ]] || die "the client tree has uncommitted changes: $CLIENT_SHA would not describe this build"
 note "release $TAG: client $CLIENT_SHA, d2-proto $PROTO_SHA"
@@ -266,6 +271,40 @@ if [[ $WANT_ANDROID -eq 1 ]]; then
     cp -f "$built" "$apk"
     FEED_ARGS+=(--android-apk "$apk")
 fi
+
+validate_macos_archive() {
+    local archive="$1"
+    python3 -B - "$archive" "$REPO_ROOT" "$CLIENT_SHA" "$SOURCE_URL" <<'PY' || die "prebuilt macOS archive failed validation: $archive"
+import sys, zipfile
+from pathlib import Path
+
+archive_path, repo_root, expected_commit, expected_url = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+try:
+    with zipfile.ZipFile(archive_path) as zf:
+        names = set(zf.namelist())
+        for req in ("LICENSE-GPL-3.0.txt", "NOTICE", "SOURCE_OFFER.txt"):
+            if req not in names:
+                sys.exit(f"ERROR: {archive_path.name}: missing {req}")
+        if zf.read("LICENSE-GPL-3.0.txt") != (repo_root / "LICENSE-GPL-3.0.txt").read_bytes():
+            sys.exit(f"ERROR: {archive_path.name}: LICENSE-GPL-3.0.txt does not match repository")
+        if zf.read("NOTICE") != (repo_root / "NOTICE").read_bytes():
+            sys.exit(f"ERROR: {archive_path.name}: NOTICE is incomplete or does not match repository")
+        offer = zf.read("SOURCE_OFFER.txt").decode("utf-8")
+        if f"Source commit: {expected_commit}" not in offer:
+            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt missing exact commit {expected_commit}")
+        if expected_url not in offer:
+            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt missing source URL {expected_url}")
+        if "@D2_SOURCE_COMMIT@" in offer or "test build" in offer.lower():
+            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt contains unexpanded or test-build marker")
+except (zipfile.BadZipFile, RuntimeError, OSError, UnicodeDecodeError) as e:
+    sys.exit(f"ERROR: {archive_path.name}: unreadable archive: {e}")
+PY
+    python3 -B "$SCRIPT_DIR/check-quarantine.py" "$archive" || die "prebuilt macOS archive failed the quarantine scan: $archive"
+}
+
+for mac_zip in "$MAC_ARM_ZIP" "$MAC_X64_ZIP"; do
+    [[ -z "$mac_zip" ]] || validate_macos_archive "$mac_zip"
+done
 
 [[ -z "$MAC_ARM_ZIP" ]] || FEED_ARGS+=(--macos-arm64-zip "$MAC_ARM_ZIP")
 [[ -z "$MAC_X64_ZIP" ]] || FEED_ARGS+=(--macos-x64-zip "$MAC_X64_ZIP")

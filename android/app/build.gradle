@@ -25,9 +25,10 @@ if (rawSourceUrl && !(rawSourceUrl ==~ /^https?:\/\/\S+$/)) {
 def effectiveSourceUrlText = rawSourceUrl ?: "UNCONFIGURED-SOURCE-URL (not for release; set D2_SOURCE_URL)"
 def escapedSourceUrl = rawSourceUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
-// A build without a commit is a test build; release tasks check the commit against HEAD in verifyReleaseBuild.
+// Debug variants always carry the test-build marker; release tasks enforce D2_SOURCE_COMMIT == HEAD in verifyReleaseBuild.
 def rawSourceCommit = (findProperty("D2_SOURCE_COMMIT")?.toString() ?: System.getenv("D2_SOURCE_COMMIT") ?: "").trim()
-def effectiveSourceCommitText = (rawSourceCommit ==~ /^[0-9a-f]{40}$/) ? rawSourceCommit : "test build (not for release)"
+def debugSourceCommitText = "test build (not for release)"
+def releaseSourceCommitText = (rawSourceCommit ==~ /^[0-9a-f]{40}$/) ? rawSourceCommit : debugSourceCommitText
 def sourceRepoDir = file("../..")
 def gitOutput = { String... args ->
     def process = new ProcessBuilder(["git", "--no-optional-locks", "-C", sourceRepoDir.absolutePath] + args.toList()).redirectErrorStream(true).start()
@@ -81,24 +82,29 @@ def hasValidReleaseSigning = (releaseKeystorePath
         && releaseKeyPassword)
 
 def generatedIdentityResDir = layout.buildDirectory.dir("generated/res/identity")
-def generatedLegalAssetsDir = layout.buildDirectory.dir("generated/assets/legal")
+def generatedDebugLegalAssetsDir = layout.buildDirectory.dir("generated/assets/legalDebug")
+def generatedReleaseLegalAssetsDir = layout.buildDirectory.dir("generated/assets/legalRelease")
 
-def syncLegalAssets = tasks.register("syncLegalAssets", Copy) {
-    inputs.property("sourceUrl", effectiveSourceUrlText)
-    inputs.property("sourceCommit", effectiveSourceCommitText)
-    from(file("../../LICENSE-GPL-3.0.txt"))
-    from(file("../../LICENSE")) {
-        rename { "LICENSE-AGPL-3.0.txt" }
+def registerSyncLegalAssets = { String taskName, Object targetDir, String commitText ->
+    tasks.register(taskName, Copy) {
+        inputs.property("sourceUrl", effectiveSourceUrlText)
+        inputs.property("sourceCommit", commitText)
+        from(file("../../LICENSE-GPL-3.0.txt"))
+        from(file("../../LICENSE")) {
+            rename { "LICENSE-AGPL-3.0.txt" }
+        }
+        from(file("../../NOTICE")) {
+            rename { "NOTICE.txt" }
+        }
+        from(file("../../THIRD_PARTY_LICENSES.txt"))
+        from(file("../SOURCE_OFFER.txt")) {
+            filter { line -> line.replace("@D2_SOURCE_URL@", effectiveSourceUrlText).replace("@D2_SOURCE_COMMIT@", commitText) }
+        }
+        into(targetDir)
     }
-    from(file("../../NOTICE")) {
-        rename { "NOTICE.txt" }
-    }
-    from(file("../../THIRD_PARTY_LICENSES.txt"))
-    from(file("../SOURCE_OFFER.txt")) {
-        filter { line -> line.replace("@D2_SOURCE_URL@", effectiveSourceUrlText).replace("@D2_SOURCE_COMMIT@", effectiveSourceCommitText) }
-    }
-    into(generatedLegalAssetsDir)
 }
+def syncDebugLegalAssets = registerSyncLegalAssets("syncDebugLegalAssets", generatedDebugLegalAssetsDir, debugSourceCommitText)
+def syncReleaseLegalAssets = registerSyncLegalAssets("syncReleaseLegalAssets", generatedReleaseLegalAssetsDir, releaseSourceCommitText)
 
 def generateShortcutsXml = tasks.register("generateShortcutsXml") {
     def outFile = generatedIdentityResDir.map { it.file("xml/shortcuts.xml") }
@@ -152,7 +158,12 @@ android {
     sourceSets {
         main {
             res.srcDirs += generatedIdentityResDir
-            assets.srcDirs += generatedLegalAssetsDir
+        }
+        debug {
+            assets.srcDirs += generatedDebugLegalAssetsDir
+        }
+        release {
+            assets.srcDirs += generatedReleaseLegalAssetsDir
         }
     }
 
@@ -201,7 +212,6 @@ android {
 
 tasks.named("preBuild").configure {
     dependsOn(generateShortcutsXml)
-    dependsOn(syncLegalAssets)
 }
 
 def verifyReleaseBuild = tasks.register("verifyReleaseBuild") {
@@ -265,6 +275,12 @@ def verifyReleaseBuild = tasks.register("verifyReleaseBuild") {
     }
 }
 tasks.configureEach { task ->
+    if (task.name == "preDebugBuild" || task.name == "mergeDebugAssets") {
+        task.dependsOn(syncDebugLegalAssets)
+    }
+    if (task.name == "preReleaseBuild" || task.name == "mergeReleaseAssets") {
+        task.dependsOn(syncReleaseLegalAssets)
+    }
     if (task.name.toLowerCase(Locale.ROOT).contains("release") && task.name != "verifyReleaseBuild") {
         task.dependsOn(verifyReleaseBuild)
     }

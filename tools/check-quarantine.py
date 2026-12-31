@@ -59,16 +59,17 @@ class Scanner:
             return
         if depth >= MAX_DEPTH:
             raise ScanError(f"{label}: archives nested deeper than {MAX_DEPTH}")
+        source.seek(0)
         try:
             with zipfile.ZipFile(source) as archive:
                 for info in archive.infolist():
-                    if not info.is_dir():
-                        self.scan_bytes(archive.read(info), f"{label}!{info.filename}", depth + 1)
+                    member = archive.read(info)
+                    if not info.is_dir() or member or info.file_size > 0 or info.compress_size > 0:
+                        self.scan_bytes(member, f"{label}!{info.filename}", depth + 1)
         except ScanError:
             raise
         except Exception as e:  # damaged, encrypted or unsupported: an unread member is not a clean one
-            if claims_zip:
-                raise ScanError(f"{label}: cannot read the archive: {e}") from e
+            raise ScanError(f"{label}: cannot read the archive: {e}") from e
 
     def scan_file(self, path: Path, label: str) -> None:
         try:

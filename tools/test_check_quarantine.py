@@ -76,10 +76,28 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertIn("PASS", output)
 
+    def test_zip_dir_entry_with_payload_hit(self):
+        archive = self.root / "dir-payload.zip"
+        archive.write_bytes(zip_bytes({"empty/": b"", "item/": BAD}))
+        code, output = self.run_main(archive)
+        self.assertEqual(code, 1)
+        self.assertIn("dir-payload.zip!item/", output)
+
     def test_unreadable_archive_and_missing_path_fail_closed(self):
         (self.tree / "cut.zip").write_bytes(zip_bytes({"x": GOOD})[:20])
         self.assertEqual(self.run_main(self.tree)[0], 2)
         self.assertEqual(self.run_main(self.root / "absent")[0], 2)
+
+    def test_corrupt_zip_without_extension_fails_closed(self):
+        raw = bytearray(zip_bytes({"a.txt": b"x" * 200}))
+        raw[35:45] = bytes(b ^ 0xFF for b in raw[35:45])
+        sfx = self.root / "prefixed-corrupt"
+        sfx.write_bytes(b"SFX-PREFIX!" + bytes(raw))
+        self.assertTrue(zipfile.is_zipfile(sfx))
+        self.assertEqual(self.run_main(sfx)[0], 2)
+        cut = self.root / "cut-no-suffix"
+        cut.write_bytes(zip_bytes({"x": GOOD})[:20])
+        self.assertEqual(self.run_main(cut)[0], 2)
 
     def test_git_scans_staged_and_working_content(self):
         git = ["git", "-C", str(self.tree)]
