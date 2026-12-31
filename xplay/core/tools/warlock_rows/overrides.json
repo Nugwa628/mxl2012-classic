@@ -88,6 +88,13 @@
    }
   }
  },
+ "classic_overrides": {
+  "itemstatcost": {
+   "modifierlist_skill": {
+    "Send Bits": "11"
+   }
+  }
+ },
  "overrides": {
   "overlay": {
    "warlock_fire_cast_1": {

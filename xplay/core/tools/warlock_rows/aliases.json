@@ -87,7 +87,11 @@
    "warlock_psychic_cast_1_no_hex": "Extra\\NecroMindCast",
    "eldritchblastperiodic": "AuraHolyFireFront",
    "lightningenchant": "ShockHitSm",
-   "coldenchant": "FrozenArmor"
+   "coldenchant": "FrozenArmor",
+   "BindDemon": "bloodgolumicon",
+   "Tainted": "firegolumicon",
+   "Defiler": "metalgolumicon",
+   "Khazra": "earthgolumicon"
   }
  }
 }

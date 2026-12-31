@@ -28,6 +28,7 @@ EMITTED_TABLES = tuple(t for t in NATIVE_TABLES if t != "experience")
 DESC_SECTIONS = (("desc", 6), ("dsc2", 5), ("dsc3", 7))
 CLASSIC_SLOTS = {"desc": 6, "dsc2": 4, "dsc3": 7}
 STRING_NAME_COLUMNS = ("str name", "str short", "str long", "str alt")
+CLASSIC_MAX_COLORSHIFT = 109
 
 
 class AuthorityError(Exception):
@@ -124,7 +125,7 @@ class Strings:
                 source.setdefault(key, entry)
         return cls({**config, "source_prefix": source_prefix}, classic, patch_count, source)
 
-    def resolve(self, key, is_format):
+    def resolve(self, key, is_format, reverse_lines=False):
         """The key the classic tables use for Median's `key`, adding the text to `new` when classic lacks it."""
         prefix = self.config["source_prefix"]
         plain = key[len(prefix):] if key.startswith(prefix) else key
@@ -143,13 +144,16 @@ class Strings:
             out = self.config["new_key_prefix"] + plain
             require(out not in self.classic["eng"], f"strings: new key {out!r} is already in classic")
         for folder, text in wanted.items():
-            self.new[folder][out] = self.rewrite(plain, text)
+            self.new[folder][out] = self.rewrite(plain, text, reverse_lines=reverse_lines)
         return out
 
-    def rewrite(self, key, text):
+    def rewrite(self, key, text, reverse_lines=False):
         if key in self.config["negative_values"]:
             text = re.sub(r"%\+([di])", r"%\1", text)
-        return emitter.rewrite_format(text)
+        text = emitter.rewrite_format(text)
+        if reverse_lines and "\n" in text:
+            text = "\n".join(line.strip() for line in reversed(text.split("\n")))
+        return text
 
 
 # Derived plan.
@@ -204,7 +208,8 @@ def derive_skilldesc(plan, native, strings):
 
         for column in STRING_NAME_COLUMNS:
             if table.get(row, column):
-                put(column, strings.resolve(table.get(row, column), False))
+                put(column, strings.resolve(table.get(row, column), False,
+                                            reverse_lines=column in ("str short", "str long")))
         sections, moved = fit_sections(table, row)
         for name, count in CLASSIC_SLOTS.items():
             lines = sections[name]
@@ -271,9 +276,16 @@ def derive(native, classic, strings, plan):
     state_overrides = {}
     for key in appended_states:
         row = row_named(native["states"], key)
+        changes = {}
         ov1 = native["states"].get(row, "overlay1")
         if ov1 and ov1 not in overlay_names:
-            state_overrides[key] = {"overlay1": ""}
+            changes["overlay1"] = ""
+        shift = native["states"].get(row, "colorshift")
+        if shift and int(shift) > CLASSIC_MAX_COLORSHIFT:
+            changes["colorshift"] = ""
+            changes["colorpri"] = ""
+        if changes:
+            state_overrides[key] = changes
     if state_overrides:
         native_overrides["states"] = state_overrides
 
@@ -543,13 +555,19 @@ def check_classic_counts(ctx):
 
 
 def check_stat_widths(ctx):
-    native, classic = ctx.native["itemstatcost"], ctx.classic["itemstatcost"]
+    native, classic, out = ctx.native["itemstatcost"], ctx.classic["itemstatcost"], ctx.out["itemstatcost"]
     mine = native.by_key()
-    for key, row in classic.by_key().items():
-        if key in mine:
-            for column in ("Send Bits", "Send Param Bits"):
-                old, new = int(cell(classic, row, column) or 0), int(cell(native, mine[key], column) or 0)
-                require(old <= new, f"itemstatcost[{key}].{column}: classic sends {old} bits, Median {new}")
+    for side_name, table in (("classic", classic), ("emitted", out)):
+        for key, row in table.by_key().items():
+            if key in mine:
+                for column in ("Send Bits", "Send Param Bits"):
+                    old, new = int(cell(table, row, column) or 0), int(cell(native, mine[key], column) or 0)
+                    require(old <= new, f"{side_name} itemstatcost[{key}].{column}: sends {old} bits, Median {new}")
+    mod_skill = row_named(out, "modifierlist_skill")
+    send_bits = int(cell(out, mod_skill, "Send Bits") or 0)
+    skill_count = len(ctx.out["skills"].records())
+    require((1 << send_bits) > skill_count,
+            f"emitted itemstatcost[modifierlist_skill].Send Bits: {send_bits} cannot hold {skill_count} skills")
 
 
 def check_missile_cels(ctx):
@@ -685,12 +703,45 @@ def check_strings(ctx):
         require(last <= config["patch_last_id"], f"strings: {folder} patchstring.tbl would reach id {last}")
 
 
+def check_state_colorshifts(ctx):
+    table = ctx.out["states"]
+    for row in table.records():
+        shift = table.get(row, "colorshift")
+        if shift:
+            require(int(shift) <= CLASSIC_MAX_COLORSHIFT,
+                    f"emitted states[{row[0]}].colorshift: {shift} exceeds classic max {CLASSIC_MAX_COLORSHIFT}")
+
+
+def check_emitted_pettypes(ctx):
+    classic_pt, out_pt = ctx.classic["pettype"], ctx.out["pettype"]
+    valid_icons = {
+        classic_pt.get(r, col).lower()
+        for r in classic_pt.records()
+        for col in ("baseicon", "micon1", "micon2", "micon3", "micon4")
+        if classic_pt.get(r, col)
+    }
+    mon_records = ctx.out["monstats"].records()
+    mon_idx = {r[0].lower(): str(i) for i, r in enumerate(mon_records)}
+    for key in ctx.plan["rows"]["pettype"]:
+        row = row_named(out_pt, key)
+        for col in ("baseicon", "micon1", "micon2", "micon3", "micon4"):
+            icon = out_pt.get(row, col)
+            if icon:
+                require(icon.lower() in valid_icons, f"emitted pettype[{key}].{col}: {icon!r} not in classic icons")
+    demon = row_named(out_pt, "demon")
+    for n, mon_key in ((1, "warbighead"), (2, "warputriddefiler"), (3, "wargoatman")):
+        want = mon_idx[mon_key]
+        got = cell(out_pt, demon, f"mclass{n}")
+        require(got == want, f"emitted pettype[demon].mclass{n}: {got!r}, not classic {mon_key} ({want})")
+
+
 CHECKS = {f.__name__[len("check_"):]: f for f in (
     check_skill_ids, check_casts, check_skpoints, check_hitshift, check_synergy, check_weapon_count,
     check_client_functions, check_summons, check_pettypes, check_hexes, check_negative_values, check_native_ids,
     check_classic_counts, check_stat_widths, check_missile_cels, check_overlay_files, check_class_row,
     check_experience, check_playerclass, check_emitted_counts, check_emitted_ids, check_emitted_skills,
-    check_emitted_class_row, check_emitted_summons, check_emitted_tooltips, check_strings)}
+    check_emitted_class_row, check_emitted_summons, check_emitted_tooltips, check_strings,
+    check_state_colorshifts, check_emitted_pettypes)}
 
 
 def read(folder, names):

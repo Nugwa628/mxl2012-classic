@@ -44,7 +44,8 @@ WRONG_CELLS = {
     "negative_values": [("native", "skills", 383, "passivecalc2", "min(ln78,50)"),
                         ("native", "skills", 385, "aurastatcalc2", "25")],
     "native_ids": [("native", "itemstatcost", 362, "Stat", "psychicwardmaximum")],
-    "stat_widths": [("classic", "itemstatcost", "strength", "Send Bits", "33")],
+    "stat_widths": [("classic", "itemstatcost", "strength", "Send Bits", "33"),
+                    ("out", "itemstatcost", "modifierlist_skill", "Send Bits", "10")],
     "missile_cels": [("native", "missiles", 724, "CelFile", "Firebolt")],
     "overlay_files": [("native", "overlay", 1, "Filename", "null"), ("classic", "overlay", 1, "Filename", "null")],
     "class_row": [("native", "charstats", "Warlock", "vit", "20"), ("native", "charstats", "Warlock", "ManaPerMagic", "8")],
@@ -58,6 +59,10 @@ WRONG_CELLS = {
     "emitted_tooltips": [("out", "skilldesc", "bind demon", "dsc3line3", ""),
                          ("out", "skilldesc", "warlock abyss", "dsc2calca1", "miss('abyssexplode'.rad)")],
     "strings": [("out", "skilldesc", "levitate", "desctexta1", "NoSuchString")],
+    "state_colorshifts": [("out", "states", "bind_demon", "colorshift", "130")],
+    "emitted_pettypes": [("out", "pettype", "demon", "mclass1", "743"),
+                         ("out", "pettype", "demon", "baseicon", "BindDemon"),
+                         ("out", "pettype", "binddemon", "baseicon", "BindDemon")],
 }
 # Checks that are not about one cell have their own test.
 OTHER_TESTS = {"classic_counts", "emitted_counts"}
@@ -177,6 +182,21 @@ class DerivationTest(unittest.TestCase):
         self.assertEqual(strings.new["eng"], {"wllabel": "Cost: %d", "wlother": "New words", "new": "Up +%d"})
         with self.assertRaises(authority.AuthorityError):
             strings.resolve("absent", False)
+
+    def test_multiline_strings_reverse_lines_when_requested(self):
+        source = {
+            "long": {"enUS": "First line \n second line"},
+            "three": {"enUS": "Line one\nLine two\nLine three"},
+            "plain": {"enUS": "Keep\nOrder"},
+        }
+        config = {"languages": {"eng": "enUS"}, "source_prefix": "m:", "new_key_prefix": "wl", "negative_values": []}
+        strings = authority.Strings(config, {"eng": {}}, {"eng": 0}, source)
+        self.assertEqual(strings.resolve("long", False, reverse_lines=True), "long")
+        self.assertEqual(strings.resolve("three", False, reverse_lines=True), "three")
+        self.assertEqual(strings.resolve("plain", False, reverse_lines=False), "plain")
+        self.assertEqual(strings.new["eng"]["long"], "second line\nFirst line")
+        self.assertEqual(strings.new["eng"]["three"], "Line three\nLine two\nLine one")
+        self.assertEqual(strings.new["eng"]["plain"], "Keep\nOrder")
 
 
 if __name__ == "__main__":

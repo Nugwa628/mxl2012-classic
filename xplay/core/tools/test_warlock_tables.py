@@ -158,6 +158,31 @@ class Emission(Case):
         self.assertIn("native/skills.txt", manifest["inputs"])
         self.assertIn("plan", manifest["inputs"])
 
+    def test_classic_overrides_patch_existing_row(self):
+        self.classic["itemstatcost"] = txt(["Stat", "ID", "Send Bits"], ["strength", "0", "8"], ["energy", "1", "8"],
+                                           ["modifierlist_skill", "2", "9"])
+        self.plan["classic_overrides"] = {"itemstatcost": {"modifierlist_skill": {"Send Bits": "11"}}}
+        out = self.emit()
+        self.assertEqual(self.row(out, "itemstatcost", "modifierlist_skill")["Send Bits"], "11")
+        self.assertEqual(self.row(out, "itemstatcost", "strength")["Send Bits"], "8")
+        raw = (self.root / "out" / wt.EXCEL / "itemstatcost.txt").read_bytes()
+        self.assertIn(b"modifierlist_skill\t2\t11\r\n", raw)
+
+    def test_pettype_mclass_remaps_and_icons_alias(self):
+        self.classic["monstats"] = txt(["Id", "hcIdx"], ["skeleton", "0"], ["zombie", "1"])
+        self.classic["pettype"] = txt(["pet type", "idx", "baseicon", "mclass1", "micon1"],
+                                      ["golem", "0", "earthgolumicon", "", ""])
+        self.native["monstats"] = txt(["Id", "hcIdx"], ["skeleton", "0"], ["wargoatman", "1"])
+        self.native["pettype"] = txt(["pet type", "idx", "baseicon", "mclass1", "micon1"],
+                                     ["demon", "1", "BindDemon", "1", "Khazra"])
+        self.plan["rows"]["monstats"] = ["wargoatman"]
+        self.plan["rows"]["pettype"] = ["demon"]
+        self.plan["aliases"]["cels"].update({"BindDemon": "bloodgolumicon", "Khazra": "earthgolumicon"})
+        out = self.emit()
+        demon = self.row(out, "pettype", "demon")
+        self.assertEqual((demon["baseicon"], demon["mclass1"], demon["micon1"]),
+                         ("bloodgolumicon", "2", "earthgolumicon"))
+
 
 class Failures(Case):
     def test_unknown_column(self):
@@ -217,7 +242,9 @@ class Failures(Case):
                                 ({"rows": {"skills": ["Hex", "Hex"]}}, "already in the classic table"),
                                 ({"ignored": {"skills": {"nothing": "x"}}}, "no native column"),
                                 ({"ignored": {"skills": {"rightskill": ""}}}, "no reason"),
-                                ({"overrides": {"skills": {"Hex": {"nothing": "1"}}}}, "has no column")):
+                                ({"overrides": {"skills": {"Hex": {"nothing": "1"}}}}, "has no column"),
+                                ({"classic_overrides": {"itemstatcost": {"nope": {"ID": "1"}}}}, "no classic row"),
+                                ({"classic_overrides": {"itemstatcost": {"strength": {"nothing": "1"}}}}, "has no column")):
             with self.subTest(pattern):
                 self.plan = copy.deepcopy(PLAN)
                 for key, value in change.items():

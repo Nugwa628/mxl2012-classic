@@ -11,6 +11,7 @@ Writes OUT/data/global/excel/*.txt and OUT/MANIFEST.json. A plan is a JSON objec
   "renames":          {table: {classic column: native column}}
   "native_overrides": {table: {key: {native column: value}}}   applied before translation
   "overrides":        {table: {key: {classic or sidecar column: value}}}
+  "classic_overrides":{table: {key: {classic column: value}}}  patches existing classic rows
   "aliases":          {kind: {name: replacement}}              kind: a referenced table, or "cels"
 Several plans are merged; the same entry twice is an error.
 """
@@ -133,6 +134,7 @@ class Table:
             self.columns.setdefault(column.lower(), i)
         self.rows = [line.split("\t") for line in lines[1:]]
         self.added = []
+        self.modified = False
 
     def column(self, name):
         return self.columns.get(name.lower())
@@ -155,11 +157,15 @@ class Table:
         return out
 
     def to_bytes(self):
-        if not self.added:
+        if not self.added and not self.modified:
             return self.data
         eol = self.eol.encode()
-        head = self.data if self.data.endswith(eol) else self.data + eol
-        return head + b"".join("\t".join(r).encode("latin-1") + eol for r in self.added)
+        if not self.modified:
+            head = self.data if self.data.endswith(eol) else self.data + eol
+            return head + b"".join("\t".join(r).encode("latin-1") + eol for r in self.added)
+        lines = [self.header, *self.rows, *self.added]
+        body = eol.join("\t".join(r).encode("latin-1") for r in lines)
+        return body + eol if self.data.endswith(eol) or self.added else body
 
 
 def read_tables(folder):
@@ -173,7 +179,7 @@ def read_tables(folder):
     return out
 
 
-PLAN_KEYS = ("rows", "names", "ignored", "renames", "native_overrides", "overrides", "aliases")
+PLAN_KEYS = ("rows", "names", "ignored", "renames", "native_overrides", "overrides", "classic_overrides", "aliases")
 
 
 def merge_plans(*plans):
@@ -357,6 +363,9 @@ def _check_plan(plan, natives, classics):
                 raise EmitError(f"plan {key}: no table {name!r} on both sides")
             if key != "rows" and name not in plan["rows"]:
                 raise EmitError(f"plan {key}: {name} has no appended rows")
+    for name in plan["classic_overrides"]:
+        if name not in classics:
+            raise EmitError(f"plan classic_overrides: no classic table {name!r}")
     for name in plan["rows"]:
         native, classic = natives[name], classics[name]
         for column, reason in plan["ignored"].get(name, {}).items():
@@ -385,7 +394,8 @@ def _rename_references(table, rows, names):
     formulas = FORMULAS.get(table.name)
     for i, column in enumerate(table.header):
         kinds = [kind for kind, pattern in refs.items() if re.fullmatch(pattern, column, re.I)]
-        if (table.name, column.lower()) in (("missiles", "celfile"), ("overlay", "filename")):
+        if ((table.name, column.lower()) in (("missiles", "celfile"), ("overlay", "filename"))
+                or (table.name == "pettype" and re.fullmatch(r"baseicon|micon[1-4]", column, re.I))):
             kinds.append("cels")
         for kind in kinds:
             for row in rows:
@@ -431,17 +441,61 @@ def _resolve_row_numbers(table, rows, tables):
                 row[i] = numbers[row[i].lower()]
 
 
+def _remap_pettype_mclass(table, rows, natives, tables, plan):
+    if table.name != "pettype" or "monstats" not in natives or "monstats" not in tables:
+        return
+    native_mons = natives["monstats"].records()
+    mon_names = {k.lower(): v for k, v in plan["names"].get("monstats", {}).items()}
+    emitted_idx = {}
+    for number, row in enumerate(tables["monstats"].records()):
+        emitted_idx.setdefault(row[0].lower(), str(number))
+    for n in range(1, 5):
+        i = table.column(f"mclass{n}")
+        if i is None:
+            continue
+        for row in rows:
+            val = row[i]
+            if not val:
+                continue
+            idx = int(val)
+            if idx < 0 or idx >= len(native_mons):
+                raise EmitError(f"pettype[{row[0]}].mclass{n}: native monstats index {val!r} out of range")
+            key = native_mons[idx][0].lower()
+            emitted_key = mon_names.get(key, key).lower()
+            if emitted_key not in emitted_idx:
+                raise EmitError(f"pettype[{row[0]}].mclass{n}: missing classic monstats {emitted_key!r}")
+            row[i] = emitted_idx[emitted_key]
+
+
 def translate(native_dir, classic_dir, plan):
     """Steps 1-3 in memory. Writes nothing."""
     plan = merge_plans(plan)
     natives_raw, classics_raw = read_tables(native_dir), read_tables(classic_dir)
     inputs = {f"{side}/{path.name}": _sha(data)
               for side, raw in (("native", natives_raw), ("classic", classics_raw)) for path, data in raw.values()}
-    needed = set(plan["rows"]) | {"skills", "missiles", "overlay", "itemstatcost", "skillcalc", "misscalc", "states",
-                                   "monstats", "monstats2", "pettype", "skilldesc", "sounds", "playerclass"}
+    needed = (set(plan["rows"]) | set(plan["classic_overrides"])
+              | {"skills", "missiles", "overlay", "itemstatcost", "skillcalc", "misscalc", "states",
+                 "monstats", "monstats2", "pettype", "skilldesc", "sounds", "playerclass"})
     classics = {n: Table(n, data) for n, (_, data) in classics_raw.items() if n in needed}
     natives = {n: Table(n, data) for n, (_, data) in natives_raw.items() if n in plan["rows"]}
     _check_plan(plan, natives, classics)
+
+    for name, entries in plan["classic_overrides"].items():
+        classic = classics[name]
+        existing = classic.by_key()
+        for key, cols in entries.items():
+            if key.lower() not in existing:
+                raise EmitError(f"plan classic_overrides: {name} has no classic row {key!r}")
+            row = existing[key.lower()]
+            for column, value in cols.items():
+                ci = classic.column(column)
+                if ci is None:
+                    raise EmitError(f"plan classic_overrides: {name} has no column {column!r}")
+                _reject_separators(name, key, [value])
+                if ci >= len(row):
+                    row.extend([""] * (ci + 1 - len(row)))
+                row[ci] = value
+                classic.modified = True
 
     sidecar_values, appended = {}, {}
     for name in sorted(plan["rows"]):
@@ -507,6 +561,7 @@ def translate(native_dir, classic_dir, plan):
         _check_rows(everything[name], rows, everything)
     for name, rows in appended.items():
         _resolve_row_numbers(everything[name], rows, everything)
+        _remap_pettype_mclass(everything[name], rows, natives, everything, plan)
 
     for name, (path, data) in classics_raw.items():
         everything.setdefault(name, Table(name, data))
