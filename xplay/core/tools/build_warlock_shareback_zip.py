@@ -290,7 +290,7 @@ def build_shareback_zip(
                 _, orig_prov = files[key]
                 new_prov = "legbreak-reencoded-0x660" if (orig_prov == "legbreak-original" and "0x660" in err_line.lower()) else orig_prov
                 files[key] = (new_raw, new_prov)
-                repaired_notes[key] = f"reencoded-1x1:{err_line}"
+                repaired_notes[key] = "reencoded-1x1:0x660" if "0x660" in err_line.lower() else "reencoded-1x1"
                 reencoded_count += 1
                 res[p] = (True, (v.stdout + v.stderr).strip())
         for p, (ok, line) in res.items():
