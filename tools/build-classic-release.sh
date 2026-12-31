@@ -290,11 +290,13 @@ try:
         if zf.read("NOTICE") != (repo_root / "NOTICE").read_bytes():
             sys.exit(f"ERROR: {archive_path.name}: NOTICE is incomplete or does not match repository")
         offer = zf.read("SOURCE_OFFER.txt").decode("utf-8")
-        if f"Source commit: {expected_commit}" not in offer:
-            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt missing exact commit {expected_commit}")
-        if expected_url not in offer:
-            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt missing source URL {expected_url}")
-        if "@D2_SOURCE_COMMIT@" in offer or "test build" in offer.lower():
+        lines = [ln.strip() for ln in offer.splitlines()]
+        commit_lines = [ln for ln in lines if ln.startswith("Source commit:")]
+        if commit_lines != [f"Source commit: {expected_commit}"]:
+            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt must have exact Source commit line {expected_commit}")
+        if expected_url not in lines:
+            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt missing exact source URL line {expected_url}")
+        if "@D2_SOURCE_URL@" in offer or "@D2_SOURCE_COMMIT@" in offer or "test build" in offer.lower():
             sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt contains unexpanded or test-build marker")
 except (zipfile.BadZipFile, RuntimeError, OSError, UnicodeDecodeError) as e:
     sys.exit(f"ERROR: {archive_path.name}: unreadable archive: {e}")
