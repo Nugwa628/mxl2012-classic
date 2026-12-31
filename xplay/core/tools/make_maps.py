@@ -88,7 +88,103 @@ def lines(table, to_native, rest):
         yield f"! {n} {count}"
 
 
+def parse_map(path):
+    """Parse an existing .map file into {table: {native_rows, classic_rows, eq, lt, gt, bang}}."""
+    tables = {}
+    cur = None
+    for raw in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith(("schema ", "source ")):
+            continue
+        parts = line.split()
+        op = parts[0]
+        if op == "table":
+            name, n_rows, c_rows = parts[1], int(parts[2]), int(parts[3])
+            cur = {"native_rows": n_rows, "classic_rows": c_rows, "eq": {}, "lt": [], "gt": {}, "bang": set()}
+            tables[name] = cur
+        elif op == "=":
+            n, c, count = map(int, parts[1:4])
+            for i in range(count):
+                cur["eq"][n + i] = c + i
+        elif op == "<":
+            n, c, count = map(int, parts[1:4])
+            for i in range(count):
+                cur["lt"].append((c + i, n + i))
+        elif op == ">":
+            n, c, count = map(int, parts[1:4])
+            for i in range(count):
+                cur["gt"][n + i] = c + i
+        elif op == "!":
+            n, count = map(int, parts[1:3])
+            for i in range(count):
+                cur["bang"].add(n + i)
+        else:
+            sys.exit(f"{path}: unknown map op {op!r}")
+    return tables
+
+
+def table_records(folder, name):
+    lines = (pathlib.Path(folder) / f"{name}.txt").read_text(encoding="latin-1").splitlines()
+    return [line.split("\t")[0] for line in lines[1:] if line and line.split("\t")[0].lower() != "expansion"]
+
+
+WARLOCK_EXTENDED = {"states", "itemstatcost", "skills", "missiles", "overlay", "monstats", "monstats2", "pettype"}
+
+
+def emit_warlock_map(base_map, native, emitted, names_json):
+    tables = parse_map(base_map)
+    names_data = json.loads(pathlib.Path(names_json).read_text(encoding="utf-8")).get("names", {})
+    print("# SPDX-License-Identifier: AGPL-3.0-or-later")
+    print("# Made by tools/make_maps.py --warlock: row numbers only. The format is in contracts/ABI.md, section 10.")
+    print("schema 1")
+    print("source", digest(native, sorted(tables)), digest(emitted, sorted(tables)))
+    for name in sorted(tables):
+        t = tables[name]
+        eq = dict(t["eq"])
+        lt = list(t["lt"])
+        gt = dict(t["gt"])
+        bang = set(t["bang"])
+        classic_rows = t["classic_rows"]
+        if name in WARLOCK_EXTENDED:
+            emitted_keys = table_records(emitted, name)
+            if len(emitted_keys) <= classic_rows:
+                sys.exit(f"{name}: emitted has {len(emitted_keys)} rows, expected > {classic_rows}")
+            native_keys = table_records(native, name)
+            native_idx = {}
+            for idx, key in enumerate(native_keys):
+                native_idx.setdefault(key.lower(), idx)
+            # Reverse map emitted key -> native key when names.json renamed a colliding key.
+            rev_names = {v.lower(): k.lower() for k, v in names_data.get(name, {}).items()}
+            for c_row in range(classic_rows, len(emitted_keys)):
+                e_key = emitted_keys[c_row].lower()
+                n_key = rev_names.get(e_key, e_key)
+                n_row = native_idx.get(n_key)
+                if n_row is None:
+                    sys.exit(f"{name}: appended key {emitted_keys[c_row]!r} not in native table")
+                if n_row in eq:
+                    sys.exit(f"{name}: native row {n_row} ({emitted_keys[c_row]}) already mapped in base map")
+                eq[n_row] = c_row
+                gt.pop(n_row, None)
+                bang.discard(n_row)
+            classic_rows = len(emitted_keys)
+        out = [f"table {name} {t['native_rows']} {classic_rows}"]
+        for n, c, count in runs(sorted(eq.items())):
+            out.append(f"= {n} {c} {count}")
+        for n, c, count in runs((n, c) for c, n in sorted(lt)):
+            out.append(f"< {n} {c} {count}")
+        for n, c, count in runs(sorted(gt.items())):
+            out.append(f"> {n} {c} {count}")
+        for n, _, count in runs((n, n) for n in sorted(bang)):
+            out.append(f"! {n} {count}")
+        print("\n".join(out))
+
+
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--warlock":
+        if len(sys.argv) != 6:
+            sys.exit("usage: make_maps.py --warlock BASE_MAP NATIVE_TABLES EMITTED_TABLES NAMES.json")
+        emit_warlock_map(*sys.argv[2:])
+        return
     idmap, rest, native, classic = sys.argv[1:]
     idmap = json.loads(pathlib.Path(idmap).read_text())
     rest = json.loads(pathlib.Path(rest).read_text())

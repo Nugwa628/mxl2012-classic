@@ -22,6 +22,7 @@
 
 namespace D2Win::Src::D2WinArchive {
 
+static D2FogArchiveStrc* MPQ_warlock_overlay = nullptr;
 #if !(defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD)
 static D2ArchiveStrc* MPQ_dev_overlay = nullptr;
 #endif
@@ -92,6 +93,7 @@ BOOL __stdcall MPQLoadAllDataMpqFiles() {
     MPQ_d2delta = D2Hell::ArchiveLoadMPQ("d2delta.mpq", 0, nullptr, 1000);
     MPQ_d2kfixup = D2Hell::ArchiveLoadMPQ("d2kfixup.mpq", 0, nullptr, 1000);
     D2WinArchive::MPQ_patch_d2 = D2Hell::ArchiveLoadMPQ("patch_d2.mpq", 0, nullptr, 5000);
+    MPQ_warlock_overlay = D2Hell::ArchiveLoadMPQ("warlock_overlay.mpq", 0, nullptr, 5500);
 #if !(defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD)
     if (const char* path = DevOverlayPath()) {
       // Open the exact absolute path directly via Storm (which treats '/'- and '\'-rooted and
@@ -245,6 +247,10 @@ void __stdcall MPQUnloadAllDataMpqFiles() {
     if (D2WinArchive::MPQ_patch_d2) {
       D2Hell::ArchiveFreeMpqFile(D2WinArchive::MPQ_patch_d2);
       D2WinArchive::MPQ_patch_d2 = 0;
+    }
+    if (MPQ_warlock_overlay) {
+      D2Hell::ArchiveFreeMpqFile(MPQ_warlock_overlay);
+      MPQ_warlock_overlay = nullptr;
     }
 
     MPQUnloadAllMediaMpqFiles();

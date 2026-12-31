@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# The Warlock edition: median.map with the Warlock's rows appended. Provisional until the data emitter makes it.
-# `source` still names median.map's tables. The format is in contracts/ABI.md, section 10.
+# Made by tools/make_maps.py --warlock: row numbers only. The format is in contracts/ABI.md, section 10.
 schema 1
-source fcbf55cea9aad4bd827fe8ed85c880ed11238d5c3a46991df4df32e7189c82dd adf30aded756d82b203aa46bec94589a0e33a2cf5eb761110dc036fe867d5984
+source fcbf55cea9aad4bd827fe8ed85c880ed11238d5c3a46991df4df32e7189c82dd 7509ba601886f0a9784b19c8404be998d6385cb180f3b5226183bba4d52d6bd7
 table charstats 8 8
 = 0 0 8
 table itemstatcost 539 511
@@ -37,10 +36,27 @@ table itemtypes 274 227
 ! 67 1
 ! 104 5
 ! 233 41
-table missiles 2727 2723
+table missiles 2727 2703
 = 0 0 684
-= 684 2665 58
+= 686 2665 5
+= 692 2670 1
+= 695 2671 3
+= 699 2674 18
+= 718 2692 7
+= 730 2699 1
+= 733 2700 2
+= 736 2702 1
 = 742 684 1981
+> 693 464 1
+! 684 2
+! 691 1
+! 694 1
+! 698 1
+! 717 1
+! 725 5
+! 731 2
+! 735 1
+! 737 5
 ! 2723 4
 table monstats 1839 1825
 = 0 0 734
