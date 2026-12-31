@@ -22,6 +22,8 @@
 #include "Source/D2Client/Unit/UnitSnd.h"
 #include "Source/D2Client/Unit/WarlockChains.h"
 #include "Source/D2Client/Unit/WarlockWave.h"
+#include "Source/D2Client/Engine/WarlockGfx.h"
+#include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/Collision.h"
 #include "Source/D2Common/D2CharStatsTxt.h"
@@ -1072,6 +1074,13 @@ D2UnitStrc * __fastcall CreateMissile(D2SkillArgStrc * pSkillArg) {
       nRange = pSkillArg->nTotalFrames;
     } else {
       nRange = pMissileTxt->Range + pSkillArg->nSkillLevel * pMissileTxt->LevRange;
+      if (nRange <= 0) {
+        if (const auto* pMissileX = D2Common::DATATBLS::WarlockTbls::Missile(nMissileId)) {
+          if (pMissileX->RangeCalc >= 0) {
+            nRange = D2Common::Units::Missile::EvalMissileCalc(pMissile, pSkillArg->pOwner, (uint32_t)pMissileX->RangeCalc, nMissileId, pSkillArg->nSkillLevel);
+          }
+        }
+      }
       if (pSkillArg->nFlags & 8 && pMissileTxt->SubLoop) {
         nRange += pSkillArg->nSubLoopMult * (pMissileTxt->SubStop - pMissileTxt->SubStart);
       }
@@ -1177,6 +1186,7 @@ D2UnitStrc * __fastcall CreateMissile(D2SkillArgStrc * pSkillArg) {
     if (pSkillArg->pOwner) {
       Monster::MonUniqueDispatchModAttack(pSkillArg->pOwner, pMissile);
     }
+    ENGINE::WarlockGfx::InitMissileRadius(pMissile);
 
     return pMissile;
 }
@@ -4863,6 +4873,7 @@ D2UnitStrc * __fastcall ClientHitExplode(D2UnitStrc * pUnit, D2UnitStrc * pTarge
       }
 
       if (nPierceResult & 1) {
+        ENGINE::WarlockGfx::OnMissileExpired(pUnit);
         const uint32_t bClientOnly = FlagBit_D2UnitStrc_eUnitFlags_21(pUnit); // steer-ok: the original reads the flag before the type and GUID
         const eD2UnitType eUnitType = UnitGetType(pUnit);
         const uint32_t nUnitGUID = UnitGetId(pUnit);

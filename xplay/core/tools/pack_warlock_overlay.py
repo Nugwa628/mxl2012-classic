@@ -31,6 +31,55 @@ MPQ_FILE_COMPRESS = 0x00000200
 MPQ_FILE_EXISTS = 0x80000000
 MPQ_COMP_ZLIB = 0x02
 
+BLIZZARD_93847_DENY_NAMES = frozenset({
+    "coldenchant.dcc",
+    "lightningenchant.dcc",
+    "miniconvert.dc6",
+})
+BLIZZARD_93847_DENY_SHA256 = frozenset({
+    "8dd978d28ab149ca86953dd9e479ba0f83ba8dd08833b0f59c3e4eb9e11bde9d",
+    "c2ee8558719e81ffa9500925720f60431fa78191ae54010a3c3dbb667acdb162",
+})
+VFX_EXTENSIONS = (".dcc", ".dc6")
+
+
+def check_blizzard_denylist(member_name: str, data: bytes) -> None:
+    base = member_name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if base in BLIZZARD_93847_DENY_NAMES:
+        raise PackError(f"REFUSED (Blizzard 93847 denylist filename): {member_name}")
+    digest = hashlib.sha256(data).hexdigest()
+    if digest in BLIZZARD_93847_DENY_SHA256:
+        raise PackError(f"REFUSED (Blizzard 93847 denylist SHA-256 {digest}): {member_name}")
+
+
+def stage_vfx_dirs(vfx_dirs: list[pathlib.Path], stage: pathlib.Path) -> list[str]:
+    staged: list[str] = []
+    for raw_dir in vfx_dirs:
+        vfx_dir = pathlib.Path(raw_dir)
+        if not vfx_dir.is_dir():
+            raise PackError(f"vfx dir not found: {vfx_dir}")
+        for root, _, files in os.walk(vfx_dir):
+            for fname in sorted(files):
+                fpath = pathlib.Path(root) / fname
+                if fpath.suffix.lower() not in VFX_EXTENSIONS:
+                    continue
+                rel = fpath.relative_to(vfx_dir)
+                parts_low = [p.lower() for p in rel.parts]
+                if len(parts_low) >= 3 and parts_low[0] == "data" and parts_low[1] == "global":
+                    dst_rel = rel
+                elif len(parts_low) >= 2 and parts_low[0] in ("missiles", "overlays"):
+                    dst_rel = pathlib.Path("data", "global", *rel.parts)
+                else:
+                    raise PackError(f"vfx asset {fpath} must live under data/global/... or missiles|overlays/...")
+                data = fpath.read_bytes()
+                mpq_name = "\\".join(dst_rel.parts)
+                check_blizzard_denylist(mpq_name, data)
+                dst_path = stage / dst_rel
+                dst_path.parent.mkdir(parents=True, exist_ok=True)
+                dst_path.write_bytes(data)
+                staged.append(mpq_name)
+    return sorted(staged)
+
 
 class PackError(Exception):
     pass
@@ -230,9 +279,10 @@ def _compress_sectors(data: bytes) -> tuple[bytes, int]:
 
 def write_deterministic_mpq(out_path: pathlib.Path, members: dict[str, bytes]) -> None:
     """Pack {mpq_backslash_path: bytes} into a deterministic MPQ v1 archive with (listfile)."""
-    for name in members:
+    for name, raw in members.items():
         if name.replace("/", "\\").lower().endswith("animdata.d2"):
             raise PackError(f"REFUSED: animdata.d2 must never enter {out_path.name} (SPEC 2.10 / T24)")
+        check_blizzard_denylist(name, raw)
 
     all_members = dict(sorted(members.items(), key=lambda kv: kv[0].lower()))
     listfile = ("\r\n".join(all_members.keys()) + "\r\n").encode("ascii")
@@ -318,6 +368,7 @@ def pack_overlay(
     compile_bin: pathlib.Path,
     out_dir: pathlib.Path,
     update_map: pathlib.Path | None = None,
+    vfx_dirs: list[pathlib.Path] | None = None,
 ) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="warlock-overlay-stage-") as tmp_str:
@@ -377,11 +428,15 @@ def pack_overlay(
         if not bins:
             raise PackError("compiler produced no .bin files")
 
+        # Step 4b: Stage optional .dcc/.dc6 VFX directories before quarantine scan and MPQ packing.
+        if vfx_dirs:
+            stage_vfx_dirs(vfx_dirs, stage)
+
         # Step 5: Quarantine scan on staging folder.
         quarantine_script = REPO_ROOT / "tools" / "check-quarantine.py"
         run_cmd([sys.executable, "-B", str(quarantine_script), str(stage)])
 
-        # Step 6: Collect all .txt, .bin, .tbl into deterministic warlock_overlay.mpq (no animdata.d2).
+        # Step 6: Collect all .txt, .bin, .tbl, .dcc, .dc6 into deterministic warlock_overlay.mpq (no animdata.d2).
         members: dict[str, bytes] = {}
         for root, _, files in os.walk(stage):
             for fname in sorted(files):
@@ -389,7 +444,7 @@ def pack_overlay(
                 rel = fpath.relative_to(stage)
                 if rel.parts[0] != "data":
                     continue
-                if fpath.suffix.lower() not in (".txt", ".bin", ".tbl"):
+                if fpath.suffix.lower() not in (".txt", ".bin", ".tbl", ".dcc", ".dc6"):
                     continue
                 mpq_name = "\\".join(rel.parts)
                 members[mpq_name] = fpath.read_bytes()
@@ -438,6 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--compile-bin", type=pathlib.Path, required=True, help="path to d2_warlock_compile_test binary")
     ap.add_argument("--out", type=pathlib.Path, required=True, help="output directory for warlock_overlay.mpq and MANIFEST.json")
     ap.add_argument("--update-map", type=pathlib.Path, default=None, help="optional path to write regenerated median-warlock.map")
+    ap.add_argument("--vfx-dir", type=pathlib.Path, action="append", default=[], help="optional directory of .dcc/.dc6 VFX assets to stage into data/global/{missiles,overlays}/...")
     args = ap.parse_args(argv)
     for flag, val in (("--native", args.native), ("--classic", args.classic),
                       ("--d2r-strings", args.d2r_strings), ("--game-dir", args.game_dir)):
@@ -445,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"{flag} is required (or set the corresponding WARLOCK_* env var)")
     try:
         manifest = pack_overlay(args.native, args.classic, args.d2r_strings, args.game_dir,
-                                args.compile_bin, args.out, args.update_map)
+                                args.compile_bin, args.out, args.update_map, args.vfx_dir)
     except (PackError, OSError, subprocess.CalledProcessError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1

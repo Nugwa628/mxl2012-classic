@@ -69,7 +69,6 @@
    "warlock_fire_cast_1": "FireCast_for_Sorceress",
    "warlock_shadow_cast_1": "Expansion\\ShadowAppear",
    "warlock_psychic_cast_1": "Extra\\NecroMindCast",
-   "apocalypse": "Expansion\\firesentry_explode",
    "warlock_psychic_cast_2": "Extra\\NecroMindCast",
    "HexBaneDebuffEffect": "CurseAmplifyDamageEffect",
    "HexSyphonDebuffEffect": "CurseDecrepifyEffect",

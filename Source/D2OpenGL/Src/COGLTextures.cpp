@@ -73,7 +73,8 @@ bool UploadTexture(::COGLTextures * pThis, D2TextureNodeStrc * pNode, void * pPi
     if (!pThis->bPackedPixels) {
       nPixelType = 0x1401;
       format = 0x1908;
-      internalformat = 0x8057;
+      // Preserve full 8-bit RGB/alpha instead of GL_RGB5_A1 so dim glow pixels (<8) do not quantize to (0,0,0,1).
+      internalformat = 0x8058;
     } else {
       nPixelType = 0x8366;
       format = 0x80e1;

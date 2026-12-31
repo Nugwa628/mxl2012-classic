@@ -111,7 +111,8 @@
    },
    "apocalypse": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "pair": "apocalypse_front"
    },
    "psychicward": {
     "Open": "1",
@@ -323,7 +324,54 @@
     "NumDirections": "1"
    },
    "apocalypse": {
-    "NumDirections": "8"
+    "CelFile": "warlock_apocalypse",
+    "NumDirections": "1",
+    "AnimLen": "25",
+    "AnimSpeed": "8",
+    "Light": "6",
+    "Red": "255",
+    "Green": "178",
+    "Blue": "64",
+    "floor": "1",
+    "variants": "8",
+    "tiles": "2x2",
+    "burn": "warlockapocalypseburn"
+   }
+  }
+ },
+ "extra_rows": {
+  "missiles": {
+   "warlockapocalypseburn": {
+    "_copy": "warlockapocalypse",
+    "CelFile": "null",
+    "pCltDoFunc": "1",
+    "pCltHitFunc": "",
+    "pSrvDoFunc": "",
+    "pSrvHitFunc": "",
+    "sHitPar1": "",
+    "AlwaysExplode": "0",
+    "Range": "36",
+    "LevRange": "",
+    "AnimLen": "36",
+    "AnimSpeed": "16",
+    "LoopAnim": "0",
+    "NumDirections": "1",
+    "Trans": "1",
+    "Light": "8",
+    "Red": "255",
+    "Green": "178",
+    "Blue": "64",
+    "floor": "1",
+    "variants": "8",
+    "tiles": "4x2",
+    "burn": ""
+   }
+  },
+  "overlay": {
+   "apocalypse_front": {
+    "_copy": "apocalypse",
+    "Filename": "apocalypse_front",
+    "PreDraw": "0"
    }
   }
  }

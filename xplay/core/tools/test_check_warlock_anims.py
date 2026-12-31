@@ -193,6 +193,39 @@ class WarlockAnimChecksTest(unittest.TestCase):
         self.assertTrue(any("frames 6 < AnimLen 10" in e for e in errs), errs)
         self.assertTrue(any("frames 5 < Frames 14" in e for e in errs), errs)
 
+    def test_packer_vfx_dir_and_blizzard_denylist(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            vfx = root / "vfx"
+            stage = root / "stage"
+            (vfx / "missiles").mkdir(parents=True)
+            (vfx / "overlays").mkdir(parents=True)
+            (vfx / "missiles" / "warlock_apocalypse_t0.dcc").write_bytes(make_dcc(1, 25))
+            (vfx / "overlays" / "apocalypse.dcc").write_bytes(make_dcc(1, 14))
+            staged = packer.stage_vfx_dirs([vfx], stage)
+            self.assertEqual(staged, [
+                r"data\global\missiles\warlock_apocalypse_t0.dcc",
+                r"data\global\overlays\apocalypse.dcc",
+            ])
+            for denied in ("coldenchant.dcc", "LightningEnchant.DCC", "MiniConvert.dc6"):
+                with self.subTest(denied=denied):
+                    with self.assertRaisesRegex(packer.PackError, "Blizzard 93847 denylist filename"):
+                        packer.write_deterministic_mpq(
+                            root / "bad.mpq", {rf"data\global\overlays\{denied}": b"dummy"}
+                        )
+            # Also verify SHA-256 rejection even under an innocent filename.
+            orig = packer.BLIZZARD_93847_DENY_SHA256
+            try:
+                import hashlib
+                payload = b"blizzard-93847-canary"
+                packer.BLIZZARD_93847_DENY_SHA256 = orig | {hashlib.sha256(payload).hexdigest()}
+                with self.assertRaisesRegex(packer.PackError, "Blizzard 93847 denylist SHA-256"):
+                    packer.write_deterministic_mpq(
+                        root / "bad_sha.mpq", {r"data\global\overlays\innocent.dcc": payload}
+                    )
+            finally:
+                packer.BLIZZARD_93847_DENY_SHA256 = orig
+
 
 if __name__ == "__main__":
     unittest.main()

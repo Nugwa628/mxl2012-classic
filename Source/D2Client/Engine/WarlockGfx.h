@@ -18,7 +18,7 @@
 //   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
 //   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
 //
-// MODIFIED for mxl2012-classic on 2026-12-31:
+// MODIFIED for classic on 2026-12-31:
 //   Adapted to Redivivus C++17 types, u16 states resolved by name, WarlockTbls
 //   sidecar row numbers, immutable fixed-address hex palette tables (Trap T9),
 //   per-game mirror cast state, and COF frame clamping for both D2OpenGL and D2Uni.
@@ -48,7 +48,10 @@ int32_t ResolveOverlayVariant(D2UnitStrc* pUnit, int32_t nOverlay);
 void OnOverlayAdded(D2UnitStrc* pUnit, int32_t nOverlay, int32_t nOverlayType, int32_t nColorScale, uint32_t nValue0, int32_t nValue1, int32_t nValue2, int32_t nRandomMod);
 
 int32_t ResolveMissileVariant(D2UnitStrc* pMissile, int32_t nClassId);
-void DrawMissileLayers(D2UnitStrc* pMissile, uint32_t nDirection, int32_t nFrame, int32_t nDrawX, int32_t nDrawY, uint32_t dwColor, uint32_t bPerspective);
+const char* ResolveMissileCelFile(D2UnitStrc* pMissile, int32_t nClassId, int32_t* pnResolvedClassId);
+void InitMissileRadius(D2UnitStrc* pMissile);
+void OnMissileExpired(D2UnitStrc* pMissile);
+void DrawMissileLayers(D2UnitStrc* pMissile, uint32_t nDirection, int32_t nFrame, int32_t nDrawX, int32_t nDrawY, uint32_t dwColor, uint32_t bPerspective, uint32_t eDrawMode, void* pPalette);
 bool IsFloorMissile(D2UnitStrc* pUnit);
 void PlayMissileDiedSound(D2UnitStrc* pMissile);
 
@@ -64,7 +67,10 @@ inline uint8_t* ApplyHexWeaponOutline(D2UnitStrc*, int32_t, uint8_t* pBase) { re
 inline int32_t ResolveOverlayVariant(D2UnitStrc*, int32_t nOverlay) { return nOverlay; }
 inline void OnOverlayAdded(D2UnitStrc*, int32_t, int32_t, int32_t, uint32_t, int32_t, int32_t, int32_t) {}
 inline int32_t ResolveMissileVariant(D2UnitStrc*, int32_t nClassId) { return nClassId; }
-inline void DrawMissileLayers(D2UnitStrc*, uint32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t) {}
+inline const char* ResolveMissileCelFile(D2UnitStrc*, int32_t, int32_t*) { return nullptr; }
+inline void InitMissileRadius(D2UnitStrc*) {}
+inline void OnMissileExpired(D2UnitStrc*) {}
+inline void DrawMissileLayers(D2UnitStrc*, uint32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, uint32_t, void*) {}
 inline bool IsFloorMissile(D2UnitStrc*) { return false; }
 inline void PlayMissileDiedSound(D2UnitStrc*) {}
 

@@ -27,6 +27,7 @@
 #include "Source/D2Client/D2IniConfigStrc.h"
 #include "Source/D2Client/Game/Env.h"
 #include "Source/D2Client/Engine/Gfx.h"
+#include "Source/D2Client/Engine/WarlockGfx.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Game/Game/SGAMEDATA.h"
 #include "Source/D2Client/Game/Msg.h"
@@ -135,6 +136,7 @@
 #include "Source/D2Client/Draw/dLightMap.h"
 #include "Source/D2Client/Game/Env.h"
 #include "Source/D2Client/Engine/Gfx.h"
+#include "Source/D2Client/Engine/WarlockGfx.h"
 #include "Source/D2Client/Game/Draw.h"
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Game/Record.h"
@@ -2932,6 +2934,7 @@ void __fastcall SCmdCreateMissile(D2SCmdCreateMissileStrc * pBytes) {
     }
 
     D2Common::Units::StoreOwnerInfo(pMissile, (eD2UnitType)pBytes->nOwnerType, nOwnerGUID);
+    ENGINE::WarlockGfx::InitMissileRadius(pMissile);
     if (pBytes->nPierceIdxValue) {
       D2Common::Stats::StatsEx::SetUnitStat(pMissile, UNITSTAT_pierce_idx, pBytes->nPierceIdxValue, 0);
     }

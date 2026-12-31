@@ -18,7 +18,7 @@
 //   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
 //   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
 //
-// MODIFIED for mxl2012-classic on 2026-12-31:
+// MODIFIED for classic on 2026-12-31:
 //   Adapted to Redivivus C++17 types, u16 states resolved by name, WarlockTbls
 //   sidecar row numbers, immutable fixed-address hex palette tables (Trap T9),
 //   per-game mirror cast state, and COF frame clamping for both D2OpenGL and D2Uni.
@@ -32,15 +32,19 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <string>
 #include <unordered_map>
 
 #include "Source/D2CMP/Src/SpriteCache.h"
 #include "Source/D2Client/D2GfxDataStrc.h"
 #include "Source/D2Client/Engine/Gfx.h"
+#include "Source/D2Client/Engine/Particle.h"
 #include "Source/D2Client/Sound/Sound.h"
 #include "Source/D2Client/Unit/CUnit.h"
+#include "Source/D2Client/Unit/Missile.h"
 #include "Source/D2Common/D2Common.globals.h"
 #include "Source/D2Common/D2MissilesTxt.h"
+#include "Source/D2Common/D2SkillArgStrc.h"
 #include "Source/D2Common/D2SkillsTxt.h"
 #include "Source/D2Common/D2UnitStrc.h"
 #include "Source/D2Common/DataTbls/ItemStats.h"
@@ -52,6 +56,7 @@
 #include "Source/D2Common/Items/Items.h"
 #include "Source/D2Common/Path/Path.h"
 #include "Source/D2Common/Skills/Skills.h"
+#include "Source/D2Common/Units/Missile.h"
 #include "Source/D2Common/Units/Units.h"
 #include "Source/D2Headers/D2UnitAccess.h"
 #include "Source/D2Headers/d2_enums.h"
@@ -125,6 +130,8 @@ struct WarlockGfxState {
     std::unordered_map<VariantKey, int32_t, VariantKeyHash> mapOverlayVariants;
     std::unordered_map<VariantKey, int32_t, VariantKeyHash> mapMissileVariants;
     std::unordered_map<uint32_t, MirrorCastEntry> mapMirrorCasts;
+    std::deque<std::string> aTileCelNames;
+    std::unordered_map<std::string, const char*> mapTileCelNames;
     bool bInOverlayPair = false;
 };
 
@@ -303,6 +310,8 @@ void OnTablesFreed() {
     tState.mapOverlayVariants.clear();
     tState.mapMissileVariants.clear();
     tState.mapMirrorCasts.clear();
+    tState.mapTileCelNames.clear();
+    tState.aTileCelNames.clear();
     tState.bInOverlayPair = false;
 }
 
@@ -576,16 +585,161 @@ int32_t ResolveMissileVariant(D2UnitStrc* pMissile, int32_t nClassId) {
     return nResolved;
 }
 
-void DrawMissileLayers(D2UnitStrc* pMissile, uint32_t nDirection, int32_t nFrame, int32_t nDrawX, int32_t nDrawY, uint32_t dwColor, uint32_t bPerspective) {
+namespace {
+
+const char* InternTileCelName(const char* szStem, int32_t nTileIndex) {
+    char szBuf[96];
+    snprintf(szBuf, sizeof(szBuf), "%s_t%d", szStem, (int)nTileIndex);
+    WarlockGfxState& tState = State();
+    const std::string sKey(szBuf);
+    const auto it = tState.mapTileCelNames.find(sKey);
+    if (it != tState.mapTileCelNames.end()) {
+        return it->second;
+    }
+    tState.aTileCelNames.push_back(sKey);
+    const char* szInterned = tState.aTileCelNames.back().c_str();
+    tState.mapTileCelNames.emplace(sKey, szInterned);
+    return szInterned;
+}
+
+uint8_t ResolveMissileTileCount(int32_t nBaseClassId, int32_t nVariantClassId) {
+    const auto* pVariantX = D2Common::DATATBLS::WarlockTbls::Missile(nVariantClassId);
+    if (pVariantX && pVariantX->Tiles > 1) {
+        return pVariantX->Tiles;
+    }
+    const auto* pBaseX = D2Common::DATATBLS::WarlockTbls::Missile(nBaseClassId);
+    return (pBaseX && pBaseX->Tiles > 1) ? pBaseX->Tiles : 0;
+}
+
+void DrawMissileTileCel(int32_t nVariantId, int32_t nTileIndex, const char* szTileCel, uint32_t nDirection, int32_t nFrame, int32_t nX, int32_t nY, uint32_t dwColor, DRAWMODE eDrawMode, D2GamePalShiftGreenBloodStrc* pPalette) {
+    D2GfxDataStrc tGfx = {};
+    tGfx.eUnitType = UNIT_MISSILE;
+    tGfx.nClassId = nVariantId;
+    tGfx.nCompositToken = nTileIndex;
+    tGfx.szFilename = const_cast<char*>(szTileCel);
+    tGfx.nDirection = (int32_t)nDirection;
+    tGfx.nFrameNumber = 0;
+    if (!D2CMP::SRC::SpriteCache::GetOrLoadSprite(&tGfx, 0, 1)) {
+        return;
+    }
+    const int32_t nFrameCount = tGfx.nFrameCount > 0 ? tGfx.nFrameCount : 1;
+    const int32_t nWrappedFrame = ((nFrame % nFrameCount) + nFrameCount) % nFrameCount;
+    if (nWrappedFrame != 0) {
+        memset(&tGfx, 0, sizeof(tGfx));
+        tGfx.eUnitType = UNIT_MISSILE;
+        tGfx.nClassId = nVariantId;
+        tGfx.nCompositToken = nTileIndex;
+        tGfx.szFilename = const_cast<char*>(szTileCel);
+        tGfx.nDirection = (int32_t)nDirection;
+        tGfx.nFrameNumber = nWrappedFrame;
+        if (!D2CMP::SRC::SpriteCache::GetOrLoadSprite(&tGfx, 0, 1)) {
+            return;
+        }
+    }
+    D2gfx::D2GFX::DrawImage(&tGfx, nX, nY, dwColor, eDrawMode, pPalette);
+}
+
+}  // namespace
+
+const char* ResolveMissileCelFile(D2UnitStrc* pMissile, int32_t nClassId, int32_t* pnResolvedClassId) {
+    const int32_t nVariant = ResolveMissileVariant(pMissile, nClassId);
+    if (pnResolvedClassId) {
+        *pnResolvedClassId = nVariant;
+    }
+    if (nVariant < 0 || nVariant >= D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtMissilesSize) {
+        return nullptr;
+    }
+    D2MissilesTxt* pTxt = D2Common::DATATBLS::MissileTbls::GetMissleById(nVariant);
+    if (!pTxt || !pTxt->CelFile[0]) {
+        return nullptr;
+    }
+    if (ResolveMissileTileCount(nClassId, nVariant) > 1 && strcasecmp(pTxt->CelFile, "null") != 0) {
+        return InternTileCelName(pTxt->CelFile, 0);
+    }
+    return pTxt->CelFile;
+}
+
+void InitMissileRadius(D2UnitStrc* pMissile) {
     if (!pMissile || UnitGetType(pMissile) != UNIT_MISSILE) {
         return;
     }
-    const auto* pMissileX = D2Common::DATATBLS::WarlockTbls::Missile(UnitGetClass(pMissile));
+    const int32_t nClassId = UnitGetClass(pMissile);
+    const auto* pMissileX = D2Common::DATATBLS::WarlockTbls::Missile(nClassId);
+    if (!pMissileX || pMissileX->RadiusCalc < 0) {
+        return;
+    }
+    D2UnitStrc* pOwner = D2Client::UNIT::CUnit::MissileGetOwnerUnit(pMissile);
+    const int32_t nLevel = D2Common::Units::Missile::GetLevel(pMissile);
+    const int32_t nRadius = D2Common::Units::Missile::EvalMissileCalc(pMissile, pOwner, (uint32_t)pMissileX->RadiusCalc, nClassId, nLevel);
+    if (nRadius > 0 && nRadius <= INT16_MAX) {
+        D2Common::Units::Missile::SetStreamRange(pMissile, (int16_t)nRadius);
+    }
+}
+
+void OnMissileExpired(D2UnitStrc* pMissile) {
+    if (!pMissile || UnitGetType(pMissile) != UNIT_MISSILE) {
+        return;
+    }
+    const int32_t nClassId = UnitGetClass(pMissile);
+    const auto* pMissileX = D2Common::DATATBLS::WarlockTbls::Missile(nClassId);
+    if (!pMissileX) {
+        return;
+    }
+    if (pMissileX->DiedSound > 0) {
+        D2Client::Sound::SoundPlaySound((eD2Sounds)pMissileX->DiedSound, pMissile, 0, 0, 0);
+    }
+    if (pMissileX->Burn < 0 || pMissileX->Burn == nClassId || pMissileX->Burn >= D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtMissilesSize) {
+        return;
+    }
+    D2MissilesTxt* pBurnTxt = D2Common::DATATBLS::MissileTbls::GetMissleById(pMissileX->Burn);
+    const auto* pBurnX = D2Common::DATATBLS::WarlockTbls::Missile(pMissileX->Burn);
+    if (!pBurnTxt || !pBurnTxt->CelFile[0] || (strcasecmp(pBurnTxt->CelFile, "null") == 0 && !(pBurnX && pBurnX->Variants))) {
+        return;
+    }
+    D2SkillArgStrc sArg = {};
+    sArg.nFlags = 1;
+    sArg.nMissileTxtNo = (eMissilesId)pMissileX->Burn;
+    sArg.pOwner = D2Client::UNIT::CUnit::MissileGetOwnerUnit(pMissile);
+    sArg.nX = D2Common::Units::GetXPosFromDynamicPathUnit(pMissile);
+    sArg.nY = D2Common::Units::GetYPosFromDynamicPathUnit(pMissile);
+    sArg.eSkillNo = (eD2Skills)D2Common::Units::Missile::GetSkillId(pMissile);
+    sArg.nSkillLevel = D2Common::Units::Missile::GetLevel(pMissile);
+    D2UnitStrc* pBurn = D2Client::UNIT::Missile::CreateMissile(&sArg);
+    if (!pBurn) {
+        return;
+    }
+    const int32_t nRadius = D2Common::Units::Missile::GetStreamRange(pMissile);
+    if (nRadius > 0 && nRadius <= INT16_MAX) {
+        D2Common::Units::Missile::SetStreamRange(pBurn, (int16_t)nRadius);
+    }
+    D2Client::Engine::Particle::SetPosVectorShifted(
+        pBurn,
+        D2Client::Engine::Particle::GetPosXShifted(pMissile),
+        D2Client::Engine::Particle::GetPosYShifted(pMissile),
+        D2Client::Engine::Particle::GetPosZShifted(pMissile));
+}
+
+void DrawMissileLayers(D2UnitStrc* pMissile, uint32_t nDirection, int32_t nFrame, int32_t nDrawX, int32_t nDrawY, uint32_t dwColor, uint32_t bPerspective, uint32_t eDrawMode, void* pPalette) {
+    if (!pMissile || UnitGetType(pMissile) != UNIT_MISSILE) {
+        return;
+    }
+    const int32_t nClassId = UnitGetClass(pMissile);
+    const auto* pMissileX = D2Common::DATATBLS::WarlockTbls::Missile(nClassId);
     if (!pMissileX) {
         return;
     }
     if (pMissileX->Under >= 0) {
         DrawMissileCel(pMissileX->Under, nDirection, nFrame, nDrawX, nDrawY, dwColor);
+    }
+    const int32_t nVariant = ResolveMissileVariant(pMissile, nClassId);
+    const uint8_t nTiles = ResolveMissileTileCount(nClassId, nVariant);
+    if (nTiles > 1 && nVariant >= 0 && nVariant < D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtMissilesSize) {
+        D2MissilesTxt* pTxt = D2Common::DATATBLS::MissileTbls::GetMissleById(nVariant);
+        if (pTxt && pTxt->CelFile[0] && strcasecmp(pTxt->CelFile, "null") != 0) {
+            for (int32_t nTile = 1; nTile < (int32_t)nTiles; ++nTile) {
+                DrawMissileTileCel(nVariant, nTile, InternTileCelName(pTxt->CelFile, nTile), nDirection, nFrame, nDrawX, nDrawY, dwColor, (DRAWMODE)eDrawMode, (D2GamePalShiftGreenBloodStrc*)pPalette);
+            }
+        }
     }
     if (pMissileX->Beam < 0 || pMissileX->BeamStep <= 0 || bPerspective) {
         return;

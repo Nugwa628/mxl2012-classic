@@ -321,6 +321,7 @@ void TestFormulasAndPassivesAndReq() {
       r.Under = -1;
       r.Beam = -1;
       r.DiedSound = -1;
+      r.Burn = -1;
     }
     std::vector<OverlayX> aOverlaysX(16);
     for (auto& r : aOverlaysX) {

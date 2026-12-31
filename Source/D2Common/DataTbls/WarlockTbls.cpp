@@ -165,6 +165,29 @@ void __fastcall RowNumber(char* szText, void* pRecord, int nOffset, int, int nRo
     memcpy((char*)pRecord + nOffset, &nValue, sizeof(nValue));
 }
 
+void __fastcall TilesCount(char* szText, void* pRecord, int nOffset, int, int nRow, int nColumn) {
+    uint8_t nCount = 0;
+    if (szText && *szText) {
+        char* szEnd = nullptr;
+        const long nFirst = strtol(szText, &szEnd, 10);
+        long nTotal = -1;
+        if (szEnd != szText && (*szEnd == 'x' || *szEnd == 'X')) {
+            char* szEnd2 = nullptr;
+            const long nSecond = strtol(szEnd + 1, &szEnd2, 10);
+            if (szEnd2 != szEnd + 1 && !*szEnd2 && nFirst > 0 && nSecond > 0 && nFirst <= 16 && nSecond <= 16) {
+                nTotal = nFirst * nSecond;
+            }
+        } else if (szEnd != szText && !*szEnd && nFirst >= 0) {
+            nTotal = nFirst;
+        }
+        if (nTotal < 0 || nTotal > 16) {
+            Halt("Warlock data invalid: missilesx row %d column %d: bad tiles '%s'", nRow, nColumn, szText);
+        }
+        nCount = nTotal <= 1 ? 0 : (uint8_t)nTotal;
+    }
+    memcpy((char*)pRecord + nOffset, &nCount, sizeof(nCount));
+}
+
 class Columns {
 public:
     void Add(std::string szName, eD2BinFieldInputType eType, size_t nOffset, void* pLinker = nullptr, uint32_t nSize = 0) {
@@ -213,8 +236,10 @@ void MissileColumns(Columns& tColumns) {
     tColumns.Add("beam", FIELDTYPE_LINKER_INT, offsetof(MissileX, Beam), (void*)RowNumber);
     tColumns.Add("beamstep", FIELDTYPE_SHORT, offsetof(MissileX, BeamStep));
     tColumns.Add("diedsound", FIELDTYPE_LINKER_INT, offsetof(MissileX, DiedSound), (void*)RowNumber);
+    tColumns.Add("burn", FIELDTYPE_LINKER_INT, offsetof(MissileX, Burn), (void*)RowNumber);
     tColumns.Add("floor", FIELDTYPE_BYTE, offsetof(MissileX, Floor));
     tColumns.Add("variants", FIELDTYPE_BYTE, offsetof(MissileX, Variants));
+    tColumns.Add("tiles", FIELDTYPE_LINKER_INT, offsetof(MissileX, Tiles), (void*)TilesCount);
 }
 
 void OverlayColumns(Columns& tColumns) {
@@ -398,6 +423,10 @@ void CheckContents() {
         CheckMissileCode(tRow.RadiusCalc, i);
         CheckRow("missilesx", "under missile", i, tRow.Under, sgtDataTable.nTxtMissilesSize);
         CheckRow("missilesx", "beam missile", i, tRow.Beam, sgtDataTable.nTxtMissilesSize);
+        CheckRow("missilesx", "burn missile", i, tRow.Burn, sgtDataTable.nTxtMissilesSize);
+        if (tRow.Tiles > 16) {
+            Halt("Warlock data invalid: missilesx row %d: tiles %u exceeds 16", i, (unsigned)tRow.Tiles);
+        }
     }
 
     const OverlayX* pOverlays = (const OverlayX*)s_tOverlays.pRows;

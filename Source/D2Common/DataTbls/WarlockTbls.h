@@ -58,9 +58,11 @@ struct MissileX {
     int16_t Beam;        // beam: missiles row
     int16_t BeamStep;    // beamstep
     int16_t DiedSound;   // diedsound: sounds row
+    int16_t Burn;        // burn: client-only post-expiry missile row, -1 for none
     uint8_t Floor;       // floor
     uint8_t Variants;    // variants
-    uint8_t _pad[2];
+    uint8_t Tiles;       // tiles: count of tiled cels (0/1 = untiled, 2..16 = _t0.._t{N-1})
+    uint8_t _pad[3];
 };
 
 struct OverlayX {
@@ -71,7 +73,7 @@ struct OverlayX {
 
 static_assert(sizeof(FileHeader) == 16);
 static_assert(sizeof(SkillX) == 136);
-static_assert(sizeof(MissileX) == 20);
+static_assert(sizeof(MissileX) == 24);
 static_assert(sizeof(OverlayX) == 4);
 
 #if D2_HOST_CHECKS

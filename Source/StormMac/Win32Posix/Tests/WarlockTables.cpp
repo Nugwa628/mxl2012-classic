@@ -160,7 +160,7 @@ SkillX BlankSkill() {
 MissileX BlankMissile() {
     MissileX t = {};
     t.RangeCalc = t.RadiusCalc = -1;
-    t.Under = t.Beam = t.DiedSound = -1;
+    t.Under = t.Beam = t.DiedSound = t.Burn = -1;
     return t;
 }
 OverlayX BlankOverlay() {
@@ -402,8 +402,8 @@ void txt_is_compiled_into_the_code_buffers() {
     const std::string szHead = "skill\tParam9\tParam20\tcalc5\tcalc10\tpassivestat6\tpassivecalc6\trequiresweapon\trequirespettype\t"
                                "passivereqweaponcount\tvfxweaponstate\tlocaldelay";
     WriteTxt("skillsx", szHead, kWarlock.nSkills, { "a\t100\t-3\t5+3\tlvl*2\tmaxhp\t7*2\t1\t\t1\t4\t15", "b\t\t\t\t\t\t\t\t1\t\t\t" });
-    WriteTxt("missilesx", "missile\tRange\tRadius\tunder\tbeam\tbeamstep\tdiedsound\tfloor\tvariants", kMissiles,
-             { "m\t90+25*lvl\t6\t3\t\t12\t0\t1\t3" });
+    WriteTxt("missilesx", "missile\tRange\tRadius\tunder\tbeam\tbeamstep\tdiedsound\tburn\tfloor\tvariants\ttiles", kMissiles,
+             { "m\t90+25*lvl\t6\t3\t\t12\t0\t2\t1\t3\t4x2" });
     WriteTxt("overlayx", "overlay\tpair\tvariants", kOverlays, { "o\t2\t5" });
     LoadAll();
 
@@ -429,8 +429,9 @@ void txt_is_compiled_into_the_code_buffers() {
     const MissileX* pMissile = WarlockTbls::Missile(0);
     Check(pMissile && pMissile->RangeCalc >= 0 && Value(sgtDataTable.pMissCode, sgtDataTable.nMissCodeSize, pMissile->RadiusCalc) == 6, "missile formulas");
     Check(pMissile && pMissile->Under == 3 && pMissile->Beam == -1 && pMissile->BeamStep == 12 && pMissile->DiedSound == 0 &&
-          pMissile->Floor == 1 && pMissile->Variants == 3, "missile columns");
-    Check(WarlockTbls::Missile(1) && WarlockTbls::Missile(1)->RangeCalc == -1 && WarlockTbls::Missile(1)->Under == -1, "empty missile");
+          pMissile->Burn == 2 && pMissile->Floor == 1 && pMissile->Variants == 3 && pMissile->Tiles == 8, "missile columns");
+    Check(WarlockTbls::Missile(1) && WarlockTbls::Missile(1)->RangeCalc == -1 && WarlockTbls::Missile(1)->Under == -1 &&
+          WarlockTbls::Missile(1)->Burn == -1 && WarlockTbls::Missile(1)->Tiles == 0, "empty missile");
     Check(WarlockTbls::Overlay(0) && WarlockTbls::Overlay(0)->Pair == 2 && WarlockTbls::Overlay(0)->Variants == 5, "overlay columns");
     Check(WarlockTbls::Overlay(1) && WarlockTbls::Overlay(1)->Pair == -1, "empty overlay");
 

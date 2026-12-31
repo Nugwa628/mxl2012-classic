@@ -318,12 +318,14 @@ static void __stdcall sSetMissileCelFile(D2GfxDataStrc * pGfxData, D2UnitStrc * 
     // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
     // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
     //   Source: engine/patches/0275-missile-variants.patch
-    // MODIFIED for mxl2012-classic on 2026-12-31: delegates missile variant lookup to WarlockGfx::ResolveMissileVariant.
-    const int32_t nVariant = ENGINE::WarlockGfx::ResolveMissileVariant(pMissile, nMissileTxtIdx);
+    // MODIFIED for classic on 2026-12-31: resolves missile variant and tiled _t0 cel filename via WarlockGfx.
+    int32_t nVariant = nMissileTxtIdx;
+    const char* szCelFile = ENGINE::WarlockGfx::ResolveMissileCelFile(pMissile, nMissileTxtIdx, &nVariant);
     if (nVariant >= 0 && nVariant < D2Common::ITEMS::Items::sgptDataTable->nTxtMissilesSize) {
       pMissilesTxt = D2Common::ITEMS::Items::sgptDataTable->pTxtMissiles + nVariant;
+      pGfxData->nClassId = nVariant;
     }
-    pGfxData->szFilename = pMissilesTxt->CelFile;
+    pGfxData->szFilename = szCelFile ? const_cast<char*>(szCelFile) : pMissilesTxt->CelFile;
 }
 
 // @sourcefile .\ENGINE\GfxUtil.cpp
@@ -1110,7 +1112,7 @@ uint8_t * __fastcall GetItemColorForBodyLoc(D2UnitStrc * pUnit, int32_t nBodyLoc
       // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
       // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
       //   Source: engine/patches/0279-mirror-layers.patch
-      // MODIFIED for mxl2012-classic on 2026-12-31: delegates mirror weapon palette lookup to WarlockGfx::GetMirrorWeapon.
+      // MODIFIED for classic on 2026-12-31: delegates mirror weapon palette lookup to WarlockGfx::GetMirrorWeapon.
       if (D2UnitStrc* pMirrorWeapon = ENGINE::WarlockGfx::GetMirrorWeapon(pUnit, nBodyLoc)) {
         pUnit_00 = pMirrorWeapon;
       }
@@ -1137,7 +1139,7 @@ uint8_t * __fastcall GetItemColorForBodyLoc(D2UnitStrc * pUnit, int32_t nBodyLoc
       // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
       // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
       //   Source: engine/patches/0280-hex-outline.patch
-      // MODIFIED for mxl2012-classic on 2026-12-31: delegates fixed-address hex outline palette remap to WarlockGfx::ApplyHexWeaponOutline.
+      // MODIFIED for classic on 2026-12-31: delegates fixed-address hex outline palette remap to WarlockGfx::ApplyHexWeaponOutline.
       if (pColor) {
         return ENGINE::WarlockGfx::ApplyHexWeaponOutline(pUnit, nBodyLoc, pColor);
       }
@@ -1242,7 +1244,7 @@ static BOOL __stdcall sBuildCofParams(D2UnitStrc * pUnit, D2GfxDataStrc * pGfxDa
         // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
         // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
         //   Source: engine/patches/0278-mirrored-blades.patch
-        // MODIFIED for mxl2012-classic on 2026-12-31: delegates Mirrored Blades COF mode resolution to WarlockGfx::ResolveMirrorMode.
+        // MODIFIED for classic on 2026-12-31: delegates Mirrored Blades COF mode resolution to WarlockGfx::ResolveMirrorMode.
         if (eUnitType == UNIT_PLAYER) {
           pEquipContext = ENGINE::WarlockGfx::ResolveMirrorMode(pUnit, nClassId, pEquipContext, nullptr);
         }
@@ -1308,7 +1310,7 @@ found_layer:
             // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
             // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
             //   Source: engine/patches/0278-mirrored-blades.patch
-            // MODIFIED for mxl2012-classic on 2026-12-31: delegates S5-S8 weapon copy token assembly to WarlockGfx.
+            // MODIFIED for classic on 2026-12-31: delegates S5-S8 weapon copy token assembly to WarlockGfx.
             if (pGfxData->nComponentType >= 12 && pGfxData->nComponentType <= 15) {
               int32_t nMirrors = -1;
               if (ENGINE::WarlockGfx::IsMirrorCastMode(pUnit, pGfxData->nClassId, pGfxData->nMode, &nMirrors)) {

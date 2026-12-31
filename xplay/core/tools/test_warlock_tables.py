@@ -183,6 +183,32 @@ class Emission(Case):
         self.assertEqual((demon["baseicon"], demon["mclass1"], demon["micon1"]),
                          ("bloodgolumicon", "2", "earthgolumicon"))
 
+    def test_extra_rows_tiles_burn_and_overlay_pair_by_name(self):
+        self.native["overlay"] = txt(["overlay", "Filename"], ["apocalypse", "apocalypse"])
+        self.plan["rows"]["overlay"] = ["apocalypse"]
+        self.plan["overrides"] = {
+            "missiles": {"bolt": {"floor": "1", "tiles": "4x2", "burn": "boltburn"}},
+            "overlay": {"apocalypse": {"pair": "apocalypse_front"}},
+        }
+        self.plan["extra_rows"] = {
+            "missiles": {"boltburn": {"_copy": "bolt", "CelFile": "null", "floor": "1", "tiles": "2x2"}},
+            "overlay": {"apocalypse_front": {"_copy": "apocalypse", "Filename": "apocalypse_front"}},
+        }
+        out = self.emit()
+        burn = self.row(out, "missiles", "boltburn")
+        bolt_x = self.row(out, "missilesx", "bolt")
+        burn_x = self.row(out, "missilesx", "boltburn")
+        self.assertEqual(bolt_x["tiles"], "4x2")
+        self.assertEqual(bolt_x["burn"], burn["Id"])
+        self.assertEqual((burn["CelFile"], burn_x["tiles"], burn_x["floor"]), ("null", "2x2", "1"))
+        apoc_x = self.row(out, "overlayx", "apocalypse")
+        front_idx = [r[0].lower() for r in out.tables["overlay"].records()].index("apocalypse_front")
+        self.assertEqual(apoc_x["pair"], str(front_idx))
+
+    def test_bad_tiles_rejected(self):
+        self.plan["overrides"] = {"missiles": {"bolt": {"tiles": "5x4"}}}
+        self.fails("bad tiles value")
+
 
 class Failures(Case):
     def test_unknown_column(self):

@@ -2076,7 +2076,7 @@ void __fastcall AddOverlayToUnit(D2UnitStrc * pUnit, eOverlayId eOverlay, int32_
     // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
     // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
     //   Source: engine/patches/0272-overlay-variants.patch
-    // MODIFIED for mxl2012-classic on 2026-12-31: delegates overlay variant lookup to WarlockGfx::ResolveOverlayVariant.
+    // MODIFIED for classic on 2026-12-31: delegates overlay variant lookup to WarlockGfx::ResolveOverlayVariant.
     if (nOverlayType == 2) {
       eOverlay = (eOverlayId)ENGINE::WarlockGfx::ResolveOverlayVariant(pUnit, (int32_t)eOverlay);
     }
@@ -2202,7 +2202,7 @@ void __fastcall AddOverlayToUnit(D2UnitStrc * pUnit, eOverlayId eOverlay, int32_
       // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
       // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
       //   Source: engine/patches/0271-overlay-pair.patch
-      // MODIFIED for mxl2012-classic on 2026-12-31: delegates overlay pair hook to WarlockGfx::OnOverlayAdded.
+      // MODIFIED for classic on 2026-12-31: delegates overlay pair hook to WarlockGfx::OnOverlayAdded.
       ENGINE::WarlockGfx::OnOverlayAdded(pUnit, (int32_t)eOverlay, nOverlayType, nColorScale, nValue0, nValue1, nValue2, nRandomMod);
       return;
     }
@@ -2583,7 +2583,7 @@ static BOOL __stdcall sDrawUnitComponents(int32_t nWorldX, uint32_t nLightColor,
     // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
     // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
     //   Source: engine/patches/0278-mirrored-blades.patch
-    // MODIFIED for mxl2012-classic on 2026-12-31: delegates Mirrored Blades mode resolution and COF clamp to WarlockGfx.
+    // MODIFIED for classic on 2026-12-31: delegates Mirrored Blades mode resolution and COF clamp to WarlockGfx.
     const int32_t nOrigSeqMode = nSeqMode;
     if (eUnitType == UNIT_PLAYER) {
       nSeqMode = ENGINE::WarlockGfx::ResolveMirrorMode(pUnit, nClassId, nSeqMode, nullptr);
@@ -2697,7 +2697,7 @@ static BOOL __stdcall sDrawUnitComponents(int32_t nWorldX, uint32_t nLightColor,
       // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
       // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
       //   Source: engine/patches/0279-mirror-layers.patch
-      // MODIFIED for mxl2012-classic on 2026-12-31: guards player S7 skip with WarlockGfx::GetMirrorWeapon.
+      // MODIFIED for classic on 2026-12-31: guards player S7 skip with WarlockGfx::GetMirrorWeapon.
       } else if (nComponent == 0xe && !ENGINE::WarlockGfx::GetMirrorWeapon(pUnit, 0xe)) {
         D2UnitStrc* pAttached = UNIT::CUnit::MissileGetOwnerUnit(pUnit);
         if (pAttached && (UnitGetType(pAttached) == UNIT_MISSILE || D2Common::DATATBLS::ItemStats::StatsGetState(pAttached, STATE_attached))) {
@@ -3264,8 +3264,8 @@ BOOL __fastcall DrawWorldUnit1(D2UnitStrc * pUnit, uint32_t nGamma, int32_t nX, 
       // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
       // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
       //   Source: engine/patches/0273-missile-layers.patch
-      // MODIFIED for mxl2012-classic on 2026-12-31: delegates missile under/beam layers to WarlockGfx::DrawMissileLayers.
-      ENGINE::WarlockGfx::DrawMissileLayers(pUnit, nCelDirection, nFrame, nDrawX, nDrawY, nGamma, bPerspective);
+      // MODIFIED for classic on 2026-12-31: delegates missile under/beam/tile layers to WarlockGfx::DrawMissileLayers.
+      ENGINE::WarlockGfx::DrawMissileLayers(pUnit, nCelDirection, nFrame, nDrawX, nDrawY, nGamma, bPerspective, eDrawMode, pPalette);
       D2gfx::D2GFX::DrawImage(&sGfxData, nDrawX, nDrawY, nGamma, eDrawMode, pPalette);
       return 1;
     }

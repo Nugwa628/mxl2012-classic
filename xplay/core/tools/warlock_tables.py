@@ -52,11 +52,11 @@ SIDECARS = {
         "vfxweaponstate": None,
     }),
     "missiles": ("missilesx", {"Range": None, "Radius": None, "under": None, "beam": None, "beamstep": None,
-                               "floor": None, "variants": None, "diedsound": "OnDiedSound"}),
+                               "burn": None, "floor": None, "variants": None, "tiles": None, "diedsound": "OnDiedSound"}),
     "overlay": ("overlayx", {"pair": None, "variants": None}),
 }
 # Sidecar columns that a plan fills with a name and WarlockTbls reads as a row number.
-ROW_NUMBERS = {"missilesx": {"under": "missiles", "beam": "missiles", "diedsound": "sounds"},
+ROW_NUMBERS = {"missilesx": {"under": "missiles", "beam": "missiles", "burn": "missiles", "diedsound": "sounds"},
                "overlayx": {"pair": "overlay"}}
 
 # Missile formula columns: native column -> (classic base, classic per-level).
@@ -179,7 +179,7 @@ def read_tables(folder):
     return out
 
 
-PLAN_KEYS = ("rows", "names", "ignored", "renames", "native_overrides", "overrides", "classic_overrides", "aliases")
+PLAN_KEYS = ("rows", "extra_rows", "names", "ignored", "renames", "native_overrides", "overrides", "classic_overrides", "aliases")
 
 
 def merge_plans(*plans):
@@ -366,6 +366,9 @@ def _check_plan(plan, natives, classics):
     for name in plan["classic_overrides"]:
         if name not in classics:
             raise EmitError(f"plan classic_overrides: no classic table {name!r}")
+    for name in plan["extra_rows"]:
+        if name not in classics:
+            raise EmitError(f"plan extra_rows: no classic table {name!r}")
     for name in plan["rows"]:
         native, classic = natives[name], classics[name]
         for column, reason in plan["ignored"].get(name, {}).items():
@@ -428,6 +431,11 @@ def _check_rows(table, rows, tables):
                     raise EmitError(f"{where}: missing {target} {value!r}")
             if is_formula:
                 check_formula(value, compiler, tables, where)
+            if table.name == "missilesx" and column.lower() == "tiles":
+                m = re.fullmatch(r"(\d+)(?:[xX](\d+))?", value.strip())
+                total = (int(m[1]) * int(m[2]) if m[2] is not None else int(m[1])) if m else -1
+                if not m or total < 0 or total > 16 or (m[2] is not None and (int(m[1]) <= 0 or int(m[2]) <= 0)):
+                    raise EmitError(f"{where}: bad tiles value {value!r}")
 
 
 def _resolve_row_numbers(table, rows, tables):
@@ -473,7 +481,7 @@ def translate(native_dir, classic_dir, plan):
     natives_raw, classics_raw = read_tables(native_dir), read_tables(classic_dir)
     inputs = {f"{side}/{path.name}": _sha(data)
               for side, raw in (("native", natives_raw), ("classic", classics_raw)) for path, data in raw.values()}
-    needed = (set(plan["rows"]) | set(plan["classic_overrides"])
+    needed = (set(plan["rows"]) | set(plan["extra_rows"]) | set(plan["classic_overrides"])
               | {"skills", "missiles", "overlay", "itemstatcost", "skillcalc", "misscalc", "states",
                  "monstats", "monstats2", "pettype", "skilldesc", "sounds", "playerclass"})
     classics = {n: Table(n, data) for n, (_, data) in classics_raw.items() if n in needed}
@@ -534,6 +542,42 @@ def translate(native_dir, classic_dir, plan):
             if name in ID_COLUMN and classic.column(ID_COLUMN[name]) is not None:
                 new[classic.column(ID_COLUMN[name])] = str(len(classic.records()))
             _reject_separators(name, key, new + list(extra.values()))
+            sidecar_values.setdefault(name, {})[len(classic.records())] = extra
+            classic.added.append(new)
+        appended[name] = classic.added
+
+    for name in sorted(plan["extra_rows"]):
+        classic = classics[name]
+        present = classic.keys()
+        sidecar = SIDECARS.get(name, (None, {}))[1]
+        known_sidecar = {c.lower(): c for c in sidecar}
+        for emitted, spec in plan["extra_rows"][name].items():
+            if emitted.lower() in present:
+                raise EmitError(f"{name}: extra row {emitted!r} is already in the classic table")
+            present.add(emitted.lower())
+            copy_from = spec.get("_copy")
+            if copy_from is not None:
+                existing = classic.by_key()
+                if copy_from.lower() not in existing:
+                    raise EmitError(f"plan extra_rows: {name}[{emitted}] _copy {copy_from!r} not found")
+                new = list(existing[copy_from.lower()])
+                new += [""] * (len(classic.header) - len(new))
+            else:
+                new = [""] * len(classic.header)
+            extra = {}
+            for column, value in spec.items():
+                if column == "_copy":
+                    continue
+                if column.lower() in known_sidecar:
+                    extra[known_sidecar[column.lower()]] = value
+                elif classic.column(column) is not None:
+                    new[classic.column(column)] = value
+                else:
+                    raise EmitError(f"plan extra_rows: {name} has no column {column!r}")
+            new[0] = emitted
+            if name in ID_COLUMN and classic.column(ID_COLUMN[name]) is not None:
+                new[classic.column(ID_COLUMN[name])] = str(len(classic.records()))
+            _reject_separators(name, emitted, new + list(extra.values()))
             sidecar_values.setdefault(name, {})[len(classic.records())] = extra
             classic.added.append(new)
         appended[name] = classic.added
