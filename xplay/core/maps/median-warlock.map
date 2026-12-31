@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Made by tools/make_maps.py --warlock: row numbers only. The format is in contracts/ABI.md, section 10.
 schema 1
-source fcbf55cea9aad4bd827fe8ed85c880ed11238d5c3a46991df4df32e7189c82dd b0d6a030ae601f48556e861cbce242d727dfef129b2590380ff17574c9605e3e
+source fcbf55cea9aad4bd827fe8ed85c880ed11238d5c3a46991df4df32e7189c82dd d3789ad683ba37185fe1406bb03b2d8467e64919b7cf99116b5454e32093af5d
 table charstats 8 8
 = 0 0 8
 table itemstatcost 539 511
