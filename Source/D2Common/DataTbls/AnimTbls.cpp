@@ -2,6 +2,8 @@
 
 #include "Source/D2Common/DataTbls/AnimTbls.h"
 #include "Source/D2Common/Composit/Composit.h"
+#include "Source/D2Common/DataTbls/Class7Art.h"
+#include "Source/D2Headers/D2UnitAccess.h"
 #include "Source/D2Common/D2UnitStrc.h"
 #include "Source/D2Common/DataTbls/DataTbls.h"
 #include "Source/D2Common/Skills/Skills.h"
@@ -148,6 +150,18 @@ static D2AnimDataRecordStrc * sAnimDataGetRecordByNameHash(LPSTR szCofName) {
     exit(-1);
 }
 
+// The object token is also WK, so only an A1 record (no object has that mode) proves the character records are there.
+static void sClass7AnimName(char * szCofName) {
+    if (szCofName[0] != 'W' || szCofName[1] != 'K') {
+      return;
+    }
+    char szProbe[8] = "WKA1HTH";
+    if (!Class7ArtPresent() || !sAnimDataGetRecordByNameHash(szProbe)) {
+      szCofName[0] = 'N';
+      szCofName[1] = 'E';
+    }
+}
+
 // Gets the AnimData record for a unit. Builds the composit animation
 // name via BuildCofPath, then looks it up via sAnimDataGetRecordByNameHash.
 // Called by SetAnimData and composit rendering code.
@@ -158,6 +172,9 @@ D2AnimDataRecordStrc * __fastcall AnimDataGetAnimDataForUnit(D2UnitStrc * pUnit,
     int32_t nCofNameLen = 0;
     memset(szCofName, 0, sizeof(szCofName));
     COMPOSIT::Composit::BuildCofPath(pUnit, nClassId, nCofMode, nWeaponClass, pInventory, szCofName, &nCofNameLen, 0, 1);
+    if (nWeaponClass == UNIT_PLAYER) {
+      sClass7AnimName(szCofName);
+    }
     D2AnimDataRecordStrc* pRecord = sAnimDataGetRecordByNameHash(szCofName);
     if (!pRecord) {
       pAnimData = DataTbls::AnimTblsGet();
@@ -174,6 +191,9 @@ void __stdcall AnimDataSetAnimSpeedForUnit(D2UnitStrc * pUnit, int32_t nAnimSpee
     int nCofNameLen = 0;
     memset(szCofName, 0, sizeof(szCofName));
     COMPOSIT::Composit::GetCofPathWithTransform(pUnit, szCofName, &nCofNameLen, 0, 1, pUnit->pInventory, -1);
+    if (UnitGetType(pUnit) == UNIT_PLAYER) {
+      sClass7AnimName(szCofName);
+    }
     D2AnimDataRecordStrc* pRecord = sAnimDataGetRecordByNameHash(szCofName);
     if (pRecord) {
       pRecord->nAnimSpeed = nAnimSpeed;
@@ -187,6 +207,8 @@ void __stdcall AnimDataSetAnimSpeedForUnit(D2UnitStrc * pUnit, int32_t nAnimSpee
 // 1.14d mac: 00139f7c
 BOOL __stdcall AnimDataGetFramesSpeedAndTrigger(char * pszName, uint32_t * pnFrameCount, int * pnAnimSpeed, uint32_t * pnTriggerFrame) {
     uint32_t nFrameIndex;
+    // The one caller builds player names, so an object's WK records can't be meant here.
+    sClass7AnimName(pszName);
     D2AnimDataRecordStrc* pRecord = sAnimDataGetRecordByNameHash(pszName);
     if (pRecord) {
       *pnFrameCount = pRecord->nFrames;

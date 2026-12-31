@@ -430,7 +430,7 @@ int32_t XP_CALL xp_signed_in(xp_login_info* out) noexcept {
     return Call([&](Lock&) -> int32_t {
         if (!out || out->struct_size != sizeof(*out)) return XP_E_ARGUMENT;
         if (!C.sAccount) return XP_E_STATE;
-        *out = {sizeof(*out), 0, {}};
+        *out = {sizeof(*out), C.tRealm.Class7() ? XP_LOGIN_CLASS7 : 0u, {}};
         memcpy(out->account, C.sAccount->data(), std::min(C.sAccount->size(), sizeof(out->account) - 1));
         return XP_OK;
     });

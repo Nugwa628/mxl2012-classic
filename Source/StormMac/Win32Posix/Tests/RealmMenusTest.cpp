@@ -19,6 +19,7 @@
 
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "Source/D2Launch/Src/WarlockUnlock.h"
 #include "xplay/include/d2_xplay_client.h"
 #if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
 #include "xplay/stub/d2_xplay_stub.h"
@@ -1034,6 +1035,66 @@ static void TestRealXplayStubLibrary() {
     ::unlink((sDir + "/last_username.txt").c_str());
     ::rmdir(sDir.c_str());
 }
+
+struct WarlockStub {
+    std::string sDir = TestTempBase() + "/d2_realm_menus_warlock_test_" + std::to_string(::getpid());
+    RB::XplayConfig tCfg;
+    WarlockStub() {
+        Check(RB::EnsurePrivateLoginDir(sDir), "warlock test private dir");
+        ::setenv("D2_XPLAY_STUB_CLASS7", "1", 1);
+        tCfg.sHost = "127.0.0.1:24112";
+        tCfg.nTrustKind = XP_TRUST_FINGERPRINT;
+        tCfg.aTrust.assign(32, 0x11);
+        tCfg.sDataDir = sDir;
+        tCfg.sClientVersion = D2_APP_VERSION;
+        RB::SetEngineLink({TakeOver, LetGo});
+        gtTaken = {};
+        Check(xp_stub_script("delay=5") == XP_OK, "warlock stub script");
+    }
+    ~WarlockStub() {
+        ::unsetenv("D2_XPLAY_STUB_CLASS7");
+        WarlockUnlocked() = false;
+        RB::SetEngineLink({});
+        xp_stub_script(nullptr);
+        ::unlink((sDir + "/last_username.txt").c_str());
+        ::rmdir(sDir.c_str());
+    }
+};
+
+static bool SignInUnlocks(RB::XplayBackend& tXp) {
+    tXp.StartSignIn("WarlockAcc", "WarlockPass1!");
+    return WaitPoll(tXp).bEngineTookOver && WarlockUnlocked();
+}
+
+static const RB::RealmCharacter gtHexer{"Hexer", RW::kWarlockClassId, 42, false, true, false};
+
+static void unlocked_warlock_is_selectable() {
+    WarlockStub tStub;
+    RB::XplayBackend tXp(RB::XpApi::DefaultLinked(), tStub.tCfg);
+    Check(RW::IsLockedWarlock(RW::kWarlockClassId), "Warlock locked before sign-in");
+    Check(SignInUnlocks(tXp), "sign-in with class 7 unlocks the Warlock");
+    Check(!RW::IsLockedWarlock(RW::kWarlockClassId), "unlocked Warlock is not locked");
+    Check(tXp.SelectCharacter(gtHexer) == RW::RealmError::None, "unlocked Warlock is selectable");
+    tXp.CloseSession();
+}
+
+static void sign_out_locks_again() {
+    WarlockStub tStub;
+    RB::XplayBackend tXp(RB::XpApi::DefaultLinked(), tStub.tCfg);
+    Check(SignInUnlocks(tXp), "unlocked before sign-out");
+    tXp.SignOut();
+    Check(!WarlockUnlocked() && tXp.SelectCharacter(gtHexer) == RW::RealmError::NotAllowed, "sign-out locks the Warlock");
+    Check(SignInUnlocks(tXp), "unlocked again");
+    tXp.CloseSession();
+    Check(!WarlockUnlocked(), "closing the session locks the Warlock");
+    WarlockUnlocked() = true;
+    tXp.StartSignIn("WarlockAcc", "WarlockPass1!");
+    Check(!WarlockUnlocked(), "a sign-in attempt starts locked");
+    tXp.Cancel();
+    ::unsetenv("D2_XPLAY_STUB_CLASS7");
+    Check(!SignInUnlocks(tXp) && !WarlockUnlocked(), "a realm without class 7 stays locked");
+    tXp.CloseSession();
+}
 #endif
 
 int main() {
@@ -1049,6 +1110,8 @@ int main() {
 #if defined(D2_XPLAY_STUB_TEST) && D2_XPLAY_STUB_TEST
     TestExitWhileReading();
     TestRealXplayStubLibrary();
+    unlocked_warlock_is_selectable();
+    sign_out_locks_again();
 #endif
     std::printf("RealmMenusTest: %d checks, %d failed\n", gnChecks, gnFailed);
     return gnFailed == 0 ? 0 : 1;

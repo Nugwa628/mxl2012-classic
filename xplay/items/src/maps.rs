@@ -84,7 +84,7 @@ mod tests {
         for native in [742, 743, 744] {
             assert_eq!(exact(&maps, Table::MonStats, Side::Legacy, native), None);
         }
-        assert_eq!(exact(&maps, Table::CharStats, Side::Legacy, 7), None);
+        assert_eq!(exact(&maps, Table::CharStats, Side::Legacy, 7), Some(7));
     }
 
     #[test]

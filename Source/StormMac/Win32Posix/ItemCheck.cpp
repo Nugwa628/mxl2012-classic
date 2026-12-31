@@ -5,6 +5,7 @@
 #endif
 #if !defined(_WIN32) || D2_BACKEND_POSIX
 
+#include "Source/D2Headers/d2_enums.h"
 #include "Source/StormMac/Win32Posix/ItemCheck.h"
 
 #include <algorithm>
@@ -237,7 +238,7 @@ private:
     bool Ear() {
         uint32_t nClass = m_b.Read(3);
         m_b.Read(7);
-        return nClass < 7 ? Name() : Bad("item ear");
+        return nClass < PLAYER_CLASS_COUNT ? Name() : Bad("item ear");
     }
 
     void Gold() { m_b.Read(m_b.Read(1) ? 32 : 12); }

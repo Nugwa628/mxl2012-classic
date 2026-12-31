@@ -476,6 +476,23 @@ void TestOddAndCutClientMessages() {
            "wraparound end sequence");
 }
 
+void TestWarlockKeepsItsClass() {
+    std::vector<Frame> aFrames;
+    xpstub::WorldPlan tPlan;
+    tPlan.nClass = 7;
+    tPlan.bCharmPage = false;
+    xpstub::World tWorld(tPlan, [&](const uint8_t* p, uint32_t n) { aFrames.emplace_back(p, p + n); });
+    tWorld.Begin(0);
+    const Frame aJoin = MakeJoin("Hexer", 7);
+    tWorld.OnClient(aJoin.data(), static_cast<uint32_t>(aJoin.size()), 20);
+    const uint8_t aEnter[1] = {0x6Bu};
+    tWorld.OnClient(aEnter, sizeof(aEnter), 30);
+    const int i59 = FindFirstOp(aFrames, 0x59u);
+    const int i5B = FindFirstOp(aFrames, 0x5Bu);
+    Expect(i59 >= 0 && aFrames[i59][5] == 7u, "0x59 carries class 7");
+    Expect(i5B >= 0 && aFrames[i5B][7] == 7u, "0x5B carries class 7");
+}
+
 void TestOptionalMods() {
     for (const bool bOn : {false, true}) {
         std::vector<Frame> aFrames;
@@ -511,6 +528,7 @@ int main() {
     TestClientLeaveAndNoCharmPage();
     TestOddAndCutClientMessages();
     TestOptionalMods();
+    TestWarlockKeepsItsClass();
     if (g_nFailures != 0) {
         std::fprintf(stderr, "%d failure(s)\n", g_nFailures);
         return 1;

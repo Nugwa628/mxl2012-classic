@@ -33,7 +33,7 @@
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
 
 
-static D2ClassIconWithNameStrc pSpellsClassSkillicon[7] = {
+static D2ClassIconWithNameStrc pSpellsClassSkillicon[PLAYER_CLASS_COUNT] = {
     {
         /* .pD2Archive = */ nullptr,
         /* .szSpelliconPath = */ "Spells\\AmSkillicon"
@@ -61,10 +61,14 @@ static D2ClassIconWithNameStrc pSpellsClassSkillicon[7] = {
     {
         /* .pD2Archive = */ nullptr,
         /* .szSpelliconPath = */ "Spells\\AsSkillicon"
+    },
+    {
+        /* .pD2Archive = */ nullptr,
+        /* .szSpelliconPath = */ "Spells\\WaSkillicon"
     }
 }; D2_STATIC_GUARD(pSpellsClassSkillicon, "pSpellsClassSkillicon");
 static int nSkillTreeActiveTab = 0x1; D2_STATIC_GUARD(nSkillTreeActiveTab, "nSkillTreeActiveTab");
-static D2ClassIconWithNameStrc pSpellsClassSkilltree[7] = {
+static D2ClassIconWithNameStrc pSpellsClassSkilltree[PLAYER_CLASS_COUNT] = {
     {
         /* .pD2Archive = */ nullptr,
         /* .szSpelliconPath = */ "Spells\\skltree_a_back"
@@ -92,6 +96,10 @@ static D2ClassIconWithNameStrc pSpellsClassSkilltree[7] = {
     {
         /* .pD2Archive = */ nullptr,
         /* .szSpelliconPath = */ "Spells\\skltree_i_back"
+    },
+    {
+        /* .pD2Archive = */ nullptr,
+        /* .szSpelliconPath = */ "Spells\\skltree_w_back"
     }
 }; D2_STATIC_GUARD(pSpellsClassSkilltree, "pSpellsClassSkilltree");
 static int gnSkillTreeHighlightIndex = 0x1; D2_STATIC_GUARD(gnSkillTreeHighlightIndex, "gnSkillTreeHighlightIndex");
@@ -127,6 +135,16 @@ static uint8_t gnSpellSelTabHighlightColor = 0; D2_STATIC_GUARD(gnSpellSelTabHig
 
 namespace D2Client::UI::SpellSel {
 
+// The Warlock's art is optional, so its entry owns a second load of the Necromancer's file.
+static DC6* sLoadClassImage(D2ClassIconWithNameStrc* pTable, int nClass) {
+    DC6* pImage = ui::ArchiveLoadOverlayImageUsedInGame(pTable[nClass].szSpelliconPath);
+    if (!pImage && nClass == CLASS_WARLOCK) {
+      pImage = ui::ArchiveLoadOverlayImageUsedInGame(pTable[CLASS_NECROMANCER].szSpelliconPath);
+    }
+
+    return pImage;
+}
+
 // Returns 7. Unreferenced in 1.14d.
 int Unknown1() {
     return 7;
@@ -139,7 +157,7 @@ void __stdcall Init() {
     static uint16_t gawSpellSelLeftSkillSlots[8]; D2_STATIC_GUARD_BSS(gawSpellSelLeftSkillSlots, "D2Client::UI::SpellSel::Init::gawSpellSelLeftSkillSlots");
 
     gpSpellSelSkillIconDC6 = ui::ArchiveLoadOverlayImageUsedInGame("Spells\\Skillicon");
-    pSpellsClassSkillicon[nD2PlayerClassID].pD2Archive = ui::ArchiveLoadOverlayImageUsedInGame(pSpellsClassSkillicon[nD2PlayerClassID].szSpelliconPath);
+    pSpellsClassSkillicon[nD2PlayerClassID].pD2Archive = sLoadClassImage(pSpellsClassSkillicon, nD2PlayerClassID);
 
     int i;
     for (i = 0; i < (int)_countof(gaSpellSelKeyBindText); ++i) {
@@ -195,12 +213,11 @@ DC6 * __fastcall ArchiveLoadSpellsClassSkillicon(short * pSkillId) {
       return pSpellsClassSkillicon[nD2PlayerClassID].pD2Archive;
     }
 
-    int nCharClass = *pSkillId;
-    nCharClass = D2Common::Skills::GetCharClassFromSkillId(nCharClass);
-    if (nCharClass >= 0 && nCharClass <= 6) {
+    int nCharClass;
+    if (D2Common::Skills::GetCharClassFromSkillIdValidated(*pSkillId, &nCharClass) && nCharClass >= 0 && nCharClass < PLAYER_CLASS_COUNT) {
       DC6* pNewArchive;
       if (!pSpellsClassSkillicon[nCharClass].pD2Archive) {
-        pNewArchive = ui::ArchiveLoadOverlayImageUsedInGame(pSpellsClassSkillicon[nCharClass].szSpelliconPath);
+        pNewArchive = sLoadClassImage(pSpellsClassSkillicon, nCharClass);
         pSpellsClassSkillicon[nCharClass].pD2Archive = pNewArchive;
       }
 
@@ -530,10 +547,10 @@ void __fastcall DrawSkillIconWithQuantity(DC6 * pDC6, short * pSkillId, int32_t 
 // 1.14d mac: 000ed4e7
 void __fastcall DrawSkillIcon(short * pSkillId, int32_t nSlotIndex, int32_t nSkillId, GLOBALPALLETE nGlobalPaletteShift, int32_t nIconX, int32_t nIconY, int32_t bIsLeftHand) {
     DC6* pSkillArchive;
-    uint32_t nSkillCharClass = D2Common::Skills::GetCharClassFromSkillId(*pSkillId);
-    if (nSkillCharClass <= 6) {
+    int nSkillCharClass;
+    if (D2Common::Skills::GetCharClassFromSkillIdValidated(*pSkillId, &nSkillCharClass) && nSkillCharClass >= 0 && nSkillCharClass < PLAYER_CLASS_COUNT) {
       if (!pSpellsClassSkillicon[nSkillCharClass].pD2Archive) {
-        pSpellsClassSkillicon[nSkillCharClass].pD2Archive = ui::ArchiveLoadOverlayImageUsedInGame(pSpellsClassSkillicon[nSkillCharClass].szSpelliconPath);
+        pSpellsClassSkillicon[nSkillCharClass].pD2Archive = sLoadClassImage(pSpellsClassSkillicon, nSkillCharClass);
       }
 
       pSkillArchive = pSpellsClassSkillicon[nSkillCharClass].pD2Archive;
@@ -1243,12 +1260,7 @@ int __stdcall IsWaitingForSkill() {
 
 // 1.14d mac: 000e9497
 void __stdcall ArchiveLoadSpellsClassSkilltree() {
-    if (!pSpellsClassSkilltree[nD2PlayerClassID].szSpelliconPath) {
-      Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x88);
-      exit(-1);
-    }
-
-    DC6* pArchive = ui::ArchiveLoadOverlayImageUsedInGame(pSpellsClassSkilltree[nD2PlayerClassID].szSpelliconPath);
+    DC6* pArchive = sLoadClassImage(pSpellsClassSkilltree, nD2PlayerClassID);
     pSpellsClassSkilltree[nD2PlayerClassID].pD2Archive = pArchive;
 }
 

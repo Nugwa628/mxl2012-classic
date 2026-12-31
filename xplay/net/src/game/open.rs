@@ -15,7 +15,7 @@ use d2_gs::d2r::{
     Profile, ProofResult, ProofStatus, WIDE_STATES, WIDE_STATES_VERSION, version_satisfies_min,
 };
 use d2_gs::seat_proof::{SeatChallenge, SeatProof};
-use d2_tickets::{ProofBinding, SeatTicketBody, SessionKey};
+use d2_tickets::{ProofBinding, SEAT_CAP_CLASS7, SeatTicketBody, SessionKey};
 use d2_transport::preface::GsPreface;
 use d2_transport::quic::{ALPN_GS, PunchConfig, PunchDirection, PunchOutcome};
 use d2_transport::udp::canonical_addr;
@@ -222,8 +222,9 @@ pub(super) fn answer(manifest: &ModManifest) -> (ModHandshake, Channels) {
 
 /// What can be known before anything is sent: the hero can be played, and the ticket is for this player, this server and this hero.
 fn check(endpoint: &Endpoint, key: &SessionKey) -> Result<SeatTicketBody, Ended> {
-    if endpoint.hero.class >= WARLOCK {
-        return Err(Ended::new(Reason::Warlock, "1.14d has no such class"));
+    let no_class = || Ended::new(Reason::Warlock, "1.14d has no such class");
+    if endpoint.hero.class > WARLOCK {
+        return Err(no_class());
     }
     let bad = |what| Ended::new(Reason::Ticket, what);
     let body =
@@ -236,6 +237,9 @@ fn check(endpoint: &Endpoint, key: &SessionKey) -> Result<SeatTicketBody, Ended>
     }
     if !body.ticket.character_name().is_ok_and(|name| name.eq_ignore_ascii_case(&endpoint.hero.name)) {
         return Err(bad("the ticket is for another hero"));
+    }
+    if endpoint.hero.class == WARLOCK && body.grant.capabilities.flags & SEAT_CAP_CLASS7 == 0 {
+        return Err(no_class());
     }
     Ok(body)
 }

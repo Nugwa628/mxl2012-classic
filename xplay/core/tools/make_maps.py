@@ -17,7 +17,6 @@ import sys
 # limit (line of sight, town) that the D2R one does not have, and an animation that its monster has.
 # A missile here must do nothing but stand or fly, and leave nothing behind.
 STAND_INS = {
-    "charstats": {7: 2},
     "monstats": {742: 53, 743: 11, 744: 546},
     "monstats2": {614: 53, 615: 11, 616: 546},
     "missiles": {
@@ -38,6 +37,10 @@ STAND_INS = {
         **dict.fromkeys((421, 422), 239),
     },
 }
+
+
+# Classic row counts of rows that the client makes at load, which the 1.14d tables do not have.
+SYNTHESIZED = {"charstats": 8}
 
 
 def digest(folder, tables):
@@ -64,6 +67,10 @@ def lines(table, to_native, rest):
     alone = {row for row, _ in rest["no_counterpart"]}
     native_rows = max(only | set(to_native.values())) + 1
     classic_rows = max(alone | set(to_native)) + 1
+    if classic_rows == SYNTHESIZED.get(table, 0) - 1:
+        to_native = {**to_native, classic_rows: classic_rows}
+        only.remove(classic_rows)
+        classic_rows += 1
     first = {}
     for classic, native in sorted(to_native.items()):
         first.setdefault(native, classic)

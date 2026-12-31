@@ -3305,111 +3305,28 @@ D2UnitStrc * __stdcall GetWeaponBySkill(D2UnitStrc * pUnit, int32_t nParam) {
     return pEquippedWeapon;
 }
 
-// Returns the weapon animation-class field used to drive a player unit's attack/cast animation selection. Resolves the unit's effective type/class/anim-mode through GetStateTransformGfx (handling shape-shift transforms). Only meaningful for players in Attack1/Attack2 or (when dual-wield capable) Skill3/Skill4 modes: fetches the relevant weapon via GetWeaponBySkill, reads its weapon anim class (GetWeaponAnimClass), and indexes gdwUnitStrucFieldMask by (transformed-class * 7 + animclass) to return the field mask/value. Returns 0 for non-players or other modes. pUnit = the unit being animated.
+// Frame bonus by weapon anim class (row) and player class (column).
+uint32_t gaClassWeaponFrameBonus[14 * PLAYER_CLASS_COUNT] = {
+    1, 1, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0
+}; D2_GLOBAL_GUARD(gaClassWeaponFrameBonus, "D2Common::Units::gaClassWeaponFrameBonus");
+
+// Returns the weapon animation-class field used to drive a player unit's attack/cast animation selection. Resolves the unit's effective type/class/anim-mode through GetStateTransformGfx (handling shape-shift transforms). Only meaningful for players in Attack1/Attack2 or (when dual-wield capable) Skill3/Skill4 modes: fetches the relevant weapon via GetWeaponBySkill, reads its weapon anim class (GetWeaponAnimClass), and indexes gdwUnitStrucFieldMask by (animclass * 8 + transformed-class) to return the field mask/value. Returns 0 for non-players or other modes. pUnit = the unit being animated.
 // @sourcefile .\UNITS\Units.cpp
 // 1.14d mac: 0018f770
 uint32_t __stdcall GetFrameBonus(D2UnitStrc * pUnit) {
-    // Static local variables (originally global data)
-    static uint32_t gaClassWeaponFrameBonus[98] = {
-    0x1,
-    0x1,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0
-}; D2_STATIC_GUARD(gaClassWeaponFrameBonus, "D2Common::Units::GetFrameBonus::gaClassWeaponFrameBonus");
     eD2UnitType eUnitType = GetTypeInline(pUnit);
     int nClassId = GetClassIdInline(pUnit);
     int nAnimMode = GetAnimModeInline(pUnit);
@@ -3426,7 +3343,7 @@ uint32_t __stdcall GetFrameBonus(D2UnitStrc * pUnit) {
         if (pWeapon) {
           wAnimClass = ITEMS::Items::GetWeaponAnimClass(pWeapon);
         }
-        return gaClassWeaponFrameBonus[wAnimClass * CLASS_COUNT + nClassId];
+        return gaClassWeaponFrameBonus[wAnimClass * PLAYER_CLASS_COUNT + nClassId];
       }
       case eD2PlayerAnimMode_ns::Skill3:
       case eD2PlayerAnimMode_ns::Skill4:
@@ -3436,7 +3353,7 @@ uint32_t __stdcall GetFrameBonus(D2UnitStrc * pUnit) {
           if (pWeapon) {
             wAnimClass = ITEMS::Items::GetWeaponAnimClass(pWeapon);
           }
-          return gaClassWeaponFrameBonus[wAnimClass * CLASS_COUNT + nClassId];
+          return gaClassWeaponFrameBonus[wAnimClass * PLAYER_CLASS_COUNT + nClassId];
         }
     }
 

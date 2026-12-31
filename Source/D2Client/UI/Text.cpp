@@ -6197,7 +6197,7 @@ using ::D2Common::Units::GetClassIdInline;
 // 1.14d mac: 000f391e
 void __fastcall SetUnitOverheadFromSoundTable(D2UnitStrc * pUnitAnim, uint32_t nSoundId) {
     // Static local variables (originally global data)
-    static D2SoundStringKeyStrc * gnTextAnimState[7] = { (D2SoundStringKeyStrc*)&gaClassSoundStringKeys, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[1][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[2][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[3][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[4][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[5][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[6][0].nSoundId }; D2_STATIC_GUARD(gnTextAnimState, "D2Client::UI::Text::SetUnitOverheadFromSoundTable::gnTextAnimState");
+    static D2SoundStringKeyStrc * gnTextAnimState[PLAYER_CLASS_COUNT] = { (D2SoundStringKeyStrc*)&gaClassSoundStringKeys, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[1][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[2][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[3][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[4][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[5][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[6][0].nSoundId, (D2SoundStringKeyStrc*)&gaClassSoundStringKeys[2][0].nSoundId }; D2_STATIC_GUARD(gnTextAnimState, "D2Client::UI::Text::SetUnitOverheadFromSoundTable::gnTextAnimState");
     static uint16_t gaSoundStringLookup[12] = {
     0x1207,
     0x58a9,

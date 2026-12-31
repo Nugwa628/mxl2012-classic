@@ -4657,7 +4657,7 @@ void __fastcall ClientFrameUpdate(D2UnitStrc * pUnit) {
     }
 
     short int nCltDoFuncIdx = pMissileTxt->nCltDoFunc;
-    if (!(nCltDoFuncIdx > 0 && nCltDoFuncIdx < MISSILESCLTDOFUNCS_SIZE)) {
+    if (!(nCltDoFuncIdx > 0 && nCltDoFuncIdx < MISSILESCLTDOFUNCS_SIZE && MISSILESCLTDOFUNCS[nCltDoFuncIdx])) {
       return;
     }
 

@@ -2,6 +2,7 @@
 
 #include "Source/D2Common/DataTbls/TokTbls.h"
 #include "Source/D2Common/Composit/Composit.h"
+#include "Source/D2Common/DataTbls/Class7Art.h"
 #include "Source/D2Common/DataTbls/DataTbls.h"
 #include "Source/D2Common/Inventory/Inventory.h"
 #include "Source/Fog/Fog.h"
@@ -51,7 +52,9 @@ void __fastcall AllocTxtPlrmodePlrtype(D2PoolManagerStrc * pMemory) {
     };
     D2PlrTypeModeTxt* pTxtPlrType = (D2PlrTypeModeTxt*)DataTbls::CompileTxt(pMemory, "plrtype", plr, &nTxtPlrTypeSize, 0x34);
     D2PlrTypeModeTxt* pTxtPlrMode = (D2PlrTypeModeTxt*)DataTbls::CompileTxt(pMemory, "plrmode", plr, &nTxtPlrModeSize, 0x34);
-    uint32_t nTotalSize = nTxtPlrModeSize + nTxtPlrTypeSize;
+    // A 7-row plrtype.txt gets a class 7 row, or index 7 would be the first mode.
+    const int nClass7Rows = nTxtPlrTypeSize == PLAYER_CLASS_COUNT - 1 ? 1 : 0;
+    uint32_t nTotalSize = nTxtPlrModeSize + nTxtPlrTypeSize + nClass7Rows;
     D2PlrTypeModeTxt* pTxtPlrTypeMode = (D2PlrTypeModeTxt*)D2_ALLOC_POOL_AT(nullptr, nTotalSize * sizeof(*pTxtPlrType), ".\\DATATBLS\\TokTbls.cpp", 0x37);
     if (!pTxtPlrTypeMode) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x38);
@@ -59,7 +62,14 @@ void __fastcall AllocTxtPlrmodePlrtype(D2PoolManagerStrc * pMemory) {
     }
 
     memcpy(pTxtPlrTypeMode, pTxtPlrType, nTxtPlrTypeSize * sizeof(*pTxtPlrType));
-    D2PlrTypeModeTxt* pMode = pTxtPlrTypeMode + nTxtPlrTypeSize;
+    if (nClass7Rows) {
+      D2PlrTypeModeTxt* pWarlock = pTxtPlrTypeMode + nTxtPlrTypeSize;
+      memset(pWarlock, 0, sizeof(*pWarlock));
+      memcpy(pWarlock->szName, "Warlock", 7);
+      Class7ArtReset();
+      memcpy(pWarlock->szToken, Class7ArtPresent() ? "WK  " : "NE  ", sizeof(pWarlock->szToken));
+    }
+    D2PlrTypeModeTxt* pMode = pTxtPlrTypeMode + nTxtPlrTypeSize + nClass7Rows;
     memcpy(pMode, pTxtPlrMode, nTxtPlrModeSize * sizeof(*pTxtPlrMode));
     DataTbls::UnloadBin(pTxtPlrType);
     DataTbls::UnloadBin(pTxtPlrMode);

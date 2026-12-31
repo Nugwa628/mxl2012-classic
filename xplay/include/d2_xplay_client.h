@@ -135,9 +135,11 @@ typedef struct xp_credentials {
     const char* password;        /* 1..64 bytes */
 } xp_credentials;
 
+#define XP_LOGIN_CLASS7 1u  /* this session may create and play class 7 */
+
 typedef struct xp_login_info {
     uint32_t struct_size;
-    uint32_t reserved;
+    uint32_t reserved;           /* feature bits, XP_LOGIN_*; 0 when the server grants none */
     char     account[32];        /* ends with a zero byte */
 } xp_login_info;
 

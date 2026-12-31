@@ -139,6 +139,10 @@ static D2MonSeqMonsterTbls * __stdcall GetMonsterSequenceTable(D2UnitStrc * pUni
 
     D2MonSeqMonsterTbls* pSeqTable = 0;
     if (eUnitType == UNIT_PLAYER) {
+      if (nSequenceId >= _countof(apFixedSequenceTable)) {
+        return nullptr;
+      }
+
       pFixedSeqTable = apFixedSequenceTable[nSequenceId];
       nWeaponClass = sGetWeaponAnimIndex(pUnit);
       if (nWeaponClass == -1) {

@@ -71,7 +71,7 @@ impl Way {
     fn join(&self) {
         self.client.sign_in(guest()).unwrap();
         self.until(Channel::Bnet, State::Open);
-        assert_eq!(self.client.signed_in().unwrap(), "Guest");
+        assert_eq!(self.client.signed_in().unwrap().name, "Guest");
         self.client.open_channel(Channel::Realm).unwrap();
         self.until(Channel::Realm, State::Open);
         assert_eq!(self.read(Channel::Realm)[0], 0x19);

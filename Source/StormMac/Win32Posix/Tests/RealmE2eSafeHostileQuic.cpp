@@ -440,8 +440,8 @@ void PushAllXplayTables() {
     Check(xp_set_tables(XP_TABLE_OBJECTS, XP_ROW_OBJECTS, 573, aObjects.data()) == XP_OK, "xp_set_tables OBJECTS");
     Bytes aStates(255 * XP_ROW_STATES, 1);
     Check(xp_set_tables(XP_TABLE_STATES, XP_ROW_STATES, 255, aStates.data()) == XP_OK, "xp_set_tables STATES");
-    Bytes aClasses(7 * XP_ROW_CLASSES, 150);
-    Check(xp_set_tables(XP_TABLE_CLASSES, XP_ROW_CLASSES, 7, aClasses.data()) == XP_OK, "xp_set_tables CLASSES");
+    Bytes aClasses(8 * XP_ROW_CLASSES, 150);
+    Check(xp_set_tables(XP_TABLE_CLASSES, XP_ROW_CLASSES, 8, aClasses.data()) == XP_OK, "xp_set_tables CLASSES");
 
     // 8. Items (base items + 24 marked legacy codes + runes r01..r12)
     struct ItemDef { char c[4]; uint16_t f; uint16_t t; };

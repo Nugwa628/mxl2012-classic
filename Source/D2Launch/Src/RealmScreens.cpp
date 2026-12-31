@@ -23,6 +23,7 @@
 #include "Source/D2Launch/Src/MainMenus.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "Source/D2Launch/Src/WarlockUnlock.h"
 #if D2_WIFI_PLAY
 #include "Source/D2Launch/Src/WifiScreens.h"
 #endif
@@ -1245,7 +1246,7 @@ void DrawCharList() {
     const RW::CharListLayout tLay = RW::BuildCharListLayout();
     const int nSel = gForm.nSelectedChar;
     const bool bValidSel = nSel >= 0 && nSel < static_cast<int>(gForm.aChars.size());
-    const bool bWarlock = bValidSel && RW::IsWarlockClass(gForm.aChars[nSel].nClassId);
+    const bool bWarlock = bValidSel && RW::IsLockedWarlock(gForm.aChars[nSel].nClassId);
     DrawPanel(tLay.rcDetailPanel);
     if (bWarlock) {
         const RW::Message tWhy = RW::WarlockBlockedWords(gForm.aChars[nSel].sName);
@@ -1263,7 +1264,7 @@ void DrawCharList() {
 
 void TickCharList() {
     const bool bValidSel = gForm.nSelectedChar >= 0 && gForm.nSelectedChar < static_cast<int>(gForm.aChars.size());
-    const bool bBlocked = !bValidSel || RW::IsWarlockClass(gForm.aChars[gForm.nSelectedChar].nClassId) ||
+    const bool bBlocked = !bValidSel || RW::IsLockedWarlock(gForm.aChars[gForm.nSelectedChar].nClassId) ||
                           gForm.aChars[gForm.nSelectedChar].bDead;
     for (const auto& pPart : gScreen.aParts) {
         if (pPart->eKind == Part::kRow) {
@@ -1281,7 +1282,7 @@ void ShowCharListScreen() {
     const int nCount = std::min<int>(static_cast<int>(gForm.aChars.size()), 4);
     for (int i = 0; i < nCount; ++i) {
         const RB::RealmCharacter& tCh = gForm.aChars[i];
-        const bool bWarlock = RW::IsWarlockClass(tCh.nClassId);
+        const bool bWarlock = RW::IsLockedWarlock(tCh.nClassId);
         Part* pRow = AddPart(Part::kRow, tLay.aRows[i], tCh.sName, [i] { gForm.nSelectedChar = i; }, i);
         pRow->sDetails = "Level " + std::to_string(tCh.nLevel) + " " + ClassLabel(tCh.nClassId);
         pRow->sRight = tCh.bHardcore ? "Hardcore" : (tCh.bExpansion ? "Expansion" : "Classic");
@@ -1303,7 +1304,7 @@ void ShowCharListScreen() {
             return;
         }
         const RB::RealmCharacter& tCh = gForm.aChars[gForm.nSelectedChar];
-        if (RW::IsWarlockClass(tCh.nClassId)) {
+        if (RW::IsLockedWarlock(tCh.nClassId)) {
             return;
         }
         const RW::RealmError eErr = RB::ActiveBackend().SelectCharacter(tCh);
@@ -1368,6 +1369,7 @@ void LeaveToTitle() {
     std::string sWhy;
     if (!Launcher::gpBNetCallbacks || !Launcher::gpBNetCallbacks->pfnIsSocketConnected()) {
         sWhy = TroubleWords(D2MCPClient::McpConnect::GetD2GSJoinResult());
+        WarlockUnlocked() = false;
     }
     MainMenus::UIMenuMainMenu();
     if (!sWhy.empty()) {

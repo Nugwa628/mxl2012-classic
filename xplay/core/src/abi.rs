@@ -13,6 +13,9 @@ pub const MAX_GAME_FRAME: usize = 512;
 pub const TRUST_FINGERPRINT: u32 = 1;
 pub const TRUST_CA: u32 = 2;
 
+/// A bit of [`LoginInfo`]'s `reserved`: this session may create and play class 7.
+pub const LOGIN_CLASS7: u32 = 1;
+
 pub const EVENT_BACKGROUND: i32 = 1;
 pub const EVENT_FOREGROUND: i32 = 2;
 pub const EVENT_NETWORK_CHANGED: i32 = 3;

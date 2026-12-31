@@ -24,7 +24,9 @@ public:
     using Emit = std::function<void(const uint8_t* pBytes, uint32_t nBytes)>;
 
     Realm();
-    void SignIn(const std::string& sAccount) { m_sAccount = sAccount; }
+    void SignIn(const std::string& sAccount);
+    // As of the last sign-in: D2_XPLAY_STUB_CLASS7=1 lets the player create and choose a Warlock.
+    bool Class7() const { return m_bClass7; }
     // The realm channel is new: no hero is chosen.
     void Begin();
     // Whole messages as xp_send takes them.
@@ -46,6 +48,7 @@ private:
     std::vector<Game> m_atGames;
     std::optional<Hero> m_tChosen, m_tJoined;
     uint16_t m_nToken = 0;
+    bool m_bClass7 = false;
 };
 
 }  // namespace xpstub

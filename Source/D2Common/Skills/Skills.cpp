@@ -1539,7 +1539,7 @@ int32_t __stdcall GetCharClassFromSkillId(int32_t eSkillId) {
       pSkill = ITEMS::Items::sgptDataTable->pTxtSkills + eSkillId;
     }
     if (!pSkill || pSkill->charclass < 0) {
-      return 7;
+      return CLASS_NONE;
     }
     return pSkill->charclass;
 }
@@ -1556,11 +1556,11 @@ uint32_t __stdcall GetCharClassFromSkillIdValidated(int32_t eSkillId, int * pOut
     if (pSkillsTxt && pSkillsTxt->charclass >= 0) {
       nCharClass = pSkillsTxt->charclass;
     } else {
-      nCharClass = 7;
+      nCharClass = CLASS_NONE;
     }
 
     *pOutCharClass = nCharClass;
-    return nCharClass != 7;
+    return nCharClass != CLASS_NONE;
 }
 
 // 1.14d mac: 00188c84
@@ -2310,7 +2310,7 @@ void __stdcall Unknown1(int nUnused1, int nUnused2, int nUnused3) {
 
 // 1.14d mac: 00189a26
 eD2Skills __stdcall GetClassSkillByIndex(uint32_t nClassId, int32_t nSkillIndex) {
-    if (nClassId <= 6) {
+    if (nClassId < PLAYER_CLASS_COUNT) {
       if (nSkillIndex >= 0 && nSkillIndex < (&ITEMS::Items::sgptDataTable->pSkillsPerClassCounter->Amazon)[nClassId]) {
         return (int)ITEMS::Items::sgptDataTable->pSkillsPerClassStrc[ITEMS::Items::sgptDataTable->nSkillCountMaxPerClass * nClassId + nSkillIndex];
       }
@@ -2323,7 +2323,7 @@ eD2Skills __stdcall GetClassSkillByIndex(uint32_t nClassId, int32_t nSkillIndex)
 
 // 1.14d mac: 00189a73
 int32_t __stdcall AmountOfSkillsByClassId(uint32_t nClassId) {
-    if (nClassId <= 6) {
+    if (nClassId < PLAYER_CLASS_COUNT) {
       return (&ITEMS::Items::sgptDataTable->pSkillsPerClassCounter->Amazon)[nClassId];
     }
 

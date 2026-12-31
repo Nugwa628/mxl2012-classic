@@ -2,6 +2,7 @@
 #include "xplay/stub/realm.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 namespace xpstub {
@@ -104,6 +105,12 @@ Realm::Realm()
                  {"Hexer", kWarlock, 42, kExpansion}},
       m_atGames{{"stub", "", "", 0}, {"locked", "key", "with a password", 0x2000}} {}
 
+void Realm::SignIn(const std::string& sAccount) {
+    m_sAccount = sAccount;
+    const char* sz = getenv("D2_XPLAY_STUB_CLASS7");
+    m_bClass7 = sz && !strcmp(sz, "1");
+}
+
 void Realm::Begin() {
     m_tChosen.reset();
 }
@@ -186,7 +193,7 @@ void Realm::OnRealm(const uint8_t* pBytes, uint32_t nBytes, const Script& tScrip
     case 0x02: {
         uint32_t nClass = t.U32(), nFlags = t.U16();
         std::string sName = t.Text();
-        uint32_t n = Result(!HeroName(sName) || nClass >= kWarlock ? kCharBadName
+        uint32_t n = Result(!HeroName(sName) || nClass > kWarlock || (nClass == kWarlock && !m_bClass7) ? kCharBadName
                             : FindHero(sName) || m_atHeroes.size() >= 8 ? kCharExists : kOk);
         if (n == kOk) m_atHeroes.push_back({sName, (uint8_t)nClass, 1, (uint16_t)(nFlags & (kHardcore | kExpansion | kLadder))});
         Send(o.U32(n));
@@ -250,7 +257,7 @@ void Realm::OnRealm(const uint8_t* pBytes, uint32_t nBytes, const Script& tScrip
     }
     case 0x07: {
         const Hero* pHero = FindHero(t.Text());
-        uint32_t n = Result(!pHero ? kNoSuchHero : pHero->nClass == kWarlock ? kLogonFailed : kOk);
+        uint32_t n = Result(!pHero ? kNoSuchHero : pHero->nClass == kWarlock && !m_bClass7 ? kLogonFailed : kOk);
         if (n == kOk && pHero) m_tChosen = *pHero;
         else m_tChosen.reset();
         Send(o.U32(n));

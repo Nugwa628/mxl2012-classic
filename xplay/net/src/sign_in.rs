@@ -48,6 +48,8 @@ pub struct Player {
     pub key: Arc<SessionKey>,
     /// The game's connection uses it too: the game server has to see the address that the gateway saw.
     pub dialer: Dialer,
+    /// The gateway lets this player create and play class 7.
+    pub class7: bool,
     conn: QuicConn,
     classes: Classes,
     joined: Joined,
@@ -56,7 +58,7 @@ pub struct Player {
 impl Player {
     /// Opens the stream for characters and games.
     pub fn open_realm(&self, stop: &Stop, until: Instant) -> Result<(RealmReader, RealmWriter), Ended> {
-        realm_stream::open(&self.conn, &self.dialer, &self.classes, &self.joined, Call { stop, until })
+        realm_stream::open(&self.conn, &self.dialer, &self.classes, &self.joined, self.class7, Call { stop, until })
     }
 
     /// The game of the last good join, once: a ticket is good for one connection.
@@ -91,7 +93,7 @@ impl Gateway {
         let (new, Credentials { account, password }) = how.checked()?;
         let key = SessionKey::generate().map_err(|_| Ended::new(Reason::Internal, "the system gives no random numbers"))?;
         let mut session = Session::open(realm, call)?;
-        session.bind(&key, call)?;
+        let class7 = session.bind(&key, call)?;
         if new {
             session.create_account(&account, &password, call)?;
         }
@@ -102,7 +104,15 @@ impl Gateway {
         Ok(Self {
             reader,
             writer: ChatWriter::new(writer, tokens),
-            player: Player { account, key: Arc::new(key), dialer, conn, classes: Classes::default(), joined: Joined::default() },
+            player: Player {
+                account,
+                key: Arc::new(key),
+                dialer,
+                class7,
+                conn,
+                classes: Classes::default(),
+                joined: Joined::default(),
+            },
         })
     }
 }

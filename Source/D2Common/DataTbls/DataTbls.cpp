@@ -6,6 +6,7 @@
 #include "Source/D2Common/DataTbls/AnimTbls.h"
 #include "Source/D2Common/DataTbls/ArenaTbls.h"
 #include "Source/D2Common/DataTbls/BeltsTbls.h"
+#include "Source/D2Common/DataTbls/Class7Synth.h"
 #include "Source/D2Common/DataTbls/FieldTbls.h"
 #include "Source/D2Common/DataTbls/ItemTbls.h"
 #include "Source/D2Common/DataTbls/LvlTbls.h"
@@ -43,7 +44,7 @@
 #define D2_NEW_POOL_AT(pPool, T, szFile, nLine) ((T*)D2_ALLOC_POOL_AT((pPool), sizeof(T), (szFile), (nLine)))
 #endif
 
-static_assert(sizeof(void*) != 4 || sizeof(::D2SkillsPerClassCounter) == 0x1c, "D2_NEW_AT(D2SkillsPerClassCounter): the 32-bit layout must be the 0x1c bytes 1.14d allocates");
+static_assert(sizeof(void*) != 4 || sizeof(::D2SkillsPerClassCounter) == 0x20, "D2SkillsPerClassCounter: 1.14d's 0x1c bytes plus the class 7 counter");
 static_assert(sizeof(void*) != 4 || sizeof(D2AllStatesDataTbl) == 0x2, "D2AllStatesDataTbl is 0x2 bytes on x86");
 static_assert(sizeof(void*) != 4 || sizeof(D2PassiveSkillsPerClassStrc) == 0x2, "D2PassiveSkillsPerClassStrc is 0x2 bytes on x86");
 
@@ -122,7 +123,7 @@ uint32_t __stdcall GetCompCodeByIndex(int32_t nIndex) {
 }
 
 DWORD __stdcall ExperienceGetLineLevel(int32_t ePlayerClass, int32_t nLevel) {
-    if (ePlayerClass < 0 || ePlayerClass >= 7) {
+    if (ePlayerClass < 0 || ePlayerClass >= EXPERIENCE_CLASS_COLUMNS) {
       ePlayerClass = 0;
     }
 
@@ -140,7 +141,7 @@ DWORD __stdcall ExperienceGetLineLevel(int32_t ePlayerClass, int32_t nLevel) {
 // Returns experience.txt row 0 (the MaxLvl row) Class[ePlayerClass], falling back to Class[0] outside 0..6.
 // Evidence: reads only [pTxtExperience + class*4]; callers clamp levels to it (006442a0, 0062b5b0, 0057eb10).
 int32_t __stdcall ExperienceGetMaxLevel(int32_t ePlayerClass) {
-    if (ePlayerClass < 0 || ePlayerClass >= CLASS_COUNT) {
+    if (ePlayerClass < 0 || ePlayerClass >= EXPERIENCE_CLASS_COLUMNS) {
       ePlayerClass = 0;
     }
 
@@ -149,7 +150,7 @@ int32_t __stdcall ExperienceGetMaxLevel(int32_t ePlayerClass) {
 
 // Computes nLevel (EAX) throughout the search loop and falls to bare return; the two known callers (UpdateGameInfo, sPlayerUpdateExperience) both feed the result straight into an unassigned nNewLevel used to gate a level-up branch.
 int __stdcall GetLevelFromExperience(int32_t ePlayerClass, uint32_t nExperience) {
-    if (ePlayerClass < 0 || ePlayerClass >= CLASS_COUNT) {
+    if (ePlayerClass < 0 || ePlayerClass >= EXPERIENCE_CLASS_COLUMNS) {
       ePlayerClass = 0;
     }
 
@@ -1076,6 +1077,36 @@ void __stdcall FreeMiscTxtTables() {
     Fog::Src::Excel::FreeTxtLink(MonsterTbls::sgtDataTable.pTxtEventsLink);
 }
 
+static uint16_t sClass7StringId(const char * szKey) {
+    uint16_t* pwszResult = nullptr;
+    const uint16_t nId = D2Lang::StrTable::strtable::FindString((uint8_t*)szKey, &pwszResult);
+    return Class7Synth::StringIdOrNeutral(nId, nId ? D2Lang::StrTable::strtable::GetLocaleString(nId) : nullptr,
+        D2Lang::StrTable::strtable::GetLocaleString(Class7Synth::kMissingTextId));
+}
+
+static bool sSynthesizeClass7() {
+    int32_t& nRows = MonsterTbls::sgtDataTable.nTxtCharStatsSize;
+    if (nRows != PLAYER_CLASS_COUNT - 1) {
+      return false;
+    }
+    const Class7Synth::Strings tStrings = {
+      sClass7StringId("ModStrge9"),
+      sClass7StringId("StrSklTabItem24"),
+      sClass7StringId("StrSklTabItem22"),
+      sClass7StringId("StrSklTabItem23"),
+      sClass7StringId("WarOnly")
+    };
+    D2CharStatsTxt* pRows = Class7Synth::Grow(MonsterTbls::sgtDataTable.pTxtCharStats, &nRows, gbTxtAllocCountHeader != 0, tStrings,
+        [](size_t nSize) { return D2_ALLOC_POOL_AT(nullptr, nSize, ".\\DATATBLS\\DataTbls.cpp", __LINE__); },
+        [](void* pBlock) { D2_FREE_POOL_AT(nullptr, pBlock, ".\\DATATBLS\\DataTbls.cpp", __LINE__); });
+    if (!pRows) {
+      Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), __LINE__);
+      exit(-1);
+    }
+    MonsterTbls::sgtDataTable.pTxtCharStats = pRows;
+    return true;
+}
+
 // Builds the D2BinFieldInputStrc schema for charstats.txt (per-class base stats and starting gear) and compiles it via DataTbls::CompileTxt into sgtDataTable.pTxtCharStats. Schema covers base str/dex/vit/int/stamina/hpadd, per-level and per-attribute growth (Life/Mana/StaminaPerLevel, LifePerVitality, ManaPerMagic, etc.), block/to-hit/walk-run velocity, StrAllSkills/SkillTab/ClassOnly string keys (FIELDTYPE_KEY_WORD via FindStringId), 10 class skills (linked to pTxtSkillsLink), 10 starting item body-loc slots (linked to pTxtBodyLocsLink) plus item/count columns. Record stride 0xc4. Then calls CharStatsDefineWideStringClass to register the class-name wide strings.
 void __stdcall AllocTxtCharstats(D2PoolManagerStrc * pMemory) {
     D2BinFieldInputStrc charstats[72] = {
@@ -1153,7 +1184,12 @@ void __stdcall AllocTxtCharstats(D2PoolManagerStrc * pMemory) {
       {"end", FIELDTYPE_END, 0, 0, 0}
     };
     MonsterTbls::sgtDataTable.pTxtCharStats = (D2CharStatsTxt*)CompileTxt(pMemory, "charstats", charstats, &MonsterTbls::sgtDataTable.nTxtCharStatsSize, 0xc4);
+    const bool bSynthesized = sSynthesizeClass7();
     CharStatsDefineWideStringClass(MonsterTbls::sgtDataTable.pTxtCharStats, MonsterTbls::sgtDataTable.nTxtCharStatsSize, 0xc4, 0x20, 0, 0x10);
+    uint16_t* pwszName = nullptr;
+    if (bSynthesized && !D2Lang::StrTable::strtable::FindString((uint8_t*)"Warlock", &pwszName)) {
+      Class7Synth::SetWideClassName(&MonsterTbls::sgtDataTable.pTxtCharStats[CLASS_WARLOCK]);
+    }
 }
 
 // Defines and compiles the experience.txt binary field descriptor table. Registers 8 INT fields (one per player class: Amazon through Assassin) plus an ExpRatio field at consecutive 4-byte offsets, then calls CompileTxt to parse experience.txt into sgtDataTable.pTxtExperience using the provided memory pool.
@@ -1623,7 +1659,7 @@ void __stdcall AllocTxtSkillSkilldesc(D2PoolManagerStrc * pMemory) {
     SaveTableToBinFile(pMemory, "skillscode", (D2ArchiveStrc**)&MonsterTbls::sgtDataTable.pSkillsCode, &MonsterTbls::sgtDataTable.nSkillsCodeSize, &MonsterTbls::sgtDataTable.nSkillsCodeCapacity);
     SaveTableToBinFile(pMemory, "skilldesccode", (D2ArchiveStrc**)&MonsterTbls::sgtDataTable.pSkillDescCode, &MonsterTbls::sgtDataTable.nSkillDescCodeSize, &MonsterTbls::sgtDataTable.nSkillDescCodeCapacity);
     MonsterTbls::sgtDataTable.pSkillsPerClassCounter = D2_NEW_POOL_AT(nullptr, D2SkillsPerClassCounter, ".\\DATATBLS\\DataTbls.cpp", 0x556);
-    for (int nClass = 0; nClass < 7; nClass++) {
+    for (int nClass = 0; nClass < PLAYER_CLASS_COUNT; nClass++) {
       (&MonsterTbls::sgtDataTable.pSkillsPerClassCounter->Amazon)[nClass] = 0;
     }
 
@@ -1631,7 +1667,7 @@ void __stdcall AllocTxtSkillSkilldesc(D2PoolManagerStrc * pMemory) {
     int nSkill;
     for (nSkill = 0; nSkill < MonsterTbls::gnTxtSkillsCount; nSkill++) {
       pSkillsTxt = &MonsterTbls::gpTxtSkills[nSkill];
-      if (pSkillsTxt->charclass >= 0 && pSkillsTxt->charclass < 7) {
+      if (pSkillsTxt->charclass >= 0 && pSkillsTxt->charclass < PLAYER_CLASS_COUNT) {
         (&MonsterTbls::sgtDataTable.pSkillsPerClassCounter->Amazon)[pSkillsTxt->charclass]++;
       }
       if (nSkill > 0) {
@@ -1649,15 +1685,15 @@ void __stdcall AllocTxtSkillSkilldesc(D2PoolManagerStrc * pMemory) {
     }
 
     MonsterTbls::sgtDataTable.nSkillCountMaxPerClass = 0;
-    for (int nClass = 0; nClass < 7; nClass++) {
+    for (int nClass = 0; nClass < PLAYER_CLASS_COUNT; nClass++) {
       if ((&MonsterTbls::sgtDataTable.pSkillsPerClassCounter->Amazon)[nClass] > MonsterTbls::sgtDataTable.nSkillCountMaxPerClass) {
         MonsterTbls::sgtDataTable.nSkillCountMaxPerClass = (&MonsterTbls::sgtDataTable.pSkillsPerClassCounter->Amazon)[nClass];
       }
     }
 
-    MonsterTbls::sgtDataTable.pSkillsPerClassStrc = (int16_t*)D2_ALLOC_POOL_AT(nullptr, MonsterTbls::sgtDataTable.nSkillCountMaxPerClass * 7 * sizeof(int16_t), ".\\DATATBLS\\DataTbls.cpp", 0x576);
-    memset(MonsterTbls::sgtDataTable.pSkillsPerClassStrc, 0, MonsterTbls::sgtDataTable.nSkillCountMaxPerClass * 7 * sizeof(int16_t));
-    for (int nClass = 0; nClass < 7; nClass++) {
+    MonsterTbls::sgtDataTable.pSkillsPerClassStrc = (int16_t*)D2_ALLOC_POOL_AT(nullptr, MonsterTbls::sgtDataTable.nSkillCountMaxPerClass * PLAYER_CLASS_COUNT * sizeof(int16_t), ".\\DATATBLS\\DataTbls.cpp", 0x576);
+    memset(MonsterTbls::sgtDataTable.pSkillsPerClassStrc, 0, MonsterTbls::sgtDataTable.nSkillCountMaxPerClass * PLAYER_CLASS_COUNT * sizeof(int16_t));
+    for (int nClass = 0; nClass < PLAYER_CLASS_COUNT; nClass++) {
       (&MonsterTbls::sgtDataTable.pSkillsPerClassCounter->Amazon)[nClass] = 0;
     }
 
@@ -1666,7 +1702,7 @@ void __stdcall AllocTxtSkillSkilldesc(D2PoolManagerStrc * pMemory) {
     MonsterTbls::sgtDataTable.nPassiveSkillsCount = 0;
     for (int nSkill = 0; nSkill < MonsterTbls::gnTxtSkillsCount; nSkill++) {
       pSkillsTxt = &MonsterTbls::gpTxtSkills[nSkill];
-      if (pSkillsTxt->charclass >= 0 && pSkillsTxt->charclass < 7) {
+      if (pSkillsTxt->charclass >= 0 && pSkillsTxt->charclass < PLAYER_CLASS_COUNT) {
         MonsterTbls::sgtDataTable.pSkillsPerClassStrc[pSkillsTxt->charclass * MonsterTbls::sgtDataTable.nSkillCountMaxPerClass + (&MonsterTbls::sgtDataTable.pSkillsPerClassCounter->Amazon)[pSkillsTxt->charclass]] = (int16_t)nSkill;
         (&MonsterTbls::sgtDataTable.pSkillsPerClassCounter->Amazon)[pSkillsTxt->charclass]++;
       }

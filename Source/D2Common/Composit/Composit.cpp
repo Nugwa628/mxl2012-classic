@@ -187,10 +187,10 @@ uint32_t __stdcall ResolveWeaponClass(D2UnitStrc * pUnit, int32_t nUnitType, int
           }
 
           pick_weapon_class:
-          if (nClassIndex < 0 || nClassIndex >= ITEMS::Items::sgptDataTable->nTxtCharStatsSize) {
-            pCharStatsTxt = 0;
-          } else {
-            pCharStatsTxt = ITEMS::Items::sgptDataTable->pTxtCharStats + nClassIndex;
+          // A class without a charstats row takes row 0's base weapon class.
+          pCharStatsTxt = ITEMS::Items::sgptDataTable->pTxtCharStats;
+          if (nClassIndex >= 0 && nClassIndex < ITEMS::Items::sgptDataTable->nTxtCharStatsSize) {
+            pCharStatsTxt += nClassIndex;
           }
           if (!nMode || nMode == 0x11 || !pEquippedItem || bHasComponent != '\x05' && bHasComponent != '\x06') {
             *pnWeaponClassIndex = GetItemTypeIndex(*(int32_t*)pCharStatsTxt->basewclass);

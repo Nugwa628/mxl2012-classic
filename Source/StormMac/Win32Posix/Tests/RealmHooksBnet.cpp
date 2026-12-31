@@ -38,6 +38,7 @@
 #include "Source/D2Launch/Src/MainMenus.h"
 #include "Source/D2Launch/Src/RealmScreens.h"
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "Source/D2Launch/Src/WarlockUnlock.h"
 #include "Source/D2Launch/D2Launch.h"
 #include "Source/D2Multi/D2Multi.globals.h"
 #include "Source/D2Multi/D2Multi.h"
@@ -85,6 +86,8 @@ std::map<std::pair<int, int>, std::string> g_aCells;  // the texts of the ladder
 std::vector<std::pair<int32_t, Bytes>> g_aSent;  // what went to xp_send, with its channel
 std::function<void()> g_fnPump;  // what happens while a window waits
 std::vector<std::string> g_aShown;  // every text given to a box
+std::vector<std::string> g_aAnsi;  // every plain text given to a text box
+std::vector<std::pair<uint32_t, int32_t>> g_aFigures;  // figure and mode of every hero picture
 std::vector<uint16_t> g_aEngineTexts;  // the engine's own texts that were asked for
 std::atomic<int> g_nEndAt{0};  // at which question for REALM's connection it is closed
 std::atomic<int> g_nRefuseLogon{0}, g_nNoRealms{0};  // how many answers 0x3E become a refusal, how many 0x40 an empty list
@@ -1311,6 +1314,78 @@ void WarlockChosen() {
     D2Net::SRC::RealmLink::SetActive(false);
 }
 
+// The character screen offline with one realm hero; returns the figure and mode of every picture made for it.
+std::vector<std::pair<uint32_t, int32_t>> Figures(uint32_t nFlags) {
+    namespace CS = D2Launch::CharSel;
+    MenusUp();
+    D2Net::SRC::RealmLink::SetActive(false);
+    D2Launch::MainMenus::OogCurrentCharSelectionMode = CHAR_SELECTION_SP;
+    g_nExpansion = 0;  // the classic screen also draws the chosen hero's own picture
+    CS::UIMenuCharacterSelectAllGameTypes();
+    auto U14 = [](Out& o, uint32_t n) { o.U8(0x80 | (n & 0x7f)).U8(0x80 | (n >> 7 & 0x7f)); };
+    Out tLooks;
+    U14(tLooks, 1);
+    for (int i = 0; i < 11; ++i) tLooks.U8(0xff);
+    tLooks.U8(8);
+    for (int i = 0; i < 11; ++i) tLooks.U8(0xff);
+    tLooks.U8(42);
+    U14(tLooks, nFlags);
+    U14(tLooks, 0);
+    tLooks.U8(0xff).U8(0xff).U8(0xff);
+    Out tList;
+    tList.U8(0x19).U16(1).U32(1).U16(1).U32(0xffffffff).Text("Hexer").Text(std::string(tLooks.a.begin(), tLooks.a.end()));
+    g_aFigures.clear();
+    ForgetShown();
+    g_aAnsi.clear();
+    CS::ParseRealmCharList((char*)"Stub", (char*)tList.a.data(), 0);
+    // Past the classic screen's "create new" entry, so that the hero is the chosen one.
+    while (CS::D2CharSelStrcFirst && strcmp(CS::D2CharSelStrcFirst->szCharname, "Hexer")) CS::D2CharSelStrcFirst = CS::D2CharSelStrcFirst->pNext;
+    CS::UpdateSelectedCharDisplay();
+    g_aFigures.erase(std::remove_if(g_aFigures.begin(), g_aFigures.end(), [](const auto& t) { return t.first == 12; }), g_aFigures.end());  // the "create new" picture
+    return g_aFigures;
+}
+
+bool Subtitled() {
+    return std::find(g_aAnsi.begin(), g_aAnsi.end(), D2Launch::Src::RealmWords::WarlockSlotSubtitle()) != g_aAnsi.end();
+}
+
+void locked_warlock_is_cloaked_24() {
+    for (const uint32_t nFlags : {0x20u, 0x24u, 0x2cu}) {
+        WarlockUnlocked() = false;
+        const auto a = Figures(nFlags);
+        Same(a.size(), 2, "the row's picture and the chosen one");
+        for (const auto& t : a) Check(t.first == 24 && t.second == 5, "cloaked figure " + std::to_string(t.first));
+        Check(Subtitled(), "Resurrected Only");
+        Check(Shown("Hexer cannot be played here"), "selection refused: " + AllShown());
+    }
+}
+
+void UnlockedWarlockFigure() {
+    WarlockUnlocked() = true;
+    const auto a = Figures(0x20);
+    Same(a.size(), 2, "the row's picture and the chosen one");
+    for (const auto& t : a) Same(t.first, 7, "the Warlock's own figure");
+    Check(!Subtitled() && !Shown("cannot be played"), "no lock: " + AllShown());
+    WarlockUnlocked() = false;
+}
+
+void dead_unlocked_warlock_is_9() {
+    WarlockUnlocked() = true;
+    const auto a = Figures(0x2c);
+    Same(a.size(), 2, "the row's picture and the chosen one");
+    for (const auto& t : a) Same(t.first, 9, "dead hardcore Warlock");
+    WarlockUnlocked() = false;
+}
+
+void LostConnectionLocks() {
+    MenusUp();
+    SignIn();
+    BnSend::Disconnect();
+    WarlockUnlocked() = true;
+    D2Launch::Src::RealmScreens::LeaveToTitle();
+    Check(!WarlockUnlocked(), "a lost connection locks the Warlock");
+}
+
 void GameCache() {
     D2Net::SRC::RealmLink::SetActive(true);
     D2McpGameInfoStrc t{};
@@ -1997,7 +2072,8 @@ void* __wrap__ZN3Fog6Memory17AllocClientMemoryEmPcii(size_t nSize, char* szFile,
     return p;
 }
 // The lobby's heroes without their pictures.
-D2CharSelCompStrc* __wrap__ZN5D2Win3Src6D2Comp24AllocCharSelectComponentEjiPhPc(uint32_t, int32_t, uint8_t*, char*) {
+D2CharSelCompStrc* __wrap__ZN5D2Win3Src6D2Comp24AllocCharSelectComponentEjiPhPc(uint32_t nFigure, int32_t nMode, uint8_t*, char*) {
+    g_aFigures.emplace_back(nFigure, nMode);
     auto* p = (D2CharSelCompStrc*)calloc(1, sizeof(D2CharSelCompStrc));
     p->nNumFrames = 8;
     return p;
@@ -2031,7 +2107,7 @@ BOOL __wrap__ZN5D2Win3Src12D2WinTextBox7SetTextEP12D2WinTextBoxPtibi(D2WinTextBo
     Show(wsz);
     return 1;
 }
-void __wrap__ZN5D2Win3Src12D2WinTextBox15SetTextFromAnsiEP12D2WinTextBoxPci(D2WinTextBox*, char*, int32_t) {}
+void __wrap__ZN5D2Win3Src12D2WinTextBox15SetTextFromAnsiEP12D2WinTextBoxPci(D2WinTextBox*, char* sz, int32_t) { g_aAnsi.push_back(sz); }
 void __wrap__ZN5D2Win3Src9D2WinMain11MessagePumpEPFiiE(int (*pfn)(int)) {
     if (g_bRunPumps) {
         g_bLoopLeft = false;
@@ -2102,6 +2178,10 @@ int main(int argc, char** argv) {
         Case("waits without BNET", WaitsWithoutBnet);
         Case("a deletion refused", DeleteRefused);
         Case("a Warlock chosen", WarlockChosen);
+        Case("locked_warlock_is_cloaked_24", locked_warlock_is_cloaked_24);
+        Case("unlocked Warlock figure", UnlockedWarlockFigure);
+        Case("dead_unlocked_warlock_is_9", dead_unlocked_warlock_is_9);
+        Case("a lost connection locks", LostConnectionLocks);
         Case("a thousand games", GameCache);
         Case("a full table of news", NewsTable);
         Case("no network", NoNetwork);

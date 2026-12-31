@@ -5373,7 +5373,12 @@ constexpr eD2PlayerClassID CLASS_PALADIN = 3;
 constexpr eD2PlayerClassID CLASS_BARBARIAN = 4;
 constexpr eD2PlayerClassID CLASS_DRUID = 5;
 constexpr eD2PlayerClassID CLASS_ASSASSIN = 6;
-constexpr eD2PlayerClassID CLASS_COUNT = 7;
+constexpr eD2PlayerClassID CLASS_COUNT = 8;
+constexpr eD2PlayerClassID CLASS_WARLOCK = 7;
+constexpr eD2PlayerClassID PLAYER_CLASS_COUNT = 8;
+constexpr eD2PlayerClassID EXPERIENCE_CLASS_COLUMNS = 7;
+constexpr eD2PlayerClassID CLASS_NONE = 0xFF;
+constexpr eD2PlayerClassID NPC_SPEECH_ANY_CLASS = 7;
 }
 using eD2PlayerClassID_ns::CLASS_AMAZON;
 using eD2PlayerClassID_ns::CLASS_SORCERESS;
@@ -5383,6 +5388,11 @@ using eD2PlayerClassID_ns::CLASS_BARBARIAN;
 using eD2PlayerClassID_ns::CLASS_DRUID;
 using eD2PlayerClassID_ns::CLASS_ASSASSIN;
 using eD2PlayerClassID_ns::CLASS_COUNT;
+using eD2PlayerClassID_ns::CLASS_WARLOCK;
+using eD2PlayerClassID_ns::PLAYER_CLASS_COUNT;
+using eD2PlayerClassID_ns::EXPERIENCE_CLASS_COLUMNS;
+using eD2PlayerClassID_ns::CLASS_NONE;
+using eD2PlayerClassID_ns::NPC_SPEECH_ANY_CLASS;
 
 typedef uint32_t eD2PlayerClassIDDWORD;
 namespace eD2PlayerClassIDDWORD_ns {
@@ -5393,7 +5403,12 @@ constexpr eD2PlayerClassIDDWORD CLASS_PALADIN = 3;
 constexpr eD2PlayerClassIDDWORD CLASS_BARBARIAN = 4;
 constexpr eD2PlayerClassIDDWORD CLASS_DRUID = 5;
 constexpr eD2PlayerClassIDDWORD CLASS_ASSASSIN = 6;
-constexpr eD2PlayerClassIDDWORD CLASS_COUNT = 7;
+constexpr eD2PlayerClassIDDWORD CLASS_COUNT = 8;
+constexpr eD2PlayerClassIDDWORD CLASS_WARLOCK = 7;
+constexpr eD2PlayerClassIDDWORD PLAYER_CLASS_COUNT = 8;
+constexpr eD2PlayerClassIDDWORD EXPERIENCE_CLASS_COLUMNS = 7;
+constexpr eD2PlayerClassIDDWORD CLASS_NONE = 0xFF;
+constexpr eD2PlayerClassIDDWORD NPC_SPEECH_ANY_CLASS = 7;
 }
 
 typedef uint16_t eD2PlayerStatus;
@@ -5406,6 +5421,7 @@ constexpr eD2PlayerStatus PLAYERSTATUS_Unk4 = 16;
 constexpr eD2PlayerStatus PLAYERSTATUS_Expansion = 32;
 constexpr eD2PlayerStatus PLAYERSTATUS_Ladder = 64;
 constexpr eD2PlayerStatus PLAYERSTATUS_Unk7 = 128;
+constexpr eD2PlayerStatus PLAYERSTATUS_Rotw = 0x2000;
 }
 using eD2PlayerStatus_ns::PLAYERSTATUS_Unk0;
 using eD2PlayerStatus_ns::PLAYERSTATUS_Unk1;
@@ -5415,6 +5431,7 @@ using eD2PlayerStatus_ns::PLAYERSTATUS_Unk4;
 using eD2PlayerStatus_ns::PLAYERSTATUS_Expansion;
 using eD2PlayerStatus_ns::PLAYERSTATUS_Ladder;
 using eD2PlayerStatus_ns::PLAYERSTATUS_Unk7;
+using eD2PlayerStatus_ns::PLAYERSTATUS_Rotw;
 
 typedef uint32_t eD2Quests;
 namespace eD2Quests_ns {

@@ -32,6 +32,7 @@ extern FORMS_AnimFrameStrc gaCharSelectAnimFramesNecromancer[5];
 extern FORMS_AnimFrameStrc gaCharSelectAnimFramesBarbarian[5];
 extern FORMS_AnimFrameStrc gaCharSelectAnimFramesSorceress[5];
 extern FORMS_AnimFrameStrc gaCharSelectAnimFramesPaladin[5];
+extern FORMS_AnimFrameStrc gaCharSelectAnimFramesWarlock[5];
 extern FORMS_AnimFrameStrc gaMainMenuLogoLeftAnimFrames[5];
 extern FORMS_AnimFrameStrc gaMainMenuLogoRightAnimFrames[5];
 extern int32_t gaMenuTextBoxScrollbarGeom1[3];
@@ -109,6 +110,8 @@ extern DC6 * gaDC6CharCreateSorceress[5];
 extern DC6 * gaDC6CharCreatePaladin[5];
 extern DC6 * gaDC6CharCreateNecromancerSel[3];
 extern DC6 * gaDC6CharCreateSorceressSel[3];
+extern DC6 * gaDC6CharCreateWarlock[5];
+extern DC6 * gaDC6CharCreateWarlockSel[3];
 extern DC6 * DC6_FrontEnd_barbarian_bafws;
 extern DC6 * DC6_FrontEnd_paladin_pafws;
 #if !D2_PLAIN_WIN32 && D2_OS_MAC

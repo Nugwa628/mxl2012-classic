@@ -1804,7 +1804,7 @@ BOOL __stdcall CheckIfHasClass(uint32_t nItemClassId) {
       return 0;
     }
 
-    return (uint32_t)((uint8_t)pItemTypesTxt->_class < 7);
+    return (uint32_t)((uint8_t)pItemTypesTxt->_class < PLAYER_CLASS_COUNT);
 }
 
 // 1.14d mac: 00174b55
@@ -2923,7 +2923,7 @@ uint32_t __fastcall CalcRequiredLevel(D2UnitStrc * pUnit, D2UnitStrc * pUnit2) {
 
       const char& nSkillClass = pSkillsTxt->charclass;
       const short& nSkillLvlReq = pSkillsTxt->reqlevel;
-      if (pUnit2 && Units::GetType(pUnit2) == UNIT_PLAYER && nSkillClass >= 0 && nSkillClass < CLASS_COUNT && (uint8_t)Units::GetClassId(pUnit2) == nSkillClass) {
+      if (pUnit2 && Units::GetType(pUnit2) == UNIT_PLAYER && nSkillClass >= 0 && nSkillClass < PLAYER_CLASS_COUNT && (uint8_t)Units::GetClassId(pUnit2) == nSkillClass) {
         if (nSkillLvlReq > nMaxLvlReq) {
           nMaxLvlReq = nSkillLvlReq;
         }
@@ -3008,19 +3008,20 @@ int __stdcall GetSpellIcon(D2UnitStrc * pUnit) {
     return nSpellIcon;
 }
 
-// 1.14d mac: 0017411b
-int32_t __stdcall GetTxtItemTypesStaffmods(D2UnitStrc * pUnit) {
+// The item's itemtypes.txt row, or null if pUnit is no item or has none.
+static inline D2ItemTypesTxt* GetUnitItemTypesTxt(D2UnitStrc * pUnit) {
     if (!(pUnit && UnitGetType(pUnit) == UNIT_ITEM)) {
-      return CLASS_COUNT;
+      return nullptr;
     }
 
     eD2ItemTypes eItemType = GetItemDataType(pUnit);
-    D2ItemTypesTxt* pItemTypesTxt = (int)eItemType >= 0 && (int)eItemType < sgptDataTable->nTxtItemTypesSize ? sgptDataTable->pTxtItemTypes + eItemType : nullptr;
-    if (pItemTypesTxt) {
-      return pItemTypesTxt->staffmods;
-    }
+    return (int)eItemType >= 0 && (int)eItemType < sgptDataTable->nTxtItemTypesSize ? sgptDataTable->pTxtItemTypes + eItemType : nullptr;
+}
 
-    return CLASS_COUNT;
+// 1.14d mac: 0017411b
+int32_t __stdcall GetTxtItemTypesStaffmods(D2UnitStrc * pUnit) {
+    D2ItemTypesTxt* pItemTypesTxt = GetUnitItemTypesTxt(pUnit);
+    return pItemTypesTxt ? pItemTypesTxt->staffmods : CLASS_NONE;
 }
 
 // GetGemSockets as its callers inlined it: the byte, or 0 without a record.
@@ -3282,7 +3283,7 @@ int32_t __stdcall ItemTypesCheckClass(D2UnitStrc * pUnit) {
     eD2ItemTypes eItemType = GetItemDataType(pUnit);
     D2ItemTypesTxt* pItemTypesTxt = (int)eItemType >= 0 && (int)eItemType < sgptDataTable->nTxtItemTypesSize ? sgptDataTable->pTxtItemTypes + eItemType : nullptr;
     if (pItemTypesTxt) {
-      return (uint32_t)((uint8_t)pItemTypesTxt->_class < 7);
+      return (uint32_t)((uint8_t)pItemTypesTxt->_class < PLAYER_CLASS_COUNT);
     }
 
     return 0;
@@ -3292,18 +3293,18 @@ int32_t __stdcall ItemTypesCheckClass(D2UnitStrc * pUnit) {
 // 1.14d mac: 00170d3e
 eD2PlayerClassIDDWORD __stdcall ItemTypesGetClass(D2UnitStrc * pUnit) {
     if (!(pUnit && UnitGetType(pUnit) == UNIT_ITEM)) {
-      return CLASS_COUNT;
+      return CLASS_NONE;
     }
 
     eD2ItemTypes eItemType = GetItemDataType(pUnit);
     D2ItemTypesTxt* pItemTypesTxt = (int)eItemType >= 0 && (int)eItemType < sgptDataTable->nTxtItemTypesSize ? sgptDataTable->pTxtItemTypes + eItemType : nullptr;
     if (!pItemTypesTxt) {
-      return CLASS_COUNT;
+      return CLASS_NONE;
     }
 
     uint8_t byClass = pItemTypesTxt->_class;
-    if (byClass >= 7) {
-      return CLASS_COUNT;
+    if (byClass >= PLAYER_CLASS_COUNT) {
+      return CLASS_NONE;
     }
 
     return (uint32_t)byClass;
@@ -4983,7 +4984,7 @@ BOOL __stdcall CheckEquipRequirements(D2UnitStrc * pUnit, D2UnitStrc * pCharUnit
       }
 
       const eD2PlayerClassIDDWORD eClass = ItemTypesGetClass(pUnit);
-      if (eClass == CLASS_COUNT) {
+      if (eClass == CLASS_NONE) {
         return 1;
       }
       if (!pCharUnit) {
@@ -5022,11 +5023,11 @@ int32_t __stdcall CheckBodyLocationFit(D2UnitStrc * pItem, uint32_t eBodyLoc) {
     return 0;
 }
 
-// Adjusts buy/sell/repair prices in-place for items whose type has a staffmods class restriction. Iterates the item's skill-bonus stat list (stat 0x6b), and for each qualifying skill entry scales the price deltas using the skill's costmult/costadd fields and the skill level (2*lvl-1). The accumulated deltas are divided by nDivisor before being added to *pBuy, *pSell, and *pRepair. No-ops if pItem is null, not an item unit, or the item type has no staffmods class.
+// Adjusts buy/sell/repair prices in-place for items whose type has a staffmods class restriction. Iterates the item's skill-bonus stat list (stat 0x6b), and for each qualifying skill entry scales the price deltas using the skill's costmult/costadd fields and the skill level (2*lvl-1). The accumulated deltas are divided by nDivisor before being added to *pBuy, *pSell, and *pRepair. No-ops if pItem is null, not an item unit, or has no item type row.
 // 1.14d mac: 00173a13
 static void __stdcall sCalcStaffModsPriceModifier(D2UnitStrc * pItem, int * pSellPrice, int * pBuyPrice, int * pRepairPrice, uint32_t nDivisor) {
     D2StatStrc aStats[64];
-    if (GetTxtItemTypesStaffmods(pItem) != CLASS_COUNT) {
+    if (GetUnitItemTypesTxt(pItem)) {
       uint32_t nSellDelta = 0;
       uint32_t nBuyDelta = 0;
       uint32_t nRepairDelta = 0;

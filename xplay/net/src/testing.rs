@@ -78,9 +78,18 @@ pub fn credentials(account: &str) -> Credentials {
 
 /// A signed-in player at a gateway that then runs `play`.
 pub fn signed_in<T: Send + 'static>(play: impl FnOnce(Gate) -> T + Send + 'static) -> (Gateway, JoinHandle<T>) {
+    signed_in_to(false, play)
+}
+
+/// [`signed_in`] at a gateway that grants class 7 or does not.
+pub fn signed_in_to<T: Send + 'static>(
+    class7: bool,
+    play: impl FnOnce(Gate) -> T + Send + 'static,
+) -> (Gateway, JoinHandle<T>) {
     let server = Server::start();
-    let gate = server.serve(|next| {
+    let gate = server.serve(move |next| {
         let mut gate = next();
+        gate.class7 = class7;
         gate.greet();
         gate.let_in();
         play(gate)

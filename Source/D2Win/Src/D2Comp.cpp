@@ -4,6 +4,7 @@
 #include "Source/D2CMP/D2CMP.h"
 #include "Source/D2Client/D2GfxDataStrc.h"
 #include "Source/D2Client/Game/PalShift.h"
+#include "Source/D2Common/DataTbls/Class7Art.h"
 #include "Source/D2Common/Items/Items.h"
 #include "Source/D2Common/Skills/Skills.h"
 #include "Source/D2Hell/D2Hell.h"
@@ -71,7 +72,7 @@ static uint32_t gaCompCharClassTokens[25] = {
     0x20204142,
     0x20205a44,
     0x20204941,
-    0x20204f52,
+    0x2020454e,
     0x20204852,
     0x20204852,
     0x2020314f,
@@ -90,6 +91,14 @@ static uint32_t gaCompCharClassTokens[25] = {
     0x20204354,
     0x20204f52
 }; D2_STATIC_GUARD(gaCompCharClassTokens, "gaCompCharClassTokens");
+// The class 7 table entry is the no-art stand-in; WK replaces it when the art is loaded.
+static uint32_t CompClassToken(int32_t nPlayerClassId) {
+    if (nPlayerClassId == CLASS_WARLOCK && Class7ArtPresent()) {
+      return 0x20204b57;
+    }
+
+    return gaCompCharClassTokens[nPlayerClassId];
+}
 static uint32_t gnD2CompCOFLayerCount = 0x14; D2_STATIC_GUARD(gnD2CompCOFLayerCount, "gnD2CompCOFLayerCount");
 static uint32_t gaCompAnimModeTokens[20] = {
     0x20205444,
@@ -1789,7 +1798,7 @@ static void __stdcall sBuildCOFFilePath(int32_t nPlayerClassId, int32_t nAnimMod
       exit(-1);
     }
 
-    uint32_t uClassCode = gaCompCharClassTokens[nPlayerClassId];
+    uint32_t uClassCode = CompClassToken(nPlayerClassId);
     uint32_t uModeCode = gaCompAnimModeTokens[nAnimMode];
     char* pszWeaponToken = (char*)&dwWeaponClassToken;
     szHitClass[0] = pszWeaponToken[0] == ' ' ? 0 : pszWeaponToken[0];
@@ -1804,7 +1813,7 @@ static void __stdcall sBuildCOFFilePath(int32_t nPlayerClassId, int32_t nAnimMod
     szMode[1] = (char)(uModeCode >> 8) == ' ' ? 0 : (char)(uModeCode >> 8);
     szMode[2] = (char)(uModeCode >> 16) == ' ' ? 0 : (char)(uModeCode >> 16);
     szMode[3] = 0;
-    wsprintfA(pszDestPath, "%s\\%s\\COF\\%s%s%s.COF", (uint32_t)nPlayerClassId < 7 ? (char*)"DATA\\GLOBAL\\CHARS" : (char*)"DATA\\GLOBAL\\MONSTERS", szClass, szClass, szMode, szHitClass);
+    wsprintfA(pszDestPath, "%s\\%s\\COF\\%s%s%s.COF", (uint32_t)nPlayerClassId < PLAYER_CLASS_COUNT ? (char*)"DATA\\GLOBAL\\CHARS" : (char*)"DATA\\GLOBAL\\MONSTERS", szClass, szClass, szMode, szHitClass);
     if (Fog::Source::SFile::SFileOpenFileThunk(pszDestPath, (D2MPQFileStrc**)&pArchiveHandle)) {
       Fog::Source::SFile::ErrorManagerFCloseFile((D2MPQFileStrc*)pArchiveHandle);
       return;
@@ -1907,7 +1916,7 @@ void __fastcall PopulateComponentFromCOF(D2CharSelCompStrc * pCOFData, D2GfxData
     uint32_t nComponentType = (uint32_t)pGfxData->nComponentType;
     pGfxData->nCompositToken = gaCompCompositTokens[nComponentType];
     pGfxData->nWeaponClass = gaCompWeaponClassTokens[pCOFData->nWeaponClass];
-    pGfxData->nUnitToken = gaCompCharClassTokens[pCOFData->nPlayerClassId];
+    pGfxData->nUnitToken = CompClassToken(pCOFData->nPlayerClassId);
     pGfxData->nArmorToken = 0x2074696c;
     if (pCOFData->dwComponentCodes[nComponentType]) {
       pGfxData->nArmorToken = pCOFData->dwComponentCodes[nComponentType];
@@ -1933,7 +1942,7 @@ void __fastcall PopulateComponentFromCOF(D2CharSelCompStrc * pCOFData, D2GfxData
             exit(-1);
           }
           if (*pLayerEntry == nComponentType) {
-            pGfxData->eUnitType = (uint32_t)(pGfxData->nClassId >= 7);
+            pGfxData->eUnitType = (uint32_t)(pGfxData->nClassId >= PLAYER_CLASS_COUNT);
             pGfxData->nModeToken = gaCompAnimModeTokens[pGfxData->nMode];
             if (!pGfxData->nArmorToken) {
               Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x51f);
@@ -2772,7 +2781,7 @@ static BOOL sCheckAndLoadCOFForUnit(D2CharSelCompStrc * pCompUnit) {
     {
       D2CompCofListNodeStrc** ppCOFList;
       if (pCompUnit->nPlayerClassId >= gnD2CompLoadedSize0 || (uint32_t)pCompUnit->nAnimMode >= gnD2CompCOFLayerCount || (uint32_t)pCompUnit->nWeaponClass >= gnD2CompCOFBuffer0) {
-        pCompUnit->nPlayerClassId = 7;
+        pCompUnit->nPlayerClassId = 24;
         pCompUnit->nAnimMode = 5;
         pCompUnit->nWeaponClass = 1;
       }
@@ -2785,10 +2794,10 @@ static BOOL sCheckAndLoadCOFForUnit(D2CharSelCompStrc * pCompUnit) {
 
       nCOFResult = sGetOrLoadCOF(ppCOFList, pCompUnit->nPlayerClassId, pCompUnit->nAnimMode, gaCompWeaponClassTokens[pCompUnit->nWeaponClass]);
       if (!nCOFResult) {
-        pCompUnit->nPlayerClassId = 7;
+        pCompUnit->nPlayerClassId = 24;
         pCompUnit->nAnimMode = 5;
         pCompUnit->nWeaponClass = 1;
-        nCOFResult = sGetOrLoadCOF(ppCOFList, 7, 5, gaCompWeaponClassTokens[1]);
+        nCOFResult = sGetOrLoadCOF(ppCOFList, 24, 5, gaCompWeaponClassTokens[1]);
         if (!nCOFResult) {
           Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x836);
           exit(-1);
@@ -3381,7 +3390,7 @@ void __stdcall CreateCompositeUnit(D2CharSelCompStrc * pCompUnit, uint32_t nPlay
       *pCofCacheEntry = nullptr;
       pCompUnit->ppCofCacheEntries = pCofCacheEntry;
       pCompUnit->nPlayerClassId = nPlayerClassId;
-      if (nPlayerClassId >= 7) {
+      if (nPlayerClassId >= PLAYER_CLASS_COUNT) {
         pCompUnit->nWeaponClass = 1;
       } else {
         nWeaponClass = sResolveWeaponClass(nPlayerClassId, pbyEquipSlots);
@@ -4172,7 +4181,7 @@ D2CharSelCompStrc * __stdcall AllocCharSelectComponent(uint32_t nPlayerClassId, 
         pCharSelComp->ppCofCacheEntries = pCofCache;
         AllocTxtEverythingItems();
         pCharSelComp->nPlayerClassId = nPlayerClassId;
-        if (nPlayerClassId >= 7) {
+        if (nPlayerClassId >= PLAYER_CLASS_COUNT) {
           pCharSelComp->nWeaponClass = 1;
         } else {
           pCharSelComp->nWeaponClass = sResolveWeaponClass(nPlayerClassId, pbyEquipSlots);

@@ -427,6 +427,37 @@ void Heroes() {
     SAME(Send(XP_CHANNEL_REALM, Bytes(1025, 1)), XP_E_ARGUMENT);
 }
 
+void SetClass7(bool bOn) {
+#ifdef _WIN32
+    _putenv_s("D2_XPLAY_STUB_CLASS7", bOn ? "1" : "");
+#else
+    bOn ? setenv("D2_XPLAY_STUB_CLASS7", "1", 1) : unsetenv("D2_XPLAY_STUB_CLASS7");
+#endif
+}
+
+void Warlock() {
+    xp_login_info t = {};
+    t.struct_size = sizeof(t);
+    SetClass7(true);
+    Fresh("delay=1");
+    ToRealm();
+    // The session keeps what it got at its sign-in.
+    SetClass7(false);
+    SAME(xp_signed_in(&t), XP_OK);
+    SAME(t.reserved, XP_LOGIN_CLASS7);
+    SAME(Realm(Text({0x02, 7, 0, 0, 0, 0x20, 0}, "Summoner"), 1), 0);
+    SAME(Realm(Text({0x02, 8, 0, 0, 0, 0x20, 0}, "Nothing"), 1), 0x15);
+    Join("Hexer");
+    SAME(xp_open_channel(XP_CHANNEL_GAME), XP_OK);
+    SAME(Settle(XP_CHANNEL_GAME).state, XP_STATE_OPEN);
+
+    SAME(xp_sign_out(), XP_OK);
+    ToRealm();
+    SAME(xp_signed_in(&t), XP_OK);
+    SAME(t.reserved, 0);
+    SAME(Realm(Text({0x07}, "Hexer"), 1), 0x7a);
+}
+
 void Game() {
     Fresh("delay=1 seconds=1");
     ToGame();
@@ -727,12 +758,13 @@ void Logs() {
 int main(int argc, char** argv) {
     struct { const char* sz; void (*fn)(); } aTests[] = {
         {"arguments", Arguments}, {"logins", Logins}, {"reasons", Reasons}, {"chat", Chat}, {"heroes", Heroes},
-        {"game", Game}, {"mods", Mods}, {"tables", Tables}, {"no realm", NoRealm}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
+        {"warlock", Warlock}, {"game", Game}, {"mods", Mods}, {"tables", Tables}, {"no realm", NoRealm}, {"queues", Queues}, {"faults", Faults}, {"threads", Threads}, {"logs", Logs},
     };
     std::filesystem::path tFolder = std::filesystem::temp_directory_path() /
         ("xplay-stub-test-" + std::to_string(Clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(tFolder);
     g_sFolder = tFolder.u8string();
+    SetClass7(false);  // every other test runs locked
     for (auto& t : aTests) {
         if (argc > 1 && strcmp(argv[1], t.sz)) continue;
         const int nBefore = g_nFailed;

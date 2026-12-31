@@ -11,7 +11,7 @@ use xplay_core::translate::{ModChannel, ServerMessage};
 use xplay_net::{ChatReader, ChatWriter, Dialer, Ended, Endpoint, Game, GameReader, GameWriter, Gateway};
 use xplay_net::{Player, Realm, RealmReader, RealmWriter, SessionKey, SignIn, Stop};
 
-use crate::client::{self, Features};
+use crate::client::{self, Account, Features};
 use crate::line::{Dial, Line, Reading, Sending, Turn};
 use crate::log::Log;
 use crate::play::{self, FromServer, ToServer};
@@ -181,7 +181,7 @@ impl Network {
 }
 
 impl client::Realm for Network {
-    fn sign_in(&self, how: SignIn) -> Dial<(String, Line)> {
+    fn sign_in(&self, how: SignIn) -> Dial<(Account, Line)> {
         let (realm, state) = (Arc::clone(&self.realm), Arc::clone(&self.state));
         let (old, last, turn) = {
             let mut state = lock(&state);
@@ -198,7 +198,7 @@ impl client::Realm for Network {
             drop(old);
             wait_for_the_last(&last, stop)?;
             let Gateway { reader, writer, player } = Gateway::sign_in(&realm, how, stop, until)?;
-            let account = player.account.clone();
+            let account = Account { name: player.account.clone(), class7: player.class7 };
             let player = Arc::new(player);
             {
                 let mut state = lock(&state);

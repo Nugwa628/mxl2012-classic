@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Source/D2Launch/Src/RealmWords.h"
+#include "Source/D2Launch/Src/WarlockUnlock.h"
 #include "xplay/include/d2_xplay_client.h"
 
 #include <algorithm>
@@ -500,6 +501,10 @@ bool IsWarlockClass(int nClassId) {
     return nClassId == kWarlockClassId;
 }
 
+bool IsLockedWarlock(int nClassId) {
+    return IsWarlockClass(nClassId) && !WarlockUnlocked();
+}
+
 void SanitizeWarlockAppearance(uint8_t (&abEquip1)[16], uint8_t (&abEquip2)[16]) {
     std::memset(abEquip1, 0, sizeof(abEquip1));
     std::memset(abEquip2, 0xFF, sizeof(abEquip2));
@@ -517,7 +522,7 @@ const char* WarlockSlotSubtitle() {
 Message WarlockBlockedWords(const std::string& sCharName) {
     const std::string sWho = sCharName.empty() ? "This character" : sCharName;
     return {sWho + " cannot be played here",
-            {"Warlock characters can only be played in Diablo II: Resurrected. Your character is safe and unchanged."},
+            {"This realm does not let the classic client play Warlocks yet."},
             "",
             false};
 }

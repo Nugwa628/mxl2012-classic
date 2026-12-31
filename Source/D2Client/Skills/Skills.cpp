@@ -1774,7 +1774,7 @@ void __fastcall ExecuteClientProgressWithAura(D2UnitStrc * pUnit, D2UnitStrc * p
       if (nProgressIndex > 0) {
         int16_t* pnCltPrgFunc = pSkillTxt->cltprgfunc;
         do {
-          if (SKILLCLTDOFUNCS[*pnCltPrgFunc]) {
+          if (*pnCltPrgFunc >= 0 && *pnCltPrgFunc < SKILLCLTDOFUNCS_SIZE && SKILLCLTDOFUNCS[*pnCltPrgFunc]) {
             D2Common::Stats::StatsEx::D2AddStatToStatsListEx(pAuraStatList, (int)pSkillTxt->aurastat[0], nPrgStep + 1, 0);
             (*SKILLCLTDOFUNCS[*pnCltPrgFunc])(pUnit, eSkill, nSkillLevel);
           }

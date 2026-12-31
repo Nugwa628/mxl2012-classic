@@ -1598,11 +1598,12 @@ void __fastcall PlayerClass(D2IniConfigStrc * pIniConfig) {
     if (pIniConfig->bDRUID) {
       nD2PlayerClassID = CLASS_DRUID;
     }
-    if (!pIniConfig->bASSASSIN) {
-      return;
+    if (pIniConfig->bASSASSIN) {
+      nD2PlayerClassID = CLASS_ASSASSIN;
     }
-
-    nD2PlayerClassID = CLASS_ASSASSIN;
+    if (pIniConfig->eCTEMP_eD2PlayerClassID == CLASS_WARLOCK) {
+      nD2PlayerClassID = CLASS_WARLOCK;
+    }
 }
 
 // 1.14d mac: 00071bbc

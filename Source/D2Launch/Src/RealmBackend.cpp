@@ -2,6 +2,7 @@
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Net/Src/RealmLog.h"
 #include "Source/D2Launch/Src/RealmBackend.h"
+#include "Source/D2Launch/Src/WarlockUnlock.h"
 #include "xplay/include/d2_xplay_client.h"
 
 #include <algorithm>
@@ -163,6 +164,7 @@ bool FakeBackend::OpenSession() {
 }
 
 void FakeBackend::CloseSession() {
+    WarlockUnlocked() = false;
     m_bSessionOpen = false;
     m_bPending = false;
     m_bInGame = false;
@@ -172,6 +174,7 @@ void FakeBackend::CloseSession() {
 }
 
 void FakeBackend::StartSignIn(const std::string& sAccount, const std::string& sPassword) {
+    WarlockUnlocked() = false;
     m_nSignInCalls++;
     m_sLastAccount = sAccount;
     m_bPending = true;
@@ -180,6 +183,7 @@ void FakeBackend::StartSignIn(const std::string& sAccount, const std::string& sP
 }
 
 void FakeBackend::StartCreateAccount(const std::string& sAccount, const std::string& sPassword) {
+    WarlockUnlocked() = false;
     m_nCreateCalls++;
     m_sLastAccount = sAccount;
     m_bPending = true;
@@ -188,6 +192,7 @@ void FakeBackend::StartCreateAccount(const std::string& sAccount, const std::str
 }
 
 void FakeBackend::SignOut() {
+    WarlockUnlocked() = false;
     m_bPending = false;
     m_bInGame = false;
     m_sAccount.clear();
@@ -223,7 +228,7 @@ AuthResult FakeBackend::Poll() {
 }
 
 RealmWords::RealmError FakeBackend::SelectCharacter(const RealmCharacter& tChar) {
-    if (RealmWords::IsWarlockClass(tChar.nClassId) || tChar.bDead) {
+    if (RealmWords::IsLockedWarlock(tChar.nClassId) || tChar.bDead) {
         return RealmWords::RealmError::NotAllowed;
     }
     m_bInGame = true;
@@ -317,6 +322,7 @@ bool XplayBackend::OpenSession() {
 }
 
 void XplayBackend::CloseSession() {
+    WarlockUnlocked() = false;
     m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
     m_eImmediateError = RealmWords::RealmError::None;
@@ -366,6 +372,7 @@ std::string XplayBackend::BuildInfo() const {
 }
 
 void XplayBackend::StartCredentials(const std::string& sAccount, const std::string& sPassword, bool bCreate) {
+    WarlockUnlocked() = false;
     const auto pfn = bCreate ? m_tApi.create_account : m_tApi.sign_in;
     if (!EnsureOpen() || !pfn) {
         if (m_nLastOpenError == XP_E_NO_REALM) {
@@ -398,6 +405,7 @@ void XplayBackend::StartCreateAccount(const std::string& sAccount, const std::st
 }
 
 void XplayBackend::SignOut() {
+    WarlockUnlocked() = false;
     m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
     m_sAccount.clear();
@@ -408,6 +416,7 @@ void XplayBackend::SignOut() {
 }
 
 void XplayBackend::Cancel() {
+    WarlockUnlocked() = false;
     m_eStage = AuthStage::Idle;
     m_nImmediateReason = XP_REASON_NONE;
     if (m_bOpen && m_tApi.close_channel) {
@@ -467,6 +476,7 @@ AuthResult XplayBackend::Poll() {
             if (m_tApi.signed_in(&tInfo) == XP_OK) {
                 tInfo.account[sizeof(tInfo.account) - 1] = '\0';
                 m_sAccount = tInfo.account;
+                WarlockUnlocked() = (tInfo.reserved & XP_LOGIN_CLASS7) != 0;
             }
         }
         m_eStage = AuthStage::Idle;
@@ -490,7 +500,7 @@ AuthResult XplayBackend::Poll() {
 }
 
 RealmWords::RealmError XplayBackend::SelectCharacter(const RealmCharacter& tChar) {
-    if (RealmWords::IsWarlockClass(tChar.nClassId) || tChar.bDead) {
+    if (RealmWords::IsLockedWarlock(tChar.nClassId) || tChar.bDead) {
         return RealmWords::RealmError::NotAllowed;
     }
     return RealmWords::RealmError::None;

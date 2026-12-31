@@ -190,6 +190,7 @@ if [[ $WANT_LINUX -eq 1 ]]; then
         -DCMAKE_TOOLCHAIN_FILE="$REPO_ROOT/cmake/linux-clang.cmake" \
         "-DD2_CLANG_SUFFIX=${D2_CLANG_SUFFIX:--19}" "-DSDL3_DIR=$D2_LINUX_SDL3_DIR" "${RELEASE_DEFS[@]}"
     run_heavy env -u D2_MBEDTLS_DIR cmake --build "$build" --target d2_modern
+    "$SCRIPT_DIR/check-no-dev-overlay.sh" "$build/diablo2" || die "the Linux program has the development overlay"
     pkg="$BUILD_ROOT/pkg/linux-x64"
     zip="$pkg/$APP_NAME-linux-x86_64.zip"
     rm -f "$zip"
@@ -209,6 +210,8 @@ if [[ $WANT_WINDOWS -eq 1 ]]; then
     for f in "${binaries[@]}" SDL3.dll CMakeCache.txt; do
         [[ -f "$build/$f" ]] || die "$build/$f is missing after the Windows build"
     done
+    "$SCRIPT_DIR/check-no-dev-overlay.sh" "$build/$APP_NAME.exe" "$build/d2_xplay_client.dll" ||
+        die "a Windows binary has the development overlay"
     receipt="$OUT_DIR/windows-signing-receipt.json"
     rm -f "$receipt"
     package_from="$build"
@@ -251,6 +254,11 @@ if [[ $WANT_ANDROID -eq 1 ]]; then
         "$REPO_ROOT/android/build-apk.sh" --release --xplay=rust ${OFFLINE_ARGS[@]+"${OFFLINE_ARGS[@]}"}
     built="$REPO_ROOT/android/app/build/outputs/apk/release/app-release.apk"
     "$REPO_ROOT/android/verify-apk.sh" "$built" --release --expect-rust "--expect-host=$REALM_HOST"
+    so_dir="$(mktemp -d "$BUILD_ROOT/verify-apk.XXXXXX")"
+    unzip -q "$built" 'lib/*/*.so' -d "$so_dir"
+    "$SCRIPT_DIR/check-no-dev-overlay.sh" "$so_dir"/lib/*/*.so ||
+        { rm -rf "$so_dir"; die "an APK library has the development overlay"; }
+    rm -rf "$so_dir"
     mkdir -p "$BUILD_ROOT/pkg/android-universal"
     apk="$BUILD_ROOT/pkg/android-universal/$APP_NAME.apk"
     cp -f "$built" "$apk"

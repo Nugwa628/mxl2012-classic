@@ -12,7 +12,7 @@ use xplay_core::translate::{ModChannel, Mods, ServerMessage};
 use xplay_net::check::{Pass, bnet_frame, realm_frame};
 use xplay_net::{Ended, Login, SignIn, Stop};
 
-use crate::client::{self, Client, Features};
+use crate::client::{self, Account, Client, Features};
 use crate::line::{Dial, Line, Reading, Sending, Turn};
 use crate::log::Log;
 use crate::play::{self, FromServer, ToServer};
@@ -135,7 +135,7 @@ impl MemoryRealm {
 }
 
 impl client::Realm for MemoryRealm {
-    fn sign_in(&self, _: SignIn) -> Dial<(String, Line)> {
+    fn sign_in(&self, _: SignIn) -> Dial<(Account, Line)> {
         let frames = Self::take(&self.bnet);
         Box::new(move |stop, _| {
             stop.check()?;
@@ -144,7 +144,7 @@ impl client::Realm for MemoryRealm {
                 sender: Box::new(MemorySinkSender),
                 beat: BEAT,
             };
-            Ok(("FuzzUser".into(), line))
+            Ok((Account { name: "FuzzUser".into(), class7: false }, line))
         })
     }
 

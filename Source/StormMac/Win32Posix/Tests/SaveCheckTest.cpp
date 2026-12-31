@@ -313,7 +313,7 @@ void ItemRules() {
     PASS_ITEM("a name with a mark", helm, i.nFlags |= 0x1000000; i.sName = "a-b");
     PASS_ITEM("a name with the other mark", helm, i.nFlags |= 0x1000000; i.sName = "a_b");
     PASS_ITEM("the longest name", helm, i.nFlags |= 0x1000000; i.sName.assign(15, 'a'));
-    BREAK_ITEM("item ear", At("ear ", 0, 0, 0), i.nEarClass = 7);
+    PASS_ITEM("class 7 ear", At("ear ", 0, 0, 0), i.nEarClass = 7);
     BREAK_ITEM("item quality", helm, i.nQuality = 0);
     BREAK_ITEM("item quality", helm, i.nQuality = 10);
     BREAK_ITEM("item quality number", helm, i.nQuality = 1; i.aQuality = {{kQualities, 3}});
@@ -912,7 +912,7 @@ void EveryRuleNamed() {
         "waypoint mark", "npcs", "stats mark", "stats cut short", "stats number", "stats order", "stats level", "stats gold", "skills",
         "skill level", "items mark", "expansion item", "item place", "item belt", "item cursor", "item hands", "item page", "item outside",
         "items overlap", "item body slot", "body", "mercenary mark", "golem", "bytes left over", "item mark", "item flags", "item version", "item mode",
-        "item code", "item name", "item ear", "item quality", "item quality number", "item picture", "item affix", "item rare name", "item set",
+        "item code", "item name", "item quality", "item quality number", "item picture", "item affix", "item rare name", "item set",
         "item unique", "item monster", "item book", "item property", "item property order", "item property's subject", "item cut short",
         "item sockets", "item sockets filled", "item in a socket", "item runeword", "item size",
     };

@@ -31,6 +31,8 @@
 #include "Source/D2Client/Unit/UnitSnd.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/D2CharStatsTxt.h"
+#include "Source/D2Common/DataTbls/Class7Synth.h"
+#include "Source/D2Common/DataTbls/DataTbls.inline.h"
 #include "Source/D2Common/D2UnitStrc.h"
 #include "Source/D2Game/D2Game.h"
 #include "Source/D2Lang/D2Lang.h"
@@ -1420,7 +1422,7 @@ void __fastcall InitInventory() {
 }
 
 static uint16_t * sGetInventoryPageName(uint32_t nPageIndex) {
-    if (nPageIndex < 7) {
+    if (nPageIndex < PLAYER_CLASS_COUNT) {
       uint16_t* pwName;
       switch (nPageIndex) {
         case 0:
@@ -1444,6 +1446,15 @@ static uint16_t * sGetInventoryPageName(uint32_t nPageIndex) {
         case 6:
           pwName = D2Lang::StrTable::strtable::GetLocaleString(0x2772);
         return pwName;
+        case CLASS_WARLOCK: {
+          if (D2Common::ITEMS::Items::sgptDataTable &&
+              D2Common::ITEMS::Items::sgptDataTable->nTxtCharStatsSize > CLASS_WARLOCK &&
+              D2Common::ITEMS::Items::sgptDataTable->pTxtCharStats[CLASS_WARLOCK].wszClass[0]) {
+            return D2Common::ITEMS::Items::sgptDataTable->pTxtCharStats[CLASS_WARLOCK].wszClass;
+          }
+          static uint16_t kWarlockFallback[] = { 'W', 'a', 'r', 'l', 'o', 'c', 'k', 0 };
+          return kWarlockFallback;
+        }
         default:
           return nullptr;
       }
@@ -5337,6 +5348,22 @@ uint32_t __stdcall InvHasItemToDescribe() {
 
 namespace D2Client::UI::Inv {
 
+// Strings 0x2aa5.. name the seven classes only; class 7's comes from its charstats row.
+uint16_t* GetClassOnlyString(int32_t nClass) {
+    if (nClass != CLASS_WARLOCK) {
+      return D2Lang::StrTable::strtable::GetLocaleString((uint16_t)(nClass + 0x2aa5));
+    }
+
+    static uint16_t wszWarlockOnly[] = { '(', 'W', 'a', 'r', 'l', 'o', 'c', 'k', ' ', 'O', 'n', 'l', 'y', ')', 0 };
+    const D2CharStatsTxt* pCharStatsTxt = D2Common::DATATBLS::DataTbls::InvGetCharStatsTxtLine(nClass);
+    const uint16_t nStringId = pCharStatsTxt ? pCharStatsTxt->StrClassOnly : 0;
+    if (!nStringId || nStringId == Class7Synth::kNeutralStringId) {
+      return wszWarlockOnly;
+    }
+
+    return D2Lang::StrTable::strtable::GetLocaleString(nStringId);
+}
+
 // 1.14d mac: 000b9e2e
 void __stdcall ResetShopState() {
     gShopTradeUIState = 0;
@@ -6951,8 +6978,8 @@ void __fastcall ItemBuildSetItemTooltip(D2UnitStrc * pUnit) {
     D2Lang::Unicode::UNISYS::toUnicode(wszStatsBlock, ui::AppendAsWideChar(wszReqDex, nReqDexColor));
 
     const eD2PlayerClassIDDWORD eItemClass = D2Common::ITEMS::Items::ItemTypesGetClass(pItemToDescribe);
-    if (eItemClass != CLASS_COUNT) {
-      D2Lang::Unicode::UNISYS::toUnicode(wszClassReq, D2Lang::StrTable::strtable::GetLocaleString((short int)eItemClass + 0x2aa5));
+    if (eItemClass != CLASS_NONE) {
+      D2Lang::Unicode::UNISYS::toUnicode(wszClassReq, GetClassOnlyString(eItemClass));
       D2Lang::Unicode::UNISYS::toUnicode(wszClassReq, pwszNewLine);
       if (pOwner && UnitGetType(pOwner) == UNIT_PLAYER && UnitGetClass(pOwner) != eItemClass) {
         nClassReqColor = 1;
@@ -7438,8 +7465,8 @@ void __stdcall LoadItemDesc(D2UnitStrc * pUnit, int32_t bUsePlayer) {
         }
 
         eD2PlayerClassIDDWORD eItemClass = D2Common::ITEMS::Items::ItemTypesGetClass(pItemToDescribe);
-        if (eItemClass != CLASS_COUNT) {
-          D2Lang::Unicode::UNISYS::toUnicode(wszClassReq, D2Lang::StrTable::strtable::GetLocaleString((short int)eItemClass + 0x2aa5));
+        if (eItemClass != CLASS_NONE) {
+          D2Lang::Unicode::UNISYS::toUnicode(wszClassReq, GetClassOnlyString(eItemClass));
           D2Lang::Unicode::UNISYS::toUnicode(wszClassReq, pwszNewLine);
           if ((!pOwnerUnit ? ~CLASS_AMAZON : UnitGetClass(pOwnerUnit)) != eItemClass) {
             nClassReqColor = 1;
@@ -8253,7 +8280,7 @@ uint32_t __fastcall EquipItemRight(D2UnitStrc * pUnit, D2InventoryStrc * pInvent
         if (pItem) {
           if (D2Common::INVENTORY::Inventory::GetEquipActionForBodySlot(pUnit, nBodySlot, pItem, 1)) {
             const eD2PlayerClassIDDWORD eItemClass = D2Common::ITEMS::Items::ItemTypesGetClass(pItem);
-            if (eItemClass == CLASS_COUNT || eItemClass == D2Common::Units::GetClassIdInline(pUnit)) {
+            if (eItemClass == CLASS_NONE || eItemClass == D2Common::Units::GetClassIdInline(pUnit)) {
               UNIT::UnitSnd::PlayPlayerSound(pUnit, 0x14);
               return 1;
             }
@@ -8358,7 +8385,7 @@ uint32_t __fastcall EquipItemLeft(D2UnitStrc * pUnit, D2InventoryStrc * pInvento
         if (pItem) {
           if (D2Common::INVENTORY::Inventory::GetEquipActionForBodySlot(pUnit, nBodySlot, pItem, 1)) {
             const eD2PlayerClassIDDWORD eItemClass = D2Common::ITEMS::Items::ItemTypesGetClass(pItem);
-            if (eItemClass == CLASS_COUNT || eItemClass == D2Common::Units::GetClassIdInline(pUnit)) {
+            if (eItemClass == CLASS_NONE || eItemClass == D2Common::Units::GetClassIdInline(pUnit)) {
               UNIT::UnitSnd::PlayPlayerSound(pUnit, 0x14);
               return 1;
             }
@@ -8461,7 +8488,7 @@ uint32_t __fastcall EquipItemDefault(D2UnitStrc * pUnit, D2InventoryStrc * pInve
           if (pItem) {
             if (D2Common::INVENTORY::Inventory::GetEquipActionForBodySlot(pUnit, bodyLocation, pItem, 1)) {
               eD2PlayerClassIDDWORD eItemClass = D2Common::ITEMS::Items::ItemTypesGetClass(pItem);
-              if (eItemClass == CLASS_COUNT || eItemClass == D2Common::Units::GetClassIdInline(pUnit)) {
+              if (eItemClass == CLASS_NONE || eItemClass == D2Common::Units::GetClassIdInline(pUnit)) {
                 UNIT::UnitSnd::PlayPlayerSound(pUnit, 0x14);
                 return 1;
               }

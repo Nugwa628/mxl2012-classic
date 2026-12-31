@@ -272,8 +272,9 @@ mod tests {
         assert_eq!(rows(Table::Missiles), (2727, 2665));
         assert_eq!(rows(Table::States), (314, 255));
         assert_eq!(rows(Table::Objects), (587, 573));
-        assert_eq!(maps.to_classic(Table::CharStats, 7), Classic::StandIn(2));
-        assert_eq!(maps.to_native(Table::CharStats, 2), Some(2));
+        assert_eq!(rows(Table::CharStats), (8, 8));
+        assert_eq!(maps.to_classic(Table::CharStats, 7), Classic::Same(7));
+        assert_eq!(maps.to_native(Table::CharStats, 7), Some(7));
         for (native, classic) in [(742, 53), (743, 11), (744, 546)] {
             assert_eq!(maps.to_classic(Table::MonStats, native), Classic::StandIn(classic));
         }

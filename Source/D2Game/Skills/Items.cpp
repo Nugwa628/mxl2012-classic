@@ -427,7 +427,7 @@ uint16_t __stdcall RollMagicAffix(D2UnitStrc * pItem, int32_t bSpawnableOnly, in
         if (!pAffix->frequency) {
           continue;
         }
-        if (pAffix->classspecific != -1 && D2Common::ITEMS::Items::ItemTypesGetClass(pItem) != CLASS_COUNT && (uint8_t)pAffix->classspecific != D2Common::ITEMS::Items::ItemTypesGetClass(pItem)) {
+        if (pAffix->classspecific != -1 && D2Common::ITEMS::Items::ItemTypesGetClass(pItem) != CLASS_NONE && (uint8_t)pAffix->classspecific != D2Common::ITEMS::Items::ItemTypesGetClass(pItem)) {
           continue;
         }
         if (sHasSufixOrPrefix(pItem, pAffix->group)) {

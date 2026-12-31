@@ -46,6 +46,7 @@ fn every_number_is_the_headers() {
     same!(DEVMENU_CHANNEL VENDOR_REFRESH_CHANNEL BELT_REFILL_CHANNEL STASHSEND_CHANNEL);
     assert_eq!((ABI_VERSION, DEVMENU_CHANNEL, VENDOR_REFRESH_CHANNEL, BELT_REFILL_CHANNEL), (3, 8, 9, 10));
     assert_eq!(STASHSEND_CHANNEL, 11);
+    same!(LOGIN_CLASS7);
     macro_rules! sizes { ($($name:ident)*) => { $(ours.insert(stringify!($name).to_owned(), $name as i64);)* } }
     sizes!(MAX_BNET_FRAME MAX_REALM_FRAME MAX_GAME_FRAME PAGES_HEADER PAGES_MAX_PAYLOAD);
     macro_rules! list {
