@@ -59,20 +59,33 @@ class GenWarlockVfxRowsTest(unittest.TestCase):
         self.assertEqual(o_over["warlock_fire_cast_1"]["pair"], "warlock_fire_cast_1_scorch")
         self.assertEqual(o_extra["warlock_fire_cast_1_scorch"]["Trans"], "4")
 
-        # 4 oversized zip missiles split 2x1; abysscenter_void untiled DARK under.
-        for key in ("sigildeathlarge", "sigillethargylarge", "sigilrancorlarge", "abysscenter"):
+        # Wave 2 HD mode: 3 large sigils 2x2, abysscenter untiled 1x1 + abysscenter_void under, Apocalypse r13/r15/r17 + burns.
+        for key in ("sigildeathlarge", "sigillethargylarge", "sigilrancorlarge"):
             self.assertEqual(m_over[key]["CelFile"], f"warlock_{key}")
-            self.assertEqual(m_over[key]["tiles"], "2x1")
+            self.assertEqual(m_over[key]["tiles"], "2x2")
             self.assertEqual(m_over[key]["floor"], "1")
+        self.assertEqual(m_over["abysscenter"]["CelFile"], "warlock_abysscenter")
+        self.assertNotIn("tiles", m_over["abysscenter"])
         self.assertEqual(m_over["abysscenter"]["under"], "abysscenter_void")
         self.assertEqual(m_extra["abysscenter_void"]["Trans"], "2")
         self.assertEqual(m_extra["abysscenter_void"]["tiles"], "")
 
-        # Apocalypse r15 preserved.
+        # Apocalypse r13, r15, r17 + burns matching WarlockGfx::GetMissileRadiusTiers (<base>_r<N>).
         self.assertEqual(m_over["apocalypse"]["CelFile"], "warlock_apocalypse_r15")
         self.assertEqual(m_over["apocalypse"]["tiles"], "4x2")
         self.assertEqual(m_over["apocalypse"]["burn"], "warlockapocalypseburn")
         self.assertEqual(m_extra["warlockapocalypseburn"]["CelFile"], "warlock_apocalypse_burn_r15")
+        self.assertEqual(m_extra["warlockapocalypse_r13"]["tiles"], "3x2")
+        self.assertEqual(m_extra["warlockapocalypseburn_r13"]["tiles"], "3x2")
+        self.assertEqual(m_extra["warlockapocalypse_r15"]["tiles"], "4x2")
+        self.assertEqual(m_extra["warlockapocalypseburn_r15"]["tiles"], "4x2")
+        self.assertEqual(m_extra["warlockapocalypse_r17"]["tiles"], "4x2")
+        self.assertEqual(m_extra["warlockapocalypseburn_r17"]["tiles"], "4x2")
+
+        # Wave 1 fallback (hd_wave2=False) uses 2x1 splits.
+        m_w1, _, _, _ = gen.build_vfx_plan(hd_wave2=False)
+        for key in ("sigildeathlarge", "sigillethargylarge", "sigilrancorlarge", "abysscenter"):
+            self.assertEqual(m_w1[key]["tiles"], "2x1")
 
         # Echoing Strike & Blade Warp weapon x hex variants.
         self.assertEqual(m_over["echoingstrike"]["variants"], "3")

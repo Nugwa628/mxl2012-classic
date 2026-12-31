@@ -436,7 +436,7 @@
     "Trans": "1",
     "LoopAnim": "1",
     "floor": "1",
-    "tiles": "2x1"
+    "tiles": "2x2"
    },
    "sigilrancorsmall": {
     "CelFile": "sigilrancorsmall",
@@ -461,7 +461,7 @@
     "Trans": "1",
     "LoopAnim": "1",
     "floor": "1",
-    "tiles": "2x1"
+    "tiles": "2x2"
    },
    "sigildeathsmall": {
     "CelFile": "sigildeathsmall",
@@ -486,7 +486,7 @@
     "Trans": "1",
     "LoopAnim": "1",
     "floor": "1",
-    "tiles": "2x1"
+    "tiles": "2x2"
    },
    "ringoffire": {
     "CelFile": "ringoffire",
@@ -623,7 +623,6 @@
     "Trans": "1",
     "LoopAnim": "1",
     "floor": "1",
-    "tiles": "2x1",
     "under": "abysscenter_void"
    },
    "abyss": {
@@ -728,6 +727,54 @@
     "floor": "1",
     "variants": "8",
     "tiles": "4x2",
+    "burn": ""
+   },
+   "warlockapocalypse_r13": {
+    "_copy": "warlockapocalypse",
+    "CelFile": "warlock_apocalypse_r13",
+    "tiles": "3x2",
+    "floor": "1",
+    "variants": "",
+    "burn": ""
+   },
+   "warlockapocalypseburn_r13": {
+    "_copy": "warlockapocalypseburn",
+    "CelFile": "warlock_apocalypse_burn_r13",
+    "tiles": "3x2",
+    "floor": "1",
+    "variants": "",
+    "burn": ""
+   },
+   "warlockapocalypse_r15": {
+    "_copy": "warlockapocalypse",
+    "CelFile": "warlock_apocalypse_r15",
+    "tiles": "4x2",
+    "floor": "1",
+    "variants": "",
+    "burn": ""
+   },
+   "warlockapocalypseburn_r15": {
+    "_copy": "warlockapocalypseburn",
+    "CelFile": "warlock_apocalypse_burn_r15",
+    "tiles": "4x2",
+    "floor": "1",
+    "variants": "",
+    "burn": ""
+   },
+   "warlockapocalypse_r17": {
+    "_copy": "warlockapocalypse",
+    "CelFile": "warlock_apocalypse_r17",
+    "tiles": "4x2",
+    "floor": "1",
+    "variants": "",
+    "burn": ""
+   },
+   "warlockapocalypseburn_r17": {
+    "_copy": "warlockapocalypseburn",
+    "CelFile": "warlock_apocalypse_burn_r17",
+    "tiles": "4x2",
+    "floor": "1",
+    "variants": "",
     "burn": ""
    },
    "echoingstrike_sword": {

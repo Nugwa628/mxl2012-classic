@@ -87,13 +87,14 @@ def _stage_file(src: pathlib.Path, dst: pathlib.Path, mpq_path: str) -> bytes:
     return raw
 
 
-def build_vfx_plan() -> tuple[dict, dict, dict, dict]:
+def build_vfx_plan(hd_wave2: bool = True) -> tuple[dict, dict, dict, dict]:
     """Return (missile_overrides, missile_extras, overlay_overrides, overlay_extras)."""
     m_over: dict[str, dict[str, str]] = {}
     m_extra: dict[str, dict[str, str]] = {}
     o_over: dict[str, dict[str, str]] = {}
     o_extra: dict[str, dict[str, str]] = {}
 
+    large_sigil_tiles = "2x2" if hd_wave2 else "2x1"
     # Small & medium sigils (direct zip).
     for kind in ("lethargy", "rancor", "death"):
         for size in ("small", "medium"):
@@ -102,12 +103,19 @@ def build_vfx_plan() -> tuple[dict, dict, dict, dict]:
                 "CelFile": key, "AnimLen": "24", "NumDirections": "1",
                 "Trans": "1", "LoopAnim": "1", "floor": "1",
             }
-        # Large sigils (2x1 split).
+        # Large sigils (HD 2x2 in Wave 2, or 2x1 split fallback).
         lkey = f"sigil{kind}large"
         m_over[lkey] = {
             "CelFile": f"warlock_{lkey}", "AnimLen": "24", "NumDirections": "1",
-            "Trans": "1", "LoopAnim": "1", "floor": "1", "tiles": "2x1",
+            "Trans": "1", "LoopAnim": "1", "floor": "1", "tiles": large_sigil_tiles,
         }
+
+    abyss_entry = {
+        "CelFile": "warlock_abysscenter", "AnimLen": "50", "NumDirections": "1",
+        "Trans": "1", "LoopAnim": "1", "floor": "1", "under": "abysscenter_void",
+    }
+    if not hd_wave2:
+        abyss_entry["tiles"] = "2x1"
 
     # Direct missiles.
     m_over.update({
@@ -128,7 +136,7 @@ def build_vfx_plan() -> tuple[dict, dict, dict, dict]:
         "engorgecorpseeffect": {"CelFile": "engorgecorpseeffect", "AnimLen": "7", "NumDirections": "1", "Trans": "0", "LoopAnim": "0"},
         "bloodboilexplode": {"CelFile": "bloodboilexplode", "AnimLen": "16", "NumDirections": "1", "Trans": "1", "LoopAnim": "0"},
         "binddemonchannel": {"CelFile": "binddemonchannel", "AnimLen": "8", "NumDirections": "1", "Trans": "1", "LoopAnim": "1", "beam": "binddemonlink", "beamstep": "24"},
-        "abysscenter": {"CelFile": "warlock_abysscenter", "AnimLen": "50", "NumDirections": "1", "Trans": "1", "LoopAnim": "1", "floor": "1", "tiles": "2x1", "under": "abysscenter_void"},
+        "abysscenter": abyss_entry,
         "abyss": {"CelFile": "null"},
         "abyssexplode": {"CelFile": "abyssexplode", "AnimLen": "16", "NumDirections": "1", "Trans": "1", "LoopAnim": "0"},
         "apocalypse": {
@@ -139,7 +147,7 @@ def build_vfx_plan() -> tuple[dict, dict, dict, dict]:
         },
     })
 
-    # Extra missiles: under/beam layers + Apocalypse burn.
+    # Extra missiles: under/beam layers + Apocalypse burn + nearest-radius tiers.
     m_extra.update({
         "abysscenter_void": {"_copy": "abysscenter", "CelFile": "abysscenter_void", "AnimLen": "50", "NumDirections": "1", "Trans": "2", "LoopAnim": "1", "floor": "1", "tiles": "", "under": ""},
         "miasmabolt_smoke": {"_copy": "miasmabolt", "CelFile": "miasmabolt_smoke", "AnimLen": "16", "NumDirections": "16", "Trans": "2", "LoopAnim": "1", "under": ""},
@@ -155,6 +163,18 @@ def build_vfx_plan() -> tuple[dict, dict, dict, dict]:
             "floor": "1", "variants": "8", "tiles": "4x2", "burn": "",
         },
     })
+    if hd_wave2:
+        for tier, grid in (("r13", "3x2"), ("r15", "4x2"), ("r17", "4x2")):
+            m_extra[f"warlockapocalypse_{tier}"] = {
+                "_copy": "warlockapocalypse",
+                "CelFile": f"warlock_apocalypse_{tier}",
+                "tiles": grid, "floor": "1", "variants": "", "burn": "",
+            }
+            m_extra[f"warlockapocalypseburn_{tier}"] = {
+                "_copy": "warlockapocalypseburn",
+                "CelFile": f"warlock_apocalypse_burn_{tier}",
+                "tiles": grid, "floor": "1", "variants": "", "burn": "",
+            }
 
     # Echoing Strike (32 es_*) and Blade Warp (32 bw_*) weapon x hex variants.
     for base, prefix, alen in (("echoingstrike", "es", "8"), ("bladewarp", "bw", "6")):
@@ -421,17 +441,48 @@ def stage_assets_and_index(
             grp = p.stem.lower()
         add_single(src, "missile", p.name, blend, grp, prov, under_name=missile_under.get(low))
 
-    # 3. 2x1 split oversized zip missiles (grouped as single gallery entries with tiles[]).
+    # 3. Large sigils + abysscenter: prefer Wave 2 HD-baked assets when present, else 2x1 Legbreak splits.
+    hd_batch_path = (hd_baked_dir / "batch_report.json") if (hd_baked_dir and hd_baked_dir.is_dir()) else None
+    hd_batch: dict[str, dict] = {}
+    if hd_batch_path and hd_batch_path.is_file():
+        for item in json.loads(hd_batch_path.read_text(encoding="utf-8")):
+            hd_batch[item["stem"]] = item
+
     for stem in ("warlock_sigildeathlarge", "warlock_sigillethargylarge", "warlock_sigilrancorlarge", "warlock_abysscenter"):
         grp = stem.removeprefix("warlock_")
-        tps = [splits_dir / f"{stem}_t{t}.dcc" for t in (0, 1)]
+        under = "abysscenter_void.dcc" if stem == "warlock_abysscenter" else None
+        if stem in hd_batch:
+            item = hd_batch[stem]
+            tps = [hd_baked_dir / fn for fn in item["tiles"]]
+            for tp in tps:
+                if not tp.is_file():
+                    raise FileNotFoundError(f"missing HD-baked file: {tp}")
+            if len(tps) == 1:
+                add_single(tps[0], "missile", tps[0].name, "ADD", grp, "d2r-hd-baked", under_name=under)
+            else:
+                g = item["grid"]
+                add_tiled(tps, stem, "ADD", grp, "d2r-hd-baked", f"{g[0]}x{g[1]}", under_name=under)
+        else:
+            tps = [splits_dir / f"{stem}_t{t}.dcc" for t in (0, 1)]
+            for tp in tps:
+                if not tp.is_file():
+                    raise FileNotFoundError(f"missing split tile: {tp}")
+            add_tiled(tps, stem, "ADD", grp, "legbreak-split-tile", "2x1", under_name=under)
+
+    # 4. HD-baked Apocalypse r13, r15, r17 + burns (grouped gallery entries).
+    for stem in ("warlock_apocalypse_r13", "warlock_apocalypse_burn_r13",
+                 "warlock_apocalypse_r17", "warlock_apocalypse_burn_r17"):
+        if stem not in hd_batch:
+            continue
+        item = hd_batch[stem]
+        tps = [hd_baked_dir / fn for fn in item["tiles"]]
         for tp in tps:
             if not tp.is_file():
-                raise FileNotFoundError(f"missing split tile: {tp}")
-        under = "abysscenter_void.dcc" if stem == "warlock_abysscenter" else None
-        add_tiled(tps, stem, "ADD", grp, "legbreak-split-tile", "2x1", under_name=under)
+                raise FileNotFoundError(f"missing HD-baked Apocalypse tile: {tp}")
+        g = item["grid"]
+        grp = "apocalypse_burn" if "_burn_" in stem else "apocalypse"
+        add_tiled(tps, stem, "ADD", grp, "d2r-hd-baked", f"{g[0]}x{g[1]}")
 
-    # 4. Already-baked Apocalypse r15 tiles (grouped 4x2 gallery entries).
     r15_specs = (
         ("warlock_apocalypse_r15", "warlock_apocalypse_r15", "apocalypse"),
         ("warlock_apocalypse_burn_r15", "warlock_apocalypse_r15_burn", "apocalypse_burn"),
@@ -473,9 +524,9 @@ def stage_assets_and_index(
     return entries
 
 
-def update_plan_files(plan_dir: pathlib.Path) -> None:
+def update_plan_files(plan_dir: pathlib.Path, hd_wave2: bool = True) -> None:
     """Update warlock_rows/overrides.json and warlock_rows/aliases.json in place."""
-    m_over, m_extra, o_over, o_extra = build_vfx_plan()
+    m_over, m_extra, o_over, o_extra = build_vfx_plan(hd_wave2=hd_wave2)
 
     ov_path = plan_dir / "overrides.json"
     ov_data = json.loads(ov_path.read_text(encoding="utf-8"))
@@ -517,8 +568,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-update-plan", action="store_true")
     args = ap.parse_args(argv)
 
+    hd_wave2 = bool(args.hd_baked_dir and (args.hd_baked_dir / "batch_report.json").is_file())
     if not args.no_update_plan:
-        update_plan_files(args.plan_dir)
+        update_plan_files(args.plan_dir, hd_wave2=hd_wave2)
     entries = stage_assets_and_index(
         args.raw_dir, args.reencoded_dir, args.splits_dir, args.r15_dir, args.vfx_out, args.hd_baked_dir
     )
