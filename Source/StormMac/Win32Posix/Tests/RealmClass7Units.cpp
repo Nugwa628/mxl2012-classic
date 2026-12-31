@@ -86,6 +86,17 @@ void frame_bonus_class_7_is_0() {
     Check(UnarmedAttackBonus(CLASS_WARLOCK) == 0, "through GetFrameBonus");
 }
 
+void every_class_has_an_inventory_record() {
+    const int anRecord[PLAYER_CLASS_COUNT] = { 0, 1, 2, 3, 4, 14, 15, 2 };
+    D2UnitStrc tUnit;
+    memset((void*)&tUnit, 0, sizeof(tUnit));
+    tUnit.eUnitType = UNIT_PLAYER;
+    for (int nClass = 0; nClass < PLAYER_CLASS_COUNT; nClass++) {
+        tUnit.nClassId = nClass;
+        Check(Units::GetInventoryRecordId(&tUnit, 0, TRUE) == anRecord[nClass], "record");
+    }
+}
+
 void sequence_24_and_255_are_null() {
     for (int nSequence : { 24, 255 }) {
         D2SkillsTxt tTxt;
@@ -165,6 +176,7 @@ const Case kCases[] = {
     CASE(frame_bonus_same_for_old_classes),
     CASE(frame_bonus_class_7_is_0),
     CASE(sequence_24_and_255_are_null),
+    CASE(every_class_has_an_inventory_record),
     CASE(composite_without_row_uses_row_0),
     CASE(skill_without_class_is_none),
 };

@@ -1121,7 +1121,7 @@ void __stdcall RefreshInventory(D2UnitStrc * pUnit, BOOL bHasInventory) {
 // 1.14d mac: 001901f8
 int32_t __stdcall GetInventoryRecordId(D2UnitStrc * pUnit, uint8_t nInvPage, BOOL bLoD) {
     // Static local variables (originally global data)
-    static int aPlayerInventoryPage[14] = {
+    static int aPlayerInventoryPage[16] = {
     0x0,
     0x0,
     0x1,
@@ -1135,9 +1135,11 @@ int32_t __stdcall GetInventoryRecordId(D2UnitStrc * pUnit, uint8_t nInvPage, BOO
     0x5,
     0xe,
     0x6,
-    0xf
+    0xf,
+    CLASS_WARLOCK,
+    0x2
 }; D2_STATIC_GUARD(aPlayerInventoryPage, "D2Common::Units::GetInventoryRecordId::aPlayerInventoryPage");
-    static unsigned int nPlayerInventoryPageSize = 0x7; D2_STATIC_GUARD(nPlayerInventoryPageSize, "D2Common::Units::GetInventoryRecordId::nPlayerInventoryPageSize");
+    static unsigned int nPlayerInventoryPageSize = PLAYER_CLASS_COUNT; D2_STATIC_GUARD(nPlayerInventoryPageSize, "D2Common::Units::GetInventoryRecordId::nPlayerInventoryPageSize");
 
     if (!pUnit) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", (void*)Fog::Src::ErrorManager::GetInstructionPointer(), 0xa2f);
