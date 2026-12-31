@@ -204,7 +204,7 @@ void TestFormulasAndPassivesAndReq() {
     static D2MissilesTxt aMissiles[16];
     static D2OverlayTxt aOverlays[16];
     static D2SkillDescTxt aSkillDesc[4];
-    static uint8_t aSkillCode[32];
+    static uint8_t aSkillCode[48];
 
     memset(aSkills, 0, sizeof(aSkills));
     memset(aStats, 0, sizeof(aStats));
@@ -222,6 +222,18 @@ void TestFormulasAndPassivesAndReq() {
       aSkillCode[i * 3 + 1] = aConsts[i];
       aSkillCode[i * 3 + 2] = 0x00;
     }
+    // Offset 18: (0 - 1) * min(ln78, 50) matching Levitation Mastery passivecalc2.
+    const uint8_t aLevitateReqCode[] = {
+        (uint8_t)AST_Raw_Int8, 0,
+        (uint8_t)AST_Raw_Int8, 1,
+        (uint8_t)AST_Substraction,
+        (uint8_t)AST_Callback_Param_UInt8, 0x06,
+        (uint8_t)AST_Raw_Int8, 50,
+        (uint8_t)AST_CallbackTable, 0,
+        (uint8_t)AST_Multiplication,
+        0x00,
+    };
+    memcpy(aSkillCode + 18, aLevitateReqCode, sizeof(aLevitateReqCode));
 
     for (int i = 0; i < WarlockTbls::WARLOCK_SKILLS; ++i) {
       aSkills[i].skill = (short)i;
@@ -241,6 +253,10 @@ void TestFormulasAndPassivesAndReq() {
     aSkills[386].auratargetstate = 271;
     aSkills[389].aurastate = 272;
     aSkills[389].auratargetstate = 273;
+    aSkills[1048].Param[6] = 2;
+    aSkills[1048].Param[7] = 2;
+    aSkills[1048].passivestat[1] = 508;
+    aSkills[1048].passivecalc[1] = 18;
 
     aSkillDesc[1].descmissile[0] = 1;
     aSkillDesc[1].descmissile[1] = 2;
@@ -377,6 +393,13 @@ void TestFormulasAndPassivesAndReq() {
     Check(D2Common::Skills::GetPassiveCalcByIndex((eD2Skills)391, 5) == 0, "passivecalc6");
     Check(D2Common::Skills::GetPassiveCalcByIndex((eD2Skills)391, 13) == 0, "passivecalc14");
 
+    // Levitation Mastery mair (calc index 99) evaluates passivecalc for stat 508.
+    Check((int32_t)D2Common::Skills::EvalDescCalcValue(nullptr, 99, (eD2Skills)1048, 0) == 0, "mair (99) slvl 0");
+    Check((int32_t)D2Common::Skills::EvalDescCalcValue(nullptr, 99, (eD2Skills)1048, 1) == -2, "mair (99) slvl 1");
+    Check((int32_t)D2Common::Skills::EvalDescCalcValue(nullptr, 99, (eD2Skills)1048, 5) == -10, "mair (99) slvl 5");
+    Check((int32_t)D2Common::Skills::EvalDescCalcValue(nullptr, 99, (eD2Skills)1048, 30) == -50, "mair (99) slvl 30 cap");
+    Check((int32_t)D2Common::Skills::EvalDescCalcValue(nullptr, 99, (eD2Skills)391, 5) == 0, "mair (99) without stat 508");
+
     // Null item returns 0 for ITEMSGetEffectiveReqPercent.
     Check(D2Common::ITEMS::ITEMSGetEffectiveReqPercent(nullptr, nullptr) == 0, "req% null item");
 
@@ -469,6 +492,7 @@ void TestFormulasAndPassivesAndReq() {
 
     WarlockTbls::Free();
     Check(D2Common::ITEMS::ITEMSGetEffectiveReqPercent(&tPlayer, &tWeapon) == -15, "req% v005 ignores stat 508");
+    Check((int32_t)D2Common::Skills::EvalDescCalcValue(nullptr, 99, (eD2Skills)1048, 5) == 0, "mair (99) v005 returns 0");
     D2Common::Stats::StatsEx::FreeStatListEx(tPlayer.pStatsEx);
     D2Common::Stats::StatsEx::FreeStatListEx(tWeapon.pStatsEx);
     D2Common::Stats::StatsEx::FreeStatListEx(tArmor.pStatsEx);

@@ -707,7 +707,22 @@ void __stdcall HandleMouseButtonEvent(D2UIMouseMsgStrc * pMouseEvent) {
     SHORT keyState;
     _Message::gnLastMouseButtonEventType = (uint32_t)pMouseEvent->nWParam;
     if (pMouseEvent->nWParam) {
+      // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
+      //
+      // Portions adapted from Iblis-Engine
+      //   https://github.com/CaptainLegbreak/Iblis-Engine
+      //   Commit: 515014b13e92bceeda884da80eb01051983c8fb1
+      //   Source: engine/patches/0221-show-items-toggle.patch
+      //   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
+      //   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
+      //
+#if D2_BACKEND_POSIX
+      if (!Input::AreLabelsAlways()) {
+        UI::ui::SetUIFlag(UI_HOLDALT, UI_RESET, 0);
+      }
+#else
       UI::ui::SetUIFlag(UI_HOLDALT, UI_RESET, 0);
+#endif
       gClickModifierDown = 0;
       Select::ClearSelectedUnit();
       D2Win::Src::D2WinPalette::SetPaletteIndex(0);

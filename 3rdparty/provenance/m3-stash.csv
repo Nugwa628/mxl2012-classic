@@ -1,0 +1,2 @@
+our_file,source_repo,source_path,commit,origin,licence,date,changes,conflicts
+Source/D2Client/UI/Inv.cpp,https://github.com/CaptainLegbreak/Iblis-Engine,engine/patches/0209-item-level-sockets.patch,515014b13e92bceeda884da80eb01051983c8fb1,Iblis-Engine item max sockets tooltip line,GPL-3.0-only,2026-12-31,"Appended Max Sockets line beside sAppendItemLevel gated by Pad::GetSettings().bItemLevel without Mods.cpp",none

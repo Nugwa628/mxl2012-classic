@@ -540,6 +540,10 @@ void TestItemSettings() {
     }
     PAD_CHECK(tIn.bRefillScrolls && tIn.bRefillAmmo && tIn.bRefillPotions && !tIn.bStickPicks);
 
+    WritePrivateProfileStringA("Items", "Filter", "MedianAdvanced", tIni.szPath);
+    PAD_CHECK(ReadSettingsFile(tIni.szPath, &tIn) == 0);
+    PAD_CHECK(tIn.eLootFilter == Loot::kFilterMedianAdvanced);
+
     WritePrivateProfileStringA("Items", "Filter", "Everything", tIni.szPath);
     WritePrivateProfileStringA("Items", "RefillScrolls", "2", tIni.szPath);
     WritePrivateProfileStringA("Items", "RefillAmmo", nullptr, tIni.szPath);

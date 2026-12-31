@@ -112,6 +112,12 @@ int CountOf(uint16_t nItemNumber);
 uint32_t SharedGold();
 // The most the shown shared gold may be: a realm counts each page by itself.
 uint32_t SharedGoldMax();
+bool CanWithdrawGold();
+
+constexpr int32_t kMaxStashDistance = 50;  // server rejects distance >= 0x33
+int32_t StashDistance(int32_t nX0, int32_t nY0, int32_t nX1, int32_t nY1);
+bool ShouldCloseForWalkAway(int32_t nAnchorX, int32_t nAnchorY, int32_t nPlayerX, int32_t nPlayerY, bool bSameOrAdjacentRoom, bool bSameTownLevel);
+bool CheckWalkAway();
 
 }  // namespace D2Client::UI::StashTabs
 

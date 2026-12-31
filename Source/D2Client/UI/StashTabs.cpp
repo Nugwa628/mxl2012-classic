@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <utility>
@@ -36,6 +37,7 @@
 #include "Source/D2Common/D2UnitStrc.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/DataTbls/ItemTbls.h"
+#include "Source/D2Common/Dungeon/Dungeon.h"
 #include "Source/D2Common/Inventory/Inventory.h"
 #include "Source/D2Common/Items/Items.h"
 #include "Source/D2Common/Stats/StatsEx.h"
@@ -59,6 +61,7 @@ namespace D2Client::UI::Inv {
 // Inv.cpp's, for this file alone.
 void DrawStashPage(uint8_t nPage);
 bool OpenStashCube();
+D2UnitStrc* GetStashUnit();
 }  // namespace D2Client::UI::Inv
 
 namespace D2Client::UI::StashTabs {
@@ -278,6 +281,10 @@ struct Visit {
     bool bSend = false;
     bool bPressed = false;
     Target tPressed = {};
+    bool bHasAnchor = false;
+    int32_t nAnchorX = 0, nAnchorY = 0;
+    D2RoomStrc* pAnchorRoom = nullptr;
+    int32_t nAnchorLevel = 0;
 };
 
 Visit* s_pVisit;  // null: closed, or the original panel is open
@@ -321,6 +328,17 @@ bool IsBigGrid() {
 bool IsSmallPersonal() { return s_pVisit->eTab == StashWire::kTabPersonal && !IsBigGrid(); }
 // Items of other tables close the shared pages, but not the gold there.
 bool IsGoldThere() { return HasItemGrid() || (s_pVisit->eTab == StashWire::kTabShared && s_pVisit->eReason == StashWire::kTextOtherTables); }
+uint32_t ShownGold() {
+    if (!s_pVisit || !IsGoldThere()) {
+        return 0;
+    }
+    if (s_pVisit->eTab == StashWire::kTabShared) {
+        return s_pVisit->nGold;
+    }
+    D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
+    const int32_t nBank = pPlayer ? D2Common::Stats::StatsEx::StatsGetCurrentStat(pPlayer, UNITSTAT_goldbank, 0) : 0;
+    return nBank > 0 ? static_cast<uint32_t>(nBank) : 0;
+}
 bool AreStacksOpen() { return s_pVisit->eReason == StashWire::kTextNone || s_pVisit->eReason == StashWire::kTextOtherTables; }
 bool IsClosed() {
     return StashWire::IsStackTab(s_pVisit->eTab) ? !AreStacksOpen() : s_pVisit->eTab == StashWire::kTabShared && !HasItemGrid();
@@ -673,19 +691,25 @@ void DrawChosen() {
         }
         DrawButton(aTakes[i].eKind, kButtonBlank, t.nTakeX + i * t.nTakeStep, t.nTakeY, aTakes[i].szLabel, s_pVisit->nAmount == aTakes[i].nCount);
     }
-    DrawButton(kTargetToCube, kButtonLeft, t.nCubeX, t.nArrowY);
+    if (!IsRealm()) {
+        DrawButton(kTargetToCube, kButtonLeft, t.nCubeX, t.nArrowY);
+    }
     DrawButton(kTargetToBag, kButtonRight, t.nBagX, t.nArrowY);
     if (t.bWords) {
-        DrawText("Cube", t.nCubeX + 36, t.nArrowY + 20, kWhite, kFont8);
+        if (!IsRealm()) {
+            DrawText("Cube", t.nCubeX + 36, t.nArrowY + 20, kWhite, kFont8);
+        }
         DrawText("Bag", t.nBagX + 36, t.nArrowY + 20, kWhite, kFont8);
     }
 }
 
 void DrawGoldLine() {
     const bool bShared = s_pVisit->eTab == StashWire::kTabShared;
-    const uint32_t nGold = bShared ? s_pVisit->nGold : D2Common::Stats::StatsEx::StatsGetCurrentStat(UNIT::Player::GetPlayerUnitUI(), UNITSTAT_goldbank, 0);
-    DrawFrame(s_pVisit->pCoin, IsHeldDown(kTargetGold), 17, 362 + IsHeldDown(kTargetGold));
-    DrawText(Format("%u", nGold), 40, 377, kWhite, kFont16);
+    const uint32_t nGold = ShownGold();
+    const bool bEnabled = nGold > 0;
+    const int nDown = bEnabled && IsHeldDown(kTargetGold);
+    DrawFrame(s_pVisit->pCoin, nDown, 17, 362 + nDown, bEnabled ? DRAW_SOLID : DRAW_VERYTRANSPARENT);
+    DrawText(Format("%u", nGold), 40, 377, bEnabled ? kWhite : kGrey, kFont16);
     if (bShared) {
         DrawText(Format("Max: %u", SharedGoldMax()), 306, 377, kWhite, kFont8, kRight);
         return;
@@ -928,7 +952,7 @@ int ListTargets(Target* pTargets, int nMax) {
         Add(kTargetGrid, eTab == StashWire::kTabShared ? kPageShared : kPagePersonal, t.nPixelLeft - PanelX(), t.nTop - PanelY(), t.nGridCols * kCell,
             t.nGridRows * kCell);
     }
-    if (IsGoldThere()) {
+    if (IsGoldThere() && CanWithdrawGold()) {
         Add(kTargetGold, 0, 14, 359, kGoldRight - 14, 20);
     }
     if (eTab == StashWire::kTabShared && !IsClosed()) {
@@ -949,7 +973,9 @@ int ListTargets(Target* pTargets, int nMax) {
                 Add(kTargetTakeThree, 0, tAt.nTakeX + tAt.nTakeStep, tAt.nTakeY);
                 Add(kTargetTakeMax, 0, tAt.nTakeX + 2 * tAt.nTakeStep, tAt.nTakeY);
             }
-            Add(kTargetToCube, 0, tAt.nCubeX, tAt.nArrowY);
+            if (!IsRealm()) {
+                Add(kTargetToCube, 0, tAt.nCubeX, tAt.nArrowY);
+            }
             Add(kTargetToBag, 0, tAt.nBagX, tAt.nArrowY);
         }
         if (eTab < StashWire::kTabMedian) {
@@ -1007,6 +1033,9 @@ void Press(const Target& tTarget) {
             break;
         case kTargetToBag:
         case kTargetToCube:
+            if (tTarget.eKind == kTargetToCube && IsRealm()) {
+                break;
+            }
             if (s_pVisit->nChosen >= 0) {
                 TakeFrom(static_cast<uint16_t>(s_pVisit->nChosen), s_pVisit->nAmount, tTarget.eKind == kTargetToBag ? StashWire::kToBag : StashWire::kToCube);
             }
@@ -1015,7 +1044,7 @@ void Press(const Target& tTarget) {
             Send(StashWire::kCmdStoreAll, 0);
             break;
         case kTargetGold:
-            if (!bHand && !Dialog::GetDialogCounter()) {
+            if (!bHand && !Dialog::GetDialogCounter() && CanWithdrawGold()) {
                 ui::ShowGoldTransactionDialog(4);
             }
             break;
@@ -1048,7 +1077,7 @@ bool ChosenStack(uint16_t* pnItemNumber) {
 }
 
 void TakeFrom(uint16_t nItemNumber, uint8_t nCount, StashWire::Target eTarget) {
-    if (!s_pVisit || !FindSpot(nItemNumber)) {
+    if (!s_pVisit || !FindSpot(nItemNumber) || (eTarget == StashWire::kToCube && IsRealm())) {
         return;
     }
     if (!CountOf(nItemNumber)) {
@@ -1120,7 +1149,7 @@ bool MoveAt(int nX, int nY) {
 int InventoryRow(int nPage, int nRow) { return s_pVisit && (nPage == kPageShared || (nPage == kPagePersonal && IsBigGrid())) ? kRowMonster : nRow; }
 
 void Draw() {
-    if (!s_pVisit) {
+    if (!s_pVisit || CheckWalkAway()) {
         return;
     }
     const bool bClosed = IsClosed();
@@ -1229,7 +1258,7 @@ bool Click(int nX, int nY, Pad::PointerButton eButton, bool bDown) {
         return true;
     }
     if (eButton == Pad::kPointerRight) {
-        if (bDown && bHit && t.eKind == kTargetStack && bCtrl && IsKeyDown(kKeyShift)) {
+        if (bDown && bHit && t.eKind == kTargetStack && bCtrl && IsKeyDown(kKeyShift) && !IsRealm()) {
             TakeFrom(static_cast<uint16_t>(t.nCode), 3, StashWire::kToCube);
         }
         return bPanel && !(bHit && t.eKind == kTargetGrid);
@@ -1270,6 +1299,18 @@ void NoteOpen(bool bOpen) {
         fprintf(stderr, "stash: a picture of the bigger stash is missing, the original one opens\n");
         EndVisit();
         return;
+    }
+    D2UnitStrc* pAnchor = Inv::GetStashUnit();
+    if (!pAnchor || !pAnchor->pPath.pStaticPath) {
+        pAnchor = UNIT::Player::GetPlayerUnitUI();
+    }
+    if (pAnchor && ((pAnchor->eUnitType == UNIT_OBJECT && pAnchor->pPath.pStaticPath) ||
+                    (pAnchor->eUnitType != UNIT_OBJECT && pAnchor->pPath.pDynamicPath))) {
+        s_pVisit->bHasAnchor = true;
+        s_pVisit->nAnchorX = D2Common::Units::GetXPosFromDynamicPathUnit(pAnchor);
+        s_pVisit->nAnchorY = D2Common::Units::GetYPosFromDynamicPathUnit(pAnchor);
+        s_pVisit->pAnchorRoom = D2Common::Units::UnitGetRoom(pAnchor);
+        s_pVisit->nAnchorLevel = s_pVisit->pAnchorRoom ? D2Common::DUNGEON::Dungeon::DrlgRoomGetLevelIdFromRoom(s_pVisit->pAnchorRoom) : 0;
     }
     if (!OpenTab(s_eLastTab, s_eLastTab == StashWire::kTabShared ? s_nLastPage : 0)) {
         OpenTab(StashWire::kTabPersonal, 0);
@@ -1327,6 +1368,59 @@ int CountOf(uint16_t nItemNumber) {
 }
 uint32_t SharedGold() { return s_pVisit ? s_pVisit->nGold : 0; }
 uint32_t SharedGoldMax() { return IsRealm() ? StashFile::kMaxGold / StashFile::kPages : StashFile::kMaxGold; }
+bool CanWithdrawGold() { return ShownGold() > 0; }
+
+int32_t StashDistance(int32_t nX0, int32_t nY0, int32_t nX1, int32_t nY1) {
+    const int64_t nDx = std::abs(static_cast<int64_t>(nX1) - nX0);
+    const int64_t nDy = std::abs(static_cast<int64_t>(nY1) - nY0);
+    return static_cast<int32_t>((nDx > nDy ? nDy + 2 * nDx : nDx + 2 * nDy) / 2);
+}
+
+bool ShouldCloseForWalkAway(int32_t nAnchorX, int32_t nAnchorY, int32_t nPlayerX, int32_t nPlayerY, bool bSameOrAdjacentRoom, bool bSameTownLevel) {
+    return !bSameOrAdjacentRoom || !bSameTownLevel || StashDistance(nAnchorX, nAnchorY, nPlayerX, nPlayerY) > kMaxStashDistance;
+}
+
+bool CheckWalkAway() {
+    if (!s_pVisit || !s_pVisit->bHasAnchor) {
+        return false;
+    }
+    D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
+    if (!pPlayer || !pPlayer->pPath.pDynamicPath) {
+        return false;
+    }
+    const int32_t nX = D2Common::Units::GetXPosFromDynamicPathUnit(pPlayer);
+    const int32_t nY = D2Common::Units::GetYPosFromDynamicPathUnit(pPlayer);
+    D2RoomStrc* pRoom = D2Common::Units::UnitGetRoom(pPlayer);
+    bool bSameOrAdjacent = true;
+    bool bSameTownLevel = true;
+    if (s_pVisit->pAnchorRoom) {
+        if (!pRoom) {
+            bSameOrAdjacent = false;
+            bSameTownLevel = false;
+        } else {
+            bSameOrAdjacent = (pRoom == s_pVisit->pAnchorRoom);
+            if (!bSameOrAdjacent) {
+                D2RoomStrc** ppNear = nullptr;
+                int nNear = 0;
+                D2Common::DUNGEON::Dungeon::DrlgRoomGetAdjacentRoomsList(pRoom, &ppNear, &nNear);
+                for (int i = 0; ppNear && i < nNear; i++) {
+                    if (ppNear[i] == s_pVisit->pAnchorRoom) {
+                        bSameOrAdjacent = true;
+                        break;
+                    }
+                }
+            }
+            if (s_pVisit->nAnchorLevel != 0) {
+                bSameTownLevel = (D2Common::DUNGEON::Dungeon::DrlgRoomGetLevelIdFromRoom(pRoom) == s_pVisit->nAnchorLevel);
+            }
+        }
+    }
+    if (!ShouldCloseForWalkAway(s_pVisit->nAnchorX, s_pVisit->nAnchorY, nX, nY, bSameOrAdjacent, bSameTownLevel)) {
+        return false;
+    }
+    Inv::CloseStash3();
+    return true;
+}
 
 }  // namespace D2Client::UI::StashTabs
 

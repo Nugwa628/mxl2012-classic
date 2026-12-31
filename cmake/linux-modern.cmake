@@ -311,6 +311,7 @@ add_executable(d2_pad_test EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/PadSettings.cpp"
     "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/SnapLogic.cpp"
     "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/TouchLogic.cpp"
+    "${CMAKE_SOURCE_DIR}/Source/D2Client/Input/AdvancedLootFilter.cpp"
     "${CMAKE_SOURCE_DIR}/Source/D2Client/Input/TargetScore.cpp"
     $<TARGET_OBJECTS:d2_win32posix_kernel>)
 d2_win32posix_setup(d2_pad_test)

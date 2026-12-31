@@ -173,6 +173,7 @@
 #include "Source/D2Headers/D2UnitAccess.h"
 #if D2_BACKEND_POSIX
 #include "Source/D2Client/Input/PadGame.h"
+#include "Source/D2Client/UI/StashTabs.h"
 #endif
 
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
@@ -375,6 +376,34 @@ static void __stdcall sScreenToWorldCoords(int * pnX, int * pnY) {
     *pnY += UI::Path::DrawGetWorldOffsetY();
 }
 
+#if D2_BACKEND_POSIX
+// SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
+//
+// Portions adapted from Iblis-Engine
+//   https://github.com/CaptainLegbreak/Iblis-Engine
+//   Commit: 515014b13e92bceeda884da80eb01051983c8fb1
+//   Source: engine/patches/0234-screens-block-hover.patch
+//   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
+//   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
+//
+static BOOL sIsClassicOverlayUnderMouse(int nX, int nY) {
+    if (Win32Posix::Pad::IsRemapScreenOpen()) {
+      return TRUE;
+    }
+    if (UI::StashTabs::IsShown()) {
+      UI::StashTabs::Target aTargets[UI::StashTabs::kMaxTargets];
+      const int nTargets = UI::StashTabs::ListTargets(aTargets, UI::StashTabs::kMaxTargets);
+      for (int i = 0; i < nTargets; ++i) {
+        const auto& rc = aTargets[i].rc;
+        if (nX >= rc.nLeft && nX < rc.nRight && nY >= rc.nTop && nY < rc.nBottom) {
+          return TRUE;
+        }
+      }
+    }
+    return FALSE;
+}
+#endif
+
 // Client-side mouse-input gate for the selection system. If the UI border type is 3 (full-screen/npc-scroll), handles NPC menu deselection and warp deselection, then returns 1 (input consumed). Otherwise reads raw mouse X/Y, clamps to the playable area excluding the HUD exclusion rect and split-screen half, projects through sScreenToWorldCoords, and returns 0 (pass through). Clears the selected unit when the cursor is over UI chrome.
 static BOOL sHandleMouseInput(int * pnMouseX, int * pnMouseY) {
     uint32_t nBorderType = UI::Path::DrawGetTypeOfBorder();
@@ -412,6 +441,13 @@ static BOOL sHandleMouseInput(int * pnMouseX, int * pnMouseY) {
       sSetSelectedUnitI(nullptr);
       return 1;
     }
+
+#if D2_BACKEND_POSIX
+    if (sIsClassicOverlayUnderMouse(*pnMouseX, *pnMouseY)) {
+      sSetSelectedUnitI(nullptr);
+      return 1;
+    }
+#endif
 
     switch (nBorderType) {
       case 2:
@@ -880,6 +916,16 @@ void __stdcall UpdateSelectedUnit() {
     if (sHandleMouseInput(&nMouseX, &nMouseY)) {
       return;
     }
+
+#if D2_BACKEND_POSIX
+    if (Input::IsHoverLocked()) {
+      D2UnitStrc* pLocked = GetSelectedUnit();
+      if (!pLocked || Input::IsItemHidden(pLocked)) {
+        sSetSelectedUnitI(nullptr);
+      }
+      return;
+    }
+#endif
 
     D2UnitStrc* pSelectedUnit = GetSelectedUnit();
 #if D2_BACKEND_POSIX

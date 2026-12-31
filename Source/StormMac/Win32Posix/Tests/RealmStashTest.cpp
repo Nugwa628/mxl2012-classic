@@ -7,11 +7,15 @@
 #include <algorithm>
 
 #include "Source/D2Win/D2Win.h"
+#include "Source/D2Client/D2Client.globals.h"
+#include "Source/D2Client/UI/Dialog.h"
 #include "Source/D2Client/UI/EscMenu.h"
 #include "Source/D2Client/UI/Inv.data.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/StashTabs.h"
+#include "Source/D2Common/D2DynamicPathStrc.h"
 #include "Source/D2Common/DataTbls/TokTbls.h"
+#include "Source/D2Common/Path/DynamicPath.h"
 #include "Source/D2Game/Player/SharedStacks.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/StormMac/Win32Posix/StashFile.h"
@@ -407,6 +411,95 @@ void Cases() {
         g_nSend = 0;
         Check(!Stash::SendAt(kBagX + 1, kBagY + 1) && g_aSent.empty(), "sent without the flag");
     });
+    In(kRealm, "gold withdraw is disabled at 0 and enabled above 0", [] {
+        g_nShared = g_nSend = 1;
+        Open();
+        const auto HasGoldTarget = [] {
+            const std::vector<Stash::Target> a = Targets();
+            return std::any_of(a.begin(), a.end(), [](const Stash::Target& t) { return t.eKind == Stash::kTargetGold; });
+        };
+        Check(!Stash::CanWithdrawGold(), "personal 0 gold should disable withdraw");
+        Check(!HasGoldTarget(), "personal 0 gold should omit gold target");
+        Stash::Press({{}, Stash::kTargetGold, 0});
+        Check(D2Client::UI::Dialog::GetDialogCounter() == 0, "0 gold press opened dialog");
+        Say(StashWire::kState, 0, StashWire::kTabShared, 0);
+        Check(!Stash::CanWithdrawGold() && !HasGoldTarget(), "shared 0 gold should disable withdraw");
+        Say(StashWire::kGold, 500);
+        Check(Stash::CanWithdrawGold() && HasGoldTarget(), "shared 500 gold should enable withdraw");
+        Say(StashWire::kGold, 0);
+        Check(!Stash::CanWithdrawGold() && !HasGoldTarget(), "shared gold back to 0 should disable withdraw");
+        Stash::NoteOpen(false);
+    });
+    In(kRealm, "walk-away distance threshold and live check", [] {
+        g_nShared = g_nSend = 1;
+        Check(Stash::StashDistance(100, 100, 100, 100) == 0, "zero distance");
+        Check(Stash::StashDistance(100, 100, 150, 100) == 50, "50 subtile distance");
+        Check(Stash::StashDistance(100, 100, 151, 100) == 51, "51 subtile distance");
+        Check(!Stash::ShouldCloseForWalkAway(100, 100, 150, 100, true, true), "<= 50 should stay open");
+        Check(Stash::ShouldCloseForWalkAway(100, 100, 151, 100, true, true), ">= 51 should close");
+        Check(Stash::ShouldCloseForWalkAway(100, 100, 100, 100, false, true), "non-adjacent room should close");
+        Check(Stash::ShouldCloseForWalkAway(100, 100, 100, 100, true, false), "leaving town level should close");
+        MakeHero();
+        D2DynamicPathStrc tPath = {};
+        D2Common::PATH::DynamicPath::SetPrecisionX(&tPath, 100 << 16);
+        D2Common::PATH::DynamicPath::SetPrecisionY(&tPath, 100 << 16);
+        CUnit::pPlayerUnit->pPath.pDynamicPath = &tPath;
+        Stash::NoteOpen(true);
+        Check(Stash::IsShown(), "stash did not open with path");
+        D2Common::PATH::DynamicPath::SetPrecisionX(&tPath, 150 << 16);
+        Check(!Stash::CheckWalkAway() && Stash::IsShown(), "50 subtiles closed prematurely");
+        g_aCommands.clear();
+        D2Common::PATH::DynamicPath::SetPrecisionX(&tPath, 151 << 16);
+        Check(Stash::CheckWalkAway() && !Stash::IsShown(), "51 subtiles did not close stash");
+        Check(std::count(g_aCommands.begin(), g_aCommands.end(), 0x12) == 1, "walk-away did not send single 0x12");
+        CUnit::pPlayerUnit->pPath.pDynamicPath = nullptr;
+    });
+    In(kRealm, "CloseStash resets StashTabs and sends 0x12 once", [] {
+        g_nShared = g_nSend = 1;
+        Open();
+        D2Client::UI::Inv::g_nCurrentInventoryPage = 0xc;
+        g_aCommands.clear();
+        D2Client::UI::Inv::CloseStash();
+        Check(!Stash::IsShown(), "CloseStash left StashTabs open");
+        Check(D2Client::UI::Inv::g_nCurrentInventoryPage == 0, "CloseStash left inventory page at 0xc");
+        Check(std::count(g_aCommands.begin(), g_aCommands.end(), 0x12) == 1, "CloseStash did not send 0x12 once");
+        D2Client::UI::Inv::FreeStashImages();
+        D2Client::UI::Inv::CloseStash();
+        Check(std::count(g_aCommands.begin(), g_aCommands.end(), 0x12) == 1, "repeated close double-sent 0x12");
+    });
+    for (Where eWhere : {kRealm, kOffline}) {
+        In(eWhere, "To Cube button is hidden on realm and shown offline", [eWhere] {
+            g_nShared = g_nSend = 1;
+            g_nStackHeight = 4;
+            Open();
+            Say(StashWire::kState, 0, StashWire::kTabGems);
+            StashWire::Packet tStack = {};
+            tStack.eKind = StashWire::kStack;
+            tStack.nItemNumber = kStackClass;
+            tStack.nCount = 5;
+            uint8_t aStack[StashWire::kPacketSize];
+            StashWire::Encode(tStack, aStack);
+            Stash::HandlePacket(aStack);
+            for (const Stash::Target& t : Targets()) {
+                if (t.eKind == Stash::kTargetStack) {
+                    Stash::Press(t);
+                    break;
+                }
+            }
+            const std::vector<Stash::Target> a = Targets();
+            const bool bHasCube = std::any_of(a.begin(), a.end(), [](const Stash::Target& t) { return t.eKind == Stash::kTargetToCube; });
+            const bool bHasBag = std::any_of(a.begin(), a.end(), [](const Stash::Target& t) { return t.eKind == Stash::kTargetToBag; });
+            Check(bHasBag, "To Bag missing");
+            Check(bHasCube == (eWhere == kOffline), eWhere == kRealm ? "To Cube shown on realm" : "To Cube hidden offline");
+            if (eWhere == kRealm) {
+                g_aCommands.clear();
+                Stash::TakeFrom(kStackClass, 1, StashWire::kToCube);
+                Check(g_aCommands.empty(), "TakeFrom(kToCube) sent command on realm");
+            }
+            Stash::NoteOpen(false);
+            g_nStackHeight = 0;
+        });
+    }
 }
 
 }  // namespace

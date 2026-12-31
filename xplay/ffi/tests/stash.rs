@@ -400,3 +400,168 @@ fn a_charm_page_move_of_a_shared_stash_item_is_refused() {
         assert_eq!(xp_close_channel(Channel::Game as i32), 0);
     });
 }
+
+#[test]
+fn advanced_stash_stacks_round_trip_between_d2r_and_classic_with_caret_codes_and_cap() {
+    use d2_save::stash::{MATERIAL_LIMIT, item_code, stack_count};
+    use realm::items::{MARKED, rune};
+
+    let t = tables();
+    let marked_class = t.view(Side::Native).item(MARKED).unwrap().class_id;
+    let rune_class = t.view(Side::Native).item(rune(1)).unwrap().class_id;
+    let full_class = t.view(Side::Native).item(rune(2)).unwrap().class_id;
+
+    const MARKED_GUID: u32 = 50;
+    const CURSOR_MARKED: u32 = 51;
+    const FULL_RUNE_GUID: u32 = 52;
+    const SEND_MARKED_GUID: u32 = 53;
+    const SEND_TO_STACKS: u8 = 255;
+
+    let node = FakeNode::start(move |seat| {
+        let t = tables();
+        let mat_record = |code: [u8; 4], count: u8| {
+            let save = Save(t.view(Side::Native));
+            let mut item = plain(code);
+            item.mode = 0;
+            item.place = Place::Stored { body_loc: 0, x: 0, y: 0, page: 0 };
+            let bytes = codec::write_save(&item, t.view(Side::Native)).unwrap();
+            let layout = classic::Item::decode(&bytes[2..], &classic::Params { server: true }, &save).unwrap();
+            let model = item_from_layout(&layout, &TablesData(&save)).unwrap();
+            let data = D2rItemData { stash_stack: Some(count), ..D2rItemData::default() };
+            let item = d2r_from_item(&model, &data, 0, EXTENDED_STASH_VERSION, &save).unwrap();
+            Record { item, socketed: Vec::new() }
+        };
+        let bag_item = |code: [u8; 4], mode: u32, x: u32, y: u32, page: u32| {
+            let mut item = plain(code);
+            item.mode = mode;
+            item.place = Place::Stored { body_loc: 0, x, y, page };
+            item
+        };
+        let encode_snapshot = |generation: u64, stacks: &[([u8; 4], u8)]| {
+            let mut stash = Stash::empty_extended();
+            stash.materials.items = stacks.iter().map(|&(code, n)| mat_record(code, n)).collect();
+            let bytes = stash.encode_native(&Save(t.view(Side::Native))).unwrap();
+            let parsed = Stash::parse_native(&bytes, &Save(t.view(Side::Native))).unwrap();
+            assert_eq!(parsed.materials.items.len(), stacks.len());
+            for (rec, &(code, n)) in parsed.materials.items.iter().zip(stacks) {
+                assert_eq!((item_code(&rec.item).unwrap(), stack_count(&rec.item).unwrap()), (code, Some(n)));
+            }
+            Snapshot { generation, final_save: false, character: Vec::new(), stash: bytes }.frames().unwrap().concat()
+        };
+        seat.join(&with_stash())?;
+        assert_eq!(seat.read()?, [0x6B]);
+        let [a, b, c, d] = PLAYER_GUID.to_le_bytes();
+        seat.send(&[0x0B, 0, a, b, c, d])?;
+        // Initial D2R stash: ^01 (marked) x2, r01 x1, r02 x99 (MATERIAL_LIMIT).
+        let snap1 = encode_snapshot(1, &[(MARKED, 2), (rune(1), 1), (rune(2), MATERIAL_LIMIT)]);
+        let bag_sword = world(OWN, &sword(0, 0, 0, WIRE_BAG), &t);
+        let bag_full = world(FULL_RUNE_GUID, &bag_item(rune(2), 0, 2, 0, WIRE_BAG), &t);
+        seat.send(&[snap1, bag_sword, bag_full, vec![4]].concat())?;
+
+        // 1. D2R -> Classic withdraw (TakeStack of ^01 / 0xB501, count 1).
+        let take = request(seat)?;
+        let Action::Move { from, to, count: 1 } = take.action else { panic!("{take:?}") };
+        assert_eq!((from, to.tab), (Slot::material(marked_class), Tab::Backpack));
+        let taken_pkt = world(MARKED_GUID, &bag_item(MARKED, 0, to.x.into(), to.y.into(), WIRE_BAG), &t);
+        let snap2 = encode_snapshot(2, &[(MARKED, 1), (rune(1), 1), (rune(2), MATERIAL_LIMIT)]);
+        seat.send(&[answered(&take, true), snap2, taken_pkt, vec![5]].concat())?;
+
+        // 2. Classic -> D2R StoreAll deposits the marked item from bag (leaving sword untouched & r02 skipped at 99/99).
+        let store = request(seat)?;
+        assert_eq!(store.action, Action::Deposit { from: slot(Tab::Backpack, to.x, to.y) });
+        let remove_marked = [&[0x0A, 4][..], &MARKED_GUID.to_le_bytes()].concat();
+        let snap3 = encode_snapshot(3, &[(MARKED, 2), (rune(1), 1), (rune(2), MATERIAL_LIMIT)]);
+        seat.send(&[answered(&store, true), snap3, remove_marked, vec![5]].concat())?;
+
+        // 3. Classic -> D2R PutOnStack from cursor with ^01 / 0xB501 goes through bag then Action::Deposit.
+        assert_eq!(seat.read()?, WALK);
+        let held = bag_item(MARKED, 4, 0, 0, 0);
+        let bits = codec::write_wire(&held, t.view(Side::Native)).unwrap();
+        let cursor = Frame { opcode: 0x9D, action: 5, component: 5, guid: CURSOR_MARKED, owner: Some((0, PLAYER_GUID)), bits: &bits };
+        seat.send(&[cursor.encode().unwrap(), vec![5]].concat())?;
+        let drop = seat.read()?;
+        let word = |at: usize| u32::from_le_bytes(drop[at..at + 4].try_into().unwrap());
+        assert_eq!((drop.len(), drop[0], word(1), word(13)), (17, 0x18, CURSOR_MARKED, 0));
+        seat.send(&world(CURSOR_MARKED, &bag_item(MARKED, 0, word(5), word(9), WIRE_BAG), &t))?;
+        let deposit = request(seat)?;
+        assert_eq!(deposit.action, Action::Deposit { from: slot(Tab::Backpack, word(5) as u8, word(9) as u8) });
+        let snap4 = encode_snapshot(4, &[(MARKED, 3), (rune(1), 1), (rune(2), MATERIAL_LIMIT)]);
+        seat.send(&[answered(&deposit, true), snap4, vec![5]].concat())?;
+
+        // 4. Classic -> D2R StashSend (0xEC ch 11, tab 255 = SEND_TO_STACKS, classic-beta-1.0.1 wire layout).
+        assert_eq!(seat.read()?, WALK);
+        seat.send(&[world(SEND_MARKED_GUID, &bag_item(MARKED, 0, 4, 0, WIRE_BAG), &t), vec![5]].concat())?;
+        let send_payload = [&[1u8][..], &SEND_MARKED_GUID.to_le_bytes(), &[SEND_TO_STACKS]].concat();
+        assert_eq!(seat.read_mod(STASH_SEND)?, send_payload);
+        let sent_req = stash_send::Request { guid: SEND_MARKED_GUID, tab: SEND_TO_STACKS };
+        seat.send_mod(STASH_SEND, &stash_send::encode_reply(SendStatus::Sent, sent_req))?;
+        let snap5 = encode_snapshot(5, &[(MARKED, 4), (rune(1), 1), (rune(2), MATERIAL_LIMIT)]);
+        seat.send(&[snap5, vec![5]].concat())?;
+
+        assert_eq!(seat.read()?, [0x69]);
+        realm::goodbye(seat)
+    });
+
+    game(node, || {
+        read_to(|frame| frame == [4]);
+        assert_eq!((xp_has_shared_stash(), xp_has_stash_send()), (1, 1));
+
+        // Open stacks tab (tab 2, page 0) and verify all three kStack counts (0x2B kind=1).
+        button(0x100, 2);
+        let opened = read_to(|frame| frame.first() == Some(&0x2B) && frame.get(1) == Some(&0));
+        let kstack = |frames: &[Vec<u8>], class_id: u16| -> Option<u8> {
+            frames.iter().rev().find_map(|f| {
+                (f.len() >= 8
+                    && f[0] == 0x2B
+                    && f[1] == 1
+                    && u16::from_le_bytes([f[6], f[7]]) == class_id)
+                    .then(|| f[4])
+            })
+        };
+        assert_eq!(kstack(&opened, marked_class), Some(2));
+        assert_eq!(kstack(&opened, rune_class), Some(1));
+        assert_eq!(kstack(&opened, full_class), Some(MATERIAL_LIMIT));
+
+        // MoveItem on a full 99/99 stack is refused locally with Text::StackFull (14) and sends no server request.
+        button(0x101, FULL_RUNE_GUID);
+        let refused = read_to(|frame| frame.first() == Some(&0x2B) && frame.get(1) == Some(&3));
+        assert_eq!(u16::from_le_bytes([refused.last().unwrap()[8], refused.last().unwrap()[9]]), 14);
+
+        // 1. TakeStack: withdraw 1 marked item to bag (b0..b1=class_id, b2=1, b3=1 for Bag).
+        button(0x102, u32::from(marked_class) | (1 << 16) | (1 << 24));
+        let after_take = marker();
+        assert_eq!(kstack(&after_take, marked_class), Some(1));
+        assert!(after_take.iter().any(|f| f[0] == 0x9C && item_guid(f) == Some(MARKED_GUID)));
+
+        // 2. StoreAll: deposits the marked item back (count -> 2), skips full 99/99 rune (LeftOver=16).
+        button(0x104, 0);
+        let after_store = marker();
+        assert_eq!(kstack(&after_store, marked_class), Some(2));
+        let left_over = if after_store.iter().any(|f| f.len() >= 10 && f[0] == 0x2B && f[1] == 3 && u16::from_le_bytes([f[8], f[9]]) == 16) {
+            after_store
+        } else {
+            read_to(|f| f.len() >= 10 && f[0] == 0x2B && f[1] == 3 && u16::from_le_bytes([f[8], f[9]]) == 16)
+        };
+        assert!(left_over.iter().any(|f| f.len() >= 10 && f[0] == 0x2B && f[1] == 3 && u16::from_le_bytes([f[8], f[9]]) == 16));
+
+        // 3. PutOnStack from cursor (count -> 3).
+        send(Channel::Game, &WALK);
+        marker();
+        button(0x103, 0);
+        let after_put = marker();
+        assert_eq!(kstack(&after_put, marked_class), Some(3));
+
+        // 4. StashSend over 0xEC ch 11 to tab 255 (SEND_TO_STACKS, count -> 4).
+        send(Channel::Game, &WALK);
+        marker();
+        let req_payload = [&[1u8][..], &SEND_MARKED_GUID.to_le_bytes(), &[SEND_TO_STACKS]].concat();
+        send(Channel::Game, &stash_send_frame(&req_payload));
+        let after_send = marker();
+        let want_reply = stash_send::encode_reply(SendStatus::Sent, stash_send::Request { guid: SEND_MARKED_GUID, tab: SEND_TO_STACKS });
+        assert_eq!(mod_replies(&after_send), [stash_send_frame(&want_reply)]);
+        assert_eq!(kstack(&after_send, marked_class), Some(4));
+
+        send(Channel::Game, &[0x69]);
+        assert_eq!(xp_close_channel(Channel::Game as i32), 0);
+    });
+}

@@ -2825,6 +2825,17 @@ uint32_t __stdcall EvalDescCalcValue(D2UnitStrc * pUnit, uint8_t byCalcType, eD2
           nResult = nCalc >= 0 ? D2GetSkillCalcInline(pUnit, (uint32_t)nCalc, eSkill, nSkillLevel) : 0;
         } else if (nCalcIndex >= 90 && nCalcIndex <= 98) {
           nResult = D2GetSkillCalcInline(pUnit, sGetSkillPassiveCalc(pSkillTxt, (int32_t)(nCalcIndex - 90 + 5)), eSkill, nSkillLevel);
+        } else if (nCalcIndex == 99) {
+          nResult = 0;
+          if (DATATBLS::WarlockTbls::Present() && nSkillLevel > 0) {
+            constexpr int32_t kStatPassiveMasteryItemReqPercent = 508;
+            for (int32_t i = 0; i < 14; ++i) {
+              if (sGetSkillPassiveStat(pSkillTxt, i) == kStatPassiveMasteryItemReqPercent) {
+                nResult = D2GetSkillCalc(pUnit, sGetSkillPassiveCalc(pSkillTxt, i), eSkill, nSkillLevel);
+                break;
+              }
+            }
+          }
         } else if (nCalcIndex >= 101 && nCalcIndex <= 104) {
           const DATATBLS::WarlockTbls::SkillX* pSkillX = DATATBLS::WarlockTbls::Skill((int)eSkill);
           const int32_t nCalc = pSkillX ? pSkillX->Calc[2 + (nCalcIndex - 101)] : -1;

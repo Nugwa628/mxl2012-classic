@@ -229,6 +229,13 @@ bool WasDropped(int nItemGUID);
 void StepDropped();
 // From StartGame.
 void ResetDropped();
+bool ReloadAdvancedLootFilter(char* szStatus = nullptr, int nStatusSize = 0);
+bool FormatAdvancedLootLabel(D2UnitStrc* pItem, const uint16_t* wszCurrentLabel, uint16_t* wszOut, int nMaxChars, int* pnColorOverride);
+bool ShouldGlowGroundItem(D2UnitStrc* pItem);
+void HandleLootFilterChatCommand(const char* szArgs, char* szOut, int nOut);
+bool IsHoverLocked();
+void SetHoverLocked(bool bLocked);
+void ToggleHoverLock();
 
 // ---- PlayersOption.cpp ----
 

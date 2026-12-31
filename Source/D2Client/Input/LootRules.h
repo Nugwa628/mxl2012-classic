@@ -38,6 +38,7 @@ enum LootFilter : uint8_t {
     kFilterOff,
     kFilterHideJunk,
     kFilterGoodStuff,
+    kFilterMedianAdvanced,
     kFilterMyOwn,
     kLootFilterCount,
 };
@@ -90,7 +91,7 @@ inline constexpr LootKindInfo kLootKinds[] = {
 };
 static_assert(sizeof(kLootKinds) / sizeof(kLootKinds[0]) == kLootKindCount, "kLootKinds must match LootKind");
 
-inline constexpr LootValue kLootFilters[] = {{"Off", "Off"}, {"HideJunk", "Hide junk"}, {"GoodStuff", "Good stuff"}, {"MyOwn", "My own"}};
+inline constexpr LootValue kLootFilters[] = {{"Off", "Off"}, {"HideJunk", "Hide junk"}, {"GoodStuff", "Good stuff"}, {"Median", "Median"}, {"MyOwn", "My own"}};
 static_assert(sizeof(kLootFilters) / sizeof(kLootFilters[0]) == kLootFilterCount, "kLootFilters must match LootFilter");
 
 // ---- an item ----
@@ -222,7 +223,7 @@ constexpr const LootList& LootListOf(LootFilter eFilter, const LootList& tOwn) {
 }
 
 constexpr bool IsLootShown(const LootItem& tItem, LootFilter eFilter, const LootList& tOwn) {
-    if (eFilter == kFilterOff) {
+    if (eFilter == kFilterOff || eFilter == kFilterMedianAdvanced) {
         return true;
     }
     const LootGrade tGrade = GradeLoot(tItem);
