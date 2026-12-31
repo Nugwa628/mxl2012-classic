@@ -385,7 +385,7 @@ void EnterHero(D2IniConfigStrc* pIni) {
     std::string sName = Text("char_name", 15);
     Hero tHero = FindHero(sName);
     if (!tHero.bFound) {
-        Mcp::SendCharCreate(sName.data(), (uint32_t)Number("char_class", 7), CreateWireStatus(kExpansion, true));
+        Mcp::SendCharCreate(sName.data(), (uint32_t)Number("char_class", g_bClass7 ? 7 : 6), CreateWireStatus(kExpansion, true));
         AwaitRealm("a new hero", [] { return Mcp::GetConnectionEstablished() != 0; });
         NeedGood("a new hero");
         tHero = FindHero(sName);

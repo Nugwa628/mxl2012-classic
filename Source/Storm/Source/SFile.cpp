@@ -5135,8 +5135,11 @@ int __stdcall SFileOpenArchive(char * szArchiveName, uint32_t nPriority, uint32_
     dwFileAttribs = CheckFileExists(szFullPath);
     if (!dwFileAttribs) {
       char* pDriveSep;
-      if (*szArchiveName != '\\') {
+      if (*szArchiveName != '\\' && *szArchiveName != '/') {
         pDriveSep = strstr(szArchiveName, ":\\");
+        if (!pDriveSep) {
+          pDriveSep = strstr(szArchiveName, ":/");
+        }
         if (!pDriveSep) {
           pDriveSep = strstr(szArchiveName, "\\\\");
           if (!pDriveSep) {
