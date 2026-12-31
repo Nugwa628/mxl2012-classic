@@ -27,22 +27,30 @@
 
 #if D2_HOST_CHECKS
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "Source/D2CMP/Src/SpriteCache.h"
 #include "Source/D2Client/D2GfxDataStrc.h"
+#include "Source/D2Client/D2GfxInfoStrc.h"
 #include "Source/D2Client/Engine/Gfx.h"
 #include "Source/D2Client/Engine/Particle.h"
 #include "Source/D2Client/Sound/Sound.h"
 #include "Source/D2Client/Unit/CUnit.h"
 #include "Source/D2Client/Unit/Missile.h"
+#include "Source/D2Common/Composit/Composit.h"
 #include "Source/D2Common/D2Common.globals.h"
+#include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/D2MissilesTxt.h"
 #include "Source/D2Common/D2SkillArgStrc.h"
 #include "Source/D2Common/D2SkillsTxt.h"
@@ -60,6 +68,7 @@
 #include "Source/D2Common/Units/Units.h"
 #include "Source/D2Headers/D2UnitAccess.h"
 #include "Source/D2Headers/d2_enums.h"
+#include "Source/D2Hell/D2Hell.h"
 #include "Source/D2gfx/Src/D2GFX.h"
 #include "Source/Fog/Fog.h"
 
@@ -77,6 +86,37 @@ constexpr uint8_t kHexPurge = 3;
 constexpr uint8_t kVariantHex = 1u << 0;
 constexpr uint8_t kVariantWeapon = 1u << 1;
 constexpr uint8_t kVariantRadius = 1u << 3;
+
+constexpr uint32_t kCleaveSpriteUnitToken = 0x434C5657u;
+constexpr int32_t kCleaveOverlayIdBase = 0x40000;
+constexpr int32_t kCleaveSlotCount = 48;
+
+constexpr const char* kCleaveStems[kCleaveSlotCount] = {
+    "cleave", "cleave_back",
+    "cleave_1hs", "cleave_1hs_back",
+    "cleave_1ht", "cleave_1ht_back",
+    "cleave_2hs", "cleave_2hs_back",
+    "cleave_2ht", "cleave_2ht_back",
+    "cleave_stf", "cleave_stf_back",
+    "cleave_bane", "cleave_bane_back",
+    "cleave_bane_1hs", "cleave_bane_1hs_back",
+    "cleave_bane_1ht", "cleave_bane_1ht_back",
+    "cleave_bane_2hs", "cleave_bane_2hs_back",
+    "cleave_bane_2ht", "cleave_bane_2ht_back",
+    "cleave_bane_stf", "cleave_bane_stf_back",
+    "cleave_siphon", "cleave_siphon_back",
+    "cleave_siphon_1hs", "cleave_siphon_1hs_back",
+    "cleave_siphon_1ht", "cleave_siphon_1ht_back",
+    "cleave_siphon_2hs", "cleave_siphon_2hs_back",
+    "cleave_siphon_2ht", "cleave_siphon_2ht_back",
+    "cleave_siphon_stf", "cleave_siphon_stf_back",
+    "cleave_purge", "cleave_purge_back",
+    "cleave_purge_1hs", "cleave_purge_1hs_back",
+    "cleave_purge_1ht", "cleave_purge_1ht_back",
+    "cleave_purge_2hs", "cleave_purge_2hs_back",
+    "cleave_purge_2ht", "cleave_purge_2ht_back",
+    "cleave_purge_stf", "cleave_purge_stf_back",
+};
 
 constexpr uint8_t kHexOutlineFrom[3] = { 139, 143, 155 };
 constexpr uint8_t kHexOutlineTo[3][3] = {
@@ -123,6 +163,23 @@ struct VariantKeyHash {
     }
 };
 
+struct NameTable {
+    bool bBuilt = false;
+    std::vector<std::string> aRowToKey;
+    std::unordered_map<std::string, int32_t> mapKeyToRow;
+
+    void Clear() {
+        bBuilt = false;
+        aRowToKey.clear();
+        mapKeyToRow.clear();
+    }
+};
+
+struct RadiusTierList {
+    std::vector<int32_t> aRadii;
+    std::vector<int32_t> aRows;
+};
+
 struct WarlockGfxState {
     // Immutable fixed-address palette nodes required by D2OpenGL pointer-keyed cache (Trap T9).
     std::deque<std::array<uint8_t, 256>> aHexPalettes;
@@ -132,12 +189,241 @@ struct WarlockGfxState {
     std::unordered_map<uint32_t, MirrorCastEntry> mapMirrorCasts;
     std::deque<std::string> aTileCelNames;
     std::unordered_map<std::string, const char*> mapTileCelNames;
+    NameTable tOverlayNames;
+    NameTable tMissileNames;
+    std::unordered_map<int32_t, RadiusTierList> mapRadiusTiers;
+    std::array<int8_t, kCleaveSlotCount> anCleaveExists = [] {
+        std::array<int8_t, kCleaveSlotCount> a{};
+        a.fill(-1);
+        return a;
+    }();
     bool bInOverlayPair = false;
 };
 
 WarlockGfxState& State() {
     static WarlockGfxState s_tState;
     return s_tState;
+}
+
+std::string ToLowerAscii(const char* szText, size_t nLen) {
+    std::string sOut;
+    sOut.reserve(nLen);
+    for (size_t i = 0; i < nLen; ++i) {
+        const unsigned char c = (unsigned char)szText[i];
+        sOut.push_back((char)(c >= 'A' && c <= 'Z' ? c + 32 : c));
+    }
+    return sOut;
+}
+
+void EnsureNameTable(NameTable& tTable, D2TxtLinkStrc* pLink, const char* szTableName, int32_t nTableSize) {
+    if (tTable.bBuilt) {
+        return;
+    }
+    tTable.bBuilt = true;
+    if (nTableSize <= 0) {
+        return;
+    }
+    tTable.aRowToKey.resize((size_t)nTableSize);
+    if (pLink && pLink->pTxtLinkNode) {
+        std::vector<const D2TxtLinkNodeStrc*> aStack;
+        aStack.push_back(pLink->pTxtLinkNode);
+        while (!aStack.empty()) {
+            const D2TxtLinkNodeStrc* pNode = aStack.back();
+            aStack.pop_back();
+            if (pNode->nLinkIndex >= 0 && pNode->nLinkIndex < nTableSize) {
+                const size_t nLen = strnlen(pNode->szText, sizeof(pNode->szText));
+                if (nLen > 0) {
+                    std::string sKey = ToLowerAscii(pNode->szText, nLen);
+                    tTable.aRowToKey[(size_t)pNode->nLinkIndex] = sKey;
+                    tTable.mapKeyToRow.emplace(std::move(sKey), pNode->nLinkIndex);
+                }
+            }
+            if (pNode->pPrevious) {
+                aStack.push_back(pNode->pPrevious);
+            }
+            if (pNode->pNext) {
+                aStack.push_back(pNode->pNext);
+            }
+        }
+        return;
+    }
+    char szPath[128];
+    snprintf(szPath, sizeof(szPath), "DATA\\GLOBAL\\EXCEL\\%s.txt", szTableName);
+    D2MPQFileStrc* pCheck = nullptr;
+    if (!D2Hell::CheckIfFileExists(nullptr, szPath, &pCheck, 1)) {
+        return;
+    }
+    D2Hell::D2FileCloseFile(nullptr, pCheck);
+    uint32_t nSize = 0;
+    char* pData = (char*)D2Hell::D2FileAllocAndLoadD2File(nullptr, szPath, &nSize, (char*)__FILE__, __LINE__);
+    if (!pData || nSize == 0) {
+        if (pData) {
+            Fog::Memory::FreeServerMemory(nullptr, pData, (char*)__FILE__, __LINE__, 0);
+        }
+        return;
+    }
+    const char* pCur = pData;
+    const char* pEnd = pData + nSize;
+    while (pCur < pEnd && *pCur != '\n') {
+        ++pCur;
+    }
+    if (pCur < pEnd) {
+        ++pCur;
+    }
+    int32_t nRow = 0;
+    while (pCur < pEnd && nRow < nTableSize) {
+        const char* pLineStart = pCur;
+        while (pCur < pEnd && *pCur != '\n') {
+            ++pCur;
+        }
+        const char* pLineEnd = pCur;
+        if (pCur < pEnd) {
+            ++pCur;
+        }
+        if (pLineEnd > pLineStart && pLineEnd[-1] == '\r') {
+            --pLineEnd;
+        }
+        const char* pColEnd = pLineStart;
+        while (pColEnd < pLineEnd && *pColEnd != '\t') {
+            ++pColEnd;
+        }
+        size_t nColLen = (size_t)(pColEnd - pLineStart);
+        if (nColLen == 9 && memcmp(pLineStart, "Expansion", 9) == 0) {
+            continue;
+        }
+        if (nColLen >= 2 && pLineStart[0] == '"' && pColEnd[-1] == '"') {
+            ++pLineStart;
+            nColLen -= 2;
+        }
+        if (nColLen > 0) {
+            std::string sKey = ToLowerAscii(pLineStart, nColLen);
+            tTable.aRowToKey[(size_t)nRow] = sKey;
+            tTable.mapKeyToRow.emplace(std::move(sKey), nRow);
+        }
+        ++nRow;
+    }
+    Fog::Memory::FreeServerMemory(nullptr, pData, (char*)__FILE__, __LINE__, 0);
+}
+
+int32_t FindNamedRow(const NameTable& tTable, const char* szKey, int32_t nTableSize) {
+    const std::string sLower = ToLowerAscii(szKey, strlen(szKey));
+    const auto it = tTable.mapKeyToRow.find(sLower);
+    if (it == tTable.mapKeyToRow.end() || it->second < 0 || it->second >= nTableSize) {
+        return -1;
+    }
+    return it->second;
+}
+
+const RadiusTierList& GetMissileRadiusTiers(WarlockGfxState& tState, int32_t nBaseRow, int32_t nTableSize) {
+    const auto it = tState.mapRadiusTiers.find(nBaseRow);
+    if (it != tState.mapRadiusTiers.end()) {
+        return it->second;
+    }
+    RadiusTierList& tList = tState.mapRadiusTiers[nBaseRow];
+    if (nBaseRow < 0 || (size_t)nBaseRow >= tState.tMissileNames.aRowToKey.size()) {
+        return tList;
+    }
+    const std::string& sBase = tState.tMissileNames.aRowToKey[(size_t)nBaseRow];
+    if (sBase.empty()) {
+        return tList;
+    }
+    const std::string sPrefix = sBase + "_r";
+    std::vector<std::pair<int32_t, int32_t>> aPairs;
+    for (const auto& tEntry : tState.tMissileNames.mapKeyToRow) {
+        if (tEntry.second < 0 || tEntry.second >= nTableSize || tEntry.second == nBaseRow) {
+            continue;
+        }
+        const std::string& sKey = tEntry.first;
+        if (sKey.size() <= sPrefix.size() || sKey.compare(0, sPrefix.size(), sPrefix) != 0) {
+            continue;
+        }
+        int32_t nTier = 0;
+        bool bDigits = true;
+        for (size_t i = sPrefix.size(); i < sKey.size(); ++i) {
+            const char c = sKey[i];
+            if (c < '0' || c > '9') {
+                bDigits = false;
+                break;
+            }
+            if (nTier > 100000) {
+                bDigits = false;
+                break;
+            }
+            nTier = nTier * 10 + (c - '0');
+        }
+        if (bDigits && nTier > 0) {
+            aPairs.emplace_back(nTier, tEntry.second);
+        }
+    }
+    std::sort(aPairs.begin(), aPairs.end());
+    tList.aRadii.reserve(aPairs.size());
+    tList.aRows.reserve(aPairs.size());
+    for (const auto& tPair : aPairs) {
+        tList.aRadii.push_back(tPair.first);
+        tList.aRows.push_back(tPair.second);
+    }
+    return tList;
+}
+
+int32_t CleaveWeaponClassIndex(uint32_t nWeaponClassCode) {
+    char szCode[4] = {};
+    for (int i = 0; i < 3; ++i) {
+        const unsigned char c = (unsigned char)((nWeaponClassCode >> (8 * i)) & 0xFFu);
+        szCode[i] = (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
+    }
+    if (memcmp(szCode, "1hs", 3) == 0) {
+        return 1;
+    }
+    if (memcmp(szCode, "1ht", 3) == 0) {
+        return 2;
+    }
+    if (memcmp(szCode, "2hs", 3) == 0) {
+        return 3;
+    }
+    if (memcmp(szCode, "2ht", 3) == 0) {
+        return 4;
+    }
+    if (memcmp(szCode, "stf", 3) == 0) {
+        return 5;
+    }
+    return 0;
+}
+
+bool CleaveOverlayExists(int32_t nSlot, const char* szStem) {
+    if (nSlot < 0 || nSlot >= kCleaveSlotCount || !szStem || !szStem[0]) {
+        return false;
+    }
+    WarlockGfxState& tState = State();
+    if (tState.anCleaveExists[(size_t)nSlot] >= 0) {
+        return tState.anCleaveExists[(size_t)nSlot] != 0;
+    }
+    char szPath[128];
+    snprintf(szPath, sizeof(szPath), "DATA\\GLOBAL\\OVERLAYS\\%s.dcc", szStem);
+    D2MPQFileStrc* pFile = nullptr;
+    const bool bFound = D2Hell::CheckIfFileExists(nullptr, szPath, &pFile, 1) != 0;
+    if (bFound) {
+        D2Hell::D2FileCloseFile(nullptr, pFile);
+    }
+    tState.anCleaveExists[(size_t)nSlot] = bFound ? 1 : 0;
+    return bFound;
+}
+
+bool HasActiveCleaveTableOverlay(D2UnitStrc* pUnit) {
+    D2GfxInfoStrc* pGfxInfo = D2Client::UNIT::CUnit::GetGfxInfo(pUnit);
+    if (!pGfxInfo || !D2Common::ITEMS::Items::sgptDataTable || !D2Common::ITEMS::Items::sgptDataTable->pTxtOverlay) {
+        return false;
+    }
+    const int32_t nCount = D2Common::ITEMS::Items::sgptDataTable->nTxtOverlaySize;
+    for (D2GfxUnknown_0xa8* pCur = pGfxInfo->pOverlayList; pCur; pCur = pCur->pNext) {
+        const int32_t nId = (int32_t)pCur->neOverlayId;
+        if (nId >= 0 && nId < nCount) {
+            const char* szFile = D2Common::ITEMS::Items::sgptDataTable->pTxtOverlay[nId].Filename;
+            if (strncasecmp(szFile, "cleave", 6) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 uint8_t GetActiveHexKind(D2UnitStrc* pUnit) {
@@ -312,6 +598,10 @@ void OnTablesFreed() {
     tState.mapMirrorCasts.clear();
     tState.mapTileCelNames.clear();
     tState.aTileCelNames.clear();
+    tState.tOverlayNames.Clear();
+    tState.tMissileNames.Clear();
+    tState.mapRadiusTiers.clear();
+    tState.anCleaveExists.fill(-1);
     tState.bInOverlayPair = false;
 }
 
@@ -425,23 +715,172 @@ uint8_t* ApplyHexWeaponOutline(D2UnitStrc* pUnit, int32_t nBodyLoc, uint8_t* pBa
     return pFixedAddr;
 }
 
+int32_t SelectNearestRadiusVariant(int32_t nRequestedRadius, const int32_t* pAvailableRadii, const int32_t* pAvailableRows, int32_t nCount, int32_t nBaseRow) {
+    if (nRequestedRadius <= 0 || !pAvailableRadii || !pAvailableRows || nCount <= 0) {
+        return nBaseRow;
+    }
+    int32_t nBestRow = nBaseRow;
+    int32_t nBestTier = -1;
+    int64_t nBestDiff = INT64_MAX;
+    // Break exact distance ties toward the larger tier so AoE visuals never under-report coverage.
+    for (int32_t i = 0; i < nCount; ++i) {
+        const int32_t nTier = pAvailableRadii[i];
+        if (nTier <= 0) {
+            continue;
+        }
+        const int64_t nDiff = std::llabs((int64_t)nTier - (int64_t)nRequestedRadius);
+        if (nDiff < nBestDiff || (nDiff == nBestDiff && nTier > nBestTier)) {
+            nBestDiff = nDiff;
+            nBestTier = nTier;
+            nBestRow = pAvailableRows[i];
+        }
+    }
+    return nBestRow;
+}
+
+const char* FormatCleaveOverlayStem(uint8_t nHexKind, uint32_t nWeaponClassCode, bool bBack, int32_t* pnSlot) {
+    const int32_t nHexIdx = (nHexKind >= kHexBane && nHexKind <= kHexPurge) ? (int32_t)nHexKind : 0;
+    const int32_t nWClassIdx = CleaveWeaponClassIndex(nWeaponClassCode);
+    const int32_t nSlot = (nHexIdx * 6 + nWClassIdx) * 2 + (bBack ? 1 : 0);
+    if (pnSlot) {
+        *pnSlot = nSlot;
+    }
+    return kCleaveStems[nSlot];
+}
+
+void TriggerCleaveOverlay(D2UnitStrc* pUnit) {
+    if (!pUnit || UnitGetType(pUnit) != UNIT_PLAYER || UnitGetClass(pUnit) != kWarlockClassId) {
+        return;
+    }
+    if (!D2Common::DATATBLS::WarlockTbls::Present()) {
+        return;
+    }
+    const int32_t nOverlayCount = D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtOverlaySize;
+    if (nOverlayCount <= 0) {
+        return;
+    }
+    WarlockGfxState& tState = State();
+    EnsureNameTable(tState.tOverlayNames, D2Common::DATATBLS::MonsterTbls::sgtDataTable.pTxtOverlayLink, "overlay", nOverlayCount);
+    const int32_t nCastRow = FindNamedRow(tState.tOverlayNames, "warlock_cleave_cast", nOverlayCount);
+    if (nCastRow >= 0 && !D2Client::Engine::Gfx::HasOverlayOfType(pUnit, nCastRow)) {
+        D2Client::Engine::Gfx::AddOverlayToUnit(pUnit, (eOverlayId)nCastRow, 2, 0, 0, 0, 0, 0);
+    }
+    const int32_t nCleaveRow = FindNamedRow(tState.tOverlayNames, "cleave", nOverlayCount);
+    if (nCleaveRow >= 0) {
+        D2Client::Engine::Gfx::AddOverlayToUnit(pUnit, (eOverlayId)nCleaveRow, 2, 0, 0, 0, 0, 0);
+    }
+}
+
+void DrawCleaveOverlay(D2UnitStrc* pUnit, uint32_t nLightColor, bool bBackPass, int32_t nDrawX, int32_t nDrawY) {
+    if (!pUnit || UnitGetType(pUnit) != UNIT_PLAYER || UnitGetClass(pUnit) != kWarlockClassId) {
+        return;
+    }
+    if (!D2Common::DATATBLS::WarlockTbls::Present()) {
+        return;
+    }
+    if (pUnit->eAnimMode.ePlayerMode != eD2PlayerAnimMode_ns::Sequence) {
+        return;
+    }
+    D2SkillStrc* pSkill = D2Common::Units::GetCurrentSkill(pUnit);
+    const int32_t nSkillId = pSkill ? (int32_t)D2Common::Skills::GetSkillId(pSkill, (char*)__FILE__, __LINE__) : -1;
+    D2SkillsTxt* pSkillsTxt = nSkillId >= 0 ? D2Common::Skills::GetLine(nSkillId) : nullptr;
+    if (!pSkillsTxt || (pSkillsTxt->cltstfunc != 59 && pSkillsTxt->cltdofunc != 103)) {
+        return;
+    }
+    if (HasActiveCleaveTableOverlay(pUnit)) {
+        return;
+    }
+    const int32_t nSeqFrame = (int32_t)(pUnit->nSeqFrame >> 8);
+    if (nSeqFrame < 0) {
+        return;
+    }
+    const uint8_t nHexKind = GetActiveHexKind(pUnit);
+    uint32_t nWClassIdx = 0;
+    const uint32_t nWClassCode = D2Common::COMPOSIT::Composit::GetWeaponClassWithTransform(
+        pUnit, pUnit->pInventory, &nWClassIdx, (int32_t)eD2PlayerAnimMode_ns::Cast, 0);
+    const struct {
+        uint8_t nHex;
+        uint32_t nWClass;
+    } aFallbacks[4] = {
+        { nHexKind, nWClassCode },
+        { nHexKind, 0u },
+        { kHexNone, nWClassCode },
+        { kHexNone, 0u },
+    };
+    int32_t nSlot = -1;
+    const char* szStem = nullptr;
+    for (const auto& tCand : aFallbacks) {
+        int32_t nTrySlot = -1;
+        const char* szTry = FormatCleaveOverlayStem(tCand.nHex, tCand.nWClass, bBackPass, &nTrySlot);
+        if (CleaveOverlayExists(nTrySlot, szTry)) {
+            nSlot = nTrySlot;
+            szStem = szTry;
+            break;
+        }
+    }
+    if (!szStem || nSlot < 0) {
+        return;
+    }
+    const int32_t nDirection = (int32_t)D2Common::Units::GetDirection(pUnit);
+    D2GfxDataStrc tGfx = {};
+    tGfx.eUnitType = UNIT_COUNT;
+    tGfx.dwFlags = 2;
+    tGfx.nUnitToken = kCleaveSpriteUnitToken;
+    tGfx.nOverlayId = kCleaveOverlayIdBase + nSlot;
+    tGfx.szFilename = const_cast<char*>(szStem);
+    tGfx.nDirection = nDirection;
+    tGfx.nFrameNumber = 0;
+    if (!D2CMP::SRC::SpriteCache::GetOrLoadSprite(&tGfx, 0, 1)) {
+        return;
+    }
+    if (nSeqFrame >= (int32_t)tGfx.nFrameCount) {
+        return;
+    }
+    if (nSeqFrame > 0) {
+        memset(&tGfx, 0, sizeof(tGfx));
+        tGfx.eUnitType = UNIT_COUNT;
+        tGfx.dwFlags = 2;
+        tGfx.nUnitToken = kCleaveSpriteUnitToken;
+        tGfx.nOverlayId = kCleaveOverlayIdBase + nSlot;
+        tGfx.szFilename = const_cast<char*>(szStem);
+        tGfx.nDirection = nDirection;
+        tGfx.nFrameNumber = nSeqFrame;
+        if (!D2CMP::SRC::SpriteCache::GetOrLoadSprite(&tGfx, 0, 1)) {
+            return;
+        }
+    }
+    D2gfx::D2GFX::DrawImage(&tGfx, nDrawX, nDrawY, nLightColor, DRAW_LIGHTTRANSPARENT, nullptr);
+}
+
 int32_t ResolveOverlayVariant(D2UnitStrc* pUnit, int32_t nOverlay) {
     const auto* pOverlayX = D2Common::DATATBLS::WarlockTbls::Overlay(nOverlay);
     if (!pOverlayX || pOverlayX->Variants == 0 || !pUnit) {
         return nOverlay;
     }
-    auto* pOverlayLink = D2Common::DATATBLS::MonsterTbls::sgtDataTable.pTxtOverlayLink;
-    if (!pOverlayLink) {
+    const int32_t nOverlayCount = D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtOverlaySize;
+    if (nOverlay < 0 || nOverlay >= nOverlayCount) {
         return nOverlay;
     }
     const uint8_t nHexKind = (pOverlayX->Variants & kVariantHex) ? GetActiveHexKind(pUnit) : kHexNone;
     uint32_t nWClassCode = 0;
     char szClass[5] = {};
     if (pOverlayX->Variants & kVariantWeapon) {
-        D2UnitStrc* pWeapon = D2Common::Units::GetWeaponBySkill(pUnit, 1);
-        D2ItemsTxt* pItemTxt = pWeapon ? D2Common::DATATBLS::ItemTbls::ItemsGetLine(UnitGetClass(pWeapon)) : nullptr;
-        if (pItemTxt && pItemTxt->dwWClass) {
-            nWClassCode = (uint32_t)pItemTxt->dwWClass;
+        if (UnitGetType(pUnit) == UNIT_PLAYER && pUnit->pInventory) {
+            uint32_t nWClassIdx = 0;
+            const uint32_t nResolvedCode = D2Common::COMPOSIT::Composit::GetWeaponClassWithTransform(
+                pUnit, pUnit->pInventory, &nWClassIdx, (int32_t)eD2PlayerAnimMode_ns::Cast, 0);
+            if (nResolvedCode && nResolvedCode != 0x20687468u) {
+                nWClassCode = nResolvedCode;
+            }
+        }
+        if (!nWClassCode) {
+            D2UnitStrc* pWeapon = D2Common::Units::GetWeaponBySkill(pUnit, 1);
+            D2ItemsTxt* pItemTxt = pWeapon ? D2Common::DATATBLS::ItemTbls::ItemsGetLine(UnitGetClass(pWeapon)) : nullptr;
+            if (pItemTxt && pItemTxt->dwWClass) {
+                nWClassCode = (uint32_t)pItemTxt->dwWClass;
+            }
+        }
+        if (nWClassCode) {
             for (int i = 0; i < 4; ++i) {
                 const char c = (char)((nWClassCode >> (8 * i)) & 0xFF);
                 if (c == ' ' || !c) {
@@ -460,9 +899,11 @@ int32_t ResolveOverlayVariant(D2UnitStrc* pUnit, int32_t nOverlay) {
     if (it != tState.mapOverlayVariants.end()) {
         return it->second;
     }
+    EnsureNameTable(tState.tOverlayNames, D2Common::DATATBLS::MonsterTbls::sgtDataTable.pTxtOverlayLink, "overlay", nOverlayCount);
     int32_t nResolved = nOverlay;
-    char szBase[64] = {};
-    if (Fog::Src::Excel::GetTxtLinkRecord(pOverlayLink, nOverlay, szBase) && szBase[0]) {
+    const std::string& sBase = (size_t)nOverlay < tState.tOverlayNames.aRowToKey.size()
+        ? tState.tOverlayNames.aRowToKey[(size_t)nOverlay] : std::string();
+    if (!sBase.empty()) {
         const char* szHex = HexKindSuffix(nHexKind);
         const char* szWeapon = szClass[0] ? szClass : nullptr;
         const char* aParts[3][2] = { { szHex, szWeapon }, { szHex, nullptr }, { szWeapon, nullptr } };
@@ -472,12 +913,12 @@ int32_t ResolveOverlayVariant(D2UnitStrc* pUnit, int32_t nOverlay) {
                 continue;
             }
             if (aParts[i][1]) {
-                snprintf(szTry, sizeof(szTry), "%s_%s_%s", szBase, aParts[i][0], aParts[i][1]);
+                snprintf(szTry, sizeof(szTry), "%s_%s_%s", sBase.c_str(), aParts[i][0], aParts[i][1]);
             } else {
-                snprintf(szTry, sizeof(szTry), "%s_%s", szBase, aParts[i][0]);
+                snprintf(szTry, sizeof(szTry), "%s_%s", sBase.c_str(), aParts[i][0]);
             }
-            const int32_t nVariant = Fog::Src::Excel::GetLinkNodeIndex(pOverlayLink, szTry, 0);
-            if (nVariant >= 0 && nVariant < D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtOverlaySize) {
+            const int32_t nVariant = FindNamedRow(tState.tOverlayNames, szTry, nOverlayCount);
+            if (nVariant >= 0) {
                 nResolved = nVariant;
                 break;
             }
@@ -512,8 +953,8 @@ int32_t ResolveMissileVariant(D2UnitStrc* pMissile, int32_t nClassId) {
     if (!pMissileX || pMissileX->Variants == 0 || !pMissile) {
         return nClassId;
     }
-    auto* pMissilesLink = D2Common::DATATBLS::MonsterTbls::sgtDataTable.pTxtMissilesLink;
-    if (!pMissilesLink) {
+    const int32_t nMissileCount = D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtMissilesSize;
+    if (nClassId < 0 || nClassId >= nMissileCount) {
         return nClassId;
     }
     WarlockGfxState& tState = State();
@@ -527,16 +968,10 @@ int32_t ResolveMissileVariant(D2UnitStrc* pMissile, int32_t nClassId) {
                     return itRad->second;
                 }
             } else {
-                int32_t nResolved = nClassId;
-                char szBase[64] = {};
-                if (Fog::Src::Excel::GetTxtLinkRecord(pMissilesLink, nClassId, szBase) && szBase[0]) {
-                    char szTry[96];
-                    snprintf(szTry, sizeof(szTry), "%s_r%d", szBase, (int)nRadius);
-                    const int32_t nVariant = Fog::Src::Excel::GetLinkNodeIndex(pMissilesLink, szTry, 0);
-                    if (nVariant >= 0 && nVariant < D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtMissilesSize) {
-                        nResolved = nVariant;
-                    }
-                }
+                EnsureNameTable(tState.tMissileNames, D2Common::DATATBLS::MonsterTbls::sgtDataTable.pTxtMissilesLink, "missiles", nMissileCount);
+                const RadiusTierList& tTiers = GetMissileRadiusTiers(tState, nClassId, nMissileCount);
+                const int32_t nResolved = SelectNearestRadiusVariant(
+                    (int32_t)nRadius, tTiers.aRadii.data(), tTiers.aRows.data(), (int32_t)tTiers.aRadii.size(), nClassId);
                 tState.mapMissileVariants.emplace(tRadKey, nResolved);
                 if (nResolved != nClassId) {
                     return nResolved;
@@ -559,9 +994,11 @@ int32_t ResolveMissileVariant(D2UnitStrc* pMissile, int32_t nClassId) {
     if (it != tState.mapMissileVariants.end()) {
         return it->second;
     }
+    EnsureNameTable(tState.tMissileNames, D2Common::DATATBLS::MonsterTbls::sgtDataTable.pTxtMissilesLink, "missiles", nMissileCount);
     int32_t nResolved = nClassId;
-    char szBase[64] = {};
-    if (Fog::Src::Excel::GetTxtLinkRecord(pMissilesLink, nClassId, szBase) && szBase[0]) {
+    const std::string& sBase = (size_t)nClassId < tState.tMissileNames.aRowToKey.size()
+        ? tState.tMissileNames.aRowToKey[(size_t)nClassId] : std::string();
+    if (!sBase.empty()) {
         const char* szHex = HexKindSuffix(nHexKind);
         const char* aParts[3][2] = { { szHex, szKind }, { szHex, nullptr }, { szKind, nullptr } };
         char szTry[96];
@@ -570,12 +1007,12 @@ int32_t ResolveMissileVariant(D2UnitStrc* pMissile, int32_t nClassId) {
                 continue;
             }
             if (aParts[i][1]) {
-                snprintf(szTry, sizeof(szTry), "%s_%s_%s", szBase, aParts[i][0], aParts[i][1]);
+                snprintf(szTry, sizeof(szTry), "%s_%s_%s", sBase.c_str(), aParts[i][0], aParts[i][1]);
             } else {
-                snprintf(szTry, sizeof(szTry), "%s_%s", szBase, aParts[i][0]);
+                snprintf(szTry, sizeof(szTry), "%s_%s", sBase.c_str(), aParts[i][0]);
             }
-            const int32_t nVariant = Fog::Src::Excel::GetLinkNodeIndex(pMissilesLink, szTry, 0);
-            if (nVariant >= 0 && nVariant < D2Common::DATATBLS::MonsterTbls::sgtDataTable.nTxtMissilesSize) {
+            const int32_t nVariant = FindNamedRow(tState.tMissileNames, szTry, nMissileCount);
+            if (nVariant >= 0) {
                 nResolved = nVariant;
                 break;
             }

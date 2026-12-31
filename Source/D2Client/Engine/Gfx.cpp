@@ -2620,6 +2620,7 @@ static BOOL __stdcall sDrawUnitComponents(int32_t nWorldX, uint32_t nLightColor,
 
     if (bDrawStates) {
       DrawUnitStates(pUnit, nLightColor, 1, -1, -1, bPerspToggled);
+      ENGINE::WarlockGfx::DrawCleaveOverlay(pUnit, nLightColor, true, nDrawX, nDrawY - (bPerspToggled ? 8 : 0));
     }
 
     int32_t nFrameMetricX;
@@ -2755,6 +2756,7 @@ static BOOL __stdcall sDrawUnitComponents(int32_t nWorldX, uint32_t nLightColor,
 
     if (bDrawStates) {
       DrawUnitStates(pUnit, nLightColor, 0, -1, -1, bPerspToggled);
+      ENGINE::WarlockGfx::DrawCleaveOverlay(pUnit, nLightColor, false, nDrawX, nDrawY - (bPerspToggled ? 8 : 0));
     }
     if (bPerspToggled) {
       D2gfx::D2GFX::SetPerspectiveCapable(bPerspCapable);

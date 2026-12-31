@@ -102,134 +102,273 @@
   "overlay": {
    "warlock_fire_cast_1": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "warlock_fire_cast_1",
+    "Frames": "14",
+    "Trans": "3",
+    "PreDraw": "1",
+    "pair": "warlock_fire_cast_1_scorch"
    },
    "warlock_shadow_cast_1": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "warlock_shadow_cast_1",
+    "Frames": "15",
+    "Trans": "3",
+    "PreDraw": "1",
+    "pair": "warlock_shadow_cast_1_smoke"
+   },
+   "warlock_shadow_cast_2": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "warlock_shadow_cast_2",
+    "Frames": "15",
+    "Trans": "3",
+    "PreDraw": "1",
+    "pair": "warlock_shadow_cast_2_smoke"
    },
    "warlock_psychic_cast_1": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "warlock_psychic_cast_1",
+    "Frames": "10",
+    "Trans": "3",
+    "PreDraw": "1",
+    "variants": "1"
+   },
+   "warlock_psychic_cast_1_no_hex": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "warlock_psychic_cast_1_no_hex",
+    "Frames": "10",
+    "Trans": "3",
+    "PreDraw": "1"
+   },
+   "warlock_psychic_cast_2": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "warlock_psychic_cast_2",
+    "Frames": "16",
+    "Trans": "3",
+    "PreDraw": "0",
+    "variants": "1"
    },
    "apocalypse": {
     "Open": "1",
     "Beta": "1",
+    "Filename": "apocalypse",
+    "Frames": "14",
+    "Trans": "3",
+    "PreDraw": "1",
     "pair": "apocalypse_front"
    },
    "psychicward": {
     "Open": "1",
-    "Beta": "1"
-   },
-   "warlock_psychic_cast_2": {
-    "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward",
+    "Frames": "16",
+    "Trans": "3",
+    "PreDraw": "0"
    },
    "hexbanedebuff": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "hexbanedebuff",
+    "Frames": "24",
+    "Trans": "3",
+    "PreDraw": "0"
    },
    "hexsyphondebuff": {
     "Open": "1",
-    "Beta": "1"
-   },
-   "surge_hex_explode": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "engorgecast": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "engorgestate": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "warlockdemonground": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "warlockdemontorso": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "warlockconsume": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "death_mark": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "warlock_death_mark_pet": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "hex_enchant": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "psychic_hit": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "healthlink": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "shadow_hit": {
-    "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "hexsyphondebuff",
+    "Frames": "24",
+    "Trans": "3",
+    "PreDraw": "0"
    },
    "hexpurgedebuff": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "hexpurgedebuff",
+    "Frames": "24",
+    "Trans": "3",
+    "PreDraw": "0"
+   },
+   "surge_hex_explode": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "surge_hex_explode",
+    "Frames": "14",
+    "Trans": "3",
+    "PreDraw": "0",
+    "pair": "surge_hex_explode_back"
+   },
+   "engorgecast": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "EngorgeCast",
+    "Frames": "20",
+    "Trans": "3",
+    "PreDraw": "0",
+    "pair": "engorgecast_back"
+   },
+   "engorgestate": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "null",
+    "Trans": "3"
+   },
+   "warlockdemonground": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "warlockdemonground",
+    "Frames": "20",
+    "Trans": "3",
+    "PreDraw": "0",
+    "pair": "warlockdemonground_back"
+   },
+   "warlockdemontorso": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "warlockdemontorso",
+    "Frames": "24",
+    "Trans": "3",
+    "PreDraw": "0",
+    "pair": "warlockdemontorso_back"
+   },
+   "warlockconsume": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "warlockconsume",
+    "Frames": "20",
+    "Trans": "3",
+    "PreDraw": "1",
+    "pair": "warlockconsume_front"
+   },
+   "death_mark": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "death_mark",
+    "Frames": "20",
+    "Trans": "3",
+    "PreDraw": "1",
+    "pair": "death_mark_front"
+   },
+   "warlock_death_mark_pet": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "warlock_death_mark_pet",
+    "Frames": "14",
+    "Trans": "3",
+    "PreDraw": "0",
+    "pair": "warlock_death_mark_pet_back"
+   },
+   "hex_enchant": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "hex_enchant",
+    "Frames": "17",
+    "Trans": "3",
+    "PreDraw": "0",
+    "variants": "1"
+   },
+   "psychic_hit": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "psychic_hit",
+    "Frames": "8",
+    "Trans": "3",
+    "PreDraw": "0"
+   },
+   "shadow_hit": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "shadow_hit",
+    "Frames": "8",
+    "Trans": "3",
+    "PreDraw": "0"
+   },
+   "healthlink": {
+    "Open": "1",
+    "Beta": "1",
+    "Filename": "healthlink",
+    "Frames": "10",
+    "Trans": "3",
+    "PreDraw": "1"
    },
    "hex_purge_explosion": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "hex_purge_explosion",
+    "Frames": "24",
+    "Trans": "3",
+    "PreDraw": "1"
    },
-   "chronicle_backlight": {
+   "eldritchblastperiodic": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "eldritchblastperiodic",
+    "Frames": "19",
+    "Trans": "3",
+    "PreDraw": "1"
    },
    "psychicward_hit0": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward_hit0",
+    "Frames": "9",
+    "Trans": "3"
    },
    "psychicward_hit1": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward_hit1",
+    "Frames": "9",
+    "Trans": "3"
    },
    "psychicward_hit2": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward_hit2",
+    "Frames": "9",
+    "Trans": "3"
    },
    "psychicward_hit3": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward_hit3",
+    "Frames": "9",
+    "Trans": "3"
    },
    "psychicward_hit4": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward_hit4",
+    "Frames": "9",
+    "Trans": "3"
    },
    "psychicward_hit5": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward_hit5",
+    "Frames": "9",
+    "Trans": "3"
    },
    "psychicward_hit6": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward_hit6",
+    "Frames": "9",
+    "Trans": "3"
    },
    "psychicward_hit7": {
     "Open": "1",
-    "Beta": "1"
+    "Beta": "1",
+    "Filename": "psychicward_hit7",
+    "Frames": "9",
+    "Trans": "3"
    },
-   "warlock_psychic_cast_1_no_hex": {
-    "Open": "1",
-    "Beta": "1"
-   },
-   "eldritchblastperiodic": {
+   "chronicle_backlight": {
     "Open": "1",
     "Beta": "1"
    },
@@ -257,10 +396,6 @@
     "Open": "1",
     "Beta": "1"
    },
-   "warlock_shadow_cast_2": {
-    "Open": "1",
-    "Beta": "1"
-   },
    "herald": {
     "Open": "1",
     "Beta": "1"
@@ -278,53 +413,228 @@
    }
   },
   "missiles": {
-   "sigillethargymedium": {
-    "floor": "1",
-    "AnimLen": "1"
-   },
-   "sigilrancormedium": {
-    "floor": "1",
-    "AnimLen": "1"
-   },
-   "sigildeathmedium": {
-    "floor": "1",
-    "AnimLen": "1"
-   },
-   "flamewave": {
-    "NumDirections": "1"
-   },
-   "miasmachainscloud": {
-    "NumDirections": "8"
-   },
    "sigillethargysmall": {
-    "floor": "1",
-    "AnimLen": "1"
+    "CelFile": "sigillethargysmall",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "floor": "1"
    },
-   "sigilrancorsmall": {
-    "floor": "1",
-    "AnimLen": "1"
-   },
-   "sigildeathsmall": {
-    "floor": "1",
-    "AnimLen": "1"
+   "sigillethargymedium": {
+    "CelFile": "sigillethargymedium",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "floor": "1"
    },
    "sigillethargylarge": {
+    "CelFile": "warlock_sigillethargylarge",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
     "floor": "1",
-    "AnimLen": "1"
+    "tiles": "2x1"
+   },
+   "sigilrancorsmall": {
+    "CelFile": "sigilrancorsmall",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "floor": "1"
+   },
+   "sigilrancormedium": {
+    "CelFile": "sigilrancormedium",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "floor": "1"
    },
    "sigilrancorlarge": {
+    "CelFile": "warlock_sigilrancorlarge",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
     "floor": "1",
-    "AnimLen": "1"
+    "tiles": "2x1"
+   },
+   "sigildeathsmall": {
+    "CelFile": "sigildeathsmall",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "floor": "1"
+   },
+   "sigildeathmedium": {
+    "CelFile": "sigildeathmedium",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "floor": "1"
    },
    "sigildeathlarge": {
+    "CelFile": "warlock_sigildeathlarge",
+    "AnimLen": "24",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
     "floor": "1",
-    "AnimLen": "1"
+    "tiles": "2x1"
+   },
+   "ringoffire": {
+    "CelFile": "ringoffire",
+    "AnimLen": "10",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1"
+   },
+   "ringoffireexplode": {
+    "CelFile": "ringoffireexplode",
+    "AnimLen": "16",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0"
+   },
+   "flamewave": {
+    "CelFile": "flamewave",
+    "AnimLen": "37",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1"
+   },
+   "flamewavelingerfire": {
+    "CelFile": "flamewavelingerfire",
+    "AnimLen": "37",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1"
+   },
+   "miasmabolt": {
+    "CelFile": "miasmabolt",
+    "AnimLen": "16",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "under": "miasmabolt_smoke"
    },
    "miasmaboltcloud": {
-    "AnimLen": "31"
+    "CelFile": "miasmaboltcloud",
+    "AnimLen": "37",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "under": "miasmaboltcloud_smoke"
    },
    "miasmachains": {
-    "NumDirections": "1"
+    "CelFile": "miasmachains",
+    "AnimLen": "8",
+    "NumDirections": "32",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "beam": "miasmachainlink",
+    "beamstep": "24"
+   },
+   "miasmachainscloud": {
+    "CelFile": "miasmachainscloud",
+    "AnimLen": "37",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1"
+   },
+   "echoingstrike": {
+    "CelFile": "echoingstrike",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": "3"
+   },
+   "echoingstrike_detonate": {
+    "CelFile": "echoingstrike_detonate",
+    "AnimLen": "7",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0"
+   },
+   "bladewarp": {
+    "CelFile": "bladewarp",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": "3"
+   },
+   "bladewarpexplode": {
+    "CelFile": "bladewarpexplode",
+    "AnimLen": "16",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0",
+    "variants": "1"
+   },
+   "eldritchblastnova": {
+    "CelFile": "eldritchblastnova",
+    "AnimLen": "16",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0"
+   },
+   "engorge": {
+    "CelFile": "engorge",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1"
+   },
+   "engorgecorpseeffect": {
+    "CelFile": "engorgecorpseeffect",
+    "AnimLen": "7",
+    "NumDirections": "1",
+    "Trans": "0",
+    "LoopAnim": "0"
+   },
+   "bloodboilexplode": {
+    "CelFile": "bloodboilexplode",
+    "AnimLen": "16",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0"
+   },
+   "binddemonchannel": {
+    "CelFile": "binddemonchannel",
+    "AnimLen": "8",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "beam": "binddemonlink",
+    "beamstep": "24"
+   },
+   "abysscenter": {
+    "CelFile": "warlock_abysscenter",
+    "AnimLen": "50",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "floor": "1",
+    "tiles": "2x1",
+    "under": "abysscenter_void"
+   },
+   "abyss": {
+    "CelFile": "null"
+   },
+   "abyssexplode": {
+    "CelFile": "abyssexplode",
+    "AnimLen": "16",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0"
    },
    "apocalypse": {
     "CelFile": "warlock_apocalypse_r15",
@@ -346,6 +656,55 @@
  },
  "extra_rows": {
   "missiles": {
+   "abysscenter_void": {
+    "_copy": "abysscenter",
+    "CelFile": "abysscenter_void",
+    "AnimLen": "50",
+    "NumDirections": "1",
+    "Trans": "2",
+    "LoopAnim": "1",
+    "floor": "1",
+    "tiles": "",
+    "under": ""
+   },
+   "miasmabolt_smoke": {
+    "_copy": "miasmabolt",
+    "CelFile": "miasmabolt_smoke",
+    "AnimLen": "16",
+    "NumDirections": "16",
+    "Trans": "2",
+    "LoopAnim": "1",
+    "under": ""
+   },
+   "miasmaboltcloud_smoke": {
+    "_copy": "miasmaboltcloud",
+    "CelFile": "miasmaboltcloud_smoke",
+    "AnimLen": "37",
+    "NumDirections": "1",
+    "Trans": "2",
+    "LoopAnim": "1",
+    "under": ""
+   },
+   "miasmachainlink": {
+    "_copy": "miasmachains",
+    "CelFile": "miasmachainlink",
+    "AnimLen": "8",
+    "NumDirections": "32",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "beam": "",
+    "beamstep": ""
+   },
+   "binddemonlink": {
+    "_copy": "binddemonchannel",
+    "CelFile": "binddemonlink",
+    "AnimLen": "8",
+    "NumDirections": "32",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "beam": "",
+    "beamstep": ""
+   },
    "warlockapocalypseburn": {
     "_copy": "warlockapocalypse",
     "CelFile": "warlock_apocalypse_burn_r15",
@@ -370,13 +729,1677 @@
     "variants": "8",
     "tiles": "4x2",
     "burn": ""
+   },
+   "echoingstrike_sword": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_sword",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_sword": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_sword",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_sword": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_sword",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_sword": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_sword",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_axe": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_axe",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_axe": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_axe",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_axe": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_axe",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_axe": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_axe",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_mace": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_mace": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_mace": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_mace": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_club": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_club": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_club": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_club": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_hammer": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_hammer": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_hammer": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_hammer": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_scepter": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_scepter": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_scepter": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_scepter": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_mace",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_spear": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_spear": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_spear": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_spear": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_polearm": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_polearm": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_polearm": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_polearm": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_javelin": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_javelin": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_javelin": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_javelin": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_spear",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_staff": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_staff",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_staff": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_staff",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_staff": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_staff",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_staff": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_staff",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_wand": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_wand",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_wand": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_wand",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_wand": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_wand",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_wand": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_wand",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_knife": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_dagger",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_knife": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_dagger",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_knife": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_dagger",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_knife": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_dagger",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_other": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_none_other",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_bane_other": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_bane_other",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_siphon_other": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_siphon_other",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "echoingstrike_purge_other": {
+    "_copy": "echoingstrike",
+    "CelFile": "es_purge_other",
+    "AnimLen": "8",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_sword": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_sword",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_sword": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_sword",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_sword": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_sword",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_sword": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_sword",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_axe": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_axe",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_axe": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_axe",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_axe": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_axe",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_axe": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_axe",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_mace": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_mace": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_mace": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_mace": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_club": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_club": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_club": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_club": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_hammer": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_hammer": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_hammer": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_hammer": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_scepter": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_scepter": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_scepter": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_scepter": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_mace",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_spear": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_spear": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_spear": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_spear": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_polearm": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_polearm": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_polearm": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_polearm": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_javelin": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_javelin": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_javelin": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_javelin": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_spear",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_staff": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_staff",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_staff": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_staff",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_staff": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_staff",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_staff": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_staff",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_wand": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_wand",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_wand": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_wand",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_wand": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_wand",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_wand": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_wand",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_knife": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_dagger",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_knife": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_dagger",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_knife": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_dagger",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_knife": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_dagger",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_other": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_none_other",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "0",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_bane_other": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_bane_other",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_siphon_other": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_siphon_other",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarp_purge_other": {
+    "_copy": "bladewarp",
+    "CelFile": "bw_purge_other",
+    "AnimLen": "6",
+    "NumDirections": "16",
+    "Trans": "1",
+    "LoopAnim": "1",
+    "variants": ""
+   },
+   "bladewarpexplode_bane": {
+    "_copy": "bladewarpexplode",
+    "CelFile": "bwx_bane",
+    "AnimLen": "16",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0",
+    "variants": ""
+   },
+   "bladewarpexplode_siphon": {
+    "_copy": "bladewarpexplode",
+    "CelFile": "bwx_siphon",
+    "AnimLen": "16",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0",
+    "variants": ""
+   },
+   "bladewarpexplode_purge": {
+    "_copy": "bladewarpexplode",
+    "CelFile": "bwx_purge",
+    "AnimLen": "16",
+    "NumDirections": "1",
+    "Trans": "1",
+    "LoopAnim": "0",
+    "variants": ""
    }
   },
   "overlay": {
+   "warlock_fire_cast_1_scorch": {
+    "_copy": "warlock_fire_cast_1",
+    "Filename": "warlock_fire_cast_1_scorch",
+    "Frames": "14",
+    "PreDraw": "1",
+    "Trans": "4",
+    "pair": ""
+   },
+   "warlock_shadow_cast_1_smoke": {
+    "_copy": "warlock_shadow_cast_1",
+    "Filename": "warlock_shadow_cast_1_smoke",
+    "Frames": "15",
+    "PreDraw": "1",
+    "Trans": "4",
+    "pair": ""
+   },
+   "warlock_shadow_cast_2_smoke": {
+    "_copy": "warlock_shadow_cast_2",
+    "Filename": "warlock_shadow_cast_2_smoke",
+    "Frames": "15",
+    "PreDraw": "1",
+    "Trans": "4",
+    "pair": ""
+   },
    "apocalypse_front": {
     "_copy": "apocalypse",
     "Filename": "apocalypse_front",
-    "PreDraw": "0"
+    "Frames": "14",
+    "PreDraw": "0",
+    "Trans": "3",
+    "pair": ""
+   },
+   "surge_hex_explode_back": {
+    "_copy": "surge_hex_explode",
+    "Filename": "surge_hex_explode_back",
+    "Frames": "14",
+    "PreDraw": "1",
+    "Trans": "3",
+    "pair": ""
+   },
+   "engorgecast_back": {
+    "_copy": "engorgecast",
+    "Filename": "engorgecast_back",
+    "Frames": "20",
+    "PreDraw": "1",
+    "Trans": "3",
+    "pair": ""
+   },
+   "warlockdemonground_back": {
+    "_copy": "warlockdemonground",
+    "Filename": "warlockdemonground_back",
+    "Frames": "20",
+    "PreDraw": "1",
+    "Trans": "3",
+    "pair": ""
+   },
+   "warlockdemontorso_back": {
+    "_copy": "warlockdemontorso",
+    "Filename": "warlockdemontorso_back",
+    "Frames": "24",
+    "PreDraw": "1",
+    "Trans": "3",
+    "pair": ""
+   },
+   "warlockconsume_front": {
+    "_copy": "warlockconsume",
+    "Filename": "warlockconsume_front",
+    "Frames": "20",
+    "PreDraw": "0",
+    "Trans": "3",
+    "pair": ""
+   },
+   "death_mark_front": {
+    "_copy": "death_mark",
+    "Filename": "death_mark_front",
+    "Frames": "20",
+    "PreDraw": "0",
+    "Trans": "3",
+    "pair": ""
+   },
+   "warlock_death_mark_pet_back": {
+    "_copy": "warlock_death_mark_pet",
+    "Filename": "warlock_death_mark_pet_back",
+    "Frames": "14",
+    "PreDraw": "1",
+    "Trans": "3",
+    "pair": ""
+   },
+   "psychicward_cast": {
+    "_copy": "psychicward",
+    "Filename": "psychicward_cast",
+    "Frames": "22",
+    "PreDraw": "0",
+    "Trans": "3"
+   },
+   "psychicward_end": {
+    "_copy": "psychicward",
+    "Filename": "psychicward_end",
+    "Frames": "12",
+    "PreDraw": "0",
+    "Trans": "3"
+   },
+   "psychicward_hit_back": {
+    "_copy": "psychicward_hit0",
+    "Filename": "psychicward_hit_back",
+    "Frames": "9",
+    "PreDraw": "1",
+    "Trans": "3"
+   },
+   "psychicward_hit_front": {
+    "_copy": "psychicward_hit0",
+    "Filename": "psychicward_hit_front",
+    "Frames": "9",
+    "PreDraw": "0",
+    "Trans": "3"
+   },
+   "warlock_cleave_cast": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "warlock_cleave_cast",
+    "Frames": "10",
+    "PreDraw": "1",
+    "Trans": "3",
+    "variants": ""
+   },
+   "warlock_psychic_cast_1_bane": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "warlock_psychic_cast_1_bane",
+    "Frames": "10",
+    "PreDraw": "1",
+    "Trans": "3",
+    "variants": ""
+   },
+   "warlock_psychic_cast_2_bane": {
+    "_copy": "warlock_psychic_cast_2",
+    "Filename": "warlock_psychic_cast_2_bane",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "variants": ""
+   },
+   "hex_enchant_bane": {
+    "_copy": "hex_enchant",
+    "Filename": "hex_enchant_bane",
+    "Frames": "17",
+    "PreDraw": "0",
+    "Trans": "3",
+    "pair": "hex_enchant_bane_back",
+    "variants": ""
+   },
+   "hex_enchant_bane_back": {
+    "_copy": "hex_enchant",
+    "Filename": "hex_enchant_bane_back",
+    "Frames": "17",
+    "PreDraw": "1",
+    "Trans": "3",
+    "pair": "",
+    "variants": ""
+   },
+   "warlock_psychic_cast_1_siphon": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "warlock_psychic_cast_1_siphon",
+    "Frames": "10",
+    "PreDraw": "1",
+    "Trans": "3",
+    "variants": ""
+   },
+   "warlock_psychic_cast_2_siphon": {
+    "_copy": "warlock_psychic_cast_2",
+    "Filename": "warlock_psychic_cast_2_siphon",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "variants": ""
+   },
+   "hex_enchant_siphon": {
+    "_copy": "hex_enchant",
+    "Filename": "hex_enchant_siphon",
+    "Frames": "17",
+    "PreDraw": "0",
+    "Trans": "3",
+    "pair": "hex_enchant_siphon_back",
+    "variants": ""
+   },
+   "hex_enchant_siphon_back": {
+    "_copy": "hex_enchant",
+    "Filename": "hex_enchant_siphon_back",
+    "Frames": "17",
+    "PreDraw": "1",
+    "Trans": "3",
+    "pair": "",
+    "variants": ""
+   },
+   "warlock_psychic_cast_1_purge": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "warlock_psychic_cast_1_purge",
+    "Frames": "10",
+    "PreDraw": "1",
+    "Trans": "3",
+    "variants": ""
+   },
+   "warlock_psychic_cast_2_purge": {
+    "_copy": "warlock_psychic_cast_2",
+    "Filename": "warlock_psychic_cast_2_purge",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "variants": ""
+   },
+   "hex_enchant_purge": {
+    "_copy": "hex_enchant",
+    "Filename": "hex_enchant_purge",
+    "Frames": "17",
+    "PreDraw": "0",
+    "Trans": "3",
+    "pair": "hex_enchant_purge_back",
+    "variants": ""
+   },
+   "hex_enchant_purge_back": {
+    "_copy": "hex_enchant",
+    "Filename": "hex_enchant_purge_back",
+    "Frames": "17",
+    "PreDraw": "1",
+    "Trans": "3",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave",
+    "Frames": "19",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_back",
+    "variants": "3"
+   },
+   "cleave_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_back",
+    "Frames": "19",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_1hs": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_1hs",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_1hs_back",
+    "variants": ""
+   },
+   "cleave_1hs_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_1hs_back",
+    "Frames": "16",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_1ht": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_1ht",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_1ht_back",
+    "variants": ""
+   },
+   "cleave_1ht_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_1ht_back",
+    "Frames": "16",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_2hs": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_2hs",
+    "Frames": "20",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_2hs_back",
+    "variants": ""
+   },
+   "cleave_2hs_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_2hs_back",
+    "Frames": "20",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_2ht": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_2ht",
+    "Frames": "18",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_2ht_back",
+    "variants": ""
+   },
+   "cleave_2ht_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_2ht_back",
+    "Frames": "18",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_stf": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_stf",
+    "Frames": "22",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_stf_back",
+    "variants": ""
+   },
+   "cleave_stf_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_stf_back",
+    "Frames": "22",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_bane": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane",
+    "Frames": "19",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_bane_back",
+    "variants": ""
+   },
+   "cleave_bane_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_back",
+    "Frames": "19",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_bane_1hs": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_1hs",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_bane_1hs_back",
+    "variants": ""
+   },
+   "cleave_bane_1hs_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_1hs_back",
+    "Frames": "16",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_bane_1ht": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_1ht",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_bane_1ht_back",
+    "variants": ""
+   },
+   "cleave_bane_1ht_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_1ht_back",
+    "Frames": "16",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_bane_2hs": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_2hs",
+    "Frames": "20",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_bane_2hs_back",
+    "variants": ""
+   },
+   "cleave_bane_2hs_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_2hs_back",
+    "Frames": "20",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_bane_2ht": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_2ht",
+    "Frames": "18",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_bane_2ht_back",
+    "variants": ""
+   },
+   "cleave_bane_2ht_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_2ht_back",
+    "Frames": "18",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_bane_stf": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_stf",
+    "Frames": "22",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_bane_stf_back",
+    "variants": ""
+   },
+   "cleave_bane_stf_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_bane_stf_back",
+    "Frames": "22",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_siphon": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon",
+    "Frames": "19",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_siphon_back",
+    "variants": ""
+   },
+   "cleave_siphon_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_back",
+    "Frames": "19",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_siphon_1hs": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_1hs",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_siphon_1hs_back",
+    "variants": ""
+   },
+   "cleave_siphon_1hs_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_1hs_back",
+    "Frames": "16",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_siphon_1ht": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_1ht",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_siphon_1ht_back",
+    "variants": ""
+   },
+   "cleave_siphon_1ht_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_1ht_back",
+    "Frames": "16",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_siphon_2hs": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_2hs",
+    "Frames": "20",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_siphon_2hs_back",
+    "variants": ""
+   },
+   "cleave_siphon_2hs_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_2hs_back",
+    "Frames": "20",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_siphon_2ht": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_2ht",
+    "Frames": "18",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_siphon_2ht_back",
+    "variants": ""
+   },
+   "cleave_siphon_2ht_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_2ht_back",
+    "Frames": "18",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_siphon_stf": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_stf",
+    "Frames": "22",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_siphon_stf_back",
+    "variants": ""
+   },
+   "cleave_siphon_stf_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_siphon_stf_back",
+    "Frames": "22",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_purge": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge",
+    "Frames": "19",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_purge_back",
+    "variants": ""
+   },
+   "cleave_purge_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_back",
+    "Frames": "19",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_purge_1hs": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_1hs",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_purge_1hs_back",
+    "variants": ""
+   },
+   "cleave_purge_1hs_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_1hs_back",
+    "Frames": "16",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_purge_1ht": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_1ht",
+    "Frames": "16",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_purge_1ht_back",
+    "variants": ""
+   },
+   "cleave_purge_1ht_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_1ht_back",
+    "Frames": "16",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_purge_2hs": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_2hs",
+    "Frames": "20",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_purge_2hs_back",
+    "variants": ""
+   },
+   "cleave_purge_2hs_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_2hs_back",
+    "Frames": "20",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_purge_2ht": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_2ht",
+    "Frames": "18",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_purge_2ht_back",
+    "variants": ""
+   },
+   "cleave_purge_2ht_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_2ht_back",
+    "Frames": "18",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
+   },
+   "cleave_purge_stf": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_stf",
+    "Frames": "22",
+    "PreDraw": "0",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "cleave_purge_stf_back",
+    "variants": ""
+   },
+   "cleave_purge_stf_back": {
+    "_copy": "warlock_psychic_cast_1",
+    "Filename": "cleave_purge_stf_back",
+    "Frames": "22",
+    "PreDraw": "1",
+    "Trans": "3",
+    "NumDirections": "16",
+    "pair": "",
+    "variants": ""
    }
   }
  }

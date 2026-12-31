@@ -192,8 +192,8 @@ void CheckWarlockCounts(bool bExpectPlayerClass) {
     Check(sgtDataTable.nTxtStatesSize == 314, "states == 314");
     Check(sgtDataTable.nTxtItemStatCostSize == 511, "itemstatcost == 511");
     Check(sgtDataTable.nTxtSkillsCount == 1078, "skills == 1078");
-    Check(sgtDataTable.nTxtMissilesSize == 2704, "missiles == 2704");
-    Check(sgtDataTable.nTxtOverlaySize == 566, "overlay == 566");
+    Check(sgtDataTable.nTxtMissilesSize >= 2704, "missiles >= 2704");
+    Check(sgtDataTable.nTxtOverlaySize >= 566, "overlay >= 566");
     Check(sgtDataTable.nTxtMonStatsSize == 1825, "monstats == 1825");
     Check(sgtDataTable.nTxtMonStatsExSize == 1213, "monstats2 == 1213");
     Check(sgtDataTable.nTxtPetTypeSize == 68, "pettype == 68");

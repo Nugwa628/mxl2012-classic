@@ -1,26 +1,211 @@
 {
- "skills": {"first": 373, "last": 402, "class": "war", "helpers": [403, 404, 405, 416, 417, 418, 419, 420, 421, 422]},
- "casts": {"382": {"anim": "SQ", "seqnum": "6"}, "391": {"anim": "SQ", "seqnum": "24"}, "392": {"anim": "SQ", "seqnum": "25"}, "399": {"anim": "SC", "seqnum": "12"}},
- "hitshift": {"4": [380, 384, 394, 395, 398, 399, 401, 402], "7": [385, 386, 421, 422], "others": 8},
- "synergy": {"skills": [380, 384, 394, 395, 398, 399, 401, 402], "also_physical": [380], "percent_per_level": 20, "energies": [20, 250, 1000], "helper": "DSK 2", "helper_code": "pst2"},
- "client_do": {"399": "120"},
- "summons": {"742": {"id": "wargoatman", "code": "GM"}, "743": {"id": "warbighead", "code": "BH"}, "744": {"id": "warputriddefiler", "code": "45"}},
+ "skills": {
+  "first": 373,
+  "last": 402,
+  "class": "war",
+  "helpers": [
+   403,
+   404,
+   405,
+   416,
+   417,
+   418,
+   419,
+   420,
+   421,
+   422
+  ]
+ },
+ "casts": {
+  "382": {
+   "anim": "SQ",
+   "seqnum": "6"
+  },
+  "391": {
+   "anim": "SQ",
+   "seqnum": "24"
+  },
+  "392": {
+   "anim": "SQ",
+   "seqnum": "25"
+  },
+  "399": {
+   "anim": "SC",
+   "seqnum": "12"
+  }
+ },
+ "hitshift": {
+  "4": [
+   380,
+   384,
+   394,
+   395,
+   398,
+   399,
+   401,
+   402
+  ],
+  "7": [
+   385,
+   386,
+   421,
+   422
+  ],
+  "others": 8
+ },
+ "synergy": {
+  "skills": [
+   380,
+   384,
+   394,
+   395,
+   398,
+   399,
+   401,
+   402
+  ],
+  "also_physical": [
+   380
+  ],
+  "percent_per_level": 20,
+  "energies": [
+   20,
+   250,
+   1000
+  ],
+  "helper": "DSK 2",
+  "helper_code": "pst2"
+ },
+ "client_do": {
+  "399": "120"
+ },
+ "summons": {
+  "742": {
+   "id": "wargoatman",
+   "code": "GM"
+  },
+  "743": {
+   "id": "warbighead",
+   "code": "BH"
+  },
+  "744": {
+   "id": "warputriddefiler",
+   "code": "45"
+  }
+ },
  "summon_ai": "GenericPet",
- "pettypes": {"20": "demon", "21": "binddemon"},
- "summon_pettypes": {"373": "demon", "376": "demon", "377": "demon", "382": "binddemon"},
- "hexes": {"385": {"state": "hexbane", "vfx": "1"}, "386": {"state": "hexsiphon", "vfx": "2"}, "389": {"state": "hexpurge", "vfx": "4"}},
- "negative_formulas": {"383": ["passivecalc2"], "385": ["aurastatcalc1", "aurastatcalc2"]},
- "native_stats": {"203": "passive_mastery_item_req_percent", "361": "psychicward", "362": "psychicwardmax"},
+ "pettypes": {
+  "20": "demon",
+  "21": "binddemon"
+ },
+ "summon_pettypes": {
+  "373": "demon",
+  "376": "demon",
+  "377": "demon",
+  "382": "binddemon"
+ },
+ "hexes": {
+  "385": {
+   "state": "hexbane",
+   "vfx": "1"
+  },
+  "386": {
+   "state": "hexsiphon",
+   "vfx": "2"
+  },
+  "389": {
+   "state": "hexpurge",
+   "vfx": "4"
+  }
+ },
+ "negative_formulas": {
+  "383": [
+   "passivecalc2"
+  ],
+  "385": [
+   "aurastatcalc1",
+   "aurastatcalc2"
+  ]
+ },
+ "native_stats": {
+  "203": "passive_mastery_item_req_percent",
+  "361": "psychicward",
+  "362": "psychicwardmax"
+ },
  "native_states": 314,
- "classic_counts": {"states": 255, "itemstatcost": 508, "skills": 1038, "missiles": 2665, "overlay": 524, "monstats": 1822, "monstats2": 1210, "pettype": 66, "charstats": 7, "playerclass": 7},
- "emitted_counts": {"states": 314, "itemstatcost": 511, "skills": 1078, "missiles": 2704, "overlay": 566, "monstats": 1825, "monstats2": 1213, "pettype": 68, "charstats": 8, "playerclass": 8},
- "emitted_state_ids": {"185": 255, "231": 301, "302": 302, "313": 313},
- "emitted_stat_ids": {"203": 508, "361": 509, "362": 510},
- "missile_cels": {"712": "lightningbolt", "724": "lightningbolt"},
- "overlay_files": {"1": "extra\\ThunderboltShockSmall"},
+ "classic_counts": {
+  "states": 255,
+  "itemstatcost": 508,
+  "skills": 1038,
+  "missiles": 2665,
+  "overlay": 524,
+  "monstats": 1822,
+  "monstats2": 1210,
+  "pettype": 66,
+  "charstats": 7,
+  "playerclass": 7
+ },
+ "emitted_counts": {
+  "states": 314,
+  "itemstatcost": 511,
+  "skills": 1078,
+  "missiles": 2816,
+  "overlay": 641,
+  "monstats": 1825,
+  "monstats2": 1213,
+  "pettype": 68,
+  "charstats": 8,
+  "playerclass": 8
+ },
+ "emitted_state_ids": {
+  "185": 255,
+  "231": 301,
+  "302": 302,
+  "313": 313
+ },
+ "emitted_stat_ids": {
+  "203": 508,
+  "361": 509,
+  "362": 510
+ },
+ "missile_cels": {
+  "712": "lightningbolt",
+  "724": "lightningbolt"
+ },
+ "overlay_files": {
+  "1": "extra\\ThunderboltShockSmall"
+ },
  "max_level": "120",
- "playerclass": {"index": 7, "name": "Warlock", "code": "war"},
- "charstats": {"str": "15", "dex": "20", "int": "20", "vit": "25", "stamina": "86", "hpadd": "50", "LifePerLevel": "100", "StaminaPerLevel": "40", "ManaPerLevel": "60", "LifePerVitality": "8", "ManaPerMagic": "18", "ToHitFactor": "10", "BlockFactor": "3", "StartSkill": "Miasma Bolt", "StatPerLevel": "5"},
- "charstats_native_only": {"SkillsPerLevel": "1"},
- "charstats_ignored": ["HealthPotionPercent", "ManaPotionPercent", "MinimumCastingDelay", "item1quality", "TwoHandedOffHandRestrictItemType"]
+ "playerclass": {
+  "index": 7,
+  "name": "Warlock",
+  "code": "war"
+ },
+ "charstats": {
+  "str": "15",
+  "dex": "20",
+  "int": "20",
+  "vit": "25",
+  "stamina": "86",
+  "hpadd": "50",
+  "LifePerLevel": "100",
+  "StaminaPerLevel": "40",
+  "ManaPerLevel": "60",
+  "LifePerVitality": "8",
+  "ManaPerMagic": "18",
+  "ToHitFactor": "10",
+  "BlockFactor": "3",
+  "StartSkill": "Miasma Bolt",
+  "StatPerLevel": "5"
+ },
+ "charstats_native_only": {
+  "SkillsPerLevel": "1"
+ },
+ "charstats_ignored": [
+  "HealthPotionPercent",
+  "ManaPotionPercent",
+  "MinimumCastingDelay",
+  "item1quality",
+  "TwoHandedOffHandRestrictItemType"
+ ]
 }

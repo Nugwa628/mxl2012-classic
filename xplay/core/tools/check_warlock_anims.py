@@ -507,14 +507,35 @@ def check_summons(stack: ArchiveStack, monstats2_bytes: bytes) -> list[str]:
     return errors
 
 
+def _parse_tiles_count(val: str) -> int:
+    text = val.strip()
+    if not text:
+        return 0
+    m = re.fullmatch(r"(\d+)(?:[xX](\d+))?", text)
+    if not m:
+        return 0
+    return int(m[1]) * int(m[2]) if m[2] is not None else int(m[1])
+
+
 def check_missiles_and_overlays(
     stack: ArchiveStack,
     missiles_bytes: bytes,
     overlay_bytes: bytes,
     first_missile_row: int = 2665,
     first_overlay_row: int = 524,
+    missilesx_bytes: bytes | None = None,
 ) -> list[str]:
     errors = []
+
+    tiles_by_row: dict[int, int] = {}
+    if missilesx_bytes is not None:
+        mx_hdr, mx_rows = _parse_tsv(missilesx_bytes)
+        mx_col = {h.lower(): i for i, h in enumerate(mx_hdr)}
+        if "tiles" in mx_col:
+            ti = mx_col["tiles"]
+            for idx, row in enumerate(mx_rows):
+                if ti < len(row) and row[ti].strip():
+                    tiles_by_row[idx] = _parse_tiles_count(row[ti])
 
     m_hdr, m_rows = _parse_tsv(missiles_bytes)
     m_col = {h.lower(): i for i, h in enumerate(m_hdr)}
@@ -524,20 +545,23 @@ def check_missiles_and_overlays(
             continue
         anim_len = int(row[m_col["animlen"]] or 0)
         num_dirs = int(row[m_col["numdirections"]] or 0)
-        dpath = rf"data\global\missiles\{cel}.dcc"
-        raw = stack.read_file(dpath)
-        if raw is None:
-            errors.append(f"missiles[{idx}] ({row[0]}): missing {dpath}")
-            continue
-        try:
-            d_dirs, d_fpd = parse_dcc_header(raw, dpath)
-        except AnimError as e:
-            errors.append(str(e))
-            continue
-        if num_dirs and d_dirs != num_dirs:
-            errors.append(f"missiles[{idx}] ({row[0]}): {dpath} dirs {d_dirs} != NumDirections {num_dirs}")
-        if anim_len and d_fpd < anim_len:
-            errors.append(f"missiles[{idx}] ({row[0]}): {dpath} frames {d_fpd} < AnimLen {anim_len}")
+        n_tiles = tiles_by_row.get(idx, 0)
+        cel_names = [f"{cel}_t{t}" for t in range(n_tiles)] if n_tiles > 1 else [cel]
+        for cname in cel_names:
+            dpath = rf"data\global\missiles\{cname}.dcc"
+            raw = stack.read_file(dpath)
+            if raw is None:
+                errors.append(f"missiles[{idx}] ({row[0]}): missing {dpath}")
+                continue
+            try:
+                d_dirs, d_fpd = parse_dcc_header(raw, dpath)
+            except AnimError as e:
+                errors.append(str(e))
+                continue
+            if num_dirs and d_dirs != num_dirs:
+                errors.append(f"missiles[{idx}] ({row[0]}): {dpath} dirs {d_dirs} != NumDirections {num_dirs}")
+            if anim_len and d_fpd < anim_len:
+                errors.append(f"missiles[{idx}] ({row[0]}): {dpath} frames {d_fpd} < AnimLen {anim_len}")
 
     o_hdr, o_rows = _parse_tsv(overlay_bytes)
     o_col = {h.lower(): i for i, h in enumerate(o_hdr)}
@@ -602,12 +626,13 @@ def main(argv: list[str] | None = None) -> int:
             full_stack = ArchiveStack([overlay, *game.readers])
             monstats2 = overlay.read_file(r"data\global\excel\monstats2.txt")
             missiles = overlay.read_file(r"data\global\excel\missiles.txt")
+            missilesx = overlay.read_file(r"data\global\excel\missilesx.txt")
             overlays = overlay.read_file(r"data\global\excel\overlay.txt")
             if monstats2 is None or missiles is None or overlays is None:
                 errors.append("overlay MPQ is missing monstats2.txt, missiles.txt, or overlay.txt")
             else:
                 errors.extend(check_summons(full_stack, monstats2))
-                errors.extend(check_missiles_and_overlays(full_stack, missiles, overlays))
+                errors.extend(check_missiles_and_overlays(full_stack, missiles, overlays, missilesx_bytes=missilesx))
     finally:
         if dev:
             dev.close()

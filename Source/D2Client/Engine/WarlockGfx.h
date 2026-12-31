@@ -47,6 +47,11 @@ uint8_t* ApplyHexWeaponOutline(D2UnitStrc* pUnit, int32_t nBodyLoc, uint8_t* pBa
 int32_t ResolveOverlayVariant(D2UnitStrc* pUnit, int32_t nOverlay);
 void OnOverlayAdded(D2UnitStrc* pUnit, int32_t nOverlay, int32_t nOverlayType, int32_t nColorScale, uint32_t nValue0, int32_t nValue1, int32_t nValue2, int32_t nRandomMod);
 
+int32_t SelectNearestRadiusVariant(int32_t nRequestedRadius, const int32_t* pAvailableRadii, const int32_t* pAvailableRows, int32_t nCount, int32_t nBaseRow);
+const char* FormatCleaveOverlayStem(uint8_t nHexKind, uint32_t nWeaponClassCode, bool bBack, int32_t* pnSlot);
+void TriggerCleaveOverlay(D2UnitStrc* pUnit);
+void DrawCleaveOverlay(D2UnitStrc* pUnit, uint32_t nLightColor, bool bBackPass, int32_t nDrawX, int32_t nDrawY);
+
 int32_t ResolveMissileVariant(D2UnitStrc* pMissile, int32_t nClassId);
 const char* ResolveMissileCelFile(D2UnitStrc* pMissile, int32_t nClassId, int32_t* pnResolvedClassId);
 void InitMissileRadius(D2UnitStrc* pMissile);
@@ -66,6 +71,10 @@ inline D2UnitStrc* GetMirrorWeapon(D2UnitStrc*, int32_t) { return nullptr; }
 inline uint8_t* ApplyHexWeaponOutline(D2UnitStrc*, int32_t, uint8_t* pBase) { return pBase; }
 inline int32_t ResolveOverlayVariant(D2UnitStrc*, int32_t nOverlay) { return nOverlay; }
 inline void OnOverlayAdded(D2UnitStrc*, int32_t, int32_t, int32_t, uint32_t, int32_t, int32_t, int32_t) {}
+inline int32_t SelectNearestRadiusVariant(int32_t, const int32_t*, const int32_t*, int32_t, int32_t nBaseRow) { return nBaseRow; }
+inline const char* FormatCleaveOverlayStem(uint8_t, uint32_t, bool bBack, int32_t* pnSlot) { if (pnSlot) *pnSlot = bBack ? 1 : 0; return bBack ? "cleave_back" : "cleave"; }
+inline void TriggerCleaveOverlay(D2UnitStrc*) {}
+inline void DrawCleaveOverlay(D2UnitStrc*, uint32_t, bool, int32_t, int32_t) {}
 inline int32_t ResolveMissileVariant(D2UnitStrc*, int32_t nClassId) { return nClassId; }
 inline const char* ResolveMissileCelFile(D2UnitStrc*, int32_t, int32_t*) { return nullptr; }
 inline void InitMissileRadius(D2UnitStrc*) {}

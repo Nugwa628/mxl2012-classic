@@ -267,9 +267,10 @@ def derive(native, classic, strings, plan):
     overrides["charstats"] = {key: {c: cell(classic["charstats"], amazon, c) for c in columns}
                               for key, _ in new_rows(plan, native, "charstats")}
 
+    explicit_ov = plan.get("overrides", {}).get("overlay", {})
     overrides["overlay"] = {key: {"Frames": cell(native["overlay"], row, "*Frames")}
                             for key, row in new_rows(plan, native, "overlay")
-                            if native["overlay"].get(row, "*Frames")}
+                            if native["overlay"].get(row, "*Frames") and "Frames" not in explicit_ov.get(key, {})}
 
     appended_states = [row_at(native["states"], idx)[0] for idx in (*range(185, 232), *range(302, 314))]
     overlay_names = {r[0] for r in classic["overlay"].records()} | set(plan["rows"].get("overlay", []))

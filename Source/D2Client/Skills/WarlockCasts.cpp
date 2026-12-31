@@ -7,7 +7,7 @@
 //   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
 //   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
 //
-// MODIFIED for mxl2012-classic on 2026-12-31:
+// MODIFIED for this repository on 2026-12-31:
 //   Redivivus C++17 types, per-game state struct, direct table slot wiring, WarlockTbls sidecar lookups, cross-lane WarlockGfx and WarlockWave hooks.
 
 #include "Source/D2Client/Skills/WarlockCasts.h"
@@ -43,6 +43,7 @@
 
 namespace D2Client::ENGINE::WarlockGfx {
 void RecordMirrorCast(uint32_t nUnitId, int32_t nCopies, int32_t nDurationFrames);
+void TriggerCleaveOverlay(D2UnitStrc* pUnit);
 }
 
 namespace D2Client::UNIT::WarlockWave {
@@ -156,6 +157,7 @@ BOOL __fastcall CltSt57MirroredBlades(D2UnitStrc* pUnit, eD2Skills eSkill, int32
 }
 
 BOOL __fastcall CltSt59Cleave(D2UnitStrc* pUnit, eD2Skills eSkill, int32_t nSkillLvl) {
+    ENGINE::WarlockGfx::TriggerCleaveOverlay(pUnit);
     return SkillsBar::CltStFuncAllocStatListByCltCalc(pUnit, eSkill, nSkillLvl);
 }
 
