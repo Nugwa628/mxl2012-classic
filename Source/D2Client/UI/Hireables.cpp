@@ -15,6 +15,7 @@
 #include "Source/D2Client/UI/EscMenu.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/QuickMove.h"
+#include "Source/D2Client/UI/WarlockPetUI.h"
 #include "Source/D2Client/UI/ui.h"
 #include "Source/D2Client/Unit/CUnit.h"
 #include "Source/D2Client/Unit/Player.h"
@@ -114,10 +115,16 @@ void __stdcall LoadClassIcons() {
 #endif
     gpHireablesList = (D2HireablesListStrc*)D2_ALLOC_POOL_AT(nullptr, nAllocSize, ".\\UI\\Hireables.cpp", 0x96);
     memset(gpHireablesList, 0, nAllocSize);
+#if D2_HOST_CHECKS
+    WarlockPetUI::Register();
+#endif
 }
 
 // 1.14d mac: 000a8dbc
 void __stdcall FreeHireablesList() {
+#if D2_HOST_CHECKS
+    WarlockPetUI::Unregister();
+#endif
     int nIconIdx;
     DC6** ppClassIcon = ClassIcons;
     do {
@@ -801,6 +808,9 @@ static BOOL __stdcall sHirelingDrawPetIcon(D2UnitStrc * pUnit, int * nX, int * p
     HirelingToggleNameRow(nY, pnYToggle);
 
     D2gfx::D2GFX::DrawImage(&sGfxData, *pnXCursor, 0x3c, -1, DRAW_TRANSPARENT, nullptr);
+#if D2_HOST_CHECKS
+    WarlockPetUI::DrawPetOverlayAndTooltip(pUnit, nRosterGUID, *pnXCursor, *nY);
+#endif
     *pnXCursor += Rules::kPortraitStepX;
     return 1;
 }
@@ -851,6 +861,9 @@ static BOOL __stdcall sHirelingDrawGenericPetIcon(D2UnitStrc * pUnit, int * pnX,
     HirelingToggleNameRow(pnY, pnYToggle);
 
     D2gfx::D2GFX::DrawImage(&sGfxData, *pnXCursor, 0x3c, -1, DRAW_TRANSPARENT, nullptr);
+#if D2_HOST_CHECKS
+    WarlockPetUI::DrawPetOverlayAndTooltip(pUnit, nRosterGUID, *pnXCursor, *pnY);
+#endif
     *pnXCursor += Rules::kPortraitStepX;
     return 1;
 }

@@ -34,6 +34,10 @@
 #include "Source/D2Common/DataTbls/Class7Synth.h"
 #include "Source/D2Common/DataTbls/DataTbls.inline.h"
 #include "Source/D2Common/D2UnitStrc.h"
+
+namespace D2Common::ITEMS {
+int32_t __stdcall ITEMSGetEffectiveReqPercent(D2UnitStrc* pCharUnit, D2UnitStrc* pItemUnit);
+}
 #include "Source/D2Game/D2Game.h"
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2Win/D2Win.h"
@@ -6944,7 +6948,7 @@ void __fastcall ItemBuildSetItemTooltip(D2UnitStrc * pUnit) {
     if (D2Common::ITEMS::Items::ITEMSIsA(pItemToDescribe, ITEMTYPE_Weapon) || D2Common::ITEMS::Items::ITEMSIsA(pItemToDescribe, ITEMTYPE_AnyArmor)) {
       int nReqStrAdjust = 0;
       int nReqDexAdjust = 0;
-      const int nReqPercent = D2Common::Stats::StatsEx::UnitGetStatValueUnchecked(pItemToDescribe, UNITSTAT_item_req_percent, 0);
+      const int nReqPercent = D2Common::ITEMS::ITEMSGetEffectiveReqPercent(pOwner, pItemToDescribe);
       if (nReqPercent) {
         nReqStrAdjust = D2Common::DATATBLS::DataTbls::D2ApplyPercent((uint32_t)pItemsTxt->nReqStr, nReqPercent, 100);
         nReqDexAdjust = D2Common::DATATBLS::DataTbls::D2ApplyPercent((uint32_t)pItemsTxt->wReqDex, nReqPercent, 100);
@@ -7511,7 +7515,7 @@ void __stdcall LoadItemDesc(D2UnitStrc * pUnit, int32_t bUsePlayer) {
           sFormatEtherealSocketedText(pItemToDescribe, wszEtherealSock);
           int nReqStrBonus = 0;
           int nReqDexBonus = 0;
-          int nReqPercent = D2Common::Stats::StatsEx::UnitGetStatValueUnchecked(pItemToDescribe, UNITSTAT_item_req_percent, 0);
+          int nReqPercent = D2Common::ITEMS::ITEMSGetEffectiveReqPercent(pOwnerUnit, pItemToDescribe);
           if (nReqPercent) {
             nReqStrBonus = D2Common::DATATBLS::DataTbls::D2ApplyPercent((uint32_t)pItemsTxt->nReqStr, nReqPercent, 100);
             nReqDexBonus = D2Common::DATATBLS::DataTbls::D2ApplyPercent((uint32_t)pItemsTxt->wReqDex, nReqPercent, 100);

@@ -33,6 +33,7 @@
 #include "Source/D2Client/Game/PalShift.h"
 #include "Source/D2Client/Game/Roster.h"
 #include "Source/D2Client/Game/RosterPets.h"
+#include "Source/D2Client/Game/WarlockWire.h"
 #include "Source/D2Client/Skills/Skills.h"
 #include "Source/D2Client/Skills/SkillsBar.h"
 #include "Source/D2Client/Skills/SkillsPal.h"
@@ -2807,6 +2808,9 @@ void __fastcall SCmdPlayerJoined(D2SCmdNewClientStrc * pBytes) {
 // 1.14d mac: 00078bdc
 void __fastcall SCmdPlayerLeft(D2SCmdRemoveClientStrc * pBytes) {
     Roster::PlayerLeft(pBytes->dwPlayerGUID);
+#if D2_HOST_CHECKS
+    WarlockWire::RemoveOwner(pBytes->dwPlayerGUID);
+#endif
 }
 
 // 1.14d mac: 00078bf5
@@ -3279,34 +3283,31 @@ void __fastcall SCmdCopyRunewordRecord(char * pBytes) {
     D2Common::DATATBLS::ItemTbls::CopyRunewordRecord((uint32_t)*(uint16_t*)(pBytes + 4), pBytes + 6);
 }
 
-// 1.14d mac: 0007a046
-void __fastcall SCmdSetUnitState(D2SCmdUnitStateOnExStrc * pBytes) {
-    D2UnitStrc* pUnit = UNIT::CUnit::UnitGetFromId(pBytes->dwUnitGUID, (eD2UnitType)pBytes->nUnitType);
+void ApplyUnitStateOn(uint8_t nUnitType, uint32_t nUnitGUID, uint16_t nStateId) {
+    D2UnitStrc* pUnit = UNIT::CUnit::UnitGetFromId(nUnitGUID, (eD2UnitType)nUnitType);
     if (!pUnit) {
       return;
     }
 
-    eD2States eState = pBytes->nStateId;
+    eD2States eState = (eD2States)nStateId;
     UNIT::PlrSkills::StatesSetStateOnUnit(pUnit, eState);
     UNIT::PlrSkills::StatesDispatchSetFunc(pUnit, eState);
 }
 
-// Server→client SCMD 0xA8 handler: applies a state and its associated stat list to a unit. Looks up the target unit by GUID+type (bytes 1–5), sets the state (byte 7) via StatesSetStateOnUnit, then reads a 9-bit-delimited bitstream (bytes 8+, length=byte 6−8) of stat entries (id, optional param, signed/unsigned value) using ItemStatCost sendBits/sendParamBits metadata, accumulating them via D2GSHandleAddSTatUnit. Finalises with StatesDispatchSetFunc.
-// 1.14d mac: 0007a08d
-void __fastcall SCmdUnitStateOnValEx(D2SCmdUnitStateOnValExStrc * pBytes) {
+void ApplyUnitStateOnWithStats(uint8_t nUnitType, uint32_t nUnitGUID, uint16_t nStateId, const uint8_t* pBitStream, int nBitStreamBytes) {
     uint32_t nParamRaw;
     uint32_t nStatParam;
     D2ItemStatCostTxt* pItemStatCost;
     D2BitBufferStrc bitBuffer;
     uint8_t nSendBits;
-    D2UnitStrc* pFoundUnit = UNIT::CUnit::UnitGetFromId(pBytes->nUnitGUID, (eD2UnitType)pBytes->nUnitType);
+    D2UnitStrc* pFoundUnit = UNIT::CUnit::UnitGetFromId(nUnitGUID, (eD2UnitType)nUnitType);
     if (!pFoundUnit) {
       return;
     }
 
-    eD2States eState = (eD2States)pBytes->nStateId;
+    eD2States eState = (eD2States)nStateId;
     UNIT::PlrSkills::StatesSetStateOnUnit(pFoundUnit, eState);
-    Fog::BitBuffer::InitBitBuffer(&bitBuffer, pBytes->aBitStream, pBytes->nPacketSize - 8);
+    Fog::BitBuffer::InitBitBuffer(&bitBuffer, const_cast<uint8_t*>(pBitStream), nBitStreamBytes);
     D2StatListExStrc* pStatList = 0;
     int32_t eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 9);
     /* Parse Content */ while (eUnitStat < 0x1ff) {
@@ -3351,16 +3352,31 @@ void __fastcall SCmdUnitStateOnValEx(D2SCmdUnitStateOnValExStrc * pBytes) {
     UNIT::PlrSkills::StatesDispatchSetFunc(pFoundUnit, eState);
 }
 
-// 1.14d mac: 0007a226
-void __fastcall SCmdUnitStateOffEx(D2SCmdUnitStateOffExStrc * pBytes) {
-    D2UnitStrc* pUnit = UNIT::CUnit::UnitGetFromId(pBytes->dwUnitGUID, (eD2UnitType)pBytes->nUnitType);
+void ApplyUnitStateOff(uint8_t nUnitType, uint32_t nUnitGUID, uint16_t nStateId) {
+    D2UnitStrc* pUnit = UNIT::CUnit::UnitGetFromId(nUnitGUID, (eD2UnitType)nUnitType);
     if (!pUnit) {
       return;
     }
 
-    eD2States eState = pBytes->nStateId;
+    eD2States eState = (eD2States)nStateId;
     UNIT::PlrSkills::StatesDispatchRemFunc(pUnit, eState);
     UNIT::PlrSkills::RemoveStateFromUnit(pUnit, eState);
+}
+
+// 1.14d mac: 0007a046
+void __fastcall SCmdSetUnitState(D2SCmdUnitStateOnExStrc * pBytes) {
+    ApplyUnitStateOn(pBytes->nUnitType, pBytes->dwUnitGUID, pBytes->nStateId);
+}
+
+// Server→client SCMD 0xA8 handler: applies a state and its associated stat list to a unit. Looks up the target unit by GUID+type (bytes 1–5), sets the state (byte 7) via StatesSetStateOnUnit, then reads a 9-bit-delimited bitstream (bytes 8+, length=byte 6−8) of stat entries (id, optional param, signed/unsigned value) using ItemStatCost sendBits/sendParamBits metadata, accumulating them via D2GSHandleAddSTatUnit. Finalises with StatesDispatchSetFunc.
+// 1.14d mac: 0007a08d
+void __fastcall SCmdUnitStateOnValEx(D2SCmdUnitStateOnValExStrc * pBytes) {
+    ApplyUnitStateOnWithStats(pBytes->nUnitType, pBytes->nUnitGUID, pBytes->nStateId, pBytes->aBitStream, pBytes->nPacketSize - 8);
+}
+
+// 1.14d mac: 0007a226
+void __fastcall SCmdUnitStateOffEx(D2SCmdUnitStateOffExStrc * pBytes) {
+    ApplyUnitStateOff(pBytes->nUnitType, pBytes->dwUnitGUID, pBytes->nStateId);
 }
 
 // Client-side handler for GS→client packet 0xAA (state + stat update). Looks up the target unit by GUID and type from the packet header, then reads a bit-packed stream: a list of state IDs (8-bit, 0xFF sentinel) each followed by an optional stat block (9-bit stat IDs, 0x1FF sentinel). For each state calls StatesSetStateOnUnit; for each stat reads sendParamBits param and sendBits value from ItemStatCost.txt and applies via D2GSHandleAddSTatUnit. Ends each state entry with StatesDispatchSetFunc.
