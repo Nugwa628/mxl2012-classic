@@ -255,33 +255,68 @@
     "Beta": "1"
    }
   },
+  "monstats2": {
+   "wargoatman": {
+    "mS1": "0"
+   },
+   "warbighead": {
+    "mS1": "0"
+   },
+   "warputriddefiler": {
+    "mS3": "0"
+   }
+  },
   "missiles": {
    "sigillethargymedium": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
    },
    "sigilrancormedium": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
    },
    "sigildeathmedium": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
+   },
+   "flamewave": {
+    "NumDirections": "1"
+   },
+   "miasmachainscloud": {
+    "NumDirections": "8"
    },
    "sigillethargysmall": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
    },
    "sigilrancorsmall": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
    },
    "sigildeathsmall": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
    },
    "sigillethargylarge": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
    },
    "sigilrancorlarge": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
    },
    "sigildeathlarge": {
-    "floor": "1"
+    "floor": "1",
+    "AnimLen": "1"
+   },
+   "miasmaboltcloud": {
+    "AnimLen": "31"
+   },
+   "miasmachains": {
+    "NumDirections": "1"
+   },
+   "apocalypse": {
+    "NumDirections": "8"
    }
   }
  }

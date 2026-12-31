@@ -64,6 +64,30 @@
    "tainted_firebolt_impact_hd1": "sorceress_firebolt_impact_1",
    "tainted_fireball_hd_1": "monster_fireball",
    "tainted_fireball_impact_hd_1": "sorceress_fireball_impact_1"
+  },
+  "cels": {
+   "warlock_fire_cast_1": "FireCast_for_Sorceress",
+   "warlock_shadow_cast_1": "Expansion\\ShadowAppear",
+   "warlock_psychic_cast_1": "Extra\\NecroMindCast",
+   "apocalypse": "Expansion\\firesentry_explode",
+   "warlock_psychic_cast_2": "Extra\\NecroMindCast",
+   "HexBaneDebuffEffect": "CurseAmplifyDamageEffect",
+   "HexSyphonDebuffEffect": "CurseDecrepifyEffect",
+   "surge_hex_explode": "ShockHitSm",
+   "EngorgeCast": "Extra\\GolemCast",
+   "EngorgeState": "BloodRipple",
+   "warlockdemonground": "Extra\\evilAura",
+   "warlockdemontorso": "BoneShieldFront",
+   "warlock_consume": "CurseReverseVampireEffect",
+   "DeathMark": "CurseTerrorEffect",
+   "WarlockDeathMarkPet": "CurseWeakenEffect",
+   "warlock_hex_enchant": "FireEnchant",
+   "HexPurgeDebuffEffect": "CurseLowerResistEffect",
+   "hex_purge_explosion": "Extra\\Vampire_spelloverlay",
+   "warlock_psychic_cast_1_no_hex": "Extra\\NecroMindCast",
+   "eldritchblastperiodic": "AuraHolyFireFront",
+   "lightningenchant": "ShockHitSm",
+   "coldenchant": "FrozenArmor"
   }
  }
 }
