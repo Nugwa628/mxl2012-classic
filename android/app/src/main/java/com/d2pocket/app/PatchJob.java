@@ -14,12 +14,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class PatchJob {
     private static PatchJob sCurrent;
     private static PatchSetup sSetup;
+    private static volatile File sPendingOverlayFile;
+    private static volatile ClassicFeed.Overlay sPendingOverlaySpec;
     private static final Object FOLDER_LOCK = new Object();  // a cancelled worker ends before the next one starts
 
     private final AtomicBoolean mCancelled = new AtomicBoolean();
     private volatile boolean mRunning = true;
     private volatile long mBytes = -1;  // -1: nothing is coming yet
+    private volatile long mTotalBytes = PatchDownloader.DEFAULT_PATCH_SIZE;
+    private volatile String mCurrentFile = PatchDownloader.DEFAULT_PATCH_FILENAME;
     private volatile File mFile;
+    private volatile File mOverlayFile;
+    private volatile ClassicFeed.Overlay mOverlaySpec;
     private volatile PatchDownloader.Failure.Kind mFailure;
 
     private PatchJob() {
@@ -27,6 +33,19 @@ final class PatchJob {
 
     static PatchJob current() {
         return sCurrent;
+    }
+
+    static File pendingOverlayFile() {
+        return sPendingOverlayFile;
+    }
+
+    static ClassicFeed.Overlay pendingOverlaySpec() {
+        return sPendingOverlaySpec;
+    }
+
+    static void clearPendingOverlay() {
+        sPendingOverlayFile = null;
+        sPendingOverlaySpec = null;
     }
 
     /** The process's one, over the download here. */
@@ -106,6 +125,7 @@ final class PatchJob {
         File dir = new File(cache != null ? cache : context.getCacheDir(), "median-patch");
         PatchJob job = new PatchJob();
         sCurrent = job;
+        clearPendingOverlay();
         Thread thread = new Thread(() -> job.run(dir), "patch");
         thread.setDaemon(true);
         thread.start();
@@ -144,24 +164,49 @@ final class PatchJob {
 
     private void fetch(File dir) {
         try {
+            ClassicFeed feed = null;
+            try {
+                feed = ClassicFeed.fetch(ClassicFeed.SITE_ROOTS);
+            } catch (IOException e) {
+                // The pinned path does without the feed.
+            }
+            ClassicFeed.Overlay overlay = feed != null ? feed.warlockOverlay : null;
+            long patchSize = PatchDownloader.DEFAULT_PATCH_SIZE;
+            long totalSize = patchSize + (overlay != null ? overlay.size : 0);
+            mTotalBytes = totalSize;
+
             File file = new File(dir, PatchDownloader.DEFAULT_PATCH_FILENAME);
+            mCurrentFile = PatchDownloader.DEFAULT_PATCH_FILENAME;
             // One that came in before and was not added yet.
-            if (!PatchDownloader.verifyInstalledPatch(file, PatchDownloader.DEFAULT_PATCH_SIZE,
+            if (!PatchDownloader.verifyInstalledPatch(file, patchSize,
                     PatchDownloader.DEFAULT_PATCH_SHA256, mCancelled)) {
                 if (mCancelled.get()) {
                     return;
                 }
-                ClassicFeed feed = null;
-                try {
-                    feed = ClassicFeed.fetch(ClassicFeed.SITE_ROOTS);
-                } catch (IOException e) {
-                    // The pinned path does without the feed.
-                }
                 file = PatchDownloader.download(ClassicFeed.SITE_ROOTS, PatchDownloader.pathFor(feed), dir,
-                        PatchDownloader.DEFAULT_PATCH_FILENAME, PatchDownloader.DEFAULT_PATCH_SIZE,
+                        PatchDownloader.DEFAULT_PATCH_FILENAME, patchSize,
                         PatchDownloader.DEFAULT_PATCH_SHA256, (done, total) -> mBytes = done, mCancelled);
+            } else {
+                mBytes = patchSize;
+            }
+            File overlayFile = null;
+            if (overlay != null && !mCancelled.get()) {
+                mCurrentFile = overlay.filename;
+                try {
+                    overlayFile = PatchDownloader.ensureOverlay(ClassicFeed.SITE_ROOTS, overlay, dir,
+                            (done, total) -> mBytes = patchSize + done, mCancelled);
+                } catch (PatchDownloader.Failure e) {
+                    if (overlay.required || e.kind == PatchDownloader.Failure.Kind.CANCELLED) {
+                        throw e;
+                    }
+                    Log.w("PatchJob", "optional overlay download failed: " + e.getMessage());
+                }
             }
             if (!mCancelled.get()) {
+                mOverlaySpec = overlay;
+                mOverlayFile = overlayFile;
+                sPendingOverlaySpec = overlay;
+                sPendingOverlayFile = overlayFile;
                 mFile = file;
             }
         } catch (PatchDownloader.Failure e) {
@@ -177,9 +222,25 @@ final class PatchJob {
         return mBytes;
     }
 
+    long totalBytes() {
+        return mTotalBytes;
+    }
+
+    String currentFile() {
+        return mCurrentFile;
+    }
+
     /** The verified file once it is over; null when it failed. */
     File file() {
         return mFile;
+    }
+
+    File overlayFile() {
+        return mOverlayFile;
+    }
+
+    ClassicFeed.Overlay overlaySpec() {
+        return mOverlaySpec;
     }
 
     PatchDownloader.Failure.Kind failure() {

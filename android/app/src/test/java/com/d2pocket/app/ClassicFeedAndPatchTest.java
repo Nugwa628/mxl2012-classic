@@ -46,6 +46,7 @@ public final class ClassicFeedAndPatchTest {
         try (Site primary = new Site(); Site mirror = new Site()) {
             feedFetch(primary, mirror);
             downloads(primary, mirror);
+            warlockOverlay(primary, mirror);
             redirects(primary, mirror);
             overlapping(primary);
         }
@@ -564,6 +565,146 @@ public final class ClassicFeedAndPatchTest {
             check(e.kind == PatchDownloader.Failure.Kind.CANCELLED, "cancel " + e.kind);
         }
         kept(dir, target, old);
+    }
+
+    private static void warlockOverlay(Site primary, Site mirror) throws Exception {
+        List<String> roots = Arrays.asList(primary.root, mirror.root);
+        byte[] overlay = new byte[200000];
+        new java.util.Random(7).nextBytes(overlay);
+        String overlaySha = sha(overlay);
+        String overlayPath = "classic/patches/warlock-v1/warlock_overlay.mpq";
+
+        // 1. Backward compatibility: feed without warlockOverlay parses with null overlay and does no download.
+        ClassicFeed legacyFeed = ClassicFeed.parse(FEED);
+        check(legacyFeed.warlockOverlay == null, "legacy feed omits warlockOverlay");
+        int beforeRequests = primary.requests.get();
+        check(PatchDownloader.ensureOverlay(roots, null, folder(), (d, t) -> { }, new AtomicBoolean()) == null,
+                "null overlay skips download");
+        check(primary.requests.get() == beforeRequests, "null overlay makes zero requests");
+
+        // 2. Feed parsing with warlockOverlay (default required=true, explicit required=false, and invalid rejections).
+        String withOverlay = FEED.substring(0, FEED.length() - 1)
+                + ",\"warlockOverlay\":{\"id\":\"warlock-v1\",\"filename\":\"warlock_overlay.mpq\","
+                + "\"path\":\"" + overlayPath + "\",\"size\":" + overlay.length + ",\"sha256\":\"" + overlaySha + "\"}}";
+        ClassicFeed feed = ClassicFeed.parse(withOverlay);
+        check(feed.warlockOverlay != null && feed.warlockOverlay.required
+                && feed.warlockOverlay.filename.equals("warlock_overlay.mpq")
+                && feed.warlockOverlay.size == overlay.length
+                && feed.warlockOverlay.sha256.equals(overlaySha), "overlay parsed default required");
+
+        String optionalOverlay = withOverlay.replace("\"}}", "\",\"required\":false}}");
+        check(!ClassicFeed.parse(optionalOverlay).warlockOverlay.required, "overlay parsed optional");
+
+        for (String bad : new String[] {
+                withOverlay.replace("warlock_overlay.mpq\"", "other.mpq\""),
+                withOverlay.replace(overlayPath, "../evil/warlock_overlay.mpq"),
+                withOverlay.replace("\"size\":" + overlay.length, "\"size\":0"),
+                withOverlay.replace(overlaySha, "not-a-sha"),
+                withOverlay.replace("\"}}", "\",\"required\":\"yes\"}}"),
+        }) {
+            rejects(bad);
+        }
+
+        // 3. Download, verify, cache skip, mirror fallback, corruption rollback, cancel & retry.
+        File cacheDir = folder();
+        File modDir = new File(folder(), "Mods/median");
+        primary.files.put("/site/" + overlayPath, overlay);
+        List<Long> progress = new ArrayList<>();
+        File got = PatchDownloader.ensureOverlay(roots, feed.warlockOverlay, cacheDir,
+                (done, total) -> progress.add(done), new AtomicBoolean());
+        check(got.equals(new File(cacheDir, "warlock_overlay.mpq"))
+                && Arrays.equals(Files.readAllBytes(got.toPath()), overlay), "overlay downloaded");
+        check(progress.size() > 1 && progress.get(progress.size() - 1) == overlay.length, "overlay progress");
+
+        int afterDownload = primary.requests.get();
+        File cached = PatchDownloader.ensureOverlay(roots, feed.warlockOverlay, cacheDir,
+                (d, t) -> { }, new AtomicBoolean());
+        check(cached.equals(got) && primary.requests.get() == afterDownload, "verified overlay skips re-download");
+
+        // Mirror fallback when primary lacks overlay.
+        Files.delete(got.toPath());
+        primary.files.remove("/site/" + overlayPath);
+        mirror.files.put("/site/" + overlayPath, overlay);
+        got = PatchDownloader.ensureOverlay(roots, feed.warlockOverlay, cacheDir, (d, t) -> { }, new AtomicBoolean());
+        check(Arrays.equals(Files.readAllBytes(got.toPath()), overlay), "overlay mirror fallback");
+        mirror.files.clear();
+
+        // Corrupt download preserves existing valid overlay and leaves no temp files.
+        byte[] oldOverlay = bytes("existing valid overlay");
+        File target = new File(cacheDir, "warlock_overlay.mpq");
+        Files.write(target.toPath(), oldOverlay);
+        byte[] corrupt = overlay.clone();
+        corrupt[13] ^= 1;
+        primary.files.put("/site/" + overlayPath, corrupt);
+        try {
+            PatchDownloader.ensureOverlay(roots, feed.warlockOverlay, cacheDir, (d, t) -> { }, new AtomicBoolean());
+            check(false, "corrupt overlay should fail");
+        } catch (PatchDownloader.Failure e) {
+            check(e.kind == PatchDownloader.Failure.Kind.MISMATCH, "corrupt overlay mismatch: " + e.kind);
+        }
+        check(Arrays.equals(Files.readAllBytes(target.toPath()), oldOverlay), "corrupt overlay preserves old file");
+        check(temps(cacheDir) == 0, "no temp leftovers after corrupt overlay");
+
+        // Cancel mid-download preserves existing file, then retry succeeds.
+        primary.files.put("/site/" + overlayPath, overlay);
+        AtomicBoolean cancelled = new AtomicBoolean();
+        try {
+            PatchDownloader.ensureOverlay(roots, feed.warlockOverlay, cacheDir, (done, total) -> {
+                if (done > 0) {
+                    cancelled.set(true);
+                }
+            }, cancelled);
+            check(false, "cancel overlay");
+        } catch (PatchDownloader.Failure e) {
+            check(e.kind == PatchDownloader.Failure.Kind.CANCELLED, "cancel overlay kind: " + e.kind);
+        }
+        check(Arrays.equals(Files.readAllBytes(target.toPath()), oldOverlay), "cancel preserves old overlay");
+        check(temps(cacheDir) == 0, "no temp leftovers after cancel");
+        got = PatchDownloader.ensureOverlay(roots, feed.warlockOverlay, cacheDir, (d, t) -> { }, new AtomicBoolean());
+        check(Arrays.equals(Files.readAllBytes(got.toPath()), overlay), "retry after cancel succeeds");
+
+        // 4. Atomic install into Mods/<id>/warlock_overlay.mpq + corruption guard.
+        File installed = PatchDownloader.installVerified(got, modDir, "warlock_overlay.mpq",
+                overlay.length, overlaySha, new AtomicBoolean());
+        check(installed.equals(new File(modDir, "warlock_overlay.mpq"))
+                && Arrays.equals(Files.readAllBytes(installed.toPath()), overlay), "atomic install into mod dir");
+        check(temps(modDir) == 0, "no temp leftovers in mod dir");
+
+        File badSource = new File(cacheDir, "corrupt.mpq");
+        Files.write(badSource.toPath(), corrupt);
+        File otherModDir = new File(folder(), "Mods/other");
+        otherModDir.mkdirs();
+        File existingInOther = new File(otherModDir, "warlock_overlay.mpq");
+        Files.write(existingInOther.toPath(), oldOverlay);
+        try {
+            PatchDownloader.installVerified(badSource, otherModDir, "warlock_overlay.mpq",
+                    overlay.length, overlaySha, new AtomicBoolean());
+            check(false, "corrupt source install should fail");
+        } catch (PatchDownloader.Failure e) {
+            check(e.kind == PatchDownloader.Failure.Kind.MISMATCH, "corrupt source install mismatch");
+        }
+        check(Arrays.equals(Files.readAllBytes(existingInOther.toPath()), oldOverlay), "install rollback preserves old");
+        check(temps(otherModDir) == 0, "no temp leftovers on install rollback");
+
+        // 5. PatchSetup.look checks both Patch_D2.mpq and required warlock_overlay.mpq.
+        byte[] patchBytes = bytes("patch bytes");
+        String patchSha = sha(patchBytes);
+        File dataDir = folder();
+        File medianDir = new File(dataDir, "Mods/median");
+        check(medianDir.mkdirs(), "median dir");
+        Files.write(new File(medianDir, "Patch_D2.mpq").toPath(), patchBytes);
+        PatchSetup setup = new PatchSetup(new FakePhone());
+        List<String> mods = Arrays.asList("median");
+        check(PatchSetup.findInstalledPatchDir(dataDir, mods, patchBytes.length, patchSha).equals(medianDir),
+                "findInstalledPatchDir finds mod dir");
+        check(setup.look(dataDir, mods, false, false, patchBytes.length, patchSha, feed.warlockOverlay) == ABSENT,
+                "missing required overlay reports ABSENT");
+        check(setup.look(dataDir, mods, false, false, patchBytes.length, patchSha,
+                ClassicFeed.parse(optionalOverlay).warlockOverlay) == PatchSetup.Found.INSTALLED,
+                "missing optional overlay reports INSTALLED");
+        Files.write(new File(medianDir, "warlock_overlay.mpq").toPath(), overlay);
+        check(setup.look(dataDir, mods, false, false, patchBytes.length, patchSha, feed.warlockOverlay)
+                == PatchSetup.Found.INSTALLED, "present patch + overlay reports INSTALLED");
     }
 
     private static void redirects(Site primary, Site other) throws Exception {

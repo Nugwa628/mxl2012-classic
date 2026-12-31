@@ -98,11 +98,19 @@ final class PatchSetup {
 
     /** Reads whole archives, so not for the UI thread. mods: the installed ones. */
     Found look(File dataDir, List<String> mods, boolean pending, boolean coming, long size, String sha) {
-        boolean installed = isRight(dataDir, size, sha);
+        return look(dataDir, mods, pending, coming, size, sha, null);
+    }
+
+    Found look(File dataDir, List<String> mods, boolean pending, boolean coming, long size, String sha,
+            ClassicFeed.Overlay overlay) {
+        boolean installed = isRight(dataDir, size, sha) && overlayReady(dataDir, overlay);
         for (String id : mods) {
-            if (isRight(new File(dataDir, "Mods/" + id), size, sha)) {
+            File modDir = new File(dataDir, "Mods/" + id);
+            if (isRight(modDir, size, sha)) {
                 mUnverified.remove(id);
-                installed = true;
+                if (overlayReady(modDir, overlay)) {
+                    installed = true;
+                }
             } else {
                 mUnverified.add(id);
             }
@@ -119,6 +127,24 @@ final class PatchSetup {
         }
         mPhone.setImportRecord(null);  // nothing is half here any more
         return Found.ABSENT;
+    }
+
+    /** The mod directory (or base dataDir) holding the verified patch, or null if absent. */
+    static File findInstalledPatchDir(File dataDir, List<String> mods, long size, String sha) {
+        for (String id : mods) {
+            File modDir = new File(dataDir, "Mods/" + id);
+            if (isRight(modDir, size, sha)) {
+                return modDir;
+            }
+        }
+        return isRight(dataDir, size, sha) ? dataDir : null;
+    }
+
+    private static boolean overlayReady(File dir, ClassicFeed.Overlay overlay) {
+        if (overlay == null || !overlay.required) {
+            return true;
+        }
+        return PatchDownloader.verifyInstalledPatch(new File(dir, overlay.filename), overlay.size, overlay.sha256);
     }
 
     /** The line that .new/source gets for the import of this file (WriteSource in ModLibrary.cpp). */

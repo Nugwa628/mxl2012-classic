@@ -33,6 +33,15 @@ final class ClassicFeed {
         String sha256;
     }
 
+    static final class Overlay {
+        String id;
+        String filename;
+        String path;
+        long size;
+        String sha256;
+        boolean required = true;
+    }
+
     static final class AndroidBuild {
         int versionCode;
         String versionName;
@@ -45,6 +54,7 @@ final class ClassicFeed {
     String version;
     String releaseNotesUrl;  // null when the feed has none
     Patch patch;             // null when the feed has none
+    Overlay warlockOverlay;  // null when the feed has none
     AndroidBuild android;    // null when the feed has none
     String siteRoot = SITE_ROOTS.get(0);  // the one that answered
 
@@ -104,6 +114,27 @@ final class ClassicFeed {
                     throw new IllegalArgumentException("bad filename");
                 }
                 feed.patch = patch;
+            }
+            if (json.get("warlockOverlay") != null) {
+                Map<?, ?> from = object(json.get("warlockOverlay"));
+                Overlay overlay = new Overlay();
+                overlay.id = string(from, "id");
+                overlay.filename = string(from, "filename");
+                overlay.path = path(from);
+                overlay.size = size(from);
+                overlay.sha256 = sha(from);
+                if (!PatchDownloader.isFileName(overlay.filename)
+                        || !overlay.filename.equalsIgnoreCase(PatchDownloader.DEFAULT_OVERLAY_FILENAME)) {
+                    throw new IllegalArgumentException("bad warlockOverlay filename");
+                }
+                Object req = from.get("required");
+                if (req != null) {
+                    if (!(req instanceof Boolean)) {
+                        throw new IllegalArgumentException("bad warlockOverlay required");
+                    }
+                    overlay.required = (Boolean) req;
+                }
+                feed.warlockOverlay = overlay;
             }
             if (json.get("android") != null) {
                 Map<?, ?> from = object(json.get("android"));

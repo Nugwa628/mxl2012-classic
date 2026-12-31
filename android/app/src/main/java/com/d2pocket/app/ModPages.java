@@ -798,9 +798,26 @@ final class ModPages {
         boolean[] patch = new boolean[1];
         mScreen.work(() -> {
             PhoneSetup.Added added = PhoneSetup.modAdd(dataDir, sharedDir, name);
-            patch[0] = added.ok && PatchDownloader.verifyInstalledPatch(
+            boolean patchOk = added.ok && PatchDownloader.verifyInstalledPatch(
                     new File(dataDir, "Mods/" + added.id + "/" + PatchDownloader.DEFAULT_PATCH_FILENAME),
                     PatchDownloader.DEFAULT_PATCH_SIZE, PatchDownloader.DEFAULT_PATCH_SHA256);
+            if (patchOk) {
+                File cachedOverlay = PatchJob.pendingOverlayFile();
+                ClassicFeed.Overlay spec = PatchJob.pendingOverlaySpec();
+                if (cachedOverlay != null && spec != null) {
+                    try {
+                        PatchDownloader.installVerified(cachedOverlay, new File(dataDir, "Mods/" + added.id),
+                                spec.filename, spec.size, spec.sha256, new java.util.concurrent.atomic.AtomicBoolean());
+                        cachedOverlay.delete();
+                        PatchJob.clearPendingOverlay();
+                    } catch (PatchDownloader.Failure e) {
+                        if (spec.required) {
+                            patchOk = false;
+                        }
+                    }
+                }
+            }
+            patch[0] = patchOk;
             info.take(CharacterMove.look(app, dataDir, sharedDir));
             return added;
         }, (screen, added) -> screen.mods().added(added, info, patch[0]));
@@ -874,6 +891,14 @@ final class ModPages {
             }
             File file = job.file();
             if (file != null) {
+                File overlayFile = job.overlayFile();
+                ClassicFeed.Overlay overlaySpec = job.overlaySpec();
+                File installedDir = PatchSetup.findInstalledPatchDir(new File(dataDir()), installedMods(),
+                        PatchDownloader.DEFAULT_PATCH_SIZE, PatchDownloader.DEFAULT_PATCH_SHA256);
+                if (installedDir != null && overlayFile != null && overlaySpec != null) {
+                    installOverlayIntoExisting(installedDir, overlayFile, overlaySpec);
+                    return;
+                }
                 // The server's page may have taken another mod meanwhile, which the import would delete.
                 if (hasIncoming() || (incomingState().equals(PhoneSetup.Incoming.COMING)
                         && !setup.isOwnSource(new File(dataDir())))) {
@@ -912,15 +937,38 @@ final class ModPages {
         mScreen.end();
     }
 
+    private void installOverlayIntoExisting(File modDir, File cachedOverlay, ClassicFeed.Overlay spec) {
+        mScreen.work(() -> {
+            try {
+                PatchDownloader.installVerified(cachedOverlay, modDir, spec.filename, spec.size, spec.sha256,
+                        new java.util.concurrent.atomic.AtomicBoolean());
+                cachedOverlay.delete();
+                PatchJob.clearPendingOverlay();
+                return null;
+            } catch (PatchDownloader.Failure e) {
+                return e.kind;
+            }
+        }, (screen, failure) -> {
+            PatchSetup setup = PatchJob.setup(screen);
+            if (failure == null) {
+                setup.installed();
+                screen.mods().go(Page.CHOOSE);
+            } else {
+                setup.failed(failure);
+                screen.mods().showPatchEnd();
+            }
+        });
+    }
+
     private void showDownloading(PatchJob job) {
         long bytes = Math.max(0, job.bytes());
-        long total = PatchDownloader.DEFAULT_PATCH_SIZE;
+        long total = Math.max(1, job.totalBytes());
         PhoneSetup.Status status = new PhoneSetup.Status();
         status.title = mScreen.getString(job.bytes() < 0 ? R.string.patch_preparing_title : R.string.patch_title);
         status.note = mScreen.getString(R.string.patch_note);
-        status.current = PatchDownloader.DEFAULT_PATCH_FILENAME;
+        status.current = job.currentFile();
         status.progress = mScreen.getString(R.string.patch_progress, bytes / 1000000, total / 1000000,
-                (int) (bytes * 100 / total));
+                (int) Math.min(100, bytes * 100 / total));
         status.bytes = bytes;
         status.totalBytes = total;
         mScreen.showCopying(status, this::goBack);

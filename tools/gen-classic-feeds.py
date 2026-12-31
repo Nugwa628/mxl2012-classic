@@ -33,6 +33,8 @@ PATCH_FILENAME = "Patch_D2.mpq"
 PATCH_PATH = "classic/patches/median-v005/Patch_D2.mpq"
 PATCH_SIZE = 168375551
 PATCH_SHA256 = "5a9da6ea9aa0cf229a011407a1ece89f56652fb7079c4328ffb4e6b7696b1f9b"
+OVERLAY_ID = "warlock-v1"
+OVERLAY_FILENAME = "warlock_overlay.mpq"
 MPQ_MAGIC = (b"MPQ\x1a", b"MPQ\x1b")
 DESKTOP = ("windows-x64", "linux-x64", "macos-arm64", "macos-x64")
 EXE_CANDIDATES = {
@@ -286,7 +288,69 @@ def validate(args):
     channels = args.channels.split(",")
     if len(set(channels)) != len(channels) or any(c not in CHANNELS for c in channels):
         raise FeedError(f"invalid --channels {args.channels!r}: use {', '.join(CHANNELS)}")
+    if has_warlock_overlay(args):
+        overlay_id = args.warlock_overlay_id or OVERLAY_ID
+        overlay_filename = args.warlock_overlay_filename
+        overlay_path = args.warlock_overlay_path or f"classic/patches/{overlay_id}/{overlay_filename}"
+        check(overlay_id, safe, "--warlock-overlay-id")
+        check(overlay_filename, safe, "--warlock-overlay-filename")
+        if overlay_filename.lower() != OVERLAY_FILENAME:
+            raise FeedError(f"invalid --warlock-overlay-filename: must be {OVERLAY_FILENAME!r}")
+        check(overlay_path, rf"{safe}(/{safe})*", "--warlock-overlay-path")
+        if args.warlock_overlay_sha256 is not None:
+            check(args.warlock_overlay_sha256, r"[0-9a-f]{64}", "--warlock-overlay-sha256")
+        if args.warlock_overlay_size is not None and args.warlock_overlay_size <= 0:
+            raise FeedError("invalid --warlock-overlay-size: must be positive")
+        if args.warlock_overlay_file is None and (
+            args.warlock_overlay_size is None or args.warlock_overlay_sha256 is None
+        ):
+            raise FeedError("warlock overlay requires --warlock-overlay-file or both --warlock-overlay-size and --warlock-overlay-sha256")
     return channels
+
+
+def has_warlock_overlay(args):
+    return (
+        any(
+            getattr(args, attr) is not None
+            for attr in (
+                "warlock_overlay_file",
+                "warlock_overlay_id",
+                "warlock_overlay_path",
+                "warlock_overlay_size",
+                "warlock_overlay_sha256",
+            )
+        )
+        or args.warlock_overlay_optional
+    )
+
+
+def resolve_warlock_overlay(args):
+    if not has_warlock_overlay(args):
+        return None
+    overlay_id = args.warlock_overlay_id or OVERLAY_ID
+    overlay_filename = args.warlock_overlay_filename
+    overlay_path = args.warlock_overlay_path or f"classic/patches/{overlay_id}/{overlay_filename}"
+    size, sha = args.warlock_overlay_size, args.warlock_overlay_sha256
+    if args.warlock_overlay_file:
+        if not args.warlock_overlay_file.is_file():
+            raise FeedError("--warlock-overlay-file not found")
+        fsize, fsha = hash_file(args.warlock_overlay_file)
+        if fsize <= 0:
+            raise FeedError("--warlock-overlay-file is empty")
+        if (size is not None and size != fsize) or (sha is not None and sha != fsha):
+            raise FeedError(
+                f"--warlock-overlay-file does not match: size {fsize} sha256 {fsha}, "
+                f"expected size {size} sha256 {sha}"
+            )
+        size, sha = fsize, fsha
+    return {
+        "id": overlay_id,
+        "filename": overlay_filename,
+        "path": overlay_path,
+        "size": size,
+        "sha256": sha,
+        "required": not args.warlock_overlay_optional,
+    }
 
 
 def generate(args):
@@ -302,6 +366,8 @@ def generate(args):
         if (size, sha) != (args.patch_size, args.patch_sha256):
             raise FeedError(f"--patch-file does not match: size {size} sha256 {sha}, "
                             f"expected size {args.patch_size} sha256 {args.patch_sha256}")
+
+    overlay = resolve_warlock_overlay(args)
 
     release = f"classic/releases/{args.version}"
     platforms, artifacts = {}, []
@@ -323,13 +389,17 @@ def generate(args):
 
     patch = {"id": args.patch_id, "filename": args.patch_filename, "path": args.patch_path,
              "size": args.patch_size, "sha256": args.patch_sha256}
-    manifest = dump({
+    manifest_obj = {
         "schemaVersion": 1, "product": PRODUCT, "name": NAME, "version": args.version, "tag": args.tag,
         "publishedAt": args.published_at, "sourceUrl": args.source_url, "releaseNotesUrl": args.release_notes_url,
         "revisions": {"client": args.client_rev, "d2Proto": args.d2_proto_rev},
         "realm": {"host": args.realm_host, "trustSha256": args.realm_trust},
-        "requiredBaseMpqs": REQUIRED_BASE_MPQS, "patch": patch, "platforms": platforms,
-    })
+        "requiredBaseMpqs": REQUIRED_BASE_MPQS, "patch": patch,
+    }
+    if overlay is not None:
+        manifest_obj["warlockOverlay"] = overlay
+    manifest_obj["platforms"] = platforms
+    manifest = dump(manifest_obj)
     manifest_path = f"{release}/manifest.json"
 
     if args.copy_artifacts:
@@ -348,6 +418,8 @@ def generate(args):
                 "publishedAt": args.published_at, "manifest": manifest_path,
                 "manifestSha256": hashlib.sha256(manifest).hexdigest(),
                 "releaseNotesUrl": args.release_notes_url, "patch": patch}
+        if overlay is not None:
+            feed["warlockOverlay"] = overlay
         apk = platforms.get("android-universal")
         if apk:
             feed["android"] = {"versionCode": apk["versionCode"], "versionName": apk["versionName"],
@@ -369,10 +441,12 @@ def parser():
     ap.add_argument("--release-notes-url")
     ap.add_argument("--realm-host", default=os.environ.get("D2_REALM_HOST", ""), help="host:port (or D2_REALM_HOST)")
     ap.add_argument("--realm-trust", required=True)
-    for name in ("windows-zip", "linux-zip", "android-apk", "macos-arm64-zip", "macos-x64-zip", "patch-file"):
+    for name in ("windows-zip", "linux-zip", "android-apk", "macos-arm64-zip", "macos-x64-zip", "patch-file",
+                 "warlock-overlay-file"):
         ap.add_argument(f"--{name}", type=Path)
     for name in ("windows-exe", "linux-exe", "macos-exe", "android-version-name",
-                 "android-signing-cert-sha256", "android-abis", "published-at"):
+                 "android-signing-cert-sha256", "android-abis", "published-at",
+                 "warlock-overlay-id", "warlock-overlay-path", "warlock-overlay-sha256"):
         ap.add_argument(f"--{name}")
     ap.add_argument("--android-version-code", type=int)
     ap.add_argument("--patch-id", default=PATCH_ID)
@@ -380,6 +454,9 @@ def parser():
     ap.add_argument("--patch-path", default=PATCH_PATH)
     ap.add_argument("--patch-size", type=int, default=PATCH_SIZE)
     ap.add_argument("--patch-sha256", default=PATCH_SHA256)
+    ap.add_argument("--warlock-overlay-filename", default=OVERLAY_FILENAME)
+    ap.add_argument("--warlock-overlay-size", type=int)
+    ap.add_argument("--warlock-overlay-optional", action="store_true")
     ap.add_argument("--copy-artifacts", action="store_true")
     return ap
 

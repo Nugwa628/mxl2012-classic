@@ -635,8 +635,10 @@ public class SetupActivity extends Activity {
         String incoming = mMods.incomingState();
         boolean pending = incoming.equals(PhoneSetup.Incoming.FOUND) || incoming.equals(PhoneSetup.Incoming.ADDING);
         boolean coming = incoming.equals(PhoneSetup.Incoming.COMING);
+        ClassicFeed feed = UpdateNotice.feed();
+        ClassicFeed.Overlay overlay = feed != null ? feed.warlockOverlay : null;
         work(() -> setup.look(dataDir, mods, pending, coming, PatchDownloader.DEFAULT_PATCH_SIZE,
-                PatchDownloader.DEFAULT_PATCH_SHA256), (screen, found) -> screen.mods().patchLooked(found, byTap));
+                PatchDownloader.DEFAULT_PATCH_SHA256, overlay), (screen, found) -> screen.mods().patchLooked(found, byTap));
     }
 
     /** From the folder's pages back to the PC's. */

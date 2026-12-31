@@ -290,5 +290,79 @@ class PatchFile(Base):
         self.assertFalse(self.out.exists())
 
 
+class WarlockOverlay(Base):
+    def test_omitted_by_default_for_backward_compat(self):
+        code, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("warlockOverlay", self.manifest())
+        self.assertNotIn("warlockOverlay", self.load("classic/channels/stable.json"))
+
+    def test_derived_from_file(self):
+        overlay = self.dir / "warlock_overlay.mpq"
+        data = b"MPQ\x1aoverlay-payload"
+        overlay.write_bytes(data)
+        code, err = self.run_gen("--warlock-overlay-file", str(overlay))
+        self.assertEqual(code, 0, err)
+        expected = {
+            "id": "warlock-v1",
+            "filename": "warlock_overlay.mpq",
+            "path": "classic/patches/warlock-v1/warlock_overlay.mpq",
+            "size": len(data),
+            "sha256": sha(data),
+            "required": True,
+        }
+        self.assertEqual(self.manifest()["warlockOverlay"], expected)
+        self.assertEqual(self.load("classic/channels/stable.json")["warlockOverlay"], expected)
+        self.assertEqual(self.load("classic/channels/test.json")["warlockOverlay"], expected)
+
+    def test_explicit_metadata_and_optional_flag(self):
+        digest = sha(b"overlay-v2")
+        code, err = self.run_gen(
+            "--warlock-overlay-id", "warlock-1.0.2",
+            "--warlock-overlay-path", "classic/patches/warlock-1.0.2/warlock_overlay.mpq",
+            "--warlock-overlay-size", "10",
+            "--warlock-overlay-sha256", digest,
+            "--warlock-overlay-optional",
+        )
+        self.assertEqual(code, 0, err)
+        expected = {
+            "id": "warlock-1.0.2",
+            "filename": "warlock_overlay.mpq",
+            "path": "classic/patches/warlock-1.0.2/warlock_overlay.mpq",
+            "size": 10,
+            "sha256": digest,
+            "required": False,
+        }
+        self.assertEqual(self.manifest()["warlockOverlay"], expected)
+        self.assertEqual(self.load("classic/channels/stable.json")["warlockOverlay"], expected)
+
+    def test_corrupt_overlay_file_rejected(self):
+        overlay = self.dir / "warlock_overlay.mpq"
+        overlay.write_bytes(b"actual bytes")
+        code, err = self.run_gen(
+            "--warlock-overlay-file", str(overlay),
+            "--warlock-overlay-size", "12",
+            "--warlock-overlay-sha256", "e" * 64,
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("does not match", err)
+        self.assertFalse(self.out.exists())
+
+    def test_invalid_overlay_args_rejected(self):
+        for extra, reason in (
+            (("--warlock-overlay-id", "warlock-v2"), "requires --warlock-overlay-file"),
+            (("--warlock-overlay-size", "0", "--warlock-overlay-sha256", "a" * 64), "must be positive"),
+            (("--warlock-overlay-size", "10", "--warlock-overlay-sha256", "not-hex"), "--warlock-overlay-sha256"),
+            (("--warlock-overlay-filename", "other.mpq", "--warlock-overlay-size", "10",
+              "--warlock-overlay-sha256", "a" * 64), "must be 'warlock_overlay.mpq'"),
+            (("--warlock-overlay-path", "../evil.mpq", "--warlock-overlay-size", "10",
+              "--warlock-overlay-sha256", "a" * 64), "--warlock-overlay-path"),
+        ):
+            code, err = self.run_gen(*extra)
+            self.assertEqual(code, 1, extra)
+            self.assertIn(reason, err)
+            self.assertFalse(self.out.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
