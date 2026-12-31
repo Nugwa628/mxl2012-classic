@@ -2819,8 +2819,37 @@ uint32_t __stdcall EvalDescCalcValue(D2UnitStrc * pUnit, uint8_t byCalcType, eD2
         nResult = D2GetSkillCalcInline(pUnit, pSkillTxt->skpoints, eSkill, nSkillLevel);
         break;
       default:
-        if (nCalcIndex >= 90 && nCalcIndex <= 98) {
+        if (nCalcIndex == 88 || nCalcIndex == 89) {
+          const DATATBLS::WarlockTbls::SkillX* pSkillX = DATATBLS::WarlockTbls::Skill((int)eSkill);
+          const int32_t nCalc = pSkillX ? pSkillX->Calc[nCalcIndex - 88] : -1;
+          nResult = nCalc >= 0 ? D2GetSkillCalcInline(pUnit, (uint32_t)nCalc, eSkill, nSkillLevel) : 0;
+        } else if (nCalcIndex >= 90 && nCalcIndex <= 98) {
           nResult = D2GetSkillCalcInline(pUnit, sGetSkillPassiveCalc(pSkillTxt, (int32_t)(nCalcIndex - 90 + 5)), eSkill, nSkillLevel);
+        } else if (nCalcIndex >= 101 && nCalcIndex <= 104) {
+          const DATATBLS::WarlockTbls::SkillX* pSkillX = DATATBLS::WarlockTbls::Skill((int)eSkill);
+          const int32_t nCalc = pSkillX ? pSkillX->Calc[2 + (nCalcIndex - 101)] : -1;
+          nResult = nCalc >= 0 ? D2GetSkillCalcInline(pUnit, (uint32_t)nCalc, eSkill, nSkillLevel) : 0;
+        } else if (nCalcIndex >= 121 && nCalcIndex <= 126) {
+          nResult = 0;
+          if (nSkillLevel > 0) {
+            nIndex = (int)(nCalcIndex - 121) / 2;
+            pSkillDescTxt = GetSkillDescription(eSkill);
+            if (pSkillDescTxt) {
+              nMissileId = pSkillDescTxt->descmissile[nIndex];
+              if (DATATBLS::MissileTbls::GetMissleById(nMissileId)) {
+                const bool bMax = ((nCalcIndex - 121) & 1) != 0;
+                int32_t nDamage = bMax
+                    ? Units::Missile::GetMaxElemDamage(nullptr, pUnit, nMissileId, nSkillLevel)
+                    : Units::Missile::GetMinElemDamage(nullptr, pUnit, nMissileId, nSkillLevel);
+                if (pUnit) {
+                  nDamage += sApplyElementalMasteryBonus(
+                      (eD2ElementalDamageTypeDWORD)Units::Missile::GetElemTypeFromMissileId(nMissileId),
+                      nDamage, pUnit);
+                }
+                nResult = nDamage >> 8;
+              }
+            }
+          }
         } else {
           nResult = sEvalWarlockExtraParam(nCalcIndex, eSkill, nSkillLevel);
         }

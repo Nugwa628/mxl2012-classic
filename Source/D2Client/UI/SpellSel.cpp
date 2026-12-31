@@ -15,6 +15,7 @@
 #include "Source/D2Client/UI/ui.h"
 #include "Source/D2Client/Unit/Player.h"
 #include "Source/D2Client/Unit/PlrSkills.h"
+#include "Source/D2Common/D2CharStatsTxt.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/D2UnitStrc.h"
 #include "Source/D2Lang/D2Lang.h"
@@ -1400,6 +1401,43 @@ void __stdcall DrawSkillsWindowII() {
       DrawTabHeader(D2Lang::StrTable::strtable::GetLocaleString(0x57f2), 0x108);
       DrawTabHeader(D2Lang::StrTable::strtable::GetLocaleString(0x57f3), 0x114);
       DrawTabHeader(D2Lang::StrTable::strtable::GetLocaleString(0x57f1), 0x172);
+      return;
+    }
+    if (nD2PlayerClassID == CLASS_WARLOCK) {
+      static uint16_t s_wszDemonology[] = { 'D', 'e', 'm', 'o', 'n', 'o', 'l', 'o', 'g', 'y', 0 };
+      static uint16_t s_wszEldritch[] = { 'E', 'l', 'd', 'r', 'i', 't', 'c', 'h', 0 };
+      static uint16_t s_wszChaos[] = { 'C', 'h', 'a', 'o', 's', 0 };
+      static uint16_t* const kFallbacks[3] = { s_wszDemonology, s_wszEldritch, s_wszChaos };
+      static const int32_t kTabY[3] = { 0x172, 0x108, 0x9c };
+      uint16_t aTabIds[3] = { 0, 0, 0 };
+      const D2DataTableTxtStrc* pData = D2Common::ITEMS::Items::sgptDataTable;
+      if (pData && pData->pTxtCharStats && pData->nTxtCharStatsSize > CLASS_WARLOCK) {
+        const D2CharStatsTxt& rChar = pData->pTxtCharStats[CLASS_WARLOCK];
+        aTabIds[0] = rChar.StrSkillTab1;
+        aTabIds[1] = rChar.StrSkillTab2;
+        aTabIds[2] = rChar.StrSkillTab3;
+      }
+      uint16_t* pwszSkills = D2Lang::StrTable::strtable::GetLocaleString(0x1086);
+      for (int i = 0; i < 3; ++i) {
+        uint16_t* pwszLabel = nullptr;
+        if (aTabIds[i] != 0 && aTabIds[i] != 0x1507 && aTabIds[i] != 5385) {
+          uint16_t* pwszCand = D2Lang::StrTable::strtable::GetLocaleString(aTabIds[i]);
+          if (pwszCand && pwszCand[0]) {
+            bool bHasFormat = false;
+            for (const uint16_t* p = pwszCand; *p; ++p) {
+              if (*p == '%') {
+                bHasFormat = true;
+                break;
+              }
+            }
+            if (!bHasFormat) {
+              pwszLabel = pwszCand;
+            }
+          }
+        }
+        DrawTabHeader(pwszLabel ? pwszLabel : kFallbacks[i], kTabY[i]);
+        DrawTabHeader(pwszSkills, kTabY[i] + 0x0c);
+      }
       return;
     }
     if (nD2PlayerClassID != CLASS_DRUID) {

@@ -119,8 +119,6 @@ struct VariantKeyHash {
 };
 
 struct WarlockGfxState {
-    bool bHexStatesResolved = false;
-    int32_t anHexStates[3] = { -1, -1, -1 };
     // Immutable fixed-address palette nodes required by D2OpenGL pointer-keyed cache (Trap T9).
     std::deque<std::array<uint8_t, 256>> aHexPalettes;
     std::unordered_map<HexPaletteKey, uint8_t*, HexPaletteKeyHash> mapHexPalettes;
@@ -135,29 +133,12 @@ WarlockGfxState& State() {
     return s_tState;
 }
 
-void EnsureHexStatesResolved(WarlockGfxState& tState) {
-    if (tState.bHexStatesResolved) {
-        return;
-    }
-    tState.bHexStatesResolved = true;
-    auto* pStatesLink = D2Common::DATATBLS::MonsterTbls::sgtDataTable.pTxtStatesLink;
-    if (!pStatesLink) {
-        return;
-    }
-    static const char* const kHexNames[3] = { "hexbane", "hexsiphon", "hexpurge" };
-    for (int i = 0; i < 3; ++i) {
-        tState.anHexStates[i] = Fog::Src::Excel::GetLinkNodeIndex(pStatesLink, const_cast<char*>(kHexNames[i]), 0);
-    }
-}
-
 uint8_t GetActiveHexKind(D2UnitStrc* pUnit) {
     if (!pUnit || !D2Common::DATATBLS::WarlockTbls::Present()) {
         return kHexNone;
     }
-    WarlockGfxState& tState = State();
-    EnsureHexStatesResolved(tState);
     for (int i = 0; i < 3; ++i) {
-        const int32_t nState = tState.anHexStates[i];
+        const int32_t nState = D2Common::DATATBLS::WarlockTbls::HexAuraState(i);
         if (nState >= 0 && D2Common::DATATBLS::ItemStats::StatsGetState(pUnit, (eD2States)nState)) {
             return (uint8_t)(i + 1);
         }
@@ -317,10 +298,6 @@ void ResetGame() {
 
 void OnTablesFreed() {
     WarlockGfxState& tState = State();
-    tState.bHexStatesResolved = false;
-    tState.anHexStates[0] = -1;
-    tState.anHexStates[1] = -1;
-    tState.anHexStates[2] = -1;
     tState.mapHexPalettes.clear();
     tState.aHexPalettes.clear();
     tState.mapOverlayVariants.clear();

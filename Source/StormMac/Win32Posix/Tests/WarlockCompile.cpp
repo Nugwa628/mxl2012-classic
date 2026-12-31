@@ -324,11 +324,25 @@ void CheckCompiledValues() {
         }
     }
 
-    // Confirm patchstring.tbl contains newly appended Warlock strings.
+    // Confirm patchstring.tbl contains newly appended Warlock strings and compiled skill tooltips are not fallback error IDs.
     uint16_t* pwszText = nullptr;
     uint8_t szKey[] = "SummonGoatmanName";
     const uint16_t wId = D2Lang::StrTable::strtable::FindString(szKey, &pwszText);
     Check(wId >= 10000 && wId <= 19999 && pwszText != nullptr, "patchstring.tbl resolves appended Warlock key");
+
+    if (pSkills && sgtDataTable.pTxtSkillDesc && sgtDataTable.nTxtSkillsCount == 1078) {
+        for (int nNative = 373; nNative <= 402; nNative++) {
+            const int nClassic = ClassicSkillId(nNative);
+            const D2SkillDescTxt* pDesc = Skills::GetSkillDescription(static_cast<eD2Skills>(nClassic));
+            Check(pDesc != nullptr, "skilldesc present for native " + std::to_string(nNative));
+            if (pDesc) {
+                Check(pDesc->strName != 0x1507 && pDesc->strName != 5385,
+                      "skilldesc strName valid for native " + std::to_string(nNative));
+                Check(pDesc->strLong != 0x1507 && pDesc->strLong != 5385,
+                      "skilldesc strLong valid for native " + std::to_string(nNative));
+            }
+        }
+    }
 }
 
 void SymlinkGameMpqs(const fs::path& tGameDir, const fs::path& tDestDir) {
@@ -356,11 +370,11 @@ int RunCompile(const char* szWorkDir) {
     Fog::Source::SFile::InitFileSystem(3, 0);
     std::string sBase = std::string(szWorkDir) + "\\";
     Storm::Source::SFile::SFileSetBasePath(const_cast<char*>(sBase.c_str()));
-    // Priority 0 lets Storm check local disk files before falling back to MPQs for animdata.d2 and base strings.
-    D2FogArchiveStrc* pPatch = D2Hell::ArchiveLoadMPQ(const_cast<char*>("patch_d2.mpq"), 0, nullptr, 0);
-    D2FogArchiveStrc* pExp = D2Hell::ArchiveLoadMPQ(const_cast<char*>("d2exp.mpq"), 0, nullptr, 0);
-    D2FogArchiveStrc* pData = D2Hell::ArchiveLoadMPQ(const_cast<char*>("d2data.mpq"), 0, nullptr, 0);
-    Check(pPatch && pExp && pData, "open base MPQs at priority 0 in compile mode");
+    // Match D2WinArchive.cpp priorities so patch_d2 overrides d2exp/d2data while InitFileSystem(3, 0) checks local disk first.
+    D2FogArchiveStrc* pPatch = D2Hell::ArchiveLoadMPQ(const_cast<char*>("patch_d2.mpq"), 0, nullptr, 5000);
+    D2FogArchiveStrc* pExp = D2Hell::ArchiveLoadMPQ(const_cast<char*>("d2exp.mpq"), 0, nullptr, 3000);
+    D2FogArchiveStrc* pData = D2Hell::ArchiveLoadMPQ(const_cast<char*>("d2data.mpq"), 0, nullptr, 1000);
+    Check(pPatch && pExp && pData, "open base MPQs with D2WinArchive priorities in compile mode");
     Check(D2Lang::StrTable::strtable::TablesLoadStrings(nullptr, nullptr, 1) != 0, "TablesLoadStrings in compile mode");
     DataTbls::SgtDataTableSetupIfUseTxt(0);
     DataTbls::InitTxtFiles(nullptr, 0, 1);

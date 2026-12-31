@@ -54,7 +54,6 @@ struct GameState {
     std::unordered_map<D2UnitStrc*, int32_t> aChainMaxLength;
     std::unordered_map<uint32_t, std::vector<D2UnitStrc*>> aCasterChains;
     std::unordered_map<D2UnitStrc*, uint32_t> aMissileCasterGuid;
-    int32_t nChannelingState = -2;
 };
 
 GameState& State() {
@@ -71,17 +70,7 @@ D2MissilesTxt* GetMissileTxt(int32_t nMissileId) {
 }
 
 int32_t GetChannelingStateId() {
-    GameState& tState = State();
-    if (tState.nChannelingState != -2) {
-        return tState.nChannelingState;
-    }
-    D2DataTableTxtStrc* pTables = D2Common::ITEMS::Items::sgptDataTable;
-    if (!pTables || !pTables->pTxtStatesLink) {
-        return -1;
-    }
-    char szName[] = "skill_channeling";
-    tState.nChannelingState = Fog::Src::Excel::GetLinkNodeIndex(pTables->pTxtStatesLink, szName, 1);
-    return tState.nChannelingState;
+    return D2Common::DATATBLS::WarlockTbls::SkillChannelingState();
 }
 
 int32_t EvalMissileRange(D2UnitStrc* pMissile, D2UnitStrc* pOwner, int32_t nMissileId, int32_t nLevel) {
@@ -238,7 +227,6 @@ void ResetGame() {
     tState.aChainMaxLength.clear();
     tState.aCasterChains.clear();
     tState.aMissileCasterGuid.clear();
-    tState.nChannelingState = -2;
 }
 
 void OnMissileFree(D2UnitStrc* pUnit) {

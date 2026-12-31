@@ -103,7 +103,7 @@ namespace Units = D2Common::Units;
 constexpr int kArrived = 2, kLongestStep = 18, kMostStops = 5;  // tiles, tiles, times in one place
 constexpr int kWalkMs = 60000, kActMs = 15000, kTravelMs = 45000, kSettleMs = 200, kShopMs = 500;
 constexpr int kTradeAsked = 1, kTradeWasAsked = 2, kTradeOpen = 3, kTradePartnerOk = 5;
-constexpr int kStates = 255;
+constexpr int kStates = 512;
 constexpr int kPartyInvite = 6, kPartyAccept = 8, kPartyLeave = 9, kRelationHostile = 4;
 constexpr uint32_t kRepairAll = 0x80000000u;
 constexpr uint32_t kGambleTransaction = 2;

@@ -203,7 +203,8 @@ void TestFormulasAndPassivesAndReq() {
     static D2PetTypeTxt aPets[WarlockTbls::WARLOCK_PETTYPES];
     static D2MissilesTxt aMissiles[16];
     static D2OverlayTxt aOverlays[16];
-    static uint8_t aSkillCode[16];
+    static D2SkillDescTxt aSkillDesc[4];
+    static uint8_t aSkillCode[32];
 
     memset(aSkills, 0, sizeof(aSkills));
     memset(aStats, 0, sizeof(aStats));
@@ -212,15 +213,19 @@ void TestFormulasAndPassivesAndReq() {
     memset(aPets, 0, sizeof(aPets));
     memset(aMissiles, 0, sizeof(aMissiles));
     memset(aOverlays, 0, sizeof(aOverlays));
-    // Valid 1-byte skillscode expression: push constant 42 (0x03 42) or end (0x00).
-    // Bytecode: 0x05 = push byte literal, 0x00 = end. Let's check: aSkillCode[0] = 0x05, aSkillCode[1] = 77, aSkillCode[2] = 0x00.
+    memset(aSkillDesc, 0, sizeof(aSkillDesc));
     memset(aSkillCode, 0, sizeof(aSkillCode));
-    aSkillCode[0] = 0x05;
-    aSkillCode[1] = 77;
-    aSkillCode[2] = 0x00;
+    // Six distinct constant bytecodes (AST_Raw_Int8 <byte> 0x00) at offsets 0, 3, 6, 9, 12, 15.
+    const uint8_t aConsts[6] = { 77, 11, 22, 33, 44, 55 };
+    for (int i = 0; i < 6; ++i) {
+      aSkillCode[i * 3 + 0] = (uint8_t)AST_Raw_Int8;
+      aSkillCode[i * 3 + 1] = aConsts[i];
+      aSkillCode[i * 3 + 2] = 0x00;
+    }
 
     for (int i = 0; i < WarlockTbls::WARLOCK_SKILLS; ++i) {
       aSkills[i].skill = (short)i;
+      aSkills[i].skilldesc = -1;
       for (int p = 0; p < 5; ++p) {
         aSkills[i].passivestat[p] = -1;
         aSkills[i].passivecalc[p] = -1;
@@ -229,13 +234,34 @@ void TestFormulasAndPassivesAndReq() {
     aSkills[391].passivestat[0] = 10;
     aSkills[391].passivestat[1] = 11;
     aSkills[391].passivecalc[0] = 0;
+    aSkills[391].skilldesc = 1;
+    aSkills[385].aurastate = 268;
+    aSkills[385].auratargetstate = 269;
+    aSkills[386].aurastate = 270;
+    aSkills[386].auratargetstate = 271;
+    aSkills[389].aurastate = 272;
+    aSkills[389].auratargetstate = 273;
+
+    aSkillDesc[1].descmissile[0] = 1;
+    aSkillDesc[1].descmissile[1] = 2;
+    aSkillDesc[1].descmissile[2] = 3;
+    for (int m = 1; m <= 3; ++m) {
+      aMissiles[m].EType = (uint8_t)ELEMENTAL_FIRE;
+      aMissiles[m].HitShift = 8;
+      aMissiles[m].EMin = m * 100;
+      aMissiles[m].EMax = m * 200;
+      aMissiles[m].EDmgSymPerCalc = -1;
+    }
 
     sgtDataTable.pTxtSkills = aSkills;
     sgtDataTable.nTxtSkillsCount = WarlockTbls::WARLOCK_SKILLS;
+    sgtDataTable.pTxtSkillDesc = aSkillDesc;
+    sgtDataTable.nTxtSkillDescSize = 4;
     sgtDataTable.pTxtItemStatCost = aStats;
     sgtDataTable.nTxtItemStatCostSize = WarlockTbls::WARLOCK_STATS;
     sgtDataTable.pTxtStates = aStates;
     sgtDataTable.nTxtStatesSize = WarlockTbls::WARLOCK_STATES;
+    sgtDataTable.pTxtStatesLink = nullptr;
     sgtDataTable.pTxtMonStats = aMons;
     sgtDataTable.nTxtMonStatsSize = WarlockTbls::WARLOCK_MONSTATS;
     sgtDataTable.pTxtPetType = aPets;
@@ -259,11 +285,17 @@ void TestFormulasAndPassivesAndReq() {
     for (int p = 0; p < 12; ++p) {
       aSkillsX[391].Param[p] = (p % 2 == 0) ? (10 * (p / 2 + 1)) : (p / 2 + 2);
     }
+    for (int c = 0; c < 6; ++c) {
+      aSkillsX[391].Calc[c] = c * 3;
+    }
     aSkillsX[391].PassiveStat[0] = 25;   // passivestat6 (index 5)
     aSkillsX[391].PassiveCalc[0] = 0;    // passivecalc6 -> constant 77
     aSkillsX[391].PassiveStat[8] = 42;   // passivestat14 (index 13)
     aSkillsX[391].PassiveCalc[8] = 0;    // passivecalc14 -> constant 77
     aSkillsX[391].Flags = WarlockTbls::SKILLX_REQUIRES_WEAPON;
+    aSkillsX[385].VfxWeaponState = 1;
+    aSkillsX[386].VfxWeaponState = 2;
+    aSkillsX[389].VfxWeaponState = 4;
 
     std::vector<MissileX> aMissilesX(16);
     for (auto& r : aMissilesX) {
@@ -292,6 +324,26 @@ void TestFormulasAndPassivesAndReq() {
     WarlockTbls::LoadOverlays(nullptr);
     WarlockTbls::Validate();
     Check(WarlockTbls::Present(), "WarlockTbls::Present() is true");
+    Check(WarlockTbls::HexAuraState(0) == 268 && WarlockTbls::HexTargetState(0) == 269, "bin-mode hexbane states");
+    Check(WarlockTbls::HexAuraState(1) == 270 && WarlockTbls::HexTargetState(1) == 271, "bin-mode hexsiphon states");
+    Check(WarlockTbls::HexAuraState(2) == 272 && WarlockTbls::HexTargetState(2) == 273, "bin-mode hexpurge states");
+    Check(WarlockTbls::SkillChannelingState() == 286, "bin-mode skill_channeling state");
+
+    // Test clc5..clc10 (88, 89, 101..104).
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 88, (eD2Skills)391, 5) == 77, "clc5 (88)");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 89, (eD2Skills)391, 5) == 11, "clc6 (89)");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 101, (eD2Skills)391, 5) == 22, "clc7 (101)");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 102, (eD2Skills)391, 5) == 33, "clc8 (102)");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 103, (eD2Skills)391, 5) == 44, "clc9 (103)");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 104, (eD2Skills)391, 5) == 55, "clc0 (104)");
+
+    // Test m1nm..m3xm (121..126) without mastery.
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 121, (eD2Skills)391, 1) == 100, "m1nm (121) base");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 122, (eD2Skills)391, 1) == 200, "m1xm (122) base");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 123, (eD2Skills)391, 1) == 200, "m2nm (123) base");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 124, (eD2Skills)391, 1) == 400, "m2xm (124) base");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 125, (eD2Skills)391, 1) == 300, "m3nm (125) base");
+    Check(D2Common::Skills::EvalDescCalcValue(nullptr, 126, (eD2Skills)391, 1) == 600, "m3xm (126) base");
 
     // Test formula codes 80..83 (par9..pa12) and 105..112 (pa13..pa20).
     Check(D2Common::Skills::EvalDescCalcValue(nullptr, 80, (eD2Skills)391, 5) == 10, "par9 (80)");
@@ -355,6 +407,11 @@ void TestFormulasAndPassivesAndReq() {
     tPlayer.nUnitGUID = 1;
     tPlayer.pStatsEx = D2Common::Stats::StatsEx::AllocStatListEx(&tPlayer, 0, nullptr, nullptr);
     D2Common::Stats::StatsEx::D2AddStatToStatsListEx(tPlayer.pStatsEx, (eD2UnitStat)508, -30, ITEMTYPE_Weapon);
+    D2Common::Stats::StatsEx::D2AddStatToStatsListEx(tPlayer.pStatsEx, UNITSTAT_passive_fire_mastery, 50, 0);
+    Check(D2Common::Skills::EvalDescCalcValue(&tPlayer, 121, (eD2Skills)391, 1) == 150, "m1nm (121) with +50% fire mastery");
+    Check(D2Common::Skills::EvalDescCalcValue(&tPlayer, 122, (eD2Skills)391, 1) == 300, "m1xm (122) with +50% fire mastery");
+    Check(D2Common::Skills::EvalDescCalcValue(&tPlayer, 125, (eD2Skills)391, 1) == 450, "m3nm (125) with +50% fire mastery");
+    Check(D2Common::Skills::EvalDescCalcValue(&tPlayer, 126, (eD2Skills)391, 1) == 900, "m3xm (126) with +50% fire mastery");
 
     D2UnitStrc tMonster = {};
     tMonster.eUnitType = UNIT_MONSTER;

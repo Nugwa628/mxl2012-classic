@@ -42,23 +42,8 @@
 namespace D2Client::SKILLS::WarlockPets {
 namespace {
 
-struct PetsState {
-    const void* pLastStatesLink = nullptr;
-    int32_t nChannelingState = -1;
-};
-
-PetsState s_tState;
-
 int32_t GetChannelingStateId() {
-    auto* pData = D2Common::ITEMS::Items::sgptDataTable;
-    if (!pData || !pData->pTxtStatesLink) {
-      return -1;
-    }
-    if (s_tState.pLastStatesLink != pData->pTxtStatesLink) {
-      s_tState.pLastStatesLink = pData->pTxtStatesLink;
-      s_tState.nChannelingState = Fog::Src::Excel::GetLinkNodeIndex(pData->pTxtStatesLink, "skill_channeling", 0);
-    }
-    return s_tState.nChannelingState;
+    return D2Common::DATATBLS::WarlockTbls::SkillChannelingState();
 }
 
 bool PetTypeMatches(int32_t nTargetType, int32_t nWantedType) {
@@ -98,8 +83,6 @@ bool IsTargetBindableDemon(D2UnitStrc* pTarget) {
 } // namespace
 
 void ResetGame() {
-    s_tState.pLastStatesLink = nullptr;
-    s_tState.nChannelingState = -1;
 }
 
 BOOL __fastcall CheckRequiresPetType(D2UnitStrc* pUnit, eD2Skills eSkill) {

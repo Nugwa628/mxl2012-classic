@@ -84,6 +84,9 @@ bool Present();                                 // Warlock edition, valid after 
 const SkillX* Skill(int nSkill);                // nullptr: not Present() or no such row
 const MissileX* Missile(int nMissile);
 const OverlayX* Overlay(int nOverlay);
+int32_t HexAuraState(int nHexIndex);            // 0=bane, 1=siphon, 2=purge; -1 if unavailable
+int32_t HexTargetState(int nHexIndex);          // 0=bane, 1=siphon, 2=purge; -1 if unavailable
+int32_t SkillChannelingState();                 // classic skill_channeling state ID; -1 if unavailable
 #else
 inline void LoadSkills(D2PoolManagerStrc*) {}
 inline void LoadMissiles(D2PoolManagerStrc*) {}
@@ -94,6 +97,9 @@ inline bool Present() { return false; }
 inline const SkillX* Skill(int) { return nullptr; }
 inline const MissileX* Missile(int) { return nullptr; }
 inline const OverlayX* Overlay(int) { return nullptr; }
+inline int32_t HexAuraState(int) { return -1; }
+inline int32_t HexTargetState(int) { return -1; }
+inline int32_t SkillChannelingState() { return -1; }
 #endif
 
 }  // namespace D2Common::DATATBLS::WarlockTbls

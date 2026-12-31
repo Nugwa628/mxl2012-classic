@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Source/D2Common/D2Common.globals.h"
+#include "Source/D2Common/D2SkillsTxt.h"
 #include "Source/D2Common/DataTbls/DataTbls.h"
 #include "Source/D2Common/DataTbls/MissileTbls.h"
 #include "Source/D2Hell/D2Hell.h"
@@ -36,6 +37,66 @@ Sidecar s_tSkills = { "skillsx" };
 Sidecar s_tMissiles = { "missilesx" };
 Sidecar s_tOverlays = { "overlayx" };
 bool s_bPresent = false;
+int32_t s_anHexAuraStates[3] = { -1, -1, -1 };
+int32_t s_anHexTargetStates[3] = { -1, -1, -1 };
+int32_t s_nChannelingState = -1;
+
+// Native states 185..231 are appended at classic 255..301, placing native 216 (skill_channeling) at 286.
+constexpr int32_t kClassicSkillChannelingState = V005_STATES + (216 - 185);
+
+void ResetResolvedStates() {
+    for (int i = 0; i < 3; ++i) {
+        s_anHexAuraStates[i] = -1;
+        s_anHexTargetStates[i] = -1;
+    }
+    s_nChannelingState = -1;
+}
+
+void ResolveRuntimeStates() {
+    ResetResolvedStates();
+    if (!s_bPresent) {
+        return;
+    }
+    if (sgtDataTable.pTxtSkills && s_tSkills.pRows) {
+        const SkillX* pSkillsX = (const SkillX*)s_tSkills.pRows;
+        const int32_t nCount = sgtDataTable.nTxtSkillsCount < s_tSkills.nRows ? sgtDataTable.nTxtSkillsCount : s_tSkills.nRows;
+        for (int32_t i = 0; i < nCount; ++i) {
+            int nHexIdx = -1;
+            switch (pSkillsX[i].VfxWeaponState) {
+                case 1: nHexIdx = 0; break;
+                case 2: nHexIdx = 1; break;
+                case 4: nHexIdx = 2; break;
+                default: break;
+            }
+            if (nHexIdx < 0) {
+                continue;
+            }
+            const D2SkillsTxt& rSkill = sgtDataTable.pTxtSkills[i];
+            if (s_anHexAuraStates[nHexIdx] < 0 && rSkill.aurastate > 0 && rSkill.aurastate < sgtDataTable.nTxtStatesSize) {
+                s_anHexAuraStates[nHexIdx] = rSkill.aurastate;
+            }
+            if (s_anHexTargetStates[nHexIdx] < 0 && rSkill.auratargetstate > 0 && rSkill.auratargetstate < sgtDataTable.nTxtStatesSize) {
+                s_anHexTargetStates[nHexIdx] = rSkill.auratargetstate;
+            }
+        }
+    }
+    if (sgtDataTable.pTxtStatesLink) {
+        static const char* const kHexNames[3] = { "hexbane", "hexsiphon", "hexpurge" };
+        static const char* const kHexDebuffNames[3] = { "hexbanedebuff", "hexsiphondebuff", "hexpurgedebuff" };
+        for (int i = 0; i < 3; ++i) {
+            if (s_anHexAuraStates[i] < 0) {
+                s_anHexAuraStates[i] = Excel::GetLinkNodeIndex(sgtDataTable.pTxtStatesLink, const_cast<char*>(kHexNames[i]), 0);
+            }
+            if (s_anHexTargetStates[i] < 0) {
+                s_anHexTargetStates[i] = Excel::GetLinkNodeIndex(sgtDataTable.pTxtStatesLink, const_cast<char*>(kHexDebuffNames[i]), 0);
+            }
+        }
+        s_nChannelingState = Excel::GetLinkNodeIndex(sgtDataTable.pTxtStatesLink, const_cast<char*>("skill_channeling"), 0);
+    }
+    if (s_nChannelingState < 0 && sgtDataTable.nTxtStatesSize == WARLOCK_STATES) {
+        s_nChannelingState = kClassicSkillChannelingState;
+    }
+}
 
 [[noreturn]] __attribute__((format(printf, 1, 2))) void Halt(const char* szFormat, ...) {
     char szMessage[256];
@@ -372,6 +433,7 @@ void LoadOverlays(D2PoolManagerStrc* pMemory) {
 
 void Validate() {
     s_bPresent = false;
+    ResetResolvedStates();
     const struct {
         const char* szTable;
         int32_t nRows;
@@ -406,6 +468,8 @@ void Validate() {
         }
         CheckContents();
         s_bPresent = true;
+        ResolveRuntimeStates();
+        fprintf(stderr, "WarlockTbls: states=%d stats=%d present=1\n", sgtDataTable.nTxtStatesSize, sgtDataTable.nTxtItemStatCostSize);
         return;
     }
     // Some Warlock counts but not all. Tables with none of them (1.14d, v005, another mod) are left as they were.
@@ -417,10 +481,12 @@ void Validate() {
             Halt("Warlock data without its base tables: %s%s", pTable->szName, szExtension);
         }
     }
+    fprintf(stderr, "WarlockTbls: states=%d stats=%d present=0\n", sgtDataTable.nTxtStatesSize, sgtDataTable.nTxtItemStatCostSize);
 }
 
 void Free() {
     s_bPresent = false;
+    ResetResolvedStates();
     Drop(s_tSkills);
     Drop(s_tMissiles);
     Drop(s_tOverlays);
@@ -440,6 +506,18 @@ const MissileX* Missile(int nMissile) {
 
 const OverlayX* Overlay(int nOverlay) {
     return Row<OverlayX>(s_tOverlays, nOverlay);
+}
+
+int32_t HexAuraState(int nHexIndex) {
+    return s_bPresent && nHexIndex >= 0 && nHexIndex < 3 ? s_anHexAuraStates[nHexIndex] : -1;
+}
+
+int32_t HexTargetState(int nHexIndex) {
+    return s_bPresent && nHexIndex >= 0 && nHexIndex < 3 ? s_anHexTargetStates[nHexIndex] : -1;
+}
+
+int32_t SkillChannelingState() {
+    return s_bPresent ? s_nChannelingState : -1;
 }
 
 }  // namespace D2Common::DATATBLS::WarlockTbls
