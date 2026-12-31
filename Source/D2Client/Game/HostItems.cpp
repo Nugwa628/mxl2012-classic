@@ -13,6 +13,7 @@
 #include "Source/D2Lang/StrTable/strtable.h"
 #include "Source/Fog/BitBuffer.h"
 #include "Source/StormMac/Win32Posix/ItemTables.h"
+#include "xplay/include/d2_xplay_client.h"
 
 namespace D2Client::GAME::HostMessages {
 
@@ -21,13 +22,18 @@ namespace {
 namespace Tbls = D2Common::DATATBLS::ItemTbls;
 
 constexpr int kItemModes = 7;
-constexpr int kSharedStash = 5;  // a phone's own, which no realm knows
+constexpr int kSharedStash = 5;  // a phone's own, or a realm's that shares it
 constexpr int kCharmPage = 6;    // a realm's own
 constexpr int kClasses = 7;
 constexpr int kSkillTabs = 3;
 constexpr int kLongestName = 100;  // letters; the description keeps 256 for both lines
 
-bool IsPage(int nPage) { return nPage < kSharedStash || nPage == (IsRealm() ? kCharmPage : kSharedStash); }
+bool IsPage(int nPage) {
+    if (nPage == kSharedStash) {
+        return !IsRealm() || xp_has_shared_stash() == 1;
+    }
+    return nPage < kSharedStash || (nPage == kCharmPage && IsRealm());
+}
 
 const D2DataTableTxtStrc& Tables() { return *D2Common::ITEMS::Items::sgptDataTable; }
 

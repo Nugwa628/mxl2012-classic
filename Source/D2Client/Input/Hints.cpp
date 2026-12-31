@@ -10,6 +10,7 @@
 #include "Source/D2Client/Input/PagePlaces.h"
 #include "Source/D2Client/UI/Dialog.h"
 #include "Source/D2Client/UI/ExtraPages.h"
+#include "Source/D2Client/UI/Inv.data.h"
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/Path.h"
 #include "Source/D2Client/UI/QuickMove.h"
@@ -211,6 +212,14 @@ bool HasCommandBound(Pad::Command eCommand) {
     return a[0].eButton != Pad::kPadNone || a[1].eButton != Pad::kPadNone;
 }
 
+bool IsOnBag() {
+    float fX, fY;
+    Pad::GetPointer(&fX, &fY);
+    const D2GridScreenCoordinates& t = UI::Inv::pInventoryGridScreenCoordinated;
+    return fX >= static_cast<float>(t.nPixelLeft) && fX < static_cast<float>(t.nRight) && fY >= static_cast<float>(t.nTop) &&
+           fY < static_cast<float>(t.nBottom);
+}
+
 void ListStashHints(HintList* pList) {
     using namespace UI::StashTabs;
     RowHint aRow[10];
@@ -240,10 +249,12 @@ void ListStashHints(HintList* pList) {
                 aRow[nRow++] = {Pad::kCmdMenuUse, "3 cube", Pad::kCmdMenuSecond};
             }
         }
+    } else if (bTarget && tTarget.eKind == kTargetSend) {
+        aRow[nRow++] = {Pad::kCmdMenuSelect, IsSendMode() ? "Stop sending" : "Send to Stash"};
     } else if (bTarget && tTarget.eKind != kTargetGrid && tTarget.eKind != kTargetCubeGrid) {
         aRow[nRow++] = {Pad::kCmdMenuSelect, "Select"};
     } else {
-        aRow[nRow++] = {Pad::kCmdMenuSelect, "Pick up"};
+        aRow[nRow++] = {Pad::kCmdMenuSelect, IsSendMode() && !bTarget && IsOnBag() ? "Send" : "Pick up"};
         aRow[nRow++] = {Pad::kCmdMenuUse, "Use"};
         aRow[nRow++] = {Pad::kCmdMenuShift, "Move"};
     }

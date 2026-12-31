@@ -24,6 +24,7 @@ pub const PAGES_MAX_PAYLOAD: usize = 224;
 pub const DEVMENU_CHANNEL: u16 = 8;
 pub const VENDOR_REFRESH_CHANNEL: u16 = 9;
 pub const BELT_REFILL_CHANNEL: u16 = 10;
+pub const STASHSEND_CHANNEL: u16 = 11;
 
 pub const MAX_TABLE_ROWS: u32 = 65536;
 

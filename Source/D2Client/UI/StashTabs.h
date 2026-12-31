@@ -25,6 +25,7 @@ namespace D2Client::UI::StashTabs {
 bool IsShown();
 StashWire::Tab CurrentTab();  // kTabPersonal when not shown
 int CurrentPage();            // of kTabShared, 0 to 4; it is remembered while another tab is open
+inline uint8_t LastSharedPage() { return static_cast<uint8_t>(CurrentPage()); }  // where "Send to Stash" puts what has no stack
 // Why the shared tabs are closed, or kTextNone. The tabs can be opened all the same; the reason stands in them.
 StashWire::Text ClosedReason();
 // The tabs of this game from left to right; how many (5, or 7 in Median).
@@ -57,6 +58,7 @@ enum TargetKind : uint8_t {
     kTargetCube,       // Median's button that opens the cube
     kTargetCubeGrid,   // StashCube's
     kTargetTransmute,  // the same
+    kTargetSend,       // "Send to Stash", on a realm that has it
 };
 struct Target {
     ::Win32Posix::Pad::PadRect rc;  // the area Click accepts, and at least the picture's
@@ -82,6 +84,14 @@ void SetMove(bool bOn);
 // Moves what is under this point: an item of either side, or one from a stack. False when nothing is there.
 bool MoveAt(int nX, int nY);
 
+// ---- Send to Stash ----
+
+// While it is on, a click or a tap on a bag item sends it to the stash through the server. It and Move exclude each other.
+bool IsSendMode();
+void SetSendMode(bool bOn);
+// Sends the bag item under this point, without the mode. False when there is none or the game has no "Send to Stash".
+bool SendAt(int nX, int nY);
+
 // ---- for the game's own code ----
 
 // The row of inventory.txt by which the client lays out one of the player's pages while IsShown: for page 4 in Median, and for
@@ -100,6 +110,8 @@ void HandlePacket(const uint8_t* pBytes);
 // How many are on a stack, and the shared gold, as the server last said.
 int CountOf(uint16_t nItemNumber);
 uint32_t SharedGold();
+// The most the shown shared gold may be: a realm counts each page by itself.
+uint32_t SharedGoldMax();
 
 }  // namespace D2Client::UI::StashTabs
 

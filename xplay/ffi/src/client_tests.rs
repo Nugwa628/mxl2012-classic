@@ -153,7 +153,7 @@ impl Translator for Echo {
                     _ => {}
                 }
             }
-            ServerMessage::Mod { .. } => self.idle(0, out)?,
+            ServerMessage::Mod { .. } | ServerMessage::Stash(_) => self.idle(0, out)?,
         }
         Ok(())
     }
@@ -197,6 +197,10 @@ impl FromServer for Node {
 impl ToServer for Node {
     fn send(&mut self, message: &[u8], stop: &Stop, _: Instant) -> Result<(), Ended> {
         self.0.take(Channel::Game, message, stop)
+    }
+
+    fn send_stash_request(&mut self, _: &[u8; 29], _: &Stop, _: Instant) -> Result<(), Ended> {
+        panic!("these games have no shared stash")
     }
 
     fn send_mod(&mut self, channel: ModChannel, payload: &[u8], stop: &Stop, _: Instant) -> Result<(), Ended> {
@@ -251,9 +255,10 @@ impl Realm for FakeRealm {
             let node = || Box::new(Node(Arc::clone(&fake), Vec::new()));
             let pages = Arc::new(AtomicBool::new(true));
             let mods = *lock(&fake.mods);
-            let mut line = play::line(node(), node(), Box::new(Echo::default()), Arc::clone(&pages), mods, log);
+            let features = Features { pages, mods, ..Features::default() };
+            let mut line = play::line(node(), node(), Box::new(Echo::default()), features.clone(), false, log);
             line.beat = lock(&fake.beat).unwrap_or(line.beat);
-            Ok((Features { pages, mods }, line))
+            Ok((features, line))
         })
     }
 
@@ -588,7 +593,7 @@ fn a_game_s_end_accounts_for_all_it_left_out() {
         let test = Test::new(&[]);
         test.log.line("before");
         let node = || Box::new(Node(Arc::clone(&test.fake), Vec::new()));
-        drop(play::line(node(), node(), Box::new(LeavesOut(count)), Arc::default(), Mods::default(), Arc::clone(&test.log)));
+        drop(play::line(node(), node(), Box::new(LeavesOut(count)), Features::default(), false, Arc::clone(&test.log)));
         let lines = test.lines();
         test.close();
         lines
@@ -731,7 +736,7 @@ fn the_app_tells_about_its_network() {
     assert_eq!(*lock(&test.fake.networks), 1);
 }
 
-const ALL_MODS: Mods = Mods { dev_menu: true, vendor_refresh: true, belt_refill: true };
+const ALL_MODS: Mods = Mods { dev_menu: true, vendor_refresh: true, belt_refill: true, stash_send: false };
 const OPTIONAL: [ModChannel; 3] = [ModChannel::DevMenu, ModChannel::VendorRefresh, ModChannel::BeltRefill];
 
 /// A frame for the node: a payload of an optional mod.

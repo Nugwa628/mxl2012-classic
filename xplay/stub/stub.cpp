@@ -584,6 +584,14 @@ int32_t XP_CALL xp_has_belt_refill(void) noexcept {
     return HasMod(XP_BELT_REFILL_CHANNEL);
 }
 
+int32_t XP_CALL xp_has_stash_send(void) noexcept {
+    return 0;
+}
+
+int32_t XP_CALL xp_has_shared_stash(void) noexcept {
+    return 0;
+}
+
 int32_t XP_CALL xp_notify(int32_t event) noexcept {
     return Call([&](Lock&) -> int32_t {
         if (event < XP_EVENT_BACKGROUND || event > XP_EVENT_NETWORK_CHANGED) return XP_E_ARGUMENT;

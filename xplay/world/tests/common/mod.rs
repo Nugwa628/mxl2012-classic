@@ -7,7 +7,9 @@ pub mod expect;
 use std::sync::Arc;
 
 use d2_gs::unit_states::SendWidth;
+use xplay_core::frames::Frames;
 use xplay_core::maps::{MapBundle, Table};
+use xplay_core::stash::{OwnItem, Show, StashItem, StashItems, StashView};
 use xplay_core::translate::{Fault, ItemTranslator, Output, ServerMessage, Skipped, Translator};
 use xplay_world::tables::{SkillRow, StatRow};
 use xplay_world::{EngineTables, Join, Tables, World};
@@ -78,6 +80,21 @@ impl ItemTranslator for NoItems {
     fn skipped(&self) -> Vec<Skipped> {
         let one = Skipped { from_server: true, id: 0x9C, why: "left out", count: 1 };
         self.silent.then_some(one).into_iter().collect()
+    }
+}
+
+impl StashItems for NoItems {
+    fn own(&self) -> Vec<OwnItem> {
+        Vec::new()
+    }
+    fn read(&self, _: &[u8]) -> Result<StashView, Fault> {
+        Ok(StashView::default())
+    }
+    fn show(&mut self, _: &StashItem, _: u32, _: Show, _: &mut Frames) -> bool {
+        false
+    }
+    fn stacks(&self, _: [u8; 4]) -> bool {
+        false
     }
 }
 

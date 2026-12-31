@@ -368,3 +368,13 @@ pub extern "C" fn xp_has_vendor_refresh() -> i32 {
 pub extern "C" fn xp_has_belt_refill() -> i32 {
     has_mod(ModChannel::BeltRefill)
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn xp_has_stash_send() -> i32 {
+    has_mod(ModChannel::StashSend)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn xp_has_shared_stash() -> i32 {
+    i32::from(catch_unwind(|| client().is_ok_and(|client| client.has_shared_stash())).unwrap_or(false))
+}

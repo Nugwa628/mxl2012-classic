@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Source/D2CMP/Src/CelCmp.h"
@@ -20,6 +21,7 @@
 #include "Source/D2Client/Engine/Cursor.h"
 #include "Source/D2Client/Engine/Gfx.h"
 #include "Source/D2Client/Game/Game.h"
+#include "Source/D2Client/Game/HostMessages.h"
 #include "Source/D2Client/Game/Msg.h"
 #include "Source/D2Client/Sound/Sound.h"
 #include "Source/D2Client/UI/Dialog.h"
@@ -27,6 +29,7 @@
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Client/UI/QuickMove.h"
 #include "Source/D2Client/UI/StashCube.h"
+#include "Source/D2Client/UI/StashSend.h"
 #include "Source/D2Client/UI/ui.h"
 #include "Source/D2Client/Unit/Player.h"
 #include "Source/D2Client/Unit/UnitSnd.h"
@@ -48,6 +51,7 @@
 #include "Source/StormMac/Win32Posix/WifiPlay.h"
 #include "Source/StormMac/Win32Posix/WifiStash.h"
 #include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
+#include "xplay/include/d2_xplay_client.h"
 
 #define D2_ALLOC_AT(size, szFile, nLine) Fog::Memory::AllocClientMemory((size), (szFile), (nLine), 0)
 
@@ -88,6 +92,7 @@ constexpr int kWhite = 0, kGold = 4, kGrey = 5, kOrange = 8;
 constexpr uint16_t kSoundCannot = 0x13;
 constexpr int kKeyShift = 0x10, kKeyCtrl = 0x11;  // Windows' numbers
 constexpr uint32_t kMessageMs = 6000;
+constexpr uint8_t kSendToStacks = 255;
 constexpr uint16_t kNewLineString = 0xf9e;
 
 // buysellbtn.dc6: each with its pressed picture after it.
@@ -270,6 +275,7 @@ struct Visit {
     int nChosen = -1;
     uint8_t nAmount = 1;
     bool bMove = false;
+    bool bSend = false;
     bool bPressed = false;
     Target tPressed = {};
 };
@@ -291,6 +297,14 @@ int PanelY() { return Inv::ScreenSizeY + Inv::gnPanelOffsetY - 479; }
 D2UnitStrc* HandItem() {
     D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
     return pPlayer && pPlayer->pInventory ? D2Common::INVENTORY::Inventory::INVENTORYGetHandItem(pPlayer->pInventory) : nullptr;
+}
+
+bool IsRealm() {
+#if D2_HOST_CHECKS
+    return GAME::HostMessages::IsRealm();
+#else
+    return false;
+#endif
 }
 
 bool IsMedian() { return !ListOf(StashWire::kTabMedian).empty(); }
@@ -370,6 +384,19 @@ ChosenLayout ChosenAt(int nRows) {
     }
     const int nDown = nRows == 4 ? 0 : 39;
     return {130, 222 + nDown, 130, 240 + nDown, 130, 252 + nDown, 40, 130, 210, 298 + nDown, true, false};
+}
+
+// Beside "Store all", or the next free place of the same row; at 640x480 a high grid's is over the grid, clear of the life globe.
+std::pair<int, int> SendButtonAt() {
+    const Tab eTab = s_pVisit->eTab;
+    const bool bShared = eTab == StashWire::kTabShared && !IsClosed();
+    if (!bShared && !(StashWire::IsStackTab(eTab) && !IsClosed() && PageOf(eTab).nRows == kGridRows)) {
+        return {kSocketX[1], kSocketY};
+    }
+    if (Inv::ScreenSizeY < 600) {
+        return {kSocketX[3], kTabHeight};
+    }
+    return {bShared ? kSocketX[0] - (kSocketX[1] - kSocketX[0]) : kSocketX[2] - kButtonSize, kSocketY};
 }
 
 // ---- pictures ----
@@ -660,7 +687,7 @@ void DrawGoldLine() {
     DrawFrame(s_pVisit->pCoin, IsHeldDown(kTargetGold), 17, 362 + IsHeldDown(kTargetGold));
     DrawText(Format("%u", nGold), 40, 377, kWhite, kFont16);
     if (bShared) {
-        DrawText(Format("Max: %u", StashFile::kMaxGold), 306, 377, kWhite, kFont8, kRight);
+        DrawText(Format("Max: %u", SharedGoldMax()), 306, 377, kWhite, kFont8, kRight);
         return;
     }
     DrawText(Format("Gold Max: %u", D2Common::Units::GetStashGoldLimit(UNIT::Player::GetPlayerUnitUI())), 160, 56, kWhite, kFont8, kCentre);
@@ -677,6 +704,7 @@ void DrawTip() {
         }
         Wide wsz;
         const char* sz = t.eKind == kTargetStoreAll  ? "Store all"
+                         : t.eKind == kTargetSend      ? "Send to Stash"
                          : t.eKind == kTargetClose     ? "Close"
                          : t.eKind == kTargetToBag     ? "To the bag"
                          : t.eKind == kTargetToCube    ? "To the cube"
@@ -933,6 +961,10 @@ int ListTargets(Target* pTargets, int nMax) {
         }
     }
     Add(kTargetStoreAll, 0, kSocketX[2], kSocketY);
+    if (StashSend::IsOffered()) {
+        const auto [x, y] = SendButtonAt();
+        Add(kTargetSend, 0, x, y);
+    }
     Add(kTargetClose, 0, kSocketX[3], kSocketY);
     return n;
 }
@@ -987,6 +1019,9 @@ void Press(const Target& tTarget) {
                 ui::ShowGoldTransactionDialog(4);
             }
             break;
+        case kTargetSend:
+            SetSendMode(!IsSendMode());
+            break;
         case kTargetClose:
             Inv::CloseStash3();
             break;
@@ -1029,7 +1064,33 @@ bool IsMoveOn() { return s_pVisit && s_pVisit->bMove; }
 void SetMove(bool bOn) {
     if (s_pVisit) {
         s_pVisit->bMove = bOn;
+        s_pVisit->bSend &= !bOn;
     }
+}
+
+bool IsSendMode() { return s_pVisit && s_pVisit->bSend && StashSend::IsOffered(); }
+void SetSendMode(bool bOn) {
+    if (s_pVisit) {
+        s_pVisit->bSend = bOn && StashSend::IsOffered();
+        s_pVisit->bMove &= !s_pVisit->bSend;
+    }
+}
+
+bool SendAt(int nX, int nY) {
+    if (!StashSend::IsOffered()) {
+        return false;
+    }
+    D2UnitStrc* pItem = ItemAt(Inv::pInventoryGridScreenCoordinated, INVPAGE_INVENTORY, nX, nY);
+    if (!pItem) {
+        return false;
+    }
+    Tab eStack;
+    int nPlace;
+    const bool bStacks = D2Game::PLAYER::SharedStacks::FindPlace(static_cast<uint16_t>(pItem->nClassId), &eStack, &nPlace);
+    if (!StashSend::Send(UnitGetId(pItem), bStacks ? kSendToStacks : LastSharedPage())) {
+        CannotSound();
+    }
+    return true;
 }
 
 bool MoveAt(int nX, int nY) {
@@ -1105,6 +1166,10 @@ void Draw() {
     DrawButton(kTargetStoreAll, kButtonBlank, kSocketX[2], kSocketY);
     DrawFrame(s_pVisit->pSpinner, 1, kSocketX[2] + 9, kSocketY + 6);
     DrawFrame(s_pVisit->pSpinner, 1, kSocketX[2] + 9, kSocketY + 15);
+    if (StashSend::IsOffered()) {
+        const auto [x, y] = SendButtonAt();
+        DrawButton(kTargetSend, kButtonBlank, x, y, "Send", IsSendMode());
+    }
     DrawButton(kTargetClose, kButtonClose, kSocketX[3], kSocketY);
     DrawTip();
 }
@@ -1120,6 +1185,12 @@ const char* WhyNotHere() {
     if (!GAME::Game::CheckExpansion()) {
         return "Only for expansion characters";
     }
+#if D2_HOST_CHECKS
+    // A realm that does not share its stash with this client leaves the original one.
+    if (IsRealm()) {
+        return xp_has_shared_stash() == 1 ? nullptr : "Not in games with others";
+    }
+#endif
 #if D2_WIFI_PLAY
     if (::Win32Posix::Wifi::Now() != ::Win32Posix::Wifi::Role::None) {
         return nullptr;
@@ -1143,6 +1214,9 @@ bool Click(int nX, int nY, Pad::PointerButton eButton, bool bDown) {
         if (bHit && t.eKind == tWas.eKind && t.nCode == tWas.nCode) {
             Press(t);
         }
+        return true;
+    }
+    if (eButton == Pad::kPointerLeft && bDown && !bCtrl && IsSendMode() && !HandItem() && SendAt(nX, nY)) {
         return true;
     }
     if (eButton == Pad::kPointerLeft && bDown && (bCtrl || s_pVisit->bMove) && !HandItem() && MoveAt(nX, nY)) {
@@ -1184,6 +1258,7 @@ bool Click(int nX, int nY, Pad::PointerButton eButton, bool bDown) {
 
 void NoteOpen(bool bOpen) {
     EndVisit();
+    StashSend::Reset();
     if (!bOpen || WhyNotHere() || !StashFile::IsOn(::Win32Posix::ModId())) {
         return;
     }
@@ -1210,7 +1285,7 @@ void HandlePacket(const uint8_t* pBytes) {
         case StashWire::kState: {
             Tab aeTabs[StashWire::kTabCount];
             const int nTabs = ListTabs(aeTabs);
-            if (std::find(aeTabs, aeTabs + nTabs, t.ePlace) == aeTabs + nTabs || t.nValue > StashFile::kMaxGold) {
+            if (std::find(aeTabs, aeTabs + nTabs, t.ePlace) == aeTabs + nTabs || t.nValue > SharedGoldMax()) {
                 break;
             }
             s_pVisit->nGold = t.nValue;
@@ -1223,7 +1298,7 @@ void HandlePacket(const uint8_t* pBytes) {
             s_pVisit->tCounts[t.nItemNumber] = t.nCount;
             break;
         case StashWire::kGold:
-            if (t.nValue <= StashFile::kMaxGold) {
+            if (t.nValue <= SharedGoldMax()) {
                 s_pVisit->nGold = t.nValue;
             }
             break;
@@ -1251,6 +1326,7 @@ int CountOf(uint16_t nItemNumber) {
     return it == s_pVisit->tCounts.end() ? 0 : it->second;
 }
 uint32_t SharedGold() { return s_pVisit ? s_pVisit->nGold : 0; }
+uint32_t SharedGoldMax() { return IsRealm() ? StashFile::kMaxGold / StashFile::kPages : StashFile::kMaxGold; }
 
 }  // namespace D2Client::UI::StashTabs
 

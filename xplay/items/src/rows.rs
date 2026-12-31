@@ -50,12 +50,13 @@ fn stat(id: u16, row: &[u8]) -> Option<StatRow> {
 }
 
 fn item(class_id: u16, row: &[u8], item_types: usize) -> Option<ItemRow> {
-    let &[a, b, c, d, low, high, component, 0, ref types @ ..] = row else { return None };
+    let &[a, b, c, d, low, high, component, size, ref types @ ..] = row else { return None };
     let flags = u16::from_le_bytes([low, high]);
     let types: Vec<u16> =
         (0..256).filter(|t| types.get(usize::from(t / 8)).is_some_and(|byte| byte >> (t % 8) & 1 != 0)).collect();
-    let good = flags & !ALL_FLAGS == 0 && types.last().is_none_or(|&t| usize::from(t) < item_types);
-    good.then_some(ItemRow { class_id, code: [a, b, c, d], component, flags, types })
+    let size = (size & 0x0F, size >> 4);
+    let good = flags & !ALL_FLAGS == 0 && (size.0 == 0) == (size.1 == 0) && types.last().is_none_or(|&t| usize::from(t) < item_types);
+    good.then_some(ItemRow { class_id, code: [a, b, c, d], component, flags, types, size })
 }
 
 fn rune(row: u16, bytes: &[u8]) -> Option<RuneRow> {
@@ -99,8 +100,17 @@ mod tests {
         row[..8].copy_from_slice(&[b'a', b'b', b'c', b' ', 0x34, 0x12, 9, 0]);
         (row[8], row[9], row[39]) = (0x81, 0x02, 0x80);
         let types = vec![0, 7, 9, 255];
-        assert_eq!(item(12, &row, 256), Some(ItemRow { class_id: 12, code: *b"abc ", component: 9, flags: 0x1234, types }));
+        assert_eq!(item(12, &row, 256), Some(ItemRow { class_id: 12, code: *b"abc ", component: 9, flags: 0x1234, types, size: (0, 0) }));
         assert_eq!(item(12, &row, 255), None);
+        for (byte, size) in [(0x32, (2, 3)), (0x11, (1, 1)), (0xFF, (15, 15))] {
+            row[7] = byte;
+            assert_eq!(item(12, &row, 256).map(|i| i.size), Some(size));
+        }
+        for one_zero in [0x01, 0x10, 0x0F, 0xF0] {
+            row[7] = one_zero;
+            assert_eq!(item(12, &row, 256), None);
+        }
+        row[7] = 0;
         for (at, bad) in [(5, 0x32), (7, 1)] {
             let mut row = row;
             row[at] = bad;

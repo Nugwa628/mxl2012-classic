@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [workspace]
 resolver = "3"
-members = ["core", "ffi", "items", "net", "net/fakes", "pages", "world"]
+members = ["core", "ffi", "items", "net", "net/fakes", "pages", "stash", "world"]
 # Not the fakes: they turn on the servers' test features, which must never get into a library for players.
-default-members = ["core", "ffi", "items", "net", "pages", "world"]
+default-members = ["core", "ffi", "items", "net", "pages", "stash", "world"]
 # The fuzz targets need a nightly compiler.
 exclude = ["items/fuzz", "world/fuzz"]
 
@@ -19,9 +19,12 @@ xplay-core = { path = "core" }
 xplay-items = { path = "items" }
 xplay-net = { path = "net" }
 xplay-pages = { path = "pages" }
+xplay-stash = { path = "stash" }
 xplay-world = { path = "world" }
 d2-bnet = { path = "../../d2-proto/crates/d2-bnet", default-features = false }
+d2-gs = { path = "../../d2-proto/crates/d2-gs", default-features = false, features = ["client"] }
 d2-mod = { path = "../../d2-proto/crates/d2-mod", default-features = false }
+d2-save = { path = "../../d2-proto/crates/d2-save" }
 d2-tickets = { path = "../../d2-proto/crates/d2-tickets" }
 d2-transport = { path = "../../d2-proto/crates/d2-transport", features = ["quic"] }
 

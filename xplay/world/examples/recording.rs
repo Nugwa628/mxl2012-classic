@@ -16,7 +16,9 @@ use d2_gs::monsters::{
 };
 use d2_gs::unit_states::{SendWidth, StateMessage, StateStat};
 use d2_tables::DataProfile;
+use xplay_core::frames::Frames;
 use xplay_core::maps::{MapBundle, Table};
+use xplay_core::stash::{OwnItem, Show, StashItem, StashItems, StashView};
 use xplay_core::translate::{Fault, ItemTranslator, ModChannel, Output, ServerMessage, Translator};
 use xplay_world::tables::{SkillRow, StatRow};
 use xplay_world::{EngineTables, Join, Tables, World};
@@ -139,6 +141,21 @@ impl ItemTranslator for NoItems {
         Ok(())
     }
     fn reset(&mut self) {}
+}
+
+impl StashItems for NoItems {
+    fn own(&self) -> Vec<OwnItem> {
+        Vec::new()
+    }
+    fn read(&self, _: &[u8]) -> Result<StashView, Fault> {
+        Ok(StashView::default())
+    }
+    fn show(&mut self, _: &StashItem, _: u32, _: Show, _: &mut Frames) -> bool {
+        false
+    }
+    fn stacks(&self, _: [u8; 4]) -> bool {
+        false
+    }
 }
 
 /// The same tables as MakeWorldTables() of the harness.

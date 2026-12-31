@@ -192,6 +192,7 @@ bool IsSmallStashTarget(UI::StashTabs::TargetKind eKind) {
         case kTargetClose:
         case kTargetCube:
         case kTargetTransmute:
+        case kTargetSend:
             return true;
         case kTargetGrid:
         case kTargetStack:

@@ -1526,12 +1526,18 @@ name = "xplay-ffi"
 version = "0.1.0"
 dependencies = [
  "d2-bnet",
+ "d2-gs",
+ "d2-items",
+ "d2-mod",
+ "d2-save",
+ "d2-tables",
  "d2-transport",
  "xplay-core",
  "xplay-fakes",
  "xplay-items",
  "xplay-net",
  "xplay-pages",
+ "xplay-stash",
  "xplay-world",
 ]
 
@@ -1541,6 +1547,7 @@ version = "0.1.0"
 dependencies = [
  "d2-bits",
  "d2-items",
+ "d2-save",
  "d2-tables",
  "proptest",
  "serde_json",
@@ -1570,6 +1577,16 @@ version = "0.1.0"
 dependencies = [
  "d2-mod",
  "proptest",
+ "xplay-core",
+]
+
+[[package]]
+name = "xplay-stash"
+version = "0.1.0"
+dependencies = [
+ "d2-gs",
+ "d2-mod",
+ "d2-save",
  "xplay-core",
 ]
 

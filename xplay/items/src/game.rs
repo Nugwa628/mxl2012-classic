@@ -15,12 +15,14 @@
 use std::collections::BTreeMap;
 
 use xplay_core::abi::Reason;
+use xplay_core::stash::OwnItem;
 use xplay_core::translate::{Fault, ItemTranslator, Output as Out, Skipped};
 
 use crate::error::Error;
 use crate::maps;
-use crate::packet::is_item;
-use crate::stream::{Output, Translator};
+use crate::packet::{guid_of, is_item, names_synthetic};
+use crate::stash::own_item;
+use crate::stream::{MOST_SHADOWS, Output, Translator};
 use crate::tables::LegacyTables;
 
 /// How long nothing may come before a runeword leaves without its runes.
@@ -37,14 +39,36 @@ pub struct Items {
     /// The first [`ItemTranslator::idle`] since the last item message, if something was held then.
     quiet_since: Option<u64>,
     counts: BTreeMap<(u8, &'static str), u64>,
+    /// The player's own items by id, as the last message about each said.
+    pub(crate) own: BTreeMap<u32, OwnItem>,
+    /// Translates shared stash items, apart from the realm's stream.
+    pub(crate) shelf: Translator,
 }
 
 impl Items {
     pub fn new(tables: LegacyTables) -> Self {
-        Self { stream: Translator::new(tables), made: Vec::new(), quiet_since: None, counts: BTreeMap::new() }
+        let shelf = Translator::new(tables.clone());
+        let stream = Translator::new(tables);
+        Self { stream, made: Vec::new(), quiet_since: None, counts: BTreeMap::new(), own: BTreeMap::new(), shelf }
     }
 
-    fn count(&mut self, id: u8, why: &'static str) {
+    pub(crate) fn tables(&self) -> &LegacyTables {
+        self.stream.tables()
+    }
+
+    fn note_own(&mut self, message: &[u8]) {
+        let Some(guid) = guid_of(message) else { return };
+        match own_item(self.stream.tables(), message) {
+            Some(item) if self.own.len() < MOST_SHADOWS || self.own.contains_key(&guid) => {
+                self.own.insert(guid, item);
+            }
+            _ => {
+                self.own.remove(&guid);
+            }
+        }
+    }
+
+    pub(crate) fn count(&mut self, id: u8, why: &'static str) {
         let count = self.counts.entry((id, why)).or_default();
         *count = count.saturating_add(1);
     }
@@ -83,6 +107,10 @@ impl ItemTranslator for Items {
         if !is_item(message) {
             return Err(Fault { reason: Reason::Internal, what: "another message given to the items" });
         }
+        if names_synthetic(message) {
+            return Err(Fault::protocol("an item with a synthetic id"));
+        }
+        self.note_own(message);
         self.quiet_since = None;
         self.stream.push(message, &mut self.made);
         self.hand_out(out)
@@ -97,6 +125,7 @@ impl ItemTranslator for Items {
         // 0x0A is another message too. Without an output here, what was held leaves with the next call.
         self.stream.flush(&mut self.made);
         self.stream.forget(guid);
+        self.own.remove(&guid);
     }
 
     fn code_to_native(&self, code: [u8; 4]) -> [u8; 4] {
@@ -121,6 +150,7 @@ impl ItemTranslator for Items {
         self.stream.reset();
         self.made.clear();
         self.quiet_since = None;
+        self.own.clear();
     }
 
     fn skipped(&self) -> Vec<Skipped> {

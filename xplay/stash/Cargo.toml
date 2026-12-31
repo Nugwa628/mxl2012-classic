@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "xplay-stash"
+description = "The realm shared stash between the server and the engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+d2-gs = { workspace = true, features = ["server"] }
+d2-mod.workspace = true
+d2-save.workspace = true
+xplay-core.workspace = true
+
+[lints]
+workspace = true

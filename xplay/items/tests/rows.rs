@@ -87,6 +87,7 @@ fn a_value_no_table_holds_is_an_error() {
         (stats, last(stats, 7), 1, "stats"),
         (stats, last(stats, 2), 2, "stats"),
         (items, last(items, 7), 1, "items"),
+        (items, last(items, 7), 0x10, "items"),
         (items, last(items, 5), 0x20, "items"),
         (items, last(items, 39), 0x80, "items"),
         (runes, last(runes, 2), 2, "runes"),

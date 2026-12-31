@@ -12,7 +12,8 @@
 namespace D2Client::GAME::ModChannels {
 
 bool IsOptional(uint16_t nChannel) {
-    return nChannel == XP_DEVMENU_CHANNEL || nChannel == XP_VENDOR_REFRESH_CHANNEL || nChannel == XP_BELT_REFILL_CHANNEL;
+    return nChannel == XP_DEVMENU_CHANNEL || nChannel == XP_VENDOR_REFRESH_CHANNEL || nChannel == XP_BELT_REFILL_CHANNEL ||
+           nChannel == XP_STASHSEND_CHANNEL;
 }
 
 bool Has(uint16_t nChannel) {
@@ -26,6 +27,8 @@ bool Has(uint16_t nChannel) {
             return xp_has_vendor_refresh() == 1;
         case XP_BELT_REFILL_CHANNEL:
             return xp_has_belt_refill() == 1;
+        case XP_STASHSEND_CHANNEL:
+            return xp_has_stash_send() == 1;
     }
     return false;
 }

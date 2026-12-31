@@ -196,18 +196,19 @@ int RealmCases() {
         g_aOptional.clear();
         std::vector<uint8_t> a = Mod(1, -1, 0x55, 8);
         a.resize(6);
-        for (uint16_t nChannel : {9, 10}) {
+        for (uint16_t nChannel : {9, 10, 11}) {
             const std::vector<uint8_t> aMore = Mod(nChannel == 9 ? 224 : 4, -1, 101, nChannel);
             a.insert(a.end(), aMore.begin(), aMore.end());
         }
         Give(a);
         Ends("");
-        Check(g_aModMessages.empty() && g_aOptional.size() == 3, "other messages");
-        Check(g_aOptional.size() == 3 && g_aOptional[0].first == 8 && g_aOptional[0].second.size() == 1 && g_aOptional[1].first == 9 &&
-                  g_aOptional[1].second.size() == 224 && g_aOptional[2].first == 10 && g_aOptional[2].second.size() == 4,
+        Check(g_aModMessages.empty() && g_aOptional.size() == 4, "other messages");
+        Check(g_aOptional.size() == 4 && g_aOptional[0].first == 8 && g_aOptional[0].second.size() == 1 && g_aOptional[1].first == 9 &&
+                  g_aOptional[1].second.size() == 224 && g_aOptional[2].first == 10 && g_aOptional[2].second.size() == 4 &&
+                  g_aOptional[3].first == 11 && g_aOptional[3].second.size() == 4,
               "other channels or sizes");
     });
-    for (uint16_t nChannel : {8, 9, 10}) {
+    for (uint16_t nChannel : {8, 9, 10, 11}) {
         Wrong("realm: an optional mod's message with nothing in it", Mod(0, -1, 101, nChannel));
         Wrong("realm: an optional mod's message of 225 bytes", Mod(225, -1, 101, nChannel));
     }

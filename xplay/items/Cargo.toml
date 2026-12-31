@@ -11,10 +11,11 @@ publish.workspace = true
 [dependencies]
 xplay-core.workspace = true
 d2-bits = { path = "../../../d2-proto/crates/d2-bits" }
+d2-items = { path = "../../../d2-proto/crates/d2-items" }
+d2-save.workspace = true
 d2-tables = { path = "../../../d2-proto/crates/d2-tables" }
 
 [dev-dependencies]
-d2-items = { path = "../../../d2-proto/crates/d2-items" }
 proptest = { version = "1.12", default-features = false, features = ["std", "bit-set"] }
 serde_json = "1"
 

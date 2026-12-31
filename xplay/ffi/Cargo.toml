@@ -21,10 +21,16 @@ xplay-core.workspace = true
 xplay-items.workspace = true
 xplay-net.workspace = true
 xplay-pages.workspace = true
+xplay-stash.workspace = true
 xplay-world.workspace = true
 
 [dev-dependencies]
 d2-bnet.workspace = true
+d2-gs.workspace = true
+d2-items = { path = "../../../d2-proto/crates/d2-items" }
+d2-mod.workspace = true
+d2-save.workspace = true
+d2-tables = { path = "../../../d2-proto/crates/d2-tables" }
 d2-transport.workspace = true
 xplay-fakes = { path = "../net/fakes" }
 
