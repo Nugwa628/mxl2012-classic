@@ -14,6 +14,7 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN8D2Client4UNIT6Player15GetPlayerUnitUIEv
         -Wl,--wrap=_ZN8D2Client4UNIT5CUnit13UnitGetFromIdEij
         -Wl,--wrap=_ZN8D2Client2UI4Text13ShowNpcDialogEP10D2UnitStrctj
+        -Wl,--wrap=_ZN5D2gfx5D2GFX9DrawImageEP13D2GfxDataStrciiijP28D2GamePalShiftGreenBloodStrc
         -Wl,--wrap=_ZN6D2Lang8StrTable8strtable15GetLocaleStringEt)
     set_target_properties(d2_class7_ui_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
     d2_add_test(d2_class7_ui_test d2_class7_ui_test)

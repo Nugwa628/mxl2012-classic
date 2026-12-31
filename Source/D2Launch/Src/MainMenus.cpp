@@ -5655,17 +5655,19 @@ BOOL __stdcall SetWarlockDescription(D2WinAnimImageNotifyStrc * pNotify) {
       return 1;
     }
 
-    uint16_t awName[32];
+    uint16_t awFallback[32];
     const uint16_t* pwszName = D2Lang::StrTable::strtable::GetLocaleString(Src::RealmWords::kWarlockLocaleStringId);
     const uint16_t* pwszMissing = D2Lang::StrTable::strtable::GetLocaleString(0x1507);
+    uint16_t* pwszTitle = nullptr;
     if (pwszName && pwszName[0] && (!pwszMissing || D2Lang::Unicode::UNISYS::StringCompareWideStrings((uint16_t*)pwszName, (uint16_t*)pwszMissing) != 0)) {
-      D2Lang::Unicode::UNISYS::strcpy(awName, (uint16_t*)pwszName);
+      pwszTitle = const_cast<uint16_t*>(pwszName);
     } else {
-      D2Lang::Unicode::UNISYS::win2Unicode(awName, (char*)Src::RealmWords::WarlockClassNameFallback(), _countof(awName));
+      D2Lang::Unicode::UNISYS::win2Unicode(awFallback, (char*)Src::RealmWords::WarlockClassNameFallback(), _countof(awFallback));
+      pwszTitle = awFallback;
     }
 
     D2Win::Src::D2WinTextBox::ClearAllLines(gpCtlClassDescriptionTooltipPrimary);
-    D2Win::Src::D2WinTextBox::SetText(gpCtlClassDescriptionTooltipPrimary, awName, 0, false, 0);
+    D2Win::Src::D2WinTextBox::SetText(gpCtlClassDescriptionTooltipPrimary, pwszTitle, 0, false, 0);
     D2Win::Src::D2WinTextBox::ClearAllLines(gpCtlClassDescriptionTooltipSecondary);
     D2Win::Src::D2WinTextBox::SetTextFromAnsi(gpCtlClassDescriptionTooltipSecondary, (char*)"Commands demons, dark magic and chaos.", 0);
     gnClassDescriptionTooltipClassId = CLASS_WARLOCK;

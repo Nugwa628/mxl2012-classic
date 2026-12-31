@@ -29,6 +29,9 @@ namespace MonsterTbls = D2Common::DATATBLS::MonsterTbls;
 namespace D2Client::UI::Inv {
 uint16_t* GetClassOnlyString(int32_t nClass);
 }
+namespace D2Client::UI::SpellSel {
+int SkilltreeTabHighlightX(uint32_t nClassId, int nActiveTab);
+}
 
 namespace {
 
@@ -72,6 +75,8 @@ bool Loaded(const char* szName) {
 D2UnitStrc s_tPlayer;
 D2UnitStrc s_tNpc;
 int s_nShownString = -1;
+int s_nDrawCount = 0;
+int s_nLastDrawX = 0;
 
 uint16_t s_aStrings[0x10000][2];
 
@@ -174,6 +179,19 @@ void cain_does_not_greet_7_as_a_class() {
     Check(CainLine(CLASS_PALADIN, CLASS_PALADIN) == 101, "a named class still gets its line");
 }
 
+void skill_tree_draw_background_class_7_tabs_1_to_3() {
+    Check(SpellSel::SkilltreeTabHighlightX(CLASS_WARLOCK, 1) == -0x95, "Warlock tab 1 highlight X");
+    Check(SpellSel::SkilltreeTabHighlightX(CLASS_WARLOCK, 2) == -0xdc, "Warlock tab 2 highlight X");
+    Check(SpellSel::SkilltreeTabHighlightX(CLASS_WARLOCK, 3) == -0x131, "Warlock tab 3 highlight X");
+    Check(SpellSel::SkilltreeTabHighlightX(CLASS_WARLOCK, 99) == -0x95, "out-of-range tab falls back safely");
+    Check(SpellSel::SkilltreeTabHighlightX(99, 1) == -0x95, "out-of-range class falls back safely");
+    nD2PlayerClassID = CLASS_WARLOCK;
+    s_nDrawCount = 0;
+    SpellSel::SkilltreeDrawBackground();
+    Check(s_nDrawCount == 1, "SkilltreeDrawBackground draws highlight button cleanly for Warlock");
+    nD2PlayerClassID = CLASS_AMAZON;
+}
+
 struct Case {
     const char* szName;
     void (*fnRun)();
@@ -185,6 +203,7 @@ const Case kCases[] = {
     CASE(skill_tree_class_7_loads_and_frees),
     CASE(class_only_text_for_7),
     CASE(cain_does_not_greet_7_as_a_class),
+    CASE(skill_tree_draw_background_class_7_tabs_1_to_3),
 };
 
 } // namespace
@@ -217,6 +236,13 @@ D2UnitStrc* WrapUnitFromId(int32_t, eD2UnitType) { return &s_tNpc; }
 
 void WrapNpcDialog(D2UnitStrc*, uint16_t wString, uint32_t) __asm__("__wrap__ZN8D2Client2UI4Text13ShowNpcDialogEP10D2UnitStrctj");
 void WrapNpcDialog(D2UnitStrc*, uint16_t wString, uint32_t) { s_nShownString = wString; }
+
+void WrapDrawImage(struct D2GfxDataStrc*, int32_t nX, int32_t, int32_t, uint32_t, struct D2GamePalShiftGreenBloodStrc*)
+    __asm__("__wrap__ZN5D2gfx5D2GFX9DrawImageEP13D2GfxDataStrciiijP28D2GamePalShiftGreenBloodStrc");
+void WrapDrawImage(struct D2GfxDataStrc*, int32_t nX, int32_t, int32_t, uint32_t, struct D2GamePalShiftGreenBloodStrc*) {
+    s_nDrawCount++;
+    s_nLastDrawX = nX;
+}
 
 uint16_t* WrapString(uint16_t nId) __asm__("__wrap__ZN6D2Lang8StrTable8strtable15GetLocaleStringEt");
 uint16_t* WrapString(uint16_t nId) { return s_aStrings[nId]; }

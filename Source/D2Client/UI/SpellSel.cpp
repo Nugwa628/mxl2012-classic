@@ -1488,9 +1488,9 @@ draw:
     }
 }
 
-void __stdcall SkilltreeDrawBackground() {
-    // Static local variables (originally global data)
-    static int gaSpellSelTabHighlightX[21] = {
+int SkilltreeTabHighlightX(uint32_t nClassId, int nActiveTab) {
+    // One-based tab index (1..3) + class * 3 => 1..24 across 8 classes (index 0 unused).
+    static const int gaSpellSelTabHighlightX[PLAYER_CLASS_COUNT * 3 + 1] = {
     0x0,
     -0x95,
     -0xdc,
@@ -1511,11 +1511,21 @@ void __stdcall SkilltreeDrawBackground() {
     -0x95,
     -0x95,
     -0xdc,
-    -0x95
-}; D2_STATIC_GUARD(gaSpellSelTabHighlightX, "D2Client::UI::SpellSel::SkilltreeDrawBackground::gaSpellSelTabHighlightX");
+    -0x95,
+    -0x95,
+    -0x95,
+    -0xdc,
+    -0x131
+    };
+    if (nActiveTab < 1 || nActiveTab > 3 || nClassId >= PLAYER_CLASS_COUNT) {
+      return -0x95;
+    }
+    return gaSpellSelTabHighlightX[(uint32_t)nActiveTab + nClassId * 3u];
+}
 
+void __stdcall SkilltreeDrawBackground() {
     D2GfxDataStrc sGfxData;
-    int nTabHighlightX = gaSpellSelTabHighlightX[nSkillTreeActiveTab + (uint32_t)nD2PlayerClassID * 3];
+    int nTabHighlightX = SkilltreeTabHighlightX((uint32_t)nD2PlayerClassID, nSkillTreeActiveTab);
     if (nTabHighlightX == -0x95) {
       gnSkillTreeHighlightIndex = 1;
     } else if (nTabHighlightX == -0xdc) {
