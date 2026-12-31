@@ -20,6 +20,8 @@
 #include "Source/D2Client/Unit/Path.h"
 #include "Source/D2Client/Unit/Player.h"
 #include "Source/D2Client/Unit/UnitSnd.h"
+#include "Source/D2Client/Unit/WarlockChains.h"
+#include "Source/D2Client/Unit/WarlockWave.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/Collision.h"
 #include "Source/D2Common/D2CharStatsTxt.h"
@@ -725,6 +727,8 @@ void __fastcall InitMissileUnit(D2UnitStrc * pUnit, D2RoomStrc * pRoom, int32_t 
 
 // 1.14d mac: 0011187b
 void __fastcall FreeClientMissile(D2UnitStrc * pUnit) {
+    WarlockChains::OnMissileFree(pUnit);
+    WarlockWave::OnMissileFree(pUnit);
     D2Common::Units::MissileStream::FreeMissileStream(pUnit);
     D2Common::Units::Missile::FreeMissileData(pUnit);
     Engine::Particle::FreeParticle(pUnit);
@@ -4590,12 +4594,21 @@ void __fastcall ClientFrameUpdate(D2UnitStrc * pUnit) {
     &D2Client::UNIT::Missile::CltDoFuncSucFireball,
     nullptr,
     nullptr,
+#if D2_HOST_CHECKS
+    &D2Client::UNIT::WarlockWave::CltDo71_FlameWave,
+    nullptr,
+    &D2Client::UNIT::WarlockWave::CltDo73_FlameWaveUnveiling,
+    &D2Client::UNIT::WarlockChains::CltDo74_FollowHome,
+    &D2Client::UNIT::WarlockChains::CltDo75_EchoingStrike,
+    &D2Client::UNIT::WarlockChains::CltDo76_MiasmaChains,
+#else
     nullptr,
     nullptr,
     nullptr,
     nullptr,
     nullptr,
     nullptr,
+#endif
     nullptr,
     nullptr,
     nullptr,
@@ -4675,7 +4688,11 @@ D2UnitStrc * __fastcall ClientHitExplode(D2UnitStrc * pUnit, D2UnitStrc * pTarge
     &D2Client::UNIT::Missile::CltHitFuncGasCloud,
     &D2Client::UNIT::Missile::CltHitFuncPotionExplode,
     &D2Client::UNIT::Missile::CltHitFuncSubMissileBurst,
+#if D2_HOST_CHECKS
+    &D2Client::UNIT::WarlockChains::CltHit05_EchoingStrike,
+#else
     nullptr,
+#endif
     nullptr,
     nullptr,
     nullptr,
@@ -4735,7 +4752,11 @@ D2UnitStrc * __fastcall ClientHitExplode(D2UnitStrc * pUnit, D2UnitStrc * pTarge
     &D2Client::UNIT::Missile::CltHitFuncBaalTauntLightning,
     &D2Client::UNIT::Missile::CltHitFuncBaalTauntPoison,
     &D2Client::UNIT::Missile::CltHitFuncSubMissileFan,
+#if D2_HOST_CHECKS
+    &D2Client::UNIT::WarlockChains::CltHit65_MiasmaChains,
+#else
     nullptr,
+#endif
     nullptr,
     nullptr,
     nullptr,
