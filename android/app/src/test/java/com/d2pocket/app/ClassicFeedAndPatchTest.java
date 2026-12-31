@@ -447,6 +447,8 @@ public final class ClassicFeedAndPatchTest {
         boolean held;
         boolean due;
         String record;
+        String verifiedOverlaySha;
+        String heldOverlaySha;
         int starts;
         int ends;
 
@@ -480,6 +482,26 @@ public final class ClassicFeedAndPatchTest {
         @Override
         public void setImportRecord(String line) {
             record = line;
+        }
+
+        @Override
+        public String verifiedOverlaySha() {
+            return verifiedOverlaySha;
+        }
+
+        @Override
+        public void setVerifiedOverlaySha(String sha) {
+            verifiedOverlaySha = sha;
+        }
+
+        @Override
+        public String heldOverlaySha() {
+            return heldOverlaySha;
+        }
+
+        @Override
+        public void setHeldOverlaySha(String sha) {
+            heldOverlaySha = sha;
         }
 
         @Override
@@ -705,6 +727,57 @@ public final class ClassicFeedAndPatchTest {
         Files.write(new File(medianDir, "warlock_overlay.mpq").toPath(), overlay);
         check(setup.look(dataDir, mods, false, false, patchBytes.length, patchSha, feed.warlockOverlay)
                 == PatchSetup.Found.INSTALLED, "present patch + overlay reports INSTALLED");
+
+        // 6. Upgrade from verified 1.0.1 patch (held=true) when feed arrives with required overlay.
+        FakePhone upgradePhone = new FakePhone();
+        PatchSetup v101 = new PatchSetup(upgradePhone);
+        check(v101.check(true) && v101.looked(PatchSetup.Found.INSTALLED, false) == PatchSetup.Next.NOTHING,
+                "1.0.1 patch settled without overlay");
+        check(upgradePhone.held && upgradePhone.verifiedOverlaySha == null, "1.0.1 held without overlay sha");
+        check(!v101.check(true, null), "no recheck without new overlay");
+        // Same-process feed arrival with required overlay triggers automatic check even from State.DONE.
+        check(v101.check(true, overlaySha), "new required overlay triggers from DONE");
+        check(v101.looked(ABSENT, false) == PatchSetup.Next.DOWNLOAD && upgradePhone.starts == 1,
+                "upgrade downloads missing required overlay");
+        v101.installed("median", overlaySha);
+        check(overlaySha.equals(upgradePhone.verifiedOverlaySha) && upgradePhone.heldOverlaySha == null,
+                "verified overlay sha persisted");
+        check(!new PatchSetup(upgradePhone).check(true, overlaySha), "verified overlay does not recheck");
+
+        // Explicit user cancel preserves hold for that digest across restart, but allows a newer digest.
+        FakePhone cancelPhone = new FakePhone();
+        cancelPhone.hold();
+        PatchSetup cancelSetup = new PatchSetup(cancelPhone);
+        check(cancelSetup.check(true, overlaySha)
+                && cancelSetup.looked(ABSENT, false) == PatchSetup.Next.DOWNLOAD, "starts overlay upgrade");
+        cancelSetup.cancel();
+        check(overlaySha.equals(cancelPhone.heldOverlaySha), "cancel holds overlay digest");
+        check(!new PatchSetup(cancelPhone).check(true, overlaySha), "cancelled digest stays held after restart");
+        String newerSha = repeat("b", 64);
+        check(new PatchSetup(cancelPhone).check(true, newerSha), "newer overlay digest overrides old cancel");
+
+        // 7. Persisted PendingOverlay survives process restart and reverifies on resume.
+        File recordFile = new File(folder(), "patch-pending-overlay");
+        File cachedForResume = new File(folder(), "warlock_overlay.mpq");
+        Files.write(cachedForResume.toPath(), overlay);
+        PatchSetup.PendingOverlay saved = new PatchSetup.PendingOverlay(cachedForResume, feed.warlockOverlay);
+        PatchSetup.PendingOverlay.save(recordFile, saved);
+        PatchSetup.PendingOverlay reloaded = PatchSetup.PendingOverlay.load(recordFile);
+        check(reloaded != null && reloaded.file.equals(cachedForResume)
+                && reloaded.spec.id.equals("warlock-v1")
+                && reloaded.spec.filename.equals("warlock_overlay.mpq")
+                && reloaded.spec.path.equals(overlayPath)
+                && reloaded.spec.size == overlay.length
+                && reloaded.spec.sha256.equals(overlaySha)
+                && reloaded.spec.required, "pending overlay round-trip");
+        File resumedModDir = new File(folder(), "Mods/resumed");
+        File resumedInstalled = PatchDownloader.installVerified(reloaded.file, resumedModDir,
+                reloaded.spec.filename, reloaded.spec.size, reloaded.spec.sha256, new AtomicBoolean());
+        check(Arrays.equals(Files.readAllBytes(resumedInstalled.toPath()), overlay), "resumed overlay verified install");
+        PatchSetup.PendingOverlay.save(recordFile, null);
+        check(!recordFile.exists() && PatchSetup.PendingOverlay.load(recordFile) == null, "pending overlay cleared");
+        Files.write(recordFile.toPath(), bytes("file=/tmp/x\nsize=notanumber\n"));
+        check(PatchSetup.PendingOverlay.load(recordFile) == null, "corrupt pending overlay ignored");
     }
 
     private static void redirects(Site primary, Site other) throws Exception {

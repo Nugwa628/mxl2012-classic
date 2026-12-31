@@ -35,6 +35,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -616,10 +617,25 @@ public class SetupActivity extends Activity {
         openFolder();
     }
 
+    private boolean feedSettled() {
+        UpdateNotice.State state = UpdateNotice.state();
+        if (state == UpdateNotice.State.NOT_ASKED) {
+            UpdateNotice.checkOnce();
+            return false;
+        }
+        return state == UpdateNotice.State.ANSWERED || state == UpdateNotice.State.FAILED;
+    }
+
+    static String requiredOverlaySha(ClassicFeed feed) {
+        return feed != null && feed.warlockOverlay != null && feed.warlockOverlay.required
+                ? feed.warlockOverlay.sha256 : null;
+    }
+
     /** For when setup has the originals. True: the screen is taken, to look at the files first. */
     boolean startPatchByItself(boolean originals) {
-        // Not while the screen closes, as for the game's start: the download stays due.
-        if (sThen != null || sClosing || !PatchJob.setup(this).check(originals)) {
+        // Wait for the channel feed to settle so an unfinished fetch is never treated as an absent overlay.
+        if (sThen != null || sClosing || !feedSettled()
+                || !PatchJob.setup(this).check(originals, requiredOverlaySha(UpdateNotice.feed()))) {
             return false;
         }
         lookForPatch(false);
@@ -635,10 +651,21 @@ public class SetupActivity extends Activity {
         String incoming = mMods.incomingState();
         boolean pending = incoming.equals(PhoneSetup.Incoming.FOUND) || incoming.equals(PhoneSetup.Incoming.ADDING);
         boolean coming = incoming.equals(PhoneSetup.Incoming.COMING);
-        ClassicFeed feed = UpdateNotice.feed();
-        ClassicFeed.Overlay overlay = feed != null ? feed.warlockOverlay : null;
-        work(() -> setup.look(dataDir, mods, pending, coming, PatchDownloader.DEFAULT_PATCH_SIZE,
-                PatchDownloader.DEFAULT_PATCH_SHA256, overlay), (screen, found) -> screen.mods().patchLooked(found, byTap));
+        ClassicFeed knownFeed = UpdateNotice.feed();
+        boolean needFetch = byTap && knownFeed == null && UpdateNotice.state() != UpdateNotice.State.FAILED;
+        work(() -> {
+            ClassicFeed feed = knownFeed;
+            if (needFetch) {
+                try {
+                    feed = ClassicFeed.fetch(ClassicFeed.SITE_ROOTS);
+                } catch (IOException e) {
+                    feed = null;
+                }
+            }
+            ClassicFeed.Overlay overlay = feed != null ? feed.warlockOverlay : null;
+            return setup.look(dataDir, mods, pending, coming, PatchDownloader.DEFAULT_PATCH_SIZE,
+                    PatchDownloader.DEFAULT_PATCH_SHA256, overlay);
+        }, (screen, found) -> screen.mods().patchLooked(found, byTap));
     }
 
     /** From the folder's pages back to the PC's. */
@@ -782,6 +809,10 @@ public class SetupActivity extends Activity {
             return;
         }
         if (mPage == Page.MODS) {
+            if (mMods.isChoice() && !mMods.isTyping()
+                    && startPatchByItself(PhoneSetup.hasAllFiles(AppSupport.dataDir(this)))) {
+                return;
+            }
             mMods.show();
             return;
         }
@@ -1024,7 +1055,14 @@ public class SetupActivity extends Activity {
     }
 
     private void updateAnswered() {
-        if (mVisible && !mShown.isEmpty() && !mMods.isTyping()) {
+        if (!mVisible || mMods.isTyping()) {
+            return;
+        }
+        if (!sWorking && (mPage == Page.STATUS || (mPage == Page.MODS && mMods.isChoice()))
+                && startPatchByItself(PhoneSetup.hasAllFiles(AppSupport.dataDir(this)))) {
+            return;
+        }
+        if (!mShown.isEmpty()) {
             showAgain();
         }
     }

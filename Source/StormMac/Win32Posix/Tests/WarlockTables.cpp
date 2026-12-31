@@ -17,6 +17,7 @@
 #include "Source/D2Common/D2Common.globals.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/D2MissilesTxt.h"
+#include "Source/D2Common/DataTbls/AnimTbls.h"
 #include "Source/D2Common/DataTbls/DataTbls.h"
 #include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/Fog/Fog.h"
@@ -66,9 +67,9 @@ void Write(const std::string& szName, const void* pData, size_t nSize) {
     }
 }
 
-std::vector<uint8_t> Read(const std::string& szName) {
+std::vector<uint8_t> ReadPath(const char* szPath) {
     std::vector<uint8_t> aData;
-    if (FILE* pFile = fopen(Disk(szName).c_str(), "rb")) {
+    if (FILE* pFile = fopen(szPath, "rb")) {
         uint8_t aBuffer[4096];
         while (size_t n = fread(aBuffer, 1, sizeof(aBuffer), pFile)) {
             aData.insert(aData.end(), aBuffer, aBuffer + n);
@@ -76,6 +77,18 @@ std::vector<uint8_t> Read(const std::string& szName) {
         fclose(pFile);
     }
     return aData;
+}
+
+std::vector<uint8_t> Read(const std::string& szName) {
+    return ReadPath(Disk(szName).c_str());
+}
+
+void WritePath(const char* szPath, const void* pData, size_t nSize) {
+    FILE* pFile = fopen(szPath, "wb");
+    if (!pFile || (nSize && fwrite(pData, nSize, 1, pFile) != 1) || fclose(pFile)) {
+        fprintf(stderr, "can't write %s\n", szPath);
+        exit(1);
+    }
 }
 
 void Remove(const std::string& szName) {
@@ -462,6 +475,109 @@ void txt_is_compiled_into_the_code_buffers() {
     Check(Halts(LoadAll, "overlayx.bin has a wrong row count"), "short overlayx.txt");
 }
 
+void animdata_wk_merge_validates_bounds_and_tokens() {
+    namespace AnimTbls = D2Common::DATATBLS::AnimTbls;
+    const char* const szAnimPath = "DATA\\GLOBAL\\AnimData.d2";
+    const char* const szWkPath = "DATA\\GLOBAL\\animdata\\wk.txt";
+
+    auto MakeRecord = [](const char* szName, int nFrames, uint32_t nSpeed, uint8_t nFlag0) {
+        D2AnimDataRecordStrc tRec = {};
+        std::strncpy(tRec.szAnimDataName, szName, sizeof(tRec.szAnimDataName) - 1);
+        tRec.nFrames = nFrames;
+        tRec.nAnimSpeed = nSpeed;
+        tRec.pFrameFlags[0] = nFlag0;
+        return tRec;
+    };
+    auto HashName = [](const char* szName) {
+        int nHash = 0;
+        for (int i = 0; i < 8 && szName[i]; ++i) {
+            nHash += (uint8_t)szName[i];
+        }
+        return nHash & 0xff;
+    };
+    auto MakeArchive = [&](const std::vector<D2AnimDataRecordStrc>& aRecs) {
+        std::vector<D2AnimDataRecordStrc> aBuckets[256];
+        for (const auto& r : aRecs) {
+            aBuckets[HashName(r.szAnimDataName)].push_back(r);
+        }
+        std::vector<uint8_t> aOut;
+        for (int i = 0; i < 256; ++i) {
+            uint32_t nCount = (uint32_t)aBuckets[i].size();
+            const uint8_t* pC = (const uint8_t*)&nCount;
+            aOut.insert(aOut.end(), pC, pC + sizeof(uint32_t));
+            if (nCount > 0) {
+                const uint8_t* pR = (const uint8_t*)aBuckets[i].data();
+                aOut.insert(aOut.end(), pR, pR + nCount * sizeof(D2AnimDataRecordStrc));
+            }
+        }
+        return aOut;
+    };
+    auto FindRec = [&](D2AnimDataBucketStrc* pArch, const char* szName) -> const D2AnimDataRecordStrc* {
+        char szPadded[8] = {};
+        std::strncpy(szPadded, szName, sizeof(szPadded) - 1);
+        D2AnimDataBucketStrc* pCur = pArch;
+        const int nTarget = HashName(szPadded);
+        for (int i = 0; i < 256; ++i) {
+            if (i == nTarget) {
+                for (uint32_t j = 0; j < pCur->nCount; ++j) {
+                    if (std::memcmp(pCur->aRecords[j].szAnimDataName, szPadded, 8) == 0) {
+                        return &pCur->aRecords[j];
+                    }
+                }
+                return nullptr;
+            }
+            pCur = (D2AnimDataBucketStrc*)(pCur->aRecords + pCur->nCount);
+        }
+        return nullptr;
+    };
+
+    const std::string szGoodWk =
+        "CofName\tFramesPerDirection\tAnimationSpeed\tFrameData000\tFrameData001\r\n"
+        "wka1hth\t16\t256\t0\t1\r\n"
+        "WKWLHTH\t12\t200\r\n"
+        "WKA1HTH\t\t999\r\n"
+        "WKA1HTH\t18\t\r\n"
+        "WKA1HTH\t18x\t256\r\n"
+        "WKA1HTH\t4294967296\t256\r\n"
+        "WKA1HTH\t18\t256\t256\r\n"
+        "WKA1HTH\t18\t256\t\t1\r\n"
+        "WKA1HTHXX\t18\t256\r\n"
+        "WKBAD1\t10\r\n"
+        "WKTAIL\t8\t128\t2";
+    WritePath(szWkPath, szGoodWk.data(), szGoodWk.size());
+
+    // 1. Truncated base animdata.d2 bails cleanly without OOB read.
+    std::vector<uint8_t> aShort(128, 0);
+    Check(AnimTbls::MergeWkAnimDataTxt(nullptr, (D2AnimDataBucketStrc*)aShort.data(), (uint32_t)aShort.size())
+              == (D2AnimDataBucketStrc*)aShort.data(),
+          "short animdata.d2 rejected");
+    std::vector<uint8_t> aBadCount(256 * sizeof(uint32_t), 0);
+    uint32_t nHuge = 0xffffffffu;
+    std::memcpy(aBadCount.data(), &nHuge, sizeof(nHuge));
+    Check(AnimTbls::MergeWkAnimDataTxt(nullptr, (D2AnimDataBucketStrc*)aBadCount.data(), (uint32_t)aBadCount.size())
+              == (D2AnimDataBucketStrc*)aBadCount.data(),
+          "overflowing bucket count rejected");
+
+    // 2. Valid base + mixed valid/malformed wk.txt rows (without trailing NUL in loader buffer).
+    const std::vector<uint8_t> aBase = MakeArchive({ MakeRecord("WKA1HTH", 9, 100, 7) });
+    WritePath(szAnimPath, aBase.data(), aBase.size());
+    D2AnimDataStrc* pTbl = AnimTbls::AllocTxtAnimTbls(nullptr);
+    Check(pTbl != nullptr && pTbl->pRecords != nullptr, "AllocTxtAnimTbls succeeded");
+    const D2AnimDataRecordStrc* pA1 = FindRec((D2AnimDataBucketStrc*)pTbl->pRecords, "WKA1HTH");
+    const D2AnimDataRecordStrc* pWl = FindRec((D2AnimDataBucketStrc*)pTbl->pRecords, "WKWLHTH");
+    const D2AnimDataRecordStrc* pTail = FindRec((D2AnimDataBucketStrc*)pTbl->pRecords, "WKTAIL");
+    const D2AnimDataRecordStrc* pBad = FindRec((D2AnimDataBucketStrc*)pTbl->pRecords, "WKBAD1");
+    Check(pA1 && pA1->nFrames == 16 && pA1->nAnimSpeed == 256 && pA1->pFrameFlags[0] == 0 && pA1->pFrameFlags[1] == 1,
+          "valid row replaced existing record; malformed rows did not overwrite it");
+    Check(pWl && pWl->nFrames == 12 && pWl->nAnimSpeed == 200, "3-column row inserted");
+    Check(pTail && pTail->nFrames == 8 && pTail->nAnimSpeed == 128 && pTail->pFrameFlags[0] == 2,
+          "final non-newline-terminated row parsed without reading past buffer");
+    Check(pBad == nullptr, "2-column malformed row ignored");
+    AnimTbls::AnimDataFreeAnimDataRecord(pTbl);
+    DeleteFileA(szWkPath);
+    DeleteFileA(szAnimPath);
+}
+
 struct Case {
     const char* szName;
     void (*fnRun)();
@@ -478,6 +594,7 @@ const Case kCases[] = {
     CASE(mixed_base_tables_halt),
     CASE(offsets_and_row_numbers_are_checked),
     CASE(txt_is_compiled_into_the_code_buffers),
+    CASE(animdata_wk_merge_validates_bounds_and_tokens),
 };
 
 } // namespace
@@ -506,8 +623,9 @@ void* WrapLoad(D2PoolManagerStrc*, char* szPath, uint32_t* pnSize, char*, int32_
     if (!Readable(szPath)) {
         return nullptr;
     }
-    const std::vector<uint8_t> aData = Read(strrchr(szPath, '\\') + 1);
+    const std::vector<uint8_t> aData = ReadPath(szPath);
     void* pData = Fog::Memory::AllocClientMemory(aData.size() + 800, (char*)__FILE__, __LINE__, 0);
+    std::memset(pData, '9', aData.size() + 800);
     memcpy(pData, aData.data(), aData.size());
     if (pnSize) {
         *pnSize = (uint32_t)aData.size();

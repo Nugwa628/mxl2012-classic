@@ -224,12 +224,13 @@ def write_atomic(path, data):
         out.write(data)
 
 
-def copy_artifact(source, target, sha):
+def copy_artifact(source, target, sha, expected_size=None):
     with atomic_output(target) as out:
         with open(source, "rb") as f:
             shutil.copyfileobj(f, out, CHUNK)
         out.flush()
-        if hash_file(out.name)[1] != sha:
+        copied_size, copied_sha = hash_file(out.name)
+        if copied_sha != sha or (expected_size is not None and copied_size != expected_size):
             raise FeedError(f"{source.name}: changed while being copied")
 
 
@@ -405,6 +406,9 @@ def generate(args):
     if args.copy_artifacts:
         for source, target, sha in artifacts:
             copy_artifact(source, args.out_dir / target, sha)
+        if overlay is not None and args.warlock_overlay_file is not None:
+            copy_artifact(args.warlock_overlay_file, args.out_dir / overlay["path"],
+                          overlay["sha256"], overlay["size"])
     write_atomic(args.out_dir / manifest_path, manifest)
     if args.copy_artifacts:
         sums = [(sha, Path(target).name) for _, target, sha in artifacts]

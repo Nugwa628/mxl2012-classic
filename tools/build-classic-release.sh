@@ -31,6 +31,10 @@ Usage: build-classic-release.sh --tag TAG --out-dir DIR --realm-host HOST:PORT -
   --skip-windows-sign       package unsigned Windows binaries
   --offline                 no crate downloads
   --patch-file PATH         verify this Patch_D2.mpq against the published size and SHA-256 (never packed)
+  --warlock-overlay-file PATH   verify and stage warlock_overlay.mpq into the CDN feed tree (or D2_WARLOCK_OVERLAY_MPQ)
+  --warlock-overlay-id ID       overlay version id, default warlock-v1 (or D2_WARLOCK_OVERLAY_ID)
+  --warlock-overlay-path PATH   override CDN-relative path for warlock_overlay.mpq
+  --warlock-overlay-optional    mark warlockOverlay as optional in feeds and manifest
 
 Environment:
   D2_BUILD_WRAPPER          program every heavy build command is run through
@@ -44,6 +48,10 @@ EOF
 }
 
 TAG= OUT_DIR= BUILD_ROOT= PATCH_FILE= EXPECT_PROTO= MAC_ARM_ZIP= MAC_X64_ZIP=
+WARLOCK_OVERLAY_FILE="${D2_WARLOCK_OVERLAY_MPQ:-}"
+WARLOCK_OVERLAY_ID="${D2_WARLOCK_OVERLAY_ID:-}"
+WARLOCK_OVERLAY_PATH=
+WARLOCK_OVERLAY_OPTIONAL=0
 PLATFORMS=linux-x64,windows-x64,android-universal
 CHANNELS=stable,test
 SOURCE_URL=https://github.com/Nugwa628/mxl2012-classic
@@ -57,6 +65,7 @@ while [[ $# -gt 0 ]]; do
         --skip-cargo-deny) SKIP_DENY=1; shift; continue ;;
         --skip-windows-sign) SKIP_SIGN=1; shift; continue ;;
         --offline) OFFLINE=1; shift; continue ;;
+        --warlock-overlay-optional) WARLOCK_OVERLAY_OPTIONAL=1; shift; continue ;;
         -h|--help) usage; exit 0 ;;
     esac
     [[ $# -ge 2 && -n "$2" ]] || die "an option needs a value or is unknown; see --help"
@@ -72,6 +81,9 @@ while [[ $# -gt 0 ]]; do
         --realm-trust) REALM_TRUST="$2" ;;
         --expect-d2-proto-sha) EXPECT_PROTO="$2" ;;
         --patch-file) PATCH_FILE="$2" ;;
+        --warlock-overlay-file) WARLOCK_OVERLAY_FILE="$2" ;;
+        --warlock-overlay-id) WARLOCK_OVERLAY_ID="$2" ;;
+        --warlock-overlay-path) WARLOCK_OVERLAY_PATH="$2" ;;
         --macos-arm64-zip) MAC_ARM_ZIP="$2" ;;
         --macos-x64-zip) MAC_X64_ZIP="$2" ;;
         *) die "unknown argument; see --help" ;;
@@ -111,7 +123,7 @@ for p in "${platform_list[@]}"; do
         *) die "unknown platform: $p" ;;
     esac
 done
-for f in "$MAC_ARM_ZIP" "$MAC_X64_ZIP" "$PATCH_FILE"; do
+for f in "$MAC_ARM_ZIP" "$MAC_X64_ZIP" "$PATCH_FILE" "$WARLOCK_OVERLAY_FILE"; do
     [[ -z "$f" || -f "$f" ]] || die "file not found: $f"
 done
 
@@ -225,6 +237,7 @@ RELEASE_DEFS=(
     "-DD2_REALM_TRUST=$REALM_TRUST"
 )
 FEED_ARGS=()
+QUARANTINE_FILES=()
 
 if [[ $WANT_LINUX -eq 1 ]]; then
     note "linux-x64"
@@ -241,6 +254,7 @@ if [[ $WANT_LINUX -eq 1 ]]; then
     [[ -f "$zip" ]] || die "package-linux.sh did not make a release zip"
     validate_desktop_archive "$zip"
     FEED_ARGS+=(--linux-zip "$zip")
+    QUARANTINE_FILES+=("$zip")
 fi
 
 if [[ $WANT_WINDOWS -eq 1 ]]; then
@@ -291,6 +305,7 @@ if [[ $WANT_WINDOWS -eq 1 ]]; then
             "$check_dir/$APP_NAME.exe" "$check_dir/d2_xplay_client.dll"
     fi
     FEED_ARGS+=(--windows-zip "$zip")
+    QUARANTINE_FILES+=("$zip")
 fi
 
 if [[ $WANT_ANDROID -eq 1 ]]; then
@@ -308,6 +323,7 @@ if [[ $WANT_ANDROID -eq 1 ]]; then
     apk="$BUILD_ROOT/pkg/android-universal/$APP_NAME.apk"
     cp -f "$built" "$apk"
     FEED_ARGS+=(--android-apk "$apk")
+    QUARANTINE_FILES+=("$apk")
 fi
 
 validate_macos_archive() {
@@ -346,16 +362,16 @@ for mac_zip in "$MAC_ARM_ZIP" "$MAC_X64_ZIP"; do
     [[ -z "$mac_zip" ]] || validate_macos_archive "$mac_zip"
 done
 
-[[ -z "$MAC_ARM_ZIP" ]] || FEED_ARGS+=(--macos-arm64-zip "$MAC_ARM_ZIP")
-[[ -z "$MAC_X64_ZIP" ]] || FEED_ARGS+=(--macos-x64-zip "$MAC_X64_ZIP")
-[[ -z "$PATCH_FILE" ]] || FEED_ARGS+=(--patch-file "$PATCH_FILE")
+[[ -z "$MAC_ARM_ZIP" ]] || { FEED_ARGS+=(--macos-arm64-zip "$MAC_ARM_ZIP"); QUARANTINE_FILES+=("$MAC_ARM_ZIP"); }
+[[ -z "$MAC_X64_ZIP" ]] || { FEED_ARGS+=(--macos-x64-zip "$MAC_X64_ZIP"); QUARANTINE_FILES+=("$MAC_X64_ZIP"); }
+[[ -z "$PATCH_FILE" ]] || { FEED_ARGS+=(--patch-file "$PATCH_FILE"); QUARANTINE_FILES+=("$PATCH_FILE"); }
+[[ -z "$WARLOCK_OVERLAY_FILE" ]] || { FEED_ARGS+=(--warlock-overlay-file "$WARLOCK_OVERLAY_FILE"); QUARANTINE_FILES+=("$WARLOCK_OVERLAY_FILE"); }
+[[ -z "$WARLOCK_OVERLAY_ID" ]] || FEED_ARGS+=(--warlock-overlay-id "$WARLOCK_OVERLAY_ID")
+[[ -z "$WARLOCK_OVERLAY_PATH" ]] || FEED_ARGS+=(--warlock-overlay-path "$WARLOCK_OVERLAY_PATH")
+[[ $WARLOCK_OVERLAY_OPTIONAL -eq 0 ]] || FEED_ARGS+=(--warlock-overlay-optional)
 
 note "quarantine scan"
-packages=()
-for f in "${FEED_ARGS[@]}"; do
-    [[ "$f" == --* ]] || packages+=("$f")
-done
-python3 -B "$SCRIPT_DIR/check-quarantine.py" "${packages[@]}" || die "a package failed the quarantine scan"
+python3 -B "$SCRIPT_DIR/check-quarantine.py" "${QUARANTINE_FILES[@]}" || die "a package failed the quarantine scan"
 
 note "feeds"
 python3 "$SCRIPT_DIR/gen-classic-feeds.py" --version "$TAG" --tag "$TAG" --out-dir "$OUT_DIR" \

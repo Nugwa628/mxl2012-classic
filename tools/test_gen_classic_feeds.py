@@ -7,7 +7,9 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -314,6 +316,83 @@ class WarlockOverlay(Base):
         self.assertEqual(self.manifest()["warlockOverlay"], expected)
         self.assertEqual(self.load("classic/channels/stable.json")["warlockOverlay"], expected)
         self.assertEqual(self.load("classic/channels/test.json")["warlockOverlay"], expected)
+        self.assertFalse((self.out / expected["path"]).exists())
+
+    def test_copy_artifacts_stages_overlay_mpq(self):
+        overlay = self.dir / "warlock_overlay.mpq"
+        data = b"MPQ\x1astaged-overlay-payload"
+        overlay.write_bytes(data)
+        code, err = self.run_gen(
+            "--copy-artifacts",
+            "--warlock-overlay-file", str(overlay),
+            "--warlock-overlay-id", "warlock-1.0.2",
+        )
+        self.assertEqual(code, 0, err)
+        meta = self.manifest()["warlockOverlay"]
+        self.assertEqual(meta["path"], "classic/patches/warlock-1.0.2/warlock_overlay.mpq")
+        staged = self.out / meta["path"]
+        self.assertTrue(staged.is_file())
+        self.assertEqual(staged.read_bytes(), data)
+        self.assertEqual(staged.stat().st_size, meta["size"])
+        self.assertEqual(sha(staged.read_bytes()), meta["sha256"])
+
+    def test_build_classic_release_wires_overlay_flags_and_quarantine(self):
+        tools_dir = Path(__file__).resolve().parent
+        ws = self.dir / "ws"
+        repo = ws / "client"
+        proto = ws / "d2-proto"
+        (repo / "tools").mkdir(parents=True)
+        (repo / "android").mkdir(parents=True)
+        proto.mkdir(parents=True)
+        for name in ("build-classic-release.sh", "gen-classic-feeds.py", "check-quarantine.py", "quarantine-sha256.txt"):
+            shutil.copy2(tools_dir / name, repo / "tools" / name)
+        (repo / "LICENSE-GPL-3.0.txt").write_bytes(b"gpl\n")
+        (repo / "NOTICE").write_bytes(b"notice\n")
+        (repo / "android/app-identity.properties").write_text("app.displayName=mxl2012-pocket\n")
+        for script in ("gen-rust-notices.py", "gen-third-party-licenses.py"):
+            (repo / "android" / script).write_text("import sys; sys.exit(0)\n")
+        for r in (proto, repo):
+            subprocess.run(["git", "init", "-q"], cwd=r, check=True)
+            subprocess.run(["git", "config", "core.hooksPath", "/dev/null"], cwd=r, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=r, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=r, check=True)
+            if r == proto:
+                (r / "README").write_text("proto\n")
+            subprocess.run(["git", "add", "."], cwd=r, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=r, check=True)
+        client_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+        offer = f"https://github.com/Nugwa628/mxl2012-classic\nSource commit: {client_sha}\n".encode()
+        mac_zip = make_zip(self.dir / "mac.zip", {
+            "diablo2": b"macho",
+            "LICENSE-GPL-3.0.txt": b"gpl\n",
+            "NOTICE": b"notice\n",
+            "SOURCE_OFFER.txt": offer,
+        })
+        overlay = self.dir / "warlock_overlay.mpq"
+        overlay_data = b"MPQ\x1arelease-script-overlay"
+        overlay.write_bytes(overlay_data)
+        out = self.dir / "release-out"
+        proc = subprocess.run([
+            "bash", str(repo / "tools/build-classic-release.sh"),
+            "--tag", "classic-beta-1.0.2",
+            "--out-dir", str(out),
+            "--platforms", "macos-arm64",
+            "--macos-arm64-zip", str(mac_zip),
+            "--source-commit", client_sha,
+            "--realm-host", HOST,
+            "--realm-trust", TRUST,
+            "--warlock-overlay-file", str(overlay),
+            "--warlock-overlay-id", "warlock-1.0.2",
+            "--skip-cargo-deny",
+            "--offline",
+        ], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        staged = out / "classic/patches/warlock-1.0.2/warlock_overlay.mpq"
+        self.assertTrue(staged.is_file())
+        self.assertEqual(staged.read_bytes(), overlay_data)
+        manifest = json.loads((out / "classic/releases/classic-beta-1.0.2/manifest.json").read_bytes())
+        self.assertEqual(manifest["warlockOverlay"]["sha256"], sha(overlay_data))
+        self.assertEqual(manifest["warlockOverlay"]["id"], "warlock-1.0.2")
 
     def test_explicit_metadata_and_optional_flag(self):
         digest = sha(b"overlay-v2")

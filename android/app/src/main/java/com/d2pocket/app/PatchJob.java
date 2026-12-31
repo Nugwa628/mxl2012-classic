@@ -14,8 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class PatchJob {
     private static PatchJob sCurrent;
     private static PatchSetup sSetup;
-    private static volatile File sPendingOverlayFile;
-    private static volatile ClassicFeed.Overlay sPendingOverlaySpec;
+    private static volatile PatchSetup.PendingOverlay sPendingOverlay;
     private static final Object FOLDER_LOCK = new Object();  // a cancelled worker ends before the next one starts
 
     private final AtomicBoolean mCancelled = new AtomicBoolean();
@@ -35,17 +34,47 @@ final class PatchJob {
         return sCurrent;
     }
 
-    static File pendingOverlayFile() {
-        return sPendingOverlayFile;
+    private static File pendingOverlayRecord(Context context) {
+        return new File(context.getApplicationContext().getNoBackupFilesDir(), "patch-pending-overlay");
     }
 
-    static ClassicFeed.Overlay pendingOverlaySpec() {
-        return sPendingOverlaySpec;
+    static PatchSetup.PendingOverlay pendingOverlay(Context context) {
+        PatchSetup.PendingOverlay mem = sPendingOverlay;
+        if (mem != null) {
+            return mem;
+        }
+        PatchSetup.PendingOverlay disk = PatchSetup.PendingOverlay.load(pendingOverlayRecord(context));
+        sPendingOverlay = disk;
+        return disk;
     }
 
-    static void clearPendingOverlay() {
-        sPendingOverlayFile = null;
-        sPendingOverlaySpec = null;
+    static void clearPendingOverlay(Context context) {
+        sPendingOverlay = null;
+        try {
+            PatchSetup.PendingOverlay.save(pendingOverlayRecord(context), null);
+        } catch (IOException e) {
+            Log.w("PatchJob", "could not clear pending overlay record", e);
+        }
+    }
+
+    private static String readText(File file) {
+        try {
+            return file.exists() ? new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim() : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static void writeText(File file, String value) {
+        try {
+            if (value == null || value.isEmpty()) {
+                Files.deleteIfExists(file.toPath());
+            } else {
+                Files.write(file.toPath(), value.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException e) {
+            Log.w("PatchJob", "could not save " + file.getName(), e);
+        }
     }
 
     /** The process's one, over the download here. */
@@ -56,6 +85,8 @@ final class PatchJob {
             File held = new File(dir, "patch-held");
             File due = new File(dir, "patch-due");
             File record = new File(dir, "patch-import");
+            File verifiedOverlay = new File(dir, "patch-overlay-sha");
+            File heldOverlay = new File(dir, "patch-overlay-held");
             sSetup = new PatchSetup(new PatchSetup.Phone() {
                 @Override
                 public boolean held() {
@@ -104,6 +135,26 @@ final class PatchJob {
                 }
 
                 @Override
+                public String verifiedOverlaySha() {
+                    return readText(verifiedOverlay);
+                }
+
+                @Override
+                public void setVerifiedOverlaySha(String sha) {
+                    writeText(verifiedOverlay, sha);
+                }
+
+                @Override
+                public String heldOverlaySha() {
+                    return readText(heldOverlay);
+                }
+
+                @Override
+                public void setHeldOverlaySha(String sha) {
+                    writeText(heldOverlay, sha);
+                }
+
+                @Override
                 public void startDownload() {
                     start(app);
                 }
@@ -121,12 +172,14 @@ final class PatchJob {
         if (sCurrent != null && sCurrent.mRunning) {
             return;
         }
-        File cache = context.getExternalCacheDir();
-        File dir = new File(cache != null ? cache : context.getCacheDir(), "median-patch");
+        Context app = context.getApplicationContext();
+        File cache = app.getExternalCacheDir();
+        File dir = new File(cache != null ? cache : app.getCacheDir(), "median-patch");
+        File pendingRecord = pendingOverlayRecord(app);
         PatchJob job = new PatchJob();
         sCurrent = job;
-        clearPendingOverlay();
-        Thread thread = new Thread(() -> job.run(dir), "patch");
+        clearPendingOverlay(app);
+        Thread thread = new Thread(() -> job.run(dir, pendingRecord), "patch");
         thread.setDaemon(true);
         thread.start();
     }
@@ -150,11 +203,11 @@ final class PatchJob {
         }
     }
 
-    private void run(File dir) {
+    private void run(File dir, File pendingRecord) {
         try {
             synchronized (FOLDER_LOCK) {
                 if (!mCancelled.get()) {
-                    fetch(dir);
+                    fetch(dir, pendingRecord);
                 }
             }
         } finally {
@@ -162,7 +215,7 @@ final class PatchJob {
         }
     }
 
-    private void fetch(File dir) {
+    private void fetch(File dir, File pendingRecord) {
         try {
             ClassicFeed feed = null;
             try {
@@ -205,8 +258,14 @@ final class PatchJob {
             if (!mCancelled.get()) {
                 mOverlaySpec = overlay;
                 mOverlayFile = overlayFile;
-                sPendingOverlaySpec = overlay;
-                sPendingOverlayFile = overlayFile;
+                PatchSetup.PendingOverlay pending = overlay != null && overlayFile != null
+                        ? new PatchSetup.PendingOverlay(overlayFile, overlay) : null;
+                sPendingOverlay = pending;
+                try {
+                    PatchSetup.PendingOverlay.save(pendingRecord, pending);
+                } catch (IOException e) {
+                    Log.w("PatchJob", "could not persist pending overlay", e);
+                }
                 mFile = file;
             }
         } catch (PatchDownloader.Failure e) {

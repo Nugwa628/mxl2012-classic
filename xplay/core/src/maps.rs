@@ -402,10 +402,10 @@ mod tests {
         use Table::*;
         let wanted = [
             (ItemStatCost, 511),
-            (Missiles, 2703),
+            (Missiles, 2822),
             (MonStats, 1825),
             (MonStats2, 1213),
-            (Overlay, 565),
+            (Overlay, 641),
             (PetType, 68),
             (Skills, 1078),
             (States, 314),

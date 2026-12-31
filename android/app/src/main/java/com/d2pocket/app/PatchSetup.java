@@ -3,6 +3,7 @@ package com.d2pocket.app;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,6 +24,102 @@ final class PatchSetup {
 
     enum Next { NOTHING, DOWNLOAD, IMPORT, RESOLVE }  // RESOLVE: the player deals with the other mod
 
+    /** Persisted downloaded overlay awaiting patch import completion across process restarts. */
+    static final class PendingOverlay {
+        final File file;
+        final ClassicFeed.Overlay spec;
+
+        PendingOverlay(File file, ClassicFeed.Overlay spec) {
+            this.file = file;
+            this.spec = spec;
+        }
+
+        String serialize() {
+            return "file=" + file.getAbsolutePath() + "\n"
+                    + "id=" + spec.id + "\n"
+                    + "filename=" + spec.filename + "\n"
+                    + "path=" + spec.path + "\n"
+                    + "size=" + spec.size + "\n"
+                    + "sha256=" + spec.sha256 + "\n"
+                    + "required=" + spec.required + "\n";
+        }
+
+        static PendingOverlay parse(String text) {
+            if (text == null || text.isEmpty()) {
+                return null;
+            }
+            String filePath = null, id = null, filename = null, path = null, sha = null;
+            long size = -1;
+            boolean required = true;
+            for (String line : text.split("\n")) {
+                int eq = line.indexOf('=');
+                if (eq <= 0) {
+                    continue;
+                }
+                String key = line.substring(0, eq);
+                String val = line.substring(eq + 1).trim();
+                switch (key) {
+                    case "file": filePath = val; break;
+                    case "id": id = val; break;
+                    case "filename": filename = val; break;
+                    case "path": path = val; break;
+                    case "sha256": sha = val; break;
+                    case "size":
+                        try {
+                            size = Long.parseLong(val);
+                        } catch (NumberFormatException e) {
+                            return null;
+                        }
+                        break;
+                    case "required": required = Boolean.parseBoolean(val); break;
+                    default: break;
+                }
+            }
+            if (filePath == null || filePath.isEmpty() || id == null || id.isEmpty()
+                    || filename == null || !PatchDownloader.isFileName(filename)
+                    || path == null || !CdnHttp.isSafePath(path)
+                    || size <= 0 || !PatchDownloader.isSha256(sha)) {
+                return null;
+            }
+            ClassicFeed.Overlay spec = new ClassicFeed.Overlay();
+            spec.id = id;
+            spec.filename = filename;
+            spec.path = path;
+            spec.size = size;
+            spec.sha256 = sha;
+            spec.required = required;
+            return new PendingOverlay(new File(filePath), spec);
+        }
+
+        static void save(File recordFile, PendingOverlay pending) throws IOException {
+            if (pending == null) {
+                Files.deleteIfExists(recordFile.toPath());
+                return;
+            }
+            File parent = recordFile.getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
+            File tmp = new File(parent, recordFile.getName() + ".tmp");
+            Files.write(tmp.toPath(), pending.serialize().getBytes(StandardCharsets.UTF_8));
+            if (!tmp.renameTo(recordFile)) {
+                Files.write(recordFile.toPath(), pending.serialize().getBytes(StandardCharsets.UTF_8));
+                tmp.delete();
+            }
+        }
+
+        static PendingOverlay load(File recordFile) {
+            if (!recordFile.isFile()) {
+                return null;
+            }
+            try {
+                return parse(new String(Files.readAllBytes(recordFile.toPath()), StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                return null;
+            }
+        }
+    }
+
     /** What this needs of the phone; all but the download outlives the process. */
     interface Phone {
         boolean held();
@@ -31,6 +128,10 @@ final class PatchSetup {
         void note();                    // due from now on, and not held
         String importRecord();          // of the download's import that may be half in .new; null for none
         void setImportRecord(String record);
+        String verifiedOverlaySha();    // last verified required overlay SHA-256; null for none
+        void setVerifiedOverlaySha(String sha);
+        String heldOverlaySha();        // required overlay SHA-256 held after cancel/failure; null for none
+        void setHeldOverlaySha(String sha);
         void startDownload();
         void endDownload();
     }
@@ -41,6 +142,7 @@ final class PatchSetup {
     private PatchDownloader.Failure.Kind mFailure;
     private String mProblem;
     private boolean mResumeTaken;
+    private volatile String mTargetOverlaySha;
 
     PatchSetup(Phone phone) {
         mPhone = phone;
@@ -62,7 +164,22 @@ final class PatchSetup {
 
     /** Cheap, so it can be asked at every look. */
     boolean mayStartByItself() {
-        return mState == State.IDLE && !mPhone.held();
+        return mayStartByItself(null);
+    }
+
+    boolean mayStartByItself(String requiredOverlaySha) {
+        if (mState == State.IDLE) {
+            return !mPhone.held() || needsOverlayUpgrade(requiredOverlaySha);
+        }
+        return mState == State.DONE && needsOverlayUpgrade(requiredOverlaySha);
+    }
+
+    boolean needsOverlayUpgrade(String requiredOverlaySha) {
+        if (requiredOverlaySha == null) {
+            return false;
+        }
+        return !requiredOverlaySha.equalsIgnoreCase(mPhone.verifiedOverlaySha())
+                && !requiredOverlaySha.equalsIgnoreCase(mPhone.heldOverlaySha());
     }
 
     boolean due() {
@@ -80,16 +197,26 @@ final class PatchSetup {
 
     /** True: the files are to be looked at, and looked comes next. */
     boolean check(boolean originals) {
-        if (!originals || !mayStartByItself()) {
+        return check(originals, null);
+    }
+
+    boolean check(boolean originals, String requiredOverlaySha) {
+        if (!originals || !mayStartByItself(requiredOverlaySha)) {
             return false;
         }
+        mTargetOverlaySha = requiredOverlaySha;
         mState = State.CHECKING;
         return true;
     }
 
     /** The player's Download or Try again; looked comes next. */
     void tap() {
+        tap(null);
+    }
+
+    void tap(String requiredOverlaySha) {
         if (mState != State.RUNNING) {
+            mTargetOverlaySha = requiredOverlaySha;
             mState = State.CHECKING;
             mFailure = null;
             mProblem = null;
@@ -103,6 +230,9 @@ final class PatchSetup {
 
     Found look(File dataDir, List<String> mods, boolean pending, boolean coming, long size, String sha,
             ClassicFeed.Overlay overlay) {
+        if (overlay != null && overlay.required) {
+            mTargetOverlaySha = overlay.sha256;
+        }
         boolean installed = isRight(dataDir, size, sha) && overlayReady(dataDir, overlay);
         for (String id : mods) {
             File modDir = new File(dataDir, "Mods/" + id);
@@ -200,16 +330,25 @@ final class PatchSetup {
         }
         if (found == Found.OWN_INCOMING) {
             mState = State.IMPORTING;
+            if (byTap) {
+                mPhone.setHeldOverlaySha(null);
+            }
             mPhone.note();
             return Next.IMPORT;
         }
         // An import would delete the other mod, so not even the player's tap starts one.
         if (found == Found.OTHER_INCOMING) {
             mState = State.DEFERRED;
+            if (byTap) {
+                mPhone.setHeldOverlaySha(null);
+            }
             mPhone.note();
             return byTap ? Next.RESOLVE : Next.NOTHING;
         }
         mState = State.RUNNING;
+        if (byTap) {
+            mPhone.setHeldOverlaySha(null);
+        }
         mPhone.note();
         mPhone.startDownload();
         return Next.DOWNLOAD;
@@ -259,17 +398,28 @@ final class PatchSetup {
 
     /** The mod library has the patch, and its bytes are right. */
     void installed() {
+        installed(null, mTargetOverlaySha);
+    }
+
+    void installed(String mod) {
+        installed(mod, mTargetOverlaySha);
+    }
+
+    void installed(String mod, String overlaySha) {
+        if (mod != null) {
+            mUnverified.remove(mod);
+        }
         if (mState == State.RUNNING) {
             mPhone.endDownload();
         }
         mState = State.DONE;
         mPhone.setImportRecord(null);
+        if (overlaySha != null) {
+            mPhone.setVerifiedOverlaySha(overlaySha);
+            mPhone.setHeldOverlaySha(null);
+        }
+        mTargetOverlaySha = null;
         mPhone.hold();
-    }
-
-    void installed(String mod) {
-        mUnverified.remove(mod);
-        installed();
     }
 
     /** The player's Cancel. */
@@ -319,6 +469,9 @@ final class PatchSetup {
             mPhone.endDownload();
         }
         mState = state;
+        if (mTargetOverlaySha != null) {
+            mPhone.setHeldOverlaySha(mTargetOverlaySha);
+        }
         mPhone.hold();
     }
 }
