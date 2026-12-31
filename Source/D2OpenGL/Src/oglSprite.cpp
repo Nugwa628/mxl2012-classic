@@ -126,9 +126,9 @@ void OGLSPRITE_Init() {
       fp_fatal("Unrecoverable internal error %08x line %d", pInstruction, 0x60);
     }
 
-    DAT_00552bc0 = (uint8_t*)D2_ALLOC_AT(0x10000, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/oglSprite.cpp", 0x62);
-    DAT_00552bc4 = (uint8_t*)D2_ALLOC_AT(0x10000, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/oglSprite.cpp", 99);
-    DAT_00552bc8 = (uint8_t*)D2_ALLOC_AT(0x40000, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/oglSprite.cpp", 100);
+    DAT_00552bc0 = (uint8_t*)D2_ALLOC_AT(0x10000, "Source/D2OpenGL/Src/oglSprite.cpp", 0x62);
+    DAT_00552bc4 = (uint8_t*)D2_ALLOC_AT(0x10000, "Source/D2OpenGL/Src/oglSprite.cpp", 99);
+    DAT_00552bc8 = (uint8_t*)D2_ALLOC_AT(0x40000, "Source/D2OpenGL/Src/oglSprite.cpp", 100);
     D2CMP::SRC::CelCmp::SetPixelDataFreeCallback((pfnCelPixelDataFree)OGLSPRITE_ReleaseCelTextures);
 }
 
@@ -153,15 +153,15 @@ void __fastcall OGLSPRITE_ReleaseCelTextures(D2OGLSpriteTexSlotStrc * pSlots) {
 // 1.14d mac: 002e2cd0
 void OGLSPRITE_Shutdown() {
     if (DAT_00552bc0) {
-      D2_FREE_AT((void*)DAT_00552bc0, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/oglSprite.cpp", 0x73);
+      D2_FREE_AT((void*)DAT_00552bc0, "Source/D2OpenGL/Src/oglSprite.cpp", 0x73);
       DAT_00552bc0 = 0;
     }
     if (DAT_00552bc4) {
-      D2_FREE_AT((void*)DAT_00552bc4, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/oglSprite.cpp", 0x79);
+      D2_FREE_AT((void*)DAT_00552bc4, "Source/D2OpenGL/Src/oglSprite.cpp", 0x79);
       DAT_00552bc4 = 0;
     }
     if (DAT_00552bc8) {
-      D2_FREE_AT((void*)DAT_00552bc8, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/oglSprite.cpp", 0x7f);
+      D2_FREE_AT((void*)DAT_00552bc8, "Source/D2OpenGL/Src/oglSprite.cpp", 0x7f);
       DAT_00552bc8 = 0;
     }
 
@@ -596,20 +596,25 @@ static void OGL_DrawPalettedQuad(D2OGLSpriteStrc * pSprite, int nX, int nY, DWOR
     nHeight = pSprite->nTexHeight;
     int nQuadWidth = pSprite->nTexWidth;
     int nTop = pSprite->nOffsetY - nHeight;
+    float fLeft = (float)(nOffsetX + nX);
+    float fRight = (float)(nOffsetX + nQuadWidth + nX);
+    float fTop = (float)(nTop + nY);
+    float fBottom = (float)(nTop + nHeight + nY);
     BOOL bPerspective = OGL_IsPerspectiveEnabled();
     if (bPerspective) {
-      nValue = INT_005eabe4;
-      if (nValue != 0x100) {
-        nHeight = (int)(((uint32_t)(nHeight * nValue >> 0x1f) >> 0x18) + nHeight * nValue) >> 8;
-        nQuadWidth = (int)(((uint32_t)(nQuadWidth * nValue >> 0x1f) >> 0x18) + nQuadWidth * nValue) >> 8;
-        nTop = (int)(((uint32_t)(nTop * nValue >> 0x1f) >> 0x18) + nTop * nValue) >> 8;
-        nOffsetX = (int)(((uint32_t)(nOffsetX * nValue >> 0x1f) >> 0x18) + nOffsetX * nValue) >> 8;
+      const int nScale = INT_005eabe4;
+      if (nScale != 0x100) {
+        // Scale shared tile edges in float so adjacent multi-tile quads meet at bit-identical vertices.
+        const float fScale = (float)nScale * (1.0f / 256.0f);
+        fLeft = (float)nX + (float)nOffsetX * fScale;
+        fRight = (float)nX + (float)(nOffsetX + nQuadWidth) * fScale;
+        fTop = (float)nY + (float)nTop * fScale;
+        fBottom = (float)nY + (float)(nTop + nHeight) * fScale;
       }
     }
 
-    float fTop = (float)(nTop + nY);
-    D2OGLVertexStrc_ARRAY_00552bcc[0].fX = (float)(nOffsetX + nX);
-    D2OGLVertexStrc_ARRAY_00552bcc[2].fX = (float)(nOffsetX + nX + nQuadWidth);
+    D2OGLVertexStrc_ARRAY_00552bcc[0].fX = fLeft;
+    D2OGLVertexStrc_ARRAY_00552bcc[2].fX = fRight;
     if (!BOOL_005c8a68) {
       nValue = INT_005e9e28;
       D2OGLVertexStrc_ARRAY_00552bcc[1].fU = fS0;
@@ -628,7 +633,7 @@ static void OGL_DrawPalettedQuad(D2OGLSpriteStrc * pSprite, int nX, int nY, DWOR
       D2OGLVertexStrc_ARRAY_00552bcc[1].fU = fS0 * (float)nTexWidth;
     }
 
-    D2OGLVertexStrc_ARRAY_00552bcc[2].fY = (float)nValue - (float)(nTop + nY + nHeight);
+    D2OGLVertexStrc_ARRAY_00552bcc[2].fY = (float)nValue - fBottom;
     D2OGLVertexStrc_ARRAY_00552bcc[0].fY = (float)nValue - fTop;
     D2OGLVertexStrc_ARRAY_00552bcc[3].fY = (float)nValue - fTop;
     D2OGLVertexStrc_ARRAY_00552bcc[0].fU = D2OGLVertexStrc_ARRAY_00552bcc[1].fU;
