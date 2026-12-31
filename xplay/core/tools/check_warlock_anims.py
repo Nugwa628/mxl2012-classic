@@ -26,6 +26,7 @@ CAST_WCLASSES = ("HTH", "BOW", "1HS", "1HT", "STF", "2HS", "2HT", "XBW")
 MON_MODES = ("DT", "NU", "WL", "GH", "A1", "A2", "BL", "SC", "S1", "S2", "S3", "S4", "DD", "RN")
 SUMMONS = (("wargoatman", "GM", "2HS"), ("warbighead", "BH", "HTH"), ("warputriddefiler", "45", "HTH"))
 ANIM_PATH = r"data\global\animdata.d2"
+WK_ANIM_TXT_PATH = r"data\global\animdata\wk.txt"
 WARLOCK_MAX_SEQ_FRAME = 15
 DCC_SIGNATURE = 0x74
 
@@ -339,6 +340,24 @@ def parse_animdata(data: bytes) -> dict[str, tuple[int, int, int, bytes]]:
     return out
 
 
+def parse_wk_animdata_txt(data: bytes) -> dict[str, tuple[int, int, int, bytes]]:
+    """Parse data\\global\\animdata\\wk.txt -> {UPPER_NAME: (bucket_index, frames, speed, events_144)}."""
+    lines = [line.split("\t") for line in data.decode("ascii").splitlines() if line.strip()]
+    if not lines or lines[0][0] != "CofName":
+        raise AnimError("animdata/wk.txt: missing CofName header")
+    out: dict[str, tuple[int, int, int, bytes]] = {}
+    for row in lines[1:]:
+        if len(row) != 147:
+            raise AnimError(f"animdata/wk.txt: expected 147 columns, got {len(row)} in {row[0]!r}")
+        name = row[0].upper()
+        frames = int(row[1])
+        speed = int(row[2])
+        events = bytes(int(x) for x in row[3:])
+        bucket = sum(name.encode("ascii")) & 0xFF
+        out[name] = (bucket, frames, speed, events)
+    return out
+
+
 # --- Validation routines ---
 
 def check_overlay_no_animdata(overlay_reader) -> list[str]:
@@ -361,6 +380,10 @@ def check_player_cast_anims(
         return [f"{token}: missing {ANIM_PATH}"]
     try:
         anim = parse_animdata(raw_anim)
+        if token.upper() == "WK":
+            raw_wk_txt = stack.read_file(WK_ANIM_TXT_PATH)
+            if raw_wk_txt is not None:
+                anim.update(parse_wk_animdata_txt(raw_wk_txt))
     except AnimError as e:
         return [str(e)]
 
@@ -624,6 +647,8 @@ def main(argv: list[str] | None = None) -> int:
             overlay = open_source(args.overlay_mpq, storm)
             errors.extend(check_overlay_no_animdata(overlay))
             full_stack = ArchiveStack([overlay, *game.readers])
+            if not dev and overlay.has_file(r"data\global\chars\WK\COF\WKNUHTH.cof"):
+                errors.extend(check_player_cast_anims(full_stack, "WK", overlay.list_files()))
             monstats2 = overlay.read_file(r"data\global\excel\monstats2.txt")
             missiles = overlay.read_file(r"data\global\excel\missiles.txt")
             missilesx = overlay.read_file(r"data\global\excel\missilesx.txt")

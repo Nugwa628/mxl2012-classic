@@ -23,6 +23,8 @@
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/D2SkillsTxt.h"
 #include "Source/D2Common/D2UnitStrc.h"
+#include "Source/D2Common/DataTbls/AnimTbls.h"
+#include "Source/D2Common/DataTbls/Class7Art.h"
 #include "Source/D2Common/DataTbls/DataTbls.h"
 #include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/D2Common/Skills/Skills.h"
@@ -429,6 +431,14 @@ void VerifyWarlockChild(const char* szTmp, const char*) {
     DataTbls::InitTxtFiles(nullptr, 0, 1);
     CheckWarlockCounts(false);
     CheckCompiledValues();
+    if (Class7ArtPresent()) {
+        uint32_t nFrames = 0, nTrigger = 0;
+        int32_t nSpeed = 0;
+        char szProbe[8] = "WKA1HTH";
+        D2Common::DATATBLS::AnimTbls::AnimDataGetFramesSpeedAndTrigger(szProbe, &nFrames, &nSpeed, &nTrigger);
+        Check(nFrames > 0 && nFrames != 0x800, "single-MPQ WK animdata merged from wk.txt (WKA1HTH frames valid)");
+        Check(nSpeed > 0, "single-MPQ WK animdata speed > 0");
+    }
     DataTbls::FreeTables();
     D2Lang::StrTable::strtable::StringTableFreeStringTables();
     Archive::MPQUnloadAllDataMpqFiles();

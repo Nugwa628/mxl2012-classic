@@ -12,11 +12,13 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 import zlib
 
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent
@@ -41,6 +43,139 @@ BLIZZARD_93847_DENY_SHA256 = frozenset({
     "c2ee8558719e81ffa9500925720f60431fa78191ae54010a3c3dbb667acdb162",
 })
 VFX_EXTENSIONS = (".dcc", ".dc6")
+WK_COMPONENTS = ("HD", "TR", "LG", "RA", "LA", "RH", "LH", "SH", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
+WK_BLOCK_SOURCES = {"2HS": "1HS", "2HT": "1HT", "STF": "HTH"}
+WK_ANIM_HEADER = ["CofName", "FramesPerDirection", "AnimationSpeed", *(f"FrameData{i:03d}" for i in range(144))]
+
+
+def _parse_cof_layers(data: bytes) -> tuple[int, int, list[tuple[str, str]], bytes]:
+    if len(data) < 28:
+        raise PackError(f"truncated COF ({len(data)} bytes)")
+    layers, frames, dirs = data[0], data[1], data[2]
+    expected = 28 + 9 * layers + frames + dirs * frames * layers
+    if len(data) != expected:
+        raise PackError(f"COF size {len(data)} != expected {expected}")
+    layer_list = []
+    for i in range(layers):
+        off = 28 + 9 * i
+        comp_idx = data[off]
+        if comp_idx >= len(WK_COMPONENTS):
+            raise PackError(f"bad COF component index {comp_idx}")
+        wclass = data[off + 5:off + 9].split(b"\0")[0].decode("ascii", errors="replace").upper()
+        layer_list.append((WK_COMPONENTS[comp_idx], wclass))
+    events = data[28 + 9 * layers:28 + 9 * layers + frames]
+    return frames, dirs, layer_list, events
+
+
+def _synth_wk_block_cof(cofs: dict[tuple[str, str], bytes], wclass: str, dcc_keys: set[tuple[str, str, str]]) -> bytes:
+    donor = WK_BLOCK_SOURCES[wclass]
+    if ("BL", donor) not in cofs:
+        raise PackError(f"missing WKBL{donor}.cof needed to synthesize WKBL{wclass}.cof")
+    data = bytearray(cofs[("BL", donor)])
+    for i, (comp, _) in enumerate(_parse_cof_layers(data)[2]):
+        if (comp, "BL", wclass) in dcc_keys:
+            data[28 + 9 * i + 5:28 + 9 * i + 9] = wclass.lower().encode("ascii") + b"\0"
+    return bytes(data)
+
+
+def stage_art_zip(art_zip: pathlib.Path, stage: pathlib.Path) -> list[str]:
+    """Stage clean Legbreak WK chars/COFs/UI/items/animdata from input.zip into stage (no VFX, no Blizzard dupes)."""
+    if not art_zip.is_file():
+        raise PackError(f"art zip not found: {art_zip}")
+    staged: list[str] = []
+    cofs: dict[tuple[str, str], bytes] = {}
+    dcc_keys: set[tuple[str, str, str]] = set()
+    wk_txt_raw: bytes | None = None
+
+    with zipfile.ZipFile(art_zip) as zf:
+        for info in sorted(zf.infolist(), key=lambda item: item.filename.lower()):
+            if info.is_dir():
+                continue
+            raw_name = info.filename.replace("\\", "/")
+            if raw_name.startswith("/") or ".." in pathlib.PurePosixPath(raw_name).parts:
+                raise PackError(f"unsafe path in art zip: {info.filename}")
+            low = raw_name.lower()
+            base = low.rsplit("/", 1)[-1]
+            if base in BLIZZARD_93847_DENY_NAMES:
+                continue
+            if low == "animdata/wk.txt":
+                wk_txt_raw = zf.read(info)
+                continue
+            # Raw missiles/overlays come from --vfx-dir (P1 verified/renamed/HD-baked); select screen duplicates FrontEnd/warlock.
+            if low.startswith(("data/global/missiles/", "data/global/overlays/", "select screen/")):
+                continue
+            if not low.startswith(("data/global/chars/wk/", "data/global/ui/", "data/global/items/")):
+                continue
+            data = zf.read(info)
+            check_blizzard_denylist(raw_name, data)
+
+            parts = list(pathlib.PurePosixPath(raw_name).parts)
+            if low.startswith("data/global/chars/wk/"):
+                m_cof = re.fullmatch(r"wk(..)(...)\.cof", base)
+                m_dcc = re.fullmatch(r"wk(..)...(..)(...)\.dcc", base)
+                if m_cof:
+                    cofs[(m_cof[1].upper(), m_cof[2].upper())] = data
+                    dst_rel = pathlib.Path("data", "global", "chars", "WK", "COF", f"WK{m_cof[1].upper()}{m_cof[2].upper()}.cof")
+                elif m_dcc:
+                    comp = m_dcc[1].upper()
+                    dcc_keys.add((comp, m_dcc[2].upper(), m_dcc[3].upper()))
+                    dst_rel = pathlib.Path("data", "global", "chars", "WK", comp, base)
+                else:
+                    continue
+            else:
+                dst_rel = pathlib.Path(*parts)
+
+            dst_path = stage / dst_rel
+            dst_path.parent.mkdir(parents=True, exist_ok=True)
+            dst_path.write_bytes(data)
+            staged.append("\\".join(dst_rel.parts))
+
+    if wk_txt_raw is None:
+        raise PackError(f"{art_zip}: missing animdata/wk.txt")
+
+    # Synthesize missing 2H/staff block COFs and matching wk.txt rows so all 97 WK COFs have animdata.
+    synth_rows: dict[str, str] = {}
+    for wclass in sorted(WK_BLOCK_SOURCES):
+        if ("BL", wclass) not in cofs:
+            cof_bytes = _synth_wk_block_cof(cofs, wclass, dcc_keys)
+            cofs[("BL", wclass)] = cof_bytes
+            dst_rel = pathlib.Path("data", "global", "chars", "WK", "COF", f"WKBL{wclass}.cof")
+            dst_path = stage / dst_rel
+            dst_path.parent.mkdir(parents=True, exist_ok=True)
+            dst_path.write_bytes(cof_bytes)
+            staged.append("\\".join(dst_rel.parts))
+            synth_rows[f"WKBL{wclass}"] = f"WKBL{WK_BLOCK_SOURCES[wclass]}"
+
+    rows = [line.split("\t") for line in wk_txt_raw.decode("ascii").splitlines() if line.strip()]
+    if not rows or rows[0] != WK_ANIM_HEADER:
+        raise PackError(f"{art_zip}: animdata/wk.txt has unexpected header")
+    expected_cofs = {f"WK{mode}{wclass}": data for (mode, wclass), data in cofs.items()}
+    parsed_rows: dict[str, list[str]] = {}
+    for row in rows[1:]:
+        name = row[0].upper()
+        if len(row) != len(WK_ANIM_HEADER) or name not in expected_cofs or name in parsed_rows:
+            raise PackError(f"animdata/wk.txt: invalid or duplicate row {row[0]!r}")
+        frames, _, _, want_events = _parse_cof_layers(expected_cofs[name])
+        got_frames = int(row[1])
+        got_events = bytes(int(x) for x in row[3:])
+        if got_frames != frames or got_events != want_events + bytes(144 - frames):
+            raise PackError(f"animdata/wk.txt: {name} disagrees with its COF")
+        parsed_rows[name] = [name, *row[1:]]
+    for new_name, donor_name in sorted(synth_rows.items()):
+        if donor_name not in parsed_rows:
+            raise PackError(f"animdata/wk.txt: missing donor row {donor_name!r} for {new_name!r}")
+        parsed_rows[new_name] = [new_name, *parsed_rows[donor_name][1:]]
+    missing = set(expected_cofs) - set(parsed_rows)
+    if missing:
+        raise PackError(f"animdata/wk.txt: missing rows for {sorted(missing)}")
+
+    out_lines = ["\t".join(WK_ANIM_HEADER), *("\t".join(parsed_rows[k]) for k in sorted(parsed_rows))]
+    wk_dst_rel = pathlib.Path("data", "global", "animdata", "wk.txt")
+    wk_dst = stage / wk_dst_rel
+    wk_dst.parent.mkdir(parents=True, exist_ok=True)
+    wk_dst.write_bytes(("\r\n".join(out_lines) + "\r\n").encode("ascii"))
+    staged.append("\\".join(wk_dst_rel.parts))
+    return sorted(staged)
 
 
 def check_blizzard_denylist(member_name: str, data: bytes) -> None:
@@ -369,6 +504,7 @@ def pack_overlay(
     out_dir: pathlib.Path,
     update_map: pathlib.Path | None = None,
     vfx_dirs: list[pathlib.Path] | None = None,
+    art_zip: pathlib.Path | None = None,
 ) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="warlock-overlay-stage-") as tmp_str:
@@ -428,7 +564,9 @@ def pack_overlay(
         if not bins:
             raise PackError("compiler produced no .bin files")
 
-        # Step 4b: Stage optional .dcc/.dc6 VFX directories before quarantine scan and MPQ packing.
+        # Step 4b: Stage optional Legbreak art zip (chars/WK, COFs, UI, items, animdata/wk.txt) and VFX dirs.
+        if art_zip is not None:
+            stage_art_zip(art_zip, stage)
         if vfx_dirs:
             stage_vfx_dirs(vfx_dirs, stage)
 
@@ -436,7 +574,7 @@ def pack_overlay(
         quarantine_script = REPO_ROOT / "tools" / "check-quarantine.py"
         run_cmd([sys.executable, "-B", str(quarantine_script), str(stage)])
 
-        # Step 6: Collect all .txt, .bin, .tbl, .dcc, .dc6 into deterministic warlock_overlay.mpq (no animdata.d2).
+        # Step 6: Collect all .txt, .bin, .tbl, .dcc, .dc6, .cof into deterministic warlock_overlay.mpq (no animdata.d2).
         members: dict[str, bytes] = {}
         for root, _, files in os.walk(stage):
             for fname in sorted(files):
@@ -444,7 +582,7 @@ def pack_overlay(
                 rel = fpath.relative_to(stage)
                 if rel.parts[0] != "data":
                     continue
-                if fpath.suffix.lower() not in (".txt", ".bin", ".tbl", ".dcc", ".dc6"):
+                if fpath.suffix.lower() not in (".txt", ".bin", ".tbl", ".dcc", ".dc6", ".cof"):
                     continue
                 mpq_name = "\\".join(rel.parts)
                 members[mpq_name] = fpath.read_bytes()
@@ -494,6 +632,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=pathlib.Path, required=True, help="output directory for warlock_overlay.mpq and MANIFEST.json")
     ap.add_argument("--update-map", type=pathlib.Path, default=None, help="optional path to write regenerated median-warlock.map")
     ap.add_argument("--vfx-dir", type=pathlib.Path, action="append", default=[], help="optional directory of .dcc/.dc6 VFX assets to stage into data/global/{missiles,overlays}/...")
+    ap.add_argument("--art-zip", type=pathlib.Path, default=None, help="optional Legbreak art zip (chars/WK, COFs, UI, items, animdata/wk.txt)")
     args = ap.parse_args(argv)
     for flag, val in (("--native", args.native), ("--classic", args.classic),
                       ("--d2r-strings", args.d2r_strings), ("--game-dir", args.game_dir)):
@@ -501,7 +640,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"{flag} is required (or set the corresponding WARLOCK_* env var)")
     try:
         manifest = pack_overlay(args.native, args.classic, args.d2r_strings, args.game_dir,
-                                args.compile_bin, args.out, args.update_map, args.vfx_dir)
+                                args.compile_bin, args.out, args.update_map, args.vfx_dir, args.art_zip)
     except (PackError, OSError, subprocess.CalledProcessError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1

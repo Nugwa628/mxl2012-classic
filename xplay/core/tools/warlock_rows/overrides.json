@@ -30,6 +30,9 @@
    },
    "Apocalypse": {
     "cltdofunc": "91"
+   },
+   "Hex Purge Explosion": {
+    "stsound": "necromancer_corpseexp_1"
    }
   },
   "monstats": {
@@ -546,7 +549,8 @@
     "AnimLen": "37",
     "NumDirections": "1",
     "Trans": "1",
-    "LoopAnim": "1"
+    "LoopAnim": "1",
+    "TravelSound": "necromancer_poisonnova"
    },
    "echoingstrike": {
     "CelFile": "echoingstrike",
@@ -577,7 +581,8 @@
     "NumDirections": "1",
     "Trans": "1",
     "LoopAnim": "0",
-    "variants": "1"
+    "variants": "1",
+    "HitSound": "impact_blade_thrust_1"
    },
    "eldritchblastnova": {
     "CelFile": "eldritchblastnova",

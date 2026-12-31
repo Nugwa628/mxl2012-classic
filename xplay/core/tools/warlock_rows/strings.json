@@ -7,5 +7,10 @@
  "patch_last_id": 19999,
  "line_types": {"36": "136"},
  "format_lines": {"136": ["texta", "textb"], "40": ["texta"], "74": ["texta"], "75": ["texta"], "76": ["texta"], "78": ["texta"], "79": ["texta"]},
- "negative_values": ["StrSkillRequirements", "StrSkillEnemyDefense", "StrSkillEnemyAttackRating"]
+ "negative_values": ["StrSkillRequirements", "StrSkillEnemyDefense", "StrSkillEnemyAttackRating"],
+ "string_overrides": {
+  "StrSkillEffectLength": {"enUS": "Effect Length: %d seconds", "esES": "Duración del efecto: %d segundos"},
+  "StrSkillEffectLengthSingular": {"enUS": "Effect Length: %d second", "esES": "Duración del efecto: %d segundo"},
+  "StrSkillChainMaxCount": {"enUS": "Max Chains: %d", "esES": "Cadenas máximas: %d"}
+ }
 }

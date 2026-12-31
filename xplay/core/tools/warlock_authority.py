@@ -129,12 +129,12 @@ class Strings:
         """The key the classic tables use for Median's `key`, adding the text to `new` when classic lacks it."""
         prefix = self.config["source_prefix"]
         plain = key[len(prefix):] if key.startswith(prefix) else key
-        entry = self.source.get(key) or self.source.get(plain)
+        entry = self.config.get("string_overrides", {}).get(plain) or self.source.get(key) or self.source.get(plain)
         if entry is None:
             require(all(plain in table for table in self.classic.values()), f"strings: {key!r} has no source")
             return plain
-        wanted = {folder: entry[language] for folder, language in self.config["languages"].items()}
-        english = wanted["eng"]
+        english = entry[self.config["languages"]["eng"]]
+        wanted = {folder: (entry.get(language) or english) for folder, language in self.config["languages"].items()}
         have = self.classic["eng"].get(plain)
         if have is None:
             out = plain
@@ -679,7 +679,8 @@ def check_emitted_tooltips(ctx):
 
 def used_string_keys(ctx):
     for table, pattern in (("skilldesc", r"str (name|short|long|alt)|(desc|dsc2|dsc3)text[ab]\d"),
-                           ("charstats", r"Str.*"), ("monstats", "NameStr"), ("pettype", "name")):
+                           ("charstats", r"Str.*"), ("monstats", "NameStr"), ("pettype", "name"),
+                           ("itemstatcost", r"descstr(pos|neg|2)")):
         names = ctx.plan["names"].get(table, {})
         out = ctx.out[table]
         for key in ctx.plan["rows"][table]:
@@ -696,6 +697,9 @@ def check_strings(ctx):
         new = strings.new[folder]
         for where, key in used:
             require(key in classic or key in new, f"{where}: no {folder} string {key!r}")
+            text = new.get(key, classic.get(key, ""))
+            require(bool(text.strip()), f"{where}: empty {folder} string {key!r}")
+            require("[PH]" not in text, f"{where}: placeholder {folder} string {key!r}: {text!r}")
         require(not set(new) & set(classic), f"strings: {folder} adds keys classic has")
         for key in config["negative_values"]:
             text = new.get(key)

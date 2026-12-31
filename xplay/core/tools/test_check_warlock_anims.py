@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
@@ -225,6 +226,63 @@ class WarlockAnimChecksTest(unittest.TestCase):
                     )
             finally:
                 packer.BLIZZARD_93847_DENY_SHA256 = orig
+
+    def test_stage_art_zip_and_wk_txt_single_mpq_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            art_zip = root / "art.zip"
+            cof_sc = make_cof(frames=16, dirs=8, layers=[("TR", "1HS")], action_frame=10)
+            cof_bl = make_cof(frames=8, dirs=8, layers=[("TR", "1HS")], action_frame=4)
+            cof_bl_1ht = make_cof(frames=8, dirs=8, layers=[("TR", "1HT")], action_frame=4)
+            cof_bl_hth = make_cof(frames=8, dirs=8, layers=[("TR", "HTH")], action_frame=4)
+            dcc_sc = make_dcc(dirs=8, frames=16)
+            events_sc = ["0"] * 144
+            events_sc[10] = "1"
+            events_bl = ["0"] * 144
+            events_bl[4] = "1"
+            wk_lines = [
+                "\t".join(packer.WK_ANIM_HEADER),
+                "\t".join(["WKSC1HS", "16", "256", *events_sc]),
+                "\t".join(["WKBL1HS", "8", "256", *events_bl]),
+                "\t".join(["WKBL1HT", "8", "256", *events_bl]),
+                "\t".join(["WKBLHTH", "8", "256", *events_bl]),
+            ]
+            with zipfile.ZipFile(art_zip, "w") as zf:
+                zf.writestr("data/global/chars/WK/COF/WKSC1HS.cof", cof_sc)
+                zf.writestr("data/global/chars/WK/COF/WKBL1HS.cof", cof_bl)
+                zf.writestr("data/global/chars/WK/COF/WKBL1HT.cof", cof_bl_1ht)
+                zf.writestr("data/global/chars/WK/COF/WKBLHTH.cof", cof_bl_hth)
+                zf.writestr("data/global/chars/WK/TR/wktrlitsc1hs.dcc", dcc_sc)
+                zf.writestr("data/global/ui/panel/MiniConvert.dc6", b"banned-blizzard")
+                zf.writestr("data/global/ui/spells/waskillicon.dc6", b"clean-ui")
+                zf.writestr("data/global/missiles/apocalypse_missile.dcc", b"oversized-skip")
+                zf.writestr("animdata/wk.txt", "\r\n".join(wk_lines) + "\r\n")
+
+            stage = root / "stage"
+            stage.mkdir()
+            staged = packer.stage_art_zip(art_zip, stage)
+            self.assertIn(r"data\global\chars\WK\COF\WKBL2HS.cof", staged)
+            self.assertIn(r"data\global\chars\WK\COF\WKBL2HT.cof", staged)
+            self.assertIn(r"data\global\chars\WK\COF\WKBLSTF.cof", staged)
+            self.assertIn(r"data\global\animdata\wk.txt", staged)
+            self.assertFalse(any("miniconvert" in s.lower() for s in staged))
+            self.assertFalse(any("apocalypse_missile" in s.lower() for s in staged))
+
+            # Pack single overlay MPQ (no animdata.d2) and verify WK cast anim via wk.txt merge.
+            members = {}
+            for rel in staged:
+                members[rel] = (stage / pathlib.Path(*rel.split("\\"))).read_bytes()
+            mpq_path = root / "warlock_overlay.mpq"
+            packer.write_deterministic_mpq(mpq_path, members)
+            overlay = anims.PureMpqReader(mpq_path)
+            self.assertEqual(anims.check_overlay_no_animdata(overlay), [])
+
+            base_dir = root / "base"
+            (base_dir / "data" / "global").mkdir(parents=True)
+            (base_dir / "data" / "global" / "animdata.d2").write_bytes(make_animdata({}))
+            stack = anims.ArchiveStack([overlay, anims.DirReader(base_dir)])
+            errs = anims.check_player_cast_anims(stack, "WK", overlay.list_files(), wclasses=("1HS",))
+            self.assertEqual(errs, [])
 
 
 if __name__ == "__main__":
