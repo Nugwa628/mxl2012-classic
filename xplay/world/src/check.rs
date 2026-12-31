@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use d2_gs::d2gs_messages::{FrameLen, s2c_frame_len};
+use xplay_core::abi::WARLOCK_MAX_PAYLOAD;
 use xplay_core::maps::Table;
 
 use crate::tables::Tables;
@@ -38,6 +39,10 @@ const USE_CURSORS: u8 = 10;
 const STAT_LEVEL: u8 = 12;
 const PORTAL_BLUE: u16 = 0x3B;
 const PORTAL_RED: u16 = 0x3C;
+const WIDE_STATE_MIN: usize = 255;
+const WARLOCK_ROSTER_MAX: usize = 24;
+const WARLOCK_ROSTER_HEAD: usize = 7;
+const WARLOCK_ROSTER_ENTRY: usize = 10;
 
 /// Why the engine must not get this 1.14d message.
 pub(crate) fn wrong(p: &[u8], tables: &Tables, units: &Units) -> Option<&'static str> {
@@ -528,6 +533,70 @@ const fn moves(kind: u8) -> bool {
     matches!(kind, PLAYER | MONSTER | MISSILE)
 }
 
+/// Why the engine must not get this local Warlock channel message (`payload` follows `op`).
+pub(crate) fn wrong_mod(op: u8, payload: &[u8], tables: &Tables) -> Option<&'static str> {
+    if payload.len() >= WARLOCK_MAX_PAYLOAD {
+        return Some("scmd.size");
+    }
+    match op {
+        0xA7..=0xA9 => {
+            let ok_len = if op == 0xA8 { payload.len() >= 9 } else { payload.len() == 7 };
+            if !ok_len {
+                return Some("scmd.size");
+            }
+            let kind = wire::u8_at(payload, 0)?;
+            let state = usize::from(wire::u16_at(payload, 5)?);
+            if state < WIDE_STATE_MIN || state >= tables.engine().item_states.len() {
+                return Some("scmd.state");
+            }
+            if kind == PLAYER || kind == MONSTER {
+                return None;
+            }
+            if kind != ITEM {
+                return Some("scmd.unit_type");
+            }
+            (tables.engine().item_states.get(state) != Some(&true)).then_some("scmd.state")
+        }
+        0xE1 => {
+            if payload.len() < WARLOCK_ROSTER_HEAD {
+                return Some("scmd.size");
+            }
+            let count = usize::from(wire::u8_at(payload, 4)?);
+            let first = wire::u8_at(payload, 5)?;
+            let last = wire::u8_at(payload, 6)?;
+            if count > WARLOCK_ROSTER_MAX || payload.len() != WARLOCK_ROSTER_HEAD + WARLOCK_ROSTER_ENTRY * count {
+                return Some("scmd.size");
+            }
+            if first > 1 || last > 1 {
+                return Some("scmd.warlock");
+            }
+            for i in 0..count {
+                let at = WARLOCK_ROSTER_HEAD + WARLOCK_ROSTER_ENTRY * i;
+                if usize::from(wire::u16_at(payload, at + 4)?) >= tables.engine().monsters.len() {
+                    return Some("scmd.monster");
+                }
+                if !is_skill(tables, wire::u16_at(payload, at + 6)?) {
+                    return Some("scmd.skill");
+                }
+                if wire::u8_at(payload, at + 9)? > 1 {
+                    return Some("scmd.warlock");
+                }
+            }
+            None
+        }
+        0xE2 => {
+            if payload.len() != 14 {
+                return Some("scmd.size");
+            }
+            if !is_skill(tables, wire::u16_at(payload, 4)?) {
+                return Some("scmd.skill");
+            }
+            (wire::u32_at(payload, 6)? == 0).then_some("scmd.warlock")
+        }
+        _ => Some("scmd.warlock"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -739,5 +808,76 @@ mod tests {
         let talk = message(&[(0, &[0x28, MONSTER])]);
         units.npc_text_ready = false;
         assert_eq!(wrong(&talk, &tables, &units), Some("scmd.npc"));
+    }
+
+    fn warlock_tables() -> Tables {
+        let maps = Arc::new(MapBundle::median_warlock().unwrap());
+        let rows = |table| maps.classic_rows(table);
+        let engine = EngineTables {
+            stats: (0..rows(Table::ItemStatCost))
+                .map(|_| StatRow { send: SendWidth { bits: 8, param_bits: 0, signed: false }, encode: 0 })
+                .collect(),
+            monsters: vec![0; rows(Table::MonStats)],
+            looks: vec![[0; 16]; rows(Table::MonStats2)],
+            skills: vec![SkillRow { anim: 1, charges: false, starts: true }; rows(Table::Skills)],
+            objects: vec![0xFF; rows(Table::Objects)],
+            item_states: (0..rows(Table::States)).map(|n| n % 2 == 0).collect(),
+            max_levels: vec![150; rows(Table::CharStats)],
+        };
+        Tables::new(maps, engine).unwrap()
+    }
+
+    #[test]
+    fn warlock_channel_checks_ops_sizes_states_and_events() {
+        let tables = warlock_tables();
+
+        // Wide state on/off/set: state 255..=313 valid, <255 and >=314 refused, item states checked.
+        assert_eq!(wrong_mod(0xA7, &[PLAYER, 1, 0, 0, 0, 255, 0], &tables), None);
+        assert_eq!(wrong_mod(0xA9, &[MONSTER, 1, 0, 0, 0, 57, 1], &tables), None);
+        assert_eq!(wrong_mod(0xA7, &[ITEM, 1, 0, 0, 0, 0, 1], &tables), None);
+        assert_eq!(wrong_mod(0xA7, &[ITEM, 1, 0, 0, 0, 255, 0], &tables), Some("scmd.state"));
+        assert_eq!(wrong_mod(0xA7, &[OBJECT, 1, 0, 0, 0, 255, 0], &tables), Some("scmd.unit_type"));
+        assert_eq!(wrong_mod(0xA7, &[PLAYER, 1, 0, 0, 0, 254, 0], &tables), Some("scmd.state"));
+        assert_eq!(wrong_mod(0xA7, &[PLAYER, 1, 0, 0, 0, 58, 1], &tables), Some("scmd.state"));
+        assert_eq!(wrong_mod(0xA7, &[PLAYER, 1, 0, 0, 0, 255], &tables), Some("scmd.size"));
+
+        // 0xA8: 255-byte total payload (254 after op) allowed; 256 refused; <9 after op refused.
+        let mut max_a8 = vec![0u8; 254];
+        max_a8[0] = PLAYER;
+        max_a8[5..7].copy_from_slice(&313u16.to_le_bytes());
+        assert_eq!(wrong_mod(0xA8, &max_a8, &tables), None);
+        max_a8.push(0);
+        assert_eq!(wrong_mod(0xA8, &max_a8, &tables), Some("scmd.size"));
+        assert_eq!(wrong_mod(0xA8, &[PLAYER, 1, 0, 0, 0, 255, 0, 0xFF], &tables), Some("scmd.size"));
+
+        // 0xE1: 0 and 24 pets valid; 25, bad flags, bad monster/skill/bound refused.
+        assert_eq!(wrong_mod(0xE1, &[1, 0, 0, 0, 0, 1, 1], &tables), None);
+        let mut roster_24 = vec![1, 0, 0, 0, 24, 1, 1];
+        roster_24.extend(std::iter::repeat_n([1, 0, 0, 0, 1, 0, 1, 0, 5, 1], 24).flatten());
+        assert_eq!(wrong_mod(0xE1, &roster_24, &tables), None);
+        let mut roster_bad_bound = vec![1, 0, 0, 0, 1, 1, 1, 9, 0, 0, 0, 1, 0, 1, 0, 5, 2];
+        assert_eq!(wrong_mod(0xE1, &roster_bad_bound, &tables), Some("scmd.warlock"));
+        roster_bad_bound[16] = 0;
+        roster_bad_bound[11..13].copy_from_slice(&(tables.engine().monsters.len() as u16).to_le_bytes());
+        assert_eq!(wrong_mod(0xE1, &roster_bad_bound, &tables), Some("scmd.monster"));
+        roster_bad_bound[11..13].copy_from_slice(&1u16.to_le_bytes());
+        roster_bad_bound[13..15].copy_from_slice(&(tables.engine().skills.len() as u16).to_le_bytes());
+        assert_eq!(wrong_mod(0xE1, &roster_bad_bound, &tables), Some("scmd.skill"));
+        assert_eq!(wrong_mod(0xE1, &[1, 0, 0, 0, 0, 2, 1], &tables), Some("scmd.warlock"));
+
+        // 0xE2: valid skill and non-zero serial pass; zero serial, bad skill, bad size or unknown op refused.
+        let mut ok_e2 = [0u8; 14];
+        ok_e2[4..6].copy_from_slice(&1044u16.to_le_bytes());
+        ok_e2[6..10].copy_from_slice(&1u32.to_le_bytes());
+        ok_e2[10..14].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(wrong_mod(0xE2, &ok_e2, &tables), None);
+        let mut zero_serial = ok_e2;
+        zero_serial[6..10].fill(0);
+        assert_eq!(wrong_mod(0xE2, &zero_serial, &tables), Some("scmd.warlock"));
+        let mut bad_skill = ok_e2;
+        bad_skill[4..6].copy_from_slice(&(tables.engine().skills.len() as u16).to_le_bytes());
+        assert_eq!(wrong_mod(0xE2, &bad_skill, &tables), Some("scmd.skill"));
+        assert_eq!(wrong_mod(0xE2, &ok_e2[..13], &tables), Some("scmd.size"));
+        assert_eq!(wrong_mod(0xE0, &[], &tables), Some("scmd.warlock"));
     }
 }

@@ -4,13 +4,16 @@
 //! The two sides' states map one to one, so nothing has to be remembered about a unit.
 
 use d2_gs::d2r::{WIDE_STATES_CHANNEL, encode_mod_message};
-use d2_gs::unit_states::{StateMessage, StateStat, decode_state_message_for_profile};
+use d2_gs::unit_states::{StateError, StateMessage, StateStat, decode_state_message_for_profile};
 use d2_tables::DataProfile;
+use xplay_core::abi::{PAGES_HEADER, Reason};
 use xplay_core::maps::Table;
 use xplay_core::translate::Fault;
 
 use crate::units::{ITEM, MONSTER, PLAYER};
 use crate::world::Cx;
+
+const WIDE_STATE_MIN: u16 = 255;
 
 pub(crate) fn server(cx: &mut Cx<'_>, p: &[u8]) -> Result<(), Fault> {
     let id = p.first().copied().unwrap_or(0);
@@ -42,36 +45,70 @@ fn hand_on(cx: &mut Cx<'_>, id: u8, message: StateMessage) -> Result<(), Fault> 
         cx.skip(id, "a state of a unit that has none in 1.14d");
         return Ok(());
     }
-    let mut new = match message {
+    match message {
         StateMessage::On { state, .. } => {
             let Some(state) = classic_state(cx, id, unit_type, state) else { return Ok(()) };
-            StateMessage::On { unit_type, unit_id, state }
+            send_one(cx, id, state, StateMessage::On { unit_type, unit_id, state })
         }
         StateMessage::Off { state, .. } => {
             let Some(state) = classic_state(cx, id, unit_type, state) else { return Ok(()) };
-            StateMessage::Off { unit_type, unit_id, state }
+            send_one(cx, id, state, StateMessage::Off { unit_type, unit_id, state })
         }
         StateMessage::Set { state, stats, .. } => {
             let Some(state) = classic_state(cx, id, unit_type, state) else { return Ok(()) };
             let stats = classic_stats(cx, id, Some(state), stats);
-            if stats.is_empty() {
+            let msg = if stats.is_empty() {
                 StateMessage::On { unit_type, unit_id, state }
             } else {
                 StateMessage::Set { unit_type, unit_id, state, stats }
-            }
+            };
+            send_one(cx, id, state, msg)
         }
         // Goes out without any state too, as the server sends it. The engine only adds what is in it.
         StateMessage::All { states, .. } => {
-            let mut new = Vec::new();
+            let mut narrow = Vec::new();
+            let mut wide = Vec::new();
             for (state, stats) in states {
                 if let Some(state) = classic_state(cx, id, unit_type, state) {
                     let stats = stats.map(|stats| classic_stats(cx, id, Some(state), stats)).filter(|stats| !stats.is_empty());
-                    new.push((state, stats));
+                    if state < WIDE_STATE_MIN {
+                        narrow.push((state, stats));
+                    } else {
+                        let msg = match stats {
+                            Some(stats) => StateMessage::Set { unit_type, unit_id, state, stats },
+                            None => StateMessage::On { unit_type, unit_id, state },
+                        };
+                        wide.push(msg);
+                    }
                 }
             }
-            StateMessage::All { unit_type, unit_id, states: new }
+            send_narrow(cx, id, StateMessage::All { unit_type, unit_id, states: narrow })?;
+            for msg in wide {
+                send_wide(cx, &msg)?;
+            }
+            Ok(())
         }
+    }
+}
+
+fn send_one(cx: &mut Cx<'_>, id: u8, state: u16, message: StateMessage) -> Result<(), Fault> {
+    if state < WIDE_STATE_MIN { send_narrow(cx, id, message) } else { send_wide(cx, &message) }
+}
+
+fn send_wide(cx: &mut Cx<'_>, message: &StateMessage) -> Result<(), Fault> {
+    let tables = cx.tables;
+    let frame = match message.encode_for_profile(DataProfile::Legacy114d, |stat| tables.width(stat)) {
+        Ok(frame) => frame,
+        Err(StateError::PacketTooLong) => return Err(Fault::protocol("a wide state with too many stats")),
+        Err(_) => return Err(Fault { reason: Reason::Internal, what: "a wide state could not be encoded" }),
     };
+    let Some((&op, rest)) = frame.get(PAGES_HEADER..).and_then(<[u8]>::split_first) else {
+        return Err(Fault { reason: Reason::Internal, what: "a wide state frame was short" });
+    };
+    cx.to_engine_mod(op, rest)
+}
+
+fn send_narrow(cx: &mut Cx<'_>, id: u8, mut new: StateMessage) -> Result<(), Fault> {
     let tables = cx.tables;
     loop {
         if let Ok(message) = new.to_server_message_for_profile(DataProfile::Legacy114d, |stat| tables.width(stat)) {

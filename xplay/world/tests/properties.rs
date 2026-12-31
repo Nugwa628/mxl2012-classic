@@ -78,6 +78,8 @@ fn sensible_messages_arrive_as_the_id_maps_say() {
             // A long list seldom comes out unchanged; `every_row` has short ones that do.
             0x94 => assert_seen(&seen, id, &[Outcome::Left]),
             0x98 | 0xA4 => assert_seen(&seen, id, &[Outcome::Same, Outcome::Moved]),
+            // Under median.map (v005), Warlock events are skipped and counted.
+            0xE1 | 0xE2 => assert_seen(&seen, id, &[Outcome::Left]),
             _ if PLACES.iter().any(|place| place.0 == id) => assert_seen(&seen, id, &[Outcome::Same]),
             _ => assert_eq!(seen[usize::from(id)][1..], [0, 0], "0x{id:02X} only passes"),
         }
