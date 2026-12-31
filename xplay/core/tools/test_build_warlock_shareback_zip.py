@@ -80,6 +80,33 @@ class SharebackZipTest(unittest.TestCase):
                 manifest = json.loads(zf.read("MANIFEST.json").decode("utf-8"))
                 self.assertEqual(manifest["total_files"], len(names))
 
+    def test_rejects_path_traversal_and_absolute_members(self):
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = pathlib.Path(tmp_str)
+            hd_dir = tmp / "hd"
+            r15_dir = tmp / "r15"
+            splits_dir = tmp / "splits"
+            out_zip = tmp / "shareback.zip"
+            hd_dir.mkdir(); r15_dir.mkdir(); splits_dir.mkdir()
+            (hd_dir / "batch_report.json").write_text("[]", encoding="utf-8")
+
+            for bad_name in ("../escape.dcc", "data/../../escape.dcc", "/etc/passwd", "C:/windows/evil.dcc"):
+                in_zip = tmp / "bad.zip"
+                with zipfile.ZipFile(in_zip, "w") as zf:
+                    zf.writestr(bad_name, make_dcc(1, 1))
+                with self.assertRaises(sb.PackError):
+                    sb.build_shareback_zip(in_zip, hd_dir, r15_dir, splits_dir, out_zip)
+
+            good_zip = tmp / "good.zip"
+            with zipfile.ZipFile(good_zip, "w") as zf:
+                zf.writestr("data/global/missiles/ringoffire.dcc", make_dcc(16, 10))
+            (hd_dir / "batch_report.json").write_text(
+                json.dumps([{"stem": "bad", "grid": [1, 1], "tiles": ["../escape.dcc"]}]),
+                encoding="utf-8",
+            )
+            with self.assertRaises(sb.PackError):
+                sb.build_shareback_zip(good_zip, hd_dir, r15_dir, splits_dir, out_zip)
+
 
 if __name__ == "__main__":
     unittest.main()

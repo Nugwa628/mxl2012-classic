@@ -153,6 +153,34 @@ def _verify_dcc_batch(verify_bin: pathlib.Path, paths: list[pathlib.Path], worke
     return results
 
 
+def _safe_relpath(raw: str, label: str) -> str:
+    if not raw or "\x00" in raw:
+        raise PackError(f"{label}: empty or NUL path {raw!r}")
+    norm = raw.replace("\\", "/")
+    if norm.startswith("/") or (len(norm) >= 2 and norm[1] == ":"):
+        raise PackError(f"{label}: absolute or drive-prefixed path {raw!r}")
+    parts = [p for p in norm.split("/") if p]
+    if not parts or any(p in (".", "..") or ":" in p for p in parts):
+        raise PackError(f"{label}: unsafe traversal path {raw!r}")
+    return "/".join(parts)
+
+
+def _safe_basename(raw: str, label: str) -> str:
+    norm = _safe_relpath(raw, label)
+    if "/" in norm:
+        raise PackError(f"{label}: expected basename without subdirectories, got {raw!r}")
+    return norm
+
+
+def _safe_join(root: pathlib.Path, rel: str, label: str) -> pathlib.Path:
+    clean = _safe_relpath(rel, label)
+    root_res = root.resolve()
+    target = (root_res / clean).resolve()
+    if not target.is_relative_to(root_res):
+        raise PackError(f"{label}: path escapes root {root_res}: {rel!r}")
+    return target
+
+
 def build_shareback_zip(
     input_zip: pathlib.Path,
     hd_baked_dir: pathlib.Path,
@@ -171,7 +199,7 @@ def build_shareback_zip(
         for info in sorted(zf.infolist(), key=lambda i: i.filename.lower()):
             if info.is_dir():
                 continue
-            norm = info.filename.replace("\\", "/").lstrip("/")
+            norm = _safe_relpath(info.filename, "input.zip member")
             low = norm.lower()
             base = low.rsplit("/", 1)[-1]
             raw = zf.read(info.filename)
@@ -180,7 +208,7 @@ def build_shareback_zip(
                 continue
             if low in EXCLUDED_OVERSIZED_ZIP_MISSILES:
                 continue
-            dst_name = ZIP_RENAMES.get(low, norm)
+            dst_name = _safe_relpath(ZIP_RENAMES.get(low, norm), "shareback member")
             files[dst_name] = (raw, "legbreak-original")
 
     # 2. All 57 newly HD-baked Warlock VFX DCCs under data/global/missiles/.
@@ -188,10 +216,11 @@ def build_shareback_zip(
     hd_count = 0
     for item in batch:
         for fn in item["tiles"]:
-            p = hd_baked_dir / fn
+            safe_fn = _safe_basename(fn, "batch_report.json tile")
+            p = _safe_join(hd_baked_dir, safe_fn, "hd_baked tile")
             raw = p.read_bytes()
-            check_blizzard_denylist(fn, raw)
-            files[f"data/global/missiles/{fn}"] = (raw, "d2r-hd-baked")
+            check_blizzard_denylist(safe_fn, raw)
+            files[f"data/global/missiles/{safe_fn}"] = (raw, "d2r-hd-baked")
             hd_count += 1
     for dst_pref, alt_pref in (("warlock_apocalypse_r15", "warlock_apocalypse_r15"),
                                ("warlock_apocalypse_burn_r15", "warlock_apocalypse_r15_burn")):
@@ -219,6 +248,7 @@ def build_shareback_zip(
 
     # 5. Optional pre-pack verification + 1x1 re-encode for any failing DCC (e.g. 0x660 spill).
     reencoded_count = 0
+    repaired_notes: dict[str, str] = {}
     verify_dims: dict[str, tuple[int, int]] = {}
     if verify_bin is not None:
         work_dir = audit_dir or (out_zip.parent / ".shareback-verify-tmp")
@@ -229,7 +259,7 @@ def build_shareback_zip(
         path_to_key: dict[pathlib.Path, str] = {}
         for key, (raw, _) in sorted(files.items()):
             if key.lower().endswith(".dcc"):
-                p = work_dir / key
+                p = _safe_join(work_dir, key, "verify target")
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(raw)
                 dcc_paths.append(p)
@@ -257,7 +287,10 @@ def build_shareback_zip(
                 v = subprocess.run([str(verify_bin), str(out_dcc)], capture_output=True, text=True)
                 if v.returncode != 0:
                     raise PackError(f"re-encoded {key} still failed d2_dcc_verify: {v.stdout} {v.stderr}")
-                files[key] = (new_raw, "legbreak-reencoded-0x660")
+                _, orig_prov = files[key]
+                new_prov = "legbreak-reencoded-0x660" if (orig_prov == "legbreak-original" and "0x660" in err_line.lower()) else orig_prov
+                files[key] = (new_raw, new_prov)
+                repaired_notes[key] = f"reencoded-1x1:{err_line}"
                 reencoded_count += 1
                 res[p] = (True, (v.stdout + v.stderr).strip())
         for p, (ok, line) in res.items():
@@ -273,6 +306,8 @@ def build_shareback_zip(
         check_blizzard_denylist(key, raw)
         prov_counts[prov] = prov_counts.get(prov, 0) + 1
         entry = {"path": key, "sha256": _sha256(raw), "bytes": len(raw), "provenance": prov}
+        if key in repaired_notes:
+            entry["repair"] = repaired_notes[key]
         if key.lower().endswith(".dcc"):
             entry.update(_dcc_basic_info(raw))
             if key in verify_dims:
