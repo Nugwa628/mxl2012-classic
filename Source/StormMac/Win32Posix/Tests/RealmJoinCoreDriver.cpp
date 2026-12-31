@@ -6,6 +6,7 @@
 #include "Source/D2Client/mcp0x03data.h"
 #include "Source/D2Launch/D2Launch.globals.h"
 #include "Source/D2Launch/Launcher.h"
+#include "Source/D2Launch/Src/WarlockUnlock.h"
 #include "Source/D2MCPClient/Src/McpConnect.h"
 #include "Source/D2MCPClient/Src/McpRealm.h"
 #include "Source/D2Net/Src/RealmGame.h"
@@ -54,6 +55,7 @@ std::atomic<bool> g_bTried0x6c{false};
 namespace {
 
 std::map<std::string, std::string> g_tConfig;
+bool g_bClass7 = false;
 std::string g_sOut;
 std::mutex g_tSaying;
 std::atomic<int64_t> g_nLoadBy{0}, g_nLeaveBy{0};
@@ -294,6 +296,7 @@ std::string SignIn() {
     if (xp_signed_in(&tLogin) != XP_OK) {
         Fail("nobody is signed in");
     }
+    g_bClass7 = (tLogin.reserved & XP_LOGIN_CLASS7) != 0;
     return tLogin.account;
 }
 
@@ -382,7 +385,7 @@ void EnterHero(D2IniConfigStrc* pIni) {
     std::string sName = Text("char_name", 15);
     Hero tHero = FindHero(sName);
     if (!tHero.bFound) {
-        Mcp::SendCharCreate(sName.data(), (uint32_t)Number("char_class", 6), kExpansion);
+        Mcp::SendCharCreate(sName.data(), (uint32_t)Number("char_class", 7), CreateWireStatus(kExpansion, true));
         AwaitRealm("a new hero", [] { return Mcp::GetConnectionEstablished() != 0; });
         NeedGood("a new hero");
         tHero = FindHero(sName);
