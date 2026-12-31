@@ -133,7 +133,10 @@ WARLOCK_EXTENDED = {"states", "itemstatcost", "skills", "missiles", "overlay", "
 
 def emit_warlock_map(base_map, native, emitted, names_json):
     tables = parse_map(base_map)
-    names_data = json.loads(pathlib.Path(names_json).read_text(encoding="utf-8")).get("names", {})
+    names_path = pathlib.Path(names_json)
+    names_data = json.loads(names_path.read_text(encoding="utf-8")).get("names", {})
+    overrides_path = names_path.parent / "overrides.json"
+    extra_rows = json.loads(overrides_path.read_text(encoding="utf-8")).get("extra_rows", {}) if overrides_path.is_file() else {}
     print("# SPDX-License-Identifier: AGPL-3.0-or-later")
     print("# Made by tools/make_maps.py --warlock: row numbers only. The format is in contracts/ABI.md, section 10.")
     print("schema 1")
@@ -155,8 +158,11 @@ def emit_warlock_map(base_map, native, emitted, names_json):
                 native_idx.setdefault(key.lower(), idx)
             # Reverse map emitted key -> native key when names.json renamed a colliding key.
             rev_names = {v.lower(): k.lower() for k, v in names_data.get(name, {}).items()}
+            client_only = {k.lower() for k in extra_rows.get(name, {})}
             for c_row in range(classic_rows, len(emitted_keys)):
                 e_key = emitted_keys[c_row].lower()
+                if e_key in client_only:
+                    continue
                 n_key = rev_names.get(e_key, e_key)
                 n_row = native_idx.get(n_key)
                 if n_row is None:

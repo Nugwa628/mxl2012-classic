@@ -27,6 +27,9 @@
    },
    "Miasma Chains": {
     "cltdofunc": "120"
+   },
+   "Apocalypse": {
+    "cltdofunc": "91"
    }
   },
   "monstats": {
@@ -324,17 +327,19 @@
     "NumDirections": "1"
    },
    "apocalypse": {
-    "CelFile": "warlock_apocalypse",
+    "CelFile": "warlock_apocalypse_r15",
+    "Range": "50",
     "NumDirections": "1",
-    "AnimLen": "25",
-    "AnimSpeed": "8",
+    "AnimLen": "50",
+    "AnimSpeed": "16",
+    "Trans": "1",
     "Light": "6",
     "Red": "255",
     "Green": "178",
     "Blue": "64",
     "floor": "1",
     "variants": "8",
-    "tiles": "2x2",
+    "tiles": "4x2",
     "burn": "warlockapocalypseburn"
    }
   }
@@ -343,24 +348,24 @@
   "missiles": {
    "warlockapocalypseburn": {
     "_copy": "warlockapocalypse",
-    "CelFile": "null",
+    "CelFile": "warlock_apocalypse_burn_r15",
     "pCltDoFunc": "1",
     "pCltHitFunc": "",
     "pSrvDoFunc": "",
     "pSrvHitFunc": "",
     "sHitPar1": "",
     "AlwaysExplode": "0",
-    "Range": "36",
+    "Range": "20",
     "LevRange": "",
-    "AnimLen": "36",
+    "AnimLen": "20",
     "AnimSpeed": "16",
     "LoopAnim": "0",
     "NumDirections": "1",
     "Trans": "1",
     "Light": "8",
     "Red": "255",
-    "Green": "178",
-    "Blue": "64",
+    "Green": "160",
+    "Blue": "48",
     "floor": "1",
     "variants": "8",
     "tiles": "4x2",

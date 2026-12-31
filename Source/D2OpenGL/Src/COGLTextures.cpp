@@ -33,10 +33,9 @@ void COGLTEXTURES_Construct(::COGLTextures * pThis, int nMemoryBudget) {
     CD2Textures::CD2TEXTURES_Construct((::CD2Textures*)pThis, 0x100, 0x100, 0, nMemoryBudget);
     pThis->vptr = &COGLTexturesVtable_003e2878;
     pThis->hBoundTexture = 0;
-    GLubyte* szExtensions = glGetString(0x1f03);
-    char* pPackedPixel = strstr((char*)szExtensions, "GL_APPLE_packed_pixel");
-    pThis->bPackedPixels = pPackedPixel != 0;
-    CD2Textures::CD2TEXTURES_Init((::CD2Textures*)pThis, (uint32_t)!pPackedPixel * 2 + 2);
+    // Force 32-bit RGBA8 instead of 16-bit GL_APPLE_packed_pixel (RGB5_A1) so dark glow pixels do not quantize to black.
+    pThis->bPackedPixels = false;
+    CD2Textures::CD2TEXTURES_Init((::CD2Textures*)pThis, 4);
 }
 
 // 1.14d mac: 002de374

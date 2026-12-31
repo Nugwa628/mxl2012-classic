@@ -5,6 +5,7 @@
 #undef remove
 
 #include <algorithm>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,7 @@
 #include "Source/D2CMP/Src/SpriteCache.h"
 #include "Source/Fog/Fog.h"
 #include "Source/Fog/Memory.h"
+#include "Source/Fog/Src/ErrorManager.h"
 #include "Source/Storm/Source/SComp.h"
 #include "Source/Storm/Source/SFile.h"
 
@@ -190,6 +192,14 @@ bool DecodeThroughD2CMP(const std::vector<uint8_t>& aBytes, const D2CelFileCache
         return false;
     }
     if (nPid == 0) {
+        signal(SIGALRM, SIG_DFL);
+        alarm(3);
+#if D2_HOST_CHECKS
+        Fog::Src::ErrorManager::gpfnHostHalt = [](int32_t nLine) {
+            fprintf(stderr, "[d2_dcc_verify] D2CMP halt 0x%x\n", nLine);
+            _exit(3);
+        };
+#endif
         // Run real D2CMP DecompressAllFrames + EncodeRLE in an isolated child so any 0x660/0x58c halt is caught cleanly.
         InitializeCriticalSection(&D2CMP::SRC::CelCmp::gCelDecompressCritSect);
         const uint32_t nStartOff = tEntry.adwDirectionOffsets[0];

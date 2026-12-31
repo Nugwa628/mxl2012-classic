@@ -13,7 +13,7 @@
  "native_stats": {"203": "passive_mastery_item_req_percent", "361": "psychicward", "362": "psychicwardmax"},
  "native_states": 314,
  "classic_counts": {"states": 255, "itemstatcost": 508, "skills": 1038, "missiles": 2665, "overlay": 524, "monstats": 1822, "monstats2": 1210, "pettype": 66, "charstats": 7, "playerclass": 7},
- "emitted_counts": {"states": 314, "itemstatcost": 511, "skills": 1078, "missiles": 2703, "overlay": 565, "monstats": 1825, "monstats2": 1213, "pettype": 68, "charstats": 8, "playerclass": 8},
+ "emitted_counts": {"states": 314, "itemstatcost": 511, "skills": 1078, "missiles": 2704, "overlay": 566, "monstats": 1825, "monstats2": 1213, "pettype": 68, "charstats": 8, "playerclass": 8},
  "emitted_state_ids": {"185": 255, "231": 301, "302": 302, "313": 313},
  "emitted_stat_ids": {"203": 508, "361": 509, "362": 510},
  "missile_cels": {"712": "lightningbolt", "724": "lightningbolt"},
