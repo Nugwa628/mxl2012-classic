@@ -12,6 +12,11 @@
 #include "Source/D2Client/Draw/dLightMap.h"
 #include "Source/D2Client/Game/Env.h"
 #include "Source/D2Client/Engine/Gfx.h"
+#include "Source/D2Client/Engine/WarlockGfx.h"
+#include "Source/D2Client/Skills/WarlockCasts.h"
+#include "Source/D2Client/Skills/WarlockPets.h"
+#include "Source/D2Client/Unit/WarlockChains.h"
+#include "Source/D2Client/Unit/WarlockWave.h"
 #include "Source/D2Client/Game/Game/SGAMEDATA.h"
 #include "Source/D2Client/Game/Msg.h"
 #include "Source/D2Client/Game/PalShift.h"
@@ -785,6 +790,7 @@ void __stdcall ClientSideGameLoop() {
     gClientGameData.uGlobalTickCountA = GetTickCount();
     GameLoop();
     UNIT::CUnit::UpdateUnitGfxState();
+    SKILLS::WarlockCasts::TickPeriodic();
     D2RoomStrc* pRoom = UNIT::CUnit::GetCurrentRoom();
     D2Common::DUNGEON::Dungeon::AnimateTiles(pRoom);
     Source::ClientEngine::UpdateLightTimers();
@@ -849,6 +855,11 @@ void __stdcall WeatherFreeDC6GraphicsThunk() {
 void __stdcall FreeClientSideStructures() {
     D2Client::Draw::Weather::FreeDC6Graphics();
     PalShift::FreeGamePalShift();
+    SKILLS::WarlockCasts::ResetGame();
+    SKILLS::WarlockPets::ResetGame();
+    UNIT::WarlockChains::ResetGame();
+    UNIT::WarlockWave::ResetGame();
+    ENGINE::WarlockGfx::ResetGame();
     UNIT::CUnit::FreeAllUnits();
     if (sgpDrlgAct) {
       D2Common::DUNGEON::Dungeon::FreeAct(sgpDrlgAct);
@@ -858,6 +869,7 @@ void __stdcall FreeClientSideStructures() {
     D2CMP::SRC::SpriteCache::CancelPendingLoads();
     D2CMP::SRC::SpriteCache::Unlock();
     UI::Draw::GfxShutdownSpriteCacheAndCofSystem(0);
+    ENGINE::WarlockGfx::OnTablesFreed();
     View::FreeGameView(D2GameView);
     D2GameView = 0;
     UI::Draw::FreeDraw();
@@ -2291,6 +2303,11 @@ void __stdcall InitClientSide() {
     Source::ClientEngine::InitQuestStateGlobals();
     D2GameGame0x546 = D2_NEW_AT(D2Game_Line0x546, ".\\GAME\\Game.cpp", 0x546);
     UNIT::Player::ClearServerAndClientUnitLists();
+    SKILLS::WarlockCasts::ResetGame();
+    SKILLS::WarlockPets::ResetGame();
+    UNIT::WarlockChains::ResetGame();
+    UNIT::WarlockWave::ResetGame();
+    ENGINE::WarlockGfx::ResetGame();
     D2Client::Draw::LightMap::ClearToBlack();
     D2Client::Draw::Weather::Init();
     UI::Chat::InitHistoryIndices();
