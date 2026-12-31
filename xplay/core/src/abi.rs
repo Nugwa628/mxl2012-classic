@@ -3,7 +3,7 @@
 
 use std::ffi::c_char;
 
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 
 pub const MAX_BNET_FRAME: usize = 8192;
 pub const MAX_REALM_FRAME: usize = 1024;
@@ -28,6 +28,10 @@ pub const DEVMENU_CHANNEL: u16 = 8;
 pub const VENDOR_REFRESH_CHANNEL: u16 = 9;
 pub const BELT_REFILL_CHANNEL: u16 = 10;
 pub const STASHSEND_CHANNEL: u16 = 11;
+/// Library to engine only: wide states and the Warlock's events.
+pub const WARLOCK_CHANNEL: u16 = 12;
+/// A wide state with the longest stat stream; the other channels keep [`PAGES_MAX_PAYLOAD`].
+pub const WARLOCK_MAX_PAYLOAD: usize = 255;
 
 pub const MAX_TABLE_ROWS: u32 = 65536;
 

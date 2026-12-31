@@ -4,7 +4,7 @@
 //! The row numbers are the [`MapBundle`]'s of the core crate, which all crates share. This module adds only what that
 //! lacks: the widths and biases of item stats, and the item codes.
 
-use xplay_core::maps::{Classic, MapBundle, Table};
+use xplay_core::maps::{Classic, Edition, MapBundle, Table};
 
 use crate::maps_data as data;
 use crate::tables::Side;
@@ -31,9 +31,32 @@ pub fn save_adds() -> &'static [(u16, i32, i32)] {
     &data::SAVE_ADDS
 }
 
-/// (native stat, Save Bits, Save Param Bits) of the stats 1.14d does not have.
-pub fn native_only_stats() -> &'static [(u16, u8, u8)] {
-    &data::NATIVE_ONLY_STATS
+/// The native-only stats of v005 without 203, 361 and 362, which the Warlock's tables have.
+#[rustfmt::skip]
+const WARLOCK_NATIVE_ONLY: [(u16, u8, u8); 28] = [
+    (183, 0, 0), (184, 0, 0), (185, 8, 0), (186, 8, 0), (187, 10, 0), (189, 10, 0),
+    (190, 10, 0), (191, 10, 0), (192, 10, 0), (193, 10, 0), (200, 7, 0), (202, 0, 0),
+    (205, 7, 0), (206, 8, 0), (207, 8, 0), (208, 0, 0), (209, 0, 0), (210, 0, 0),
+    (211, 0, 0), (212, 8, 0), (213, 8, 0), (359, 0, 0), (360, 0, 0), (363, 0, 0),
+    (364, 0, 0), (365, 6, 0), (366, 8, 0), (367, 0, 0),
+];
+
+/// (native stat, Save Bits, Save Param Bits) of the stats that the edition's 1.14d tables do not have. The lists are
+/// fixed, so that a map with other rows is refused.
+pub fn native_only_stats(edition: Edition) -> &'static [(u16, u8, u8)] {
+    match edition {
+        Edition::V005 => &data::NATIVE_ONLY_STATS,
+        Edition::Warlock => &WARLOCK_NATIVE_ONLY,
+    }
+}
+
+/// The edition of a map, by its number of 1.14d stats.
+pub fn edition(maps: &MapBundle) -> Option<Edition> {
+    match maps.classic_rows(Table::ItemStatCost) {
+        508 => Some(Edition::V005),
+        511 => Some(Edition::Warlock),
+        _ => None,
+    }
 }
 
 const NATIVE_MARK: u8 = 0x5E;
@@ -65,11 +88,20 @@ mod tests {
 
     #[test]
     fn the_layout_here_fits_the_bundle() {
-        let maps = MapBundle::median().unwrap();
-        let only: Vec<_> = (0..maps.native_rows(Table::ItemStatCost) as u32)
-            .filter(|&id| exact(&maps, Table::ItemStatCost, Side::Legacy, id).is_none())
-            .collect();
-        assert_eq!(only, native_only_stats().iter().map(|s| u32::from(s.0)).collect::<Vec<_>>());
+        for wanted in Edition::ALL {
+            let maps = MapBundle::of(wanted).unwrap();
+            assert_eq!(edition(&maps), Some(wanted));
+            let only: Vec<_> = (0..maps.native_rows(Table::ItemStatCost) as u32)
+                .filter(|&id| exact(&maps, Table::ItemStatCost, Side::Legacy, id).is_none())
+                .collect();
+            assert_eq!(only, native_only_stats(wanted).iter().map(|s| u32::from(s.0)).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn the_warlock_list_lacks_three_stats() {
+        let old = native_only_stats(Edition::V005).iter().copied().filter(|s| ![203, 361, 362].contains(&s.0));
+        assert_eq!(native_only_stats(Edition::Warlock), old.collect::<Vec<_>>());
     }
 
     #[test]

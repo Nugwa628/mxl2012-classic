@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Raised by any change that an older caller or library can't take. New reasons and log lines don't raise it. */
-#define XP_ABI_VERSION 3u
+#define XP_ABI_VERSION 4u
 
 /* ---- results: 0 or more is good, below 0 is one of these ---- */
 #define XP_OK          0
@@ -281,6 +281,11 @@ XP_API int32_t XP_CALL xp_has_belt_refill(void) XP_NOEXCEPT;
 XP_API int32_t XP_CALL xp_has_stash_send(void) XP_NOEXCEPT;
 /* 1: the game that is OPEN has the shared stash and its first snapshot has come. Else 0. */
 XP_API int32_t XP_CALL xp_has_shared_stash(void) XP_NOEXCEPT;
+
+/* ---- wide states and the Warlock's events on XP_CHANNEL_GAME, framed as above, from the library only: the engine sends
+ *      nothing on it. A payload is an op byte and what belongs to it, at most 255 bytes. ---- */
+#define XP_WARLOCK_CHANNEL      12
+#define XP_WARLOCK_MAX_PAYLOAD  255
 
 #ifdef __cplusplus
 }

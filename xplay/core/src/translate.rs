@@ -8,6 +8,7 @@ use std::fmt;
 
 use crate::abi::{
     BELT_REFILL_CHANNEL, DEVMENU_CHANNEL, MAX_GAME_FRAME, PAGES_CHANNEL, Reason, STASHSEND_CHANNEL, VENDOR_REFRESH_CHANNEL,
+    WARLOCK_CHANNEL,
 };
 use crate::frames::{BadLength, Frames};
 use crate::stash::{NoStash, Purse, StashItems};
@@ -33,10 +34,10 @@ pub enum ModChannel {
 }
 
 impl ModChannel {
-    /// The number on the engine's side; wide states never get there.
+    /// The number on the engine's side. Wide states only ever go to the engine, on the Warlock channel.
     pub const fn local(self) -> Option<u16> {
         match self {
-            Self::WideStates => None,
+            Self::WideStates => Some(WARLOCK_CHANNEL),
             Self::PlayerPages => Some(PAGES_CHANNEL),
             Self::DevMenu => Some(DEVMENU_CHANNEL),
             Self::VendorRefresh => Some(VENDOR_REFRESH_CHANNEL),
@@ -45,6 +46,7 @@ impl ModChannel {
         }
     }
 
+    /// The mod that a frame of the engine names; the engine never sends on the Warlock channel.
     pub const fn from_local(channel: u16) -> Option<Self> {
         match channel {
             PAGES_CHANNEL => Some(Self::PlayerPages),
@@ -185,5 +187,16 @@ pub trait ItemTranslator: Send {
     /// What was left out or is shown differently, since the start: `reset` keeps the counts.
     fn skipped(&self) -> Vec<Skipped> {
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_warlock_channel_only_goes_to_the_engine() {
+        assert_eq!(ModChannel::WideStates.local(), Some(WARLOCK_CHANNEL));
+        assert_eq!(ModChannel::from_local(WARLOCK_CHANNEL), None);
     }
 }

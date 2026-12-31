@@ -10,7 +10,7 @@ use common::*;
 use d2_items::layout::item as oracle;
 use d2_tables::{BaseColumns, SaveTables, StatColumns};
 use proptest::prelude::*;
-use xplay_core::maps::{MapBundle, Table};
+use xplay_core::maps::{Edition, MapBundle, Table};
 use xplay_items::codec::{Body, Form, Item, Lists, Stat, flag, read_save, read_wire, write_save, write_wire};
 use xplay_items::tables::{View, item_flag};
 use xplay_items::{Error, Event, LegacyTables, Side, TableError, TableSizes, convert, maps};
@@ -312,12 +312,33 @@ fn a_value_above_the_native_range_is_an_error() {
 
 #[test]
 fn native_only_stats_are_left_out_and_named() {
-    for &(id, bits, _) in maps::native_only_stats() {
+    for &(id, bits, _) in maps::native_only_stats(Edition::V005) {
         let raw = u32::from(bits > 0);
         let (item, events) = shown(&with_stats(SWORD, &[st(31, 0, 5), st(id.into(), 0, raw), st(21, 0, 9)]));
         assert_eq!(lists(&item).unwrap().own, [st(31, 0, 5), st(21, 0, 9)]);
         assert_eq!(events, [Event::StatDropped { stat: id.into(), param: 0, raw }]);
     }
+}
+
+/// 203, 361 and 362 are rows of the Warlock's tables, the other native-only stats are still left out.
+#[test]
+fn the_warlock_tables_have_three_more_stats() {
+    let t = warlock_tables();
+    assert_eq!(t.check_realm(), Ok(()));
+    for (native, legacy) in [(203, 508), (361, 509), (362, 510)] {
+        assert_eq!(t.exact(Table::ItemStatCost, Side::Legacy, native), Some(legacy));
+        assert_eq!(t.view(Side::Legacy).stat(legacy), t.view(Side::Native).stat(native));
+        assert_eq!(tables().exact(Table::ItemStatCost, Side::Legacy, native), None);
+    }
+    for &(id, bits, _) in maps::native_only_stats(Edition::Warlock) {
+        assert_eq!(t.exact(Table::ItemStatCost, Side::Legacy, id.into()), None);
+        assert_eq!(t.view(Side::Native).stat(id.into()).map(|s| s.save_bits), Some(bits.into()));
+    }
+}
+
+fn warlock_tables() -> LegacyTables {
+    let maps = Arc::new(MapBundle::median_warlock().unwrap());
+    LegacyTables::from_rows(maps, &stat_rows_for(Edition::Warlock), &item_rows(), &[], SIZES).unwrap()
 }
 
 #[test]
@@ -525,14 +546,23 @@ fn an_unidentified_item_keeps_its_hidden_socket_count() {
 /// The map says that native stat 183 is legacy 182; as many rows as before, but 183 is one of the native-only stats here.
 #[test]
 fn another_id_map_with_as_many_rows_is_refused() {
-    let mut text = include_str!("../../core/maps/median.map").to_owned();
+    assert_another_map_is_refused(include_str!("../../core/maps/median.map"), Edition::V005);
+}
+
+#[test]
+fn another_warlock_id_map_with_as_many_rows_is_refused() {
+    assert_another_map_is_refused(include_str!("../../core/maps/median-warlock.map"), Edition::Warlock);
+}
+
+fn assert_another_map_is_refused(map: &str, edition: Edition) {
+    let mut text = map.to_owned();
     for (from, to) in [("= 0 0 183\n", "= 0 0 182\n= 183 182 1\n"), ("! 183 5\n", "! 182 1\n! 184 4\n")] {
         let at = text.find("table itemstatcost").unwrap();
         let at = at + text[at..].find(from).unwrap();
         text.replace_range(at..at + from.len(), to);
     }
     let maps = Arc::new(MapBundle::parse(&text).unwrap());
-    let tables = LegacyTables::from_rows(maps, &stat_rows(), &item_rows(), &[], SIZES).unwrap();
+    let tables = LegacyTables::from_rows(maps, &stat_rows_for(edition), &item_rows(), &[], SIZES).unwrap();
     assert_eq!(tables.check_realm(), Err(TableError::NotTheRealmsTables("the id maps")));
 }
 

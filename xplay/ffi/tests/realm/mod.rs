@@ -10,7 +10,7 @@ use d2_bnet::wire::{Body, Ipv4};
 use d2_bnet::{mcp_client as hero, mcp_server as lobby};
 use d2_transport::JoinReach;
 use xplay_core::abi::TableKind;
-use xplay_core::maps::{MapBundle, Table};
+use xplay_core::maps::{Edition, MapBundle, Table};
 use xplay_fakes::{
     FakeNode, GAME_ID, GAME_TOKEN, Gate, Lobby, Offer, PAGES_ID, PATIENCE, Seat, Server, choose_on_gateway, classic_grant,
 };
@@ -23,7 +23,11 @@ pub const WALK: [u8; 5] = [1, 2, 0, 3, 0];
 
 /// Tables as long as the realm's: made up for the items, and nothing in the others.
 pub fn tables() -> Vec<(TableKind, Vec<u8>)> {
-    let maps = MapBundle::median().unwrap();
+    tables_for(Edition::V005)
+}
+
+pub fn tables_for(edition: Edition) -> Vec<(TableKind, Vec<u8>)> {
+    let maps = MapBundle::of(edition).unwrap();
     let counted = [Table::Missiles, Table::Overlay, Table::Sounds, Table::SuperUniques, Table::PetType, Table::ItemTypes];
     let sizes = [items::SIZES.set_items, items::SIZES.unique_items, items::SIZES.books].map(|count| count as usize);
     let counts = sizes.into_iter().chain(counted.map(|table| maps.classic_rows(table)));
@@ -38,7 +42,7 @@ pub fn tables() -> Vec<(TableKind, Vec<u8>)> {
     .map(|(kind, table)| (kind, vec![0; kind.row_size() * maps.classic_rows(table)]));
     let counts = (TableKind::Counts, counts.flat_map(|count| (count as u32).to_le_bytes()).collect());
     let filled = [
-        (TableKind::Stats, items::stat_rows().iter().flat_map(items::pack_stat).collect()),
+        (TableKind::Stats, items::stat_rows_for(edition).iter().flat_map(items::pack_stat).collect()),
         (TableKind::Items, items::item_rows().iter().flat_map(items::pack_item).collect()),
         (TableKind::Runes, items::rune_rows().iter().flat_map(items::pack_rune).collect()),
         counts,

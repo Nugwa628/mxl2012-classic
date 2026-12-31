@@ -9,7 +9,7 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 
 use serde_json::{Value, json};
 use tsv::{Res, unhex};
-use xplay_core::maps::{MapBundle, Table};
+use xplay_core::maps::{Edition, MapBundle, Table};
 use xplay_core::translate::{ItemTranslator, Output as Out};
 use xplay_items::packet::is_item;
 use xplay_items::{Error, Event, Items, LegacyTables, Output, Translator, maps, save};
@@ -199,7 +199,7 @@ fn dump_maps() -> Res<()> {
             writeln!(out, "map\t{}\t{legacy}\t{native}", table.name())?;
         }
     }
-    for (id, bits, param_bits) in maps::native_only_stats() {
+    for (id, bits, param_bits) in maps::native_only_stats(Edition::V005) {
         writeln!(out, "native_only_stat\t{id}\t{bits}\t{param_bits}")?;
     }
     for (stat, legacy, native) in maps::save_adds() {

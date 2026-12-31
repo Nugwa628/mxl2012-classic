@@ -5,6 +5,7 @@
 use std::fmt;
 
 const MEDIAN: &str = include_str!("../maps/median.map");
+const MEDIAN_WARLOCK: &str = include_str!("../maps/median-warlock.map");
 
 macro_rules! tables {
     ($($item:ident $name:literal,)*) => {
@@ -16,6 +17,10 @@ macro_rules! tables {
 
             pub const fn name(self) -> &'static str {
                 match self { $(Self::$item => $name,)* }
+            }
+
+            const fn wrong_rows(self) -> &'static str {
+                match self { $(Self::$item => concat!($name, ": not the number of rows that the id maps are for"),)* }
             }
         }
     };
@@ -36,6 +41,57 @@ tables! {
     Sounds "sounds",
     States "states",
     SuperUniques "superuniques",
+}
+
+/// Which 1.14d tables a game has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Edition {
+    /// Median v005: `median.map`.
+    V005,
+    /// With the Warlock's rows: `median-warlock.map`.
+    Warlock,
+}
+
+impl Edition {
+    pub const ALL: [Self; 2] = [Self::V005, Self::Warlock];
+}
+
+/// The numbers of rows of the engine's 1.14d tables: every table of the maps that it hands over or counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub charstats: usize,
+    pub itemstatcost: usize,
+    pub itemtypes: usize,
+    pub missiles: usize,
+    pub monstats: usize,
+    pub monstats2: usize,
+    pub objects: usize,
+    pub overlay: usize,
+    pub pettype: usize,
+    pub skills: usize,
+    pub sounds: usize,
+    pub states: usize,
+    pub superuniques: usize,
+}
+
+impl Counts {
+    fn each(&self) -> [(Table, usize); 13] {
+        [
+            (Table::CharStats, self.charstats),
+            (Table::ItemStatCost, self.itemstatcost),
+            (Table::ItemTypes, self.itemtypes),
+            (Table::Missiles, self.missiles),
+            (Table::MonStats, self.monstats),
+            (Table::MonStats2, self.monstats2),
+            (Table::Objects, self.objects),
+            (Table::Overlay, self.overlay),
+            (Table::PetType, self.pettype),
+            (Table::Skills, self.skills),
+            (Table::Sounds, self.sounds),
+            (Table::States, self.states),
+            (Table::SuperUniques, self.superuniques),
+        ]
+    }
 }
 
 /// What a native row is on a 1.14d client.
@@ -97,9 +153,38 @@ pub struct MapBundle {
 }
 
 impl MapBundle {
-    /// The map that this library was built with.
+    /// The map of [`Edition::V005`] that this library was built with.
     pub fn median() -> Result<Self, MapError> {
         Self::parse(MEDIAN)
+    }
+
+    /// The map of [`Edition::Warlock`].
+    pub fn median_warlock() -> Result<Self, MapError> {
+        Self::parse(MEDIAN_WARLOCK)
+    }
+
+    pub fn of(edition: Edition) -> Result<Self, MapError> {
+        match edition {
+            Edition::V005 => Self::median(),
+            Edition::Warlock => Self::median_warlock(),
+        }
+    }
+
+    /// The edition whose every table has exactly these numbers of rows. The error names the first table that is off in
+    /// the edition with the fewest such tables; no edition is ever taken for being close.
+    pub fn for_counts(counts: &Counts) -> Result<(Edition, Self), MapError> {
+        let mut fewest: Option<(usize, Table)> = None;
+        for edition in Edition::ALL {
+            let maps = Self::of(edition)?;
+            let mut wrong = counts.each().into_iter().filter(|&(table, rows)| maps.classic_rows(table) != rows);
+            let Some((first, _)) = wrong.next() else { return Ok((edition, maps)) };
+            let off = 1 + wrong.count();
+            if fewest.is_none_or(|(least, _)| off < least) {
+                fewest = Some((off, first));
+            }
+        }
+        let what = fewest.map_or("no edition of the id maps", |(_, table)| table.wrong_rows());
+        Err(MapError { line: 0, what })
     }
 
     pub fn parse(text: &str) -> Result<Self, MapError> {
@@ -285,6 +370,110 @@ mod tests {
         assert_eq!(maps.to_classic(Table::Skills, 357), Classic::Dropped);
         assert_eq!((maps.to_native(Table::ItemTypes, 0), maps.to_native(Table::ItemTypes, 1)), (Some(0), Some(0)));
         assert_eq!(maps.to_native(Table::SuperUniques, 42), None);
+    }
+
+    #[test]
+    fn median_warlock_leads_there_and_back() {
+        let maps = MapBundle::median_warlock().unwrap();
+        for &table in Table::ALL {
+            for native in 0..maps.native_rows(table) as u32 {
+                match maps.to_classic(table, native) {
+                    Classic::Same(row) => assert_eq!(maps.to_native(table, row.into()), Some(native as u16)),
+                    Classic::StandIn(row) => assert_ne!(maps.to_native(table, row.into()), Some(native as u16)),
+                    Classic::Dropped => {}
+                    Classic::Unknown => panic!("{} {native}", table.name()),
+                }
+            }
+        }
+    }
+
+    /// The Warlock's rows are appended, and no row of v005 moves.
+    #[test]
+    fn median_warlock_only_appends() {
+        let (old, new) = (MapBundle::median().unwrap(), MapBundle::median_warlock().unwrap());
+        for &table in Table::ALL {
+            assert_eq!(old.native_rows(table), new.native_rows(table), "{}", table.name());
+            for classic in 0..old.classic_rows(table) as u32 {
+                assert_eq!(old.to_native(table, classic), new.to_native(table, classic), "{} {classic}", table.name());
+            }
+        }
+        let rows: Vec<_> =
+            Table::ALL.iter().map(|&t| (t, new.classic_rows(t))).filter(|&(t, n)| n != old.classic_rows(t)).collect();
+        use Table::*;
+        let wanted = [
+            (ItemStatCost, 511),
+            (Missiles, 2723),
+            (MonStats, 1825),
+            (MonStats2, 1213),
+            (Overlay, 565),
+            (PetType, 68),
+            (Skills, 1078),
+            (States, 314),
+        ];
+        assert_eq!(rows, wanted);
+    }
+
+    #[test]
+    fn median_warlock_has_the_known_rows() {
+        let maps = MapBundle::median_warlock().unwrap();
+        let same = |table, native, classic: u16| {
+            assert_eq!(maps.to_classic(table, native), Classic::Same(classic), "{} {native}", table.name());
+            assert_eq!(maps.to_native(table, classic.into()), Some(native as u16));
+        };
+        (185..232).for_each(|state| same(Table::States, state, state as u16 + 70));
+        (302..314).for_each(|state| same(Table::States, state, state as u16));
+        same(Table::States, 232, 186);
+        same(Table::States, 240, 185);
+        for (native, classic) in [(203, 508), (361, 509), (362, 510)] {
+            same(Table::ItemStatCost, native, classic);
+        }
+        for (native, classic) in [(373, 1038), (405, 1070), (416, 1071), (422, 1077)] {
+            same(Table::Skills, native, classic);
+        }
+        for step in 0..3 {
+            same(Table::MonStats, 742 + u32::from(step), 1822 + step);
+            same(Table::MonStats2, 614 + u32::from(step), 1210 + step);
+        }
+        (293..334).for_each(|row| same(Table::Overlay, row, row as u16 + 231));
+        same(Table::PetType, 20, 66);
+        same(Table::PetType, 21, 67);
+    }
+
+    fn counts(maps: &MapBundle) -> Counts {
+        let rows = |table| maps.classic_rows(table);
+        Counts {
+            charstats: rows(Table::CharStats),
+            itemstatcost: rows(Table::ItemStatCost),
+            itemtypes: rows(Table::ItemTypes),
+            missiles: rows(Table::Missiles),
+            monstats: rows(Table::MonStats),
+            monstats2: rows(Table::MonStats2),
+            objects: rows(Table::Objects),
+            overlay: rows(Table::Overlay),
+            pettype: rows(Table::PetType),
+            skills: rows(Table::Skills),
+            sounds: rows(Table::Sounds),
+            states: rows(Table::States),
+            superuniques: rows(Table::SuperUniques),
+        }
+    }
+
+    #[test]
+    fn the_counts_choose_the_edition() {
+        for edition in Edition::ALL {
+            let wanted = counts(&MapBundle::of(edition).unwrap());
+            let (chosen, maps) = MapBundle::for_counts(&wanted).unwrap();
+            assert_eq!((chosen, counts(&maps)), (edition, wanted));
+        }
+        let (old, new) = (counts(&MapBundle::median().unwrap()), counts(&MapBundle::median_warlock().unwrap()));
+        let refused = |counts: Counts| MapBundle::for_counts(&counts).map(|_| ()).map_err(|e| e.what);
+        let states = Err("states: not the number of rows that the id maps are for");
+        assert_eq!(refused(Counts { states: new.states, ..old }), states);
+        assert_eq!(refused(Counts { states: old.states, ..new }), states);
+        assert_eq!(refused(Counts { states: 300, ..new }), states);
+        let skills = Err("skills: not the number of rows that the id maps are for");
+        assert_eq!(refused(Counts { skills: old.skills + 1, ..old }), skills);
+        assert!(refused(Counts::default()).is_err());
     }
 
     fn small(rows: &str) -> Result<MapBundle, MapError> {
