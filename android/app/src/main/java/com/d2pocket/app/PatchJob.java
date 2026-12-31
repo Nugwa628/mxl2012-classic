@@ -2,14 +2,18 @@
 package com.d2pocket.app;
 
 import android.content.Context;
+import android.util.Log;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The download of the Median XL patch: one at a time, in the process, so the screen may come and go. */
 final class PatchJob {
     private static PatchJob sCurrent;
+    private static PatchSetup sSetup;
     private static final Object FOLDER_LOCK = new Object();  // a cancelled worker ends before the next one starts
 
     private final AtomicBoolean mCancelled = new AtomicBoolean();
@@ -25,6 +29,75 @@ final class PatchJob {
         return sCurrent;
     }
 
+    /** The process's one, over the download here. */
+    static PatchSetup setup(Context context) {
+        if (sSetup == null) {
+            Context app = context.getApplicationContext();
+            File dir = app.getNoBackupFilesDir();  // a new phone starts afresh
+            File held = new File(dir, "patch-held");
+            File due = new File(dir, "patch-due");
+            File record = new File(dir, "patch-import");
+            sSetup = new PatchSetup(new PatchSetup.Phone() {
+                @Override
+                public boolean held() {
+                    return held.exists();
+                }
+
+                @Override
+                public void hold() {
+                    set(held, true);
+                    set(due, false);
+                }
+
+                @Override
+                public boolean due() {
+                    return due.exists();
+                }
+
+                @Override
+                public void note() {
+                    set(due, true);
+                    set(held, false);
+                }
+
+                @Override
+                public String importRecord() {
+                    try {
+                        return record.exists() ? new String(Files.readAllBytes(record.toPath()), StandardCharsets.UTF_8)
+                                : null;
+                    } catch (IOException e) {
+                        Log.w("PatchJob", "a half copy of the patch counts as another's", e);
+                        return null;
+                    }
+                }
+
+                @Override
+                public void setImportRecord(String line) {
+                    try {
+                        if (line == null) {
+                            Files.deleteIfExists(record.toPath());
+                        } else {
+                            Files.write(record.toPath(), line.getBytes(StandardCharsets.UTF_8));
+                        }
+                    } catch (IOException e) {
+                        Log.w("PatchJob", "a half copy of the patch may count as another's", e);
+                    }
+                }
+
+                @Override
+                public void startDownload() {
+                    start(app);
+                }
+
+                @Override
+                public void endDownload() {
+                    cancel();
+                }
+            });
+        }
+        return sSetup;
+    }
+
     static void start(Context context) {
         if (sCurrent != null && sCurrent.mRunning) {
             return;
@@ -36,6 +109,18 @@ final class PatchJob {
         Thread thread = new Thread(() -> job.run(dir), "patch");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    private static void set(File mark, boolean there) {
+        try {
+            if (there) {
+                mark.createNewFile();
+            } else {
+                Files.deleteIfExists(mark.toPath());
+            }
+        } catch (IOException e) {
+            Log.w("PatchJob", "the next start of the app may not know of the patch: " + mark.getName(), e);
+        }
     }
 
     static void cancel() {

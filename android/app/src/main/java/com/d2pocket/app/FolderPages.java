@@ -88,7 +88,13 @@ final class FolderPages {
     private void drop() {
         FolderJob job = FolderJob.current();
         boolean mod = job != null && job.isMod();
+        boolean downloaded = job != null && job.isDownload();
         FolderJob.end(mScreen);
+        if (downloaded) {
+            PatchJob.setup(mScreen).cancel();
+            mScreen.mods().showPatchEnd();
+            return;
+        }
         if (mod) {
             mScreen.openMods(ModPages.Page.ADD);
         } else {
@@ -204,9 +210,18 @@ final class FolderPages {
             mScreen.showCopying(status, stop);
         } else if (status.state.equals(PhoneSetup.LOOKING) || job.isBusy()) {
             showLooking(job);
-        } else if (status.state.equals(PhoneSetup.MOD_FOUND)) {
+        } else if (job.isDownload() && !status.state.equals(PhoneSetup.MOD_FOUND)) {
             FolderJob.end(mScreen);
-            mScreen.openMods(ModPages.Page.FOUND);
+            PatchJob.setup(mScreen).failedImport(status.text.isEmpty() ? status.title : status.text);
+            mScreen.mods().showPatchEnd();
+        } else if (status.state.equals(PhoneSetup.MOD_FOUND)) {
+            boolean downloaded = job.isDownload();
+            FolderJob.end(mScreen);
+            if (downloaded) {
+                mScreen.mods().addDownloaded();
+            } else {
+                mScreen.openMods(ModPages.Page.FOUND);
+            }
         } else if (status.state.equals(PhoneSetup.MOD_WINDOWS) || status.state.equals(PhoneSetup.MOD_NOT_YET)
                 || status.state.equals(PhoneSetup.MOD_NONE)) {
             mScreen.openMods(ModPages.Page.REFUSED);
@@ -349,6 +364,14 @@ final class FolderPages {
                 : R.string.setup_all_here_title;
         String elsewhere = job.elsewhere().isEmpty() ? ""
                 : mScreen.getString(R.string.folder_elsewhere, someOf(job.elsewhere()));
+        // What was not taken is told first; the download then waits for the player's tap.
+        int taken = (int) job.outcomes().stream()
+                .filter(one -> one == FolderJob.Outcome.ADDED || one == FolderJob.Outcome.REPLACED).count();
+        boolean warned = !job.elsewhere().isEmpty() || !job.keptPatch().isEmpty();
+        if (PatchSetup.isCleanTransfer(job.wasStopped(), job.characters().size(), taken, warned)
+                && mScreen.startPatchByItself(status.haveAll)) {
+            return;
+        }
         if (!begin(title, text, note, elsewhere, job.keptPatch())) {
             return;
         }
@@ -364,7 +387,16 @@ final class FolderPages {
                 FolderJob.end(mScreen);
                 mScreen.openMods(ModPages.Page.ADD);
             });
-            mScreen.addButton(R.string.setup_play, true, mScreen::play);
+            mScreen.mods().refresh();
+            boolean offer = mScreen.mods().needsPatch();
+            boolean waits = offer && PatchJob.setup(mScreen).mayStartByItself();
+            if (offer && !waits) {
+                mScreen.addButton(R.string.patch_download, false, mScreen.mods()::downloadPatch);
+            }
+            mScreen.addButton(R.string.setup_play, !waits, mScreen::play);
+            if (waits) {
+                mScreen.addButton(R.string.patch_download, true, mScreen.mods()::downloadPatch);
+            }
         }
         mScreen.end();
     }

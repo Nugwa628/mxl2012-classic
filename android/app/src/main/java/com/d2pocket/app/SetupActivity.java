@@ -377,6 +377,12 @@ public class SetupActivity extends Activity {
         if (mOpen != null && !mOpen.equals(PAGE_ANY) && FolderJob.current() == null) {
             mPage = Page.STATUS;  // not the folder's page from before
         }
+        // The downloaded patch's import has no grant to go on with: the download's own recovery takes over.
+        if (PatchJob.setup(this).isLostImport(mPage == Page.FOLDER, FolderJob.current() != null,
+                FolderJob.record(this) != null) && startPatchByItself(PhoneSetup.hasAllFiles(AppSupport.dataDir(this)))) {
+            mPage = Page.STATUS;
+            return;
+        }
         if (mPage == Page.FOLDER || FolderJob.current() != null) {
             openFolder();
             return;
@@ -502,7 +508,7 @@ public class SetupActivity extends Activity {
     private void close(Consumer<SetupActivity> then) {
         mStatus = null;
         FolderJob.end(this);
-        PatchJob.cancel();
+        PatchJob.setup(this).dropped();
         PhoneSetup.stopSoon();
         sThen = then;
         if (!sWorking) {
@@ -608,6 +614,29 @@ public class SetupActivity extends Activity {
     void importPatch(File patch) {
         FolderJob.chooseMod(this, Uri.fromFile(patch), true);
         openFolder();
+    }
+
+    /** For when setup has the originals. True: the screen is taken, to look at the files first. */
+    boolean startPatchByItself(boolean originals) {
+        // Not while the screen closes, as for the game's start: the download stays due.
+        if (sThen != null || sClosing || !PatchJob.setup(this).check(originals)) {
+            return false;
+        }
+        lookForPatch(false);
+        return true;
+    }
+
+    /** After PatchSetup's check or tap: reads the archives off the UI thread, then goes on. */
+    void lookForPatch(boolean byTap) {
+        PatchSetup setup = PatchJob.setup(this);
+        File dataDir = new File(AppSupport.dataDir(this));
+        mMods.refresh();
+        List<String> mods = mMods.installedMods();
+        String incoming = mMods.incomingState();
+        boolean pending = incoming.equals(PhoneSetup.Incoming.FOUND) || incoming.equals(PhoneSetup.Incoming.ADDING);
+        boolean coming = incoming.equals(PhoneSetup.Incoming.COMING);
+        work(() -> setup.look(dataDir, mods, pending, coming, PatchDownloader.DEFAULT_PATCH_SIZE,
+                PatchDownloader.DEFAULT_PATCH_SHA256), (screen, found) -> screen.mods().patchLooked(found, byTap));
     }
 
     /** From the folder's pages back to the PC's. */
@@ -773,6 +802,12 @@ public class SetupActivity extends Activity {
         boolean copying = isCopying(mStatus);
         if (!copying) {
             mPage = Page.STATUS;  // the question went away
+        }
+        // When all the PC had to send has come; while it waits, only for one that was cut off or put off.
+        boolean waiting = mStatus.state.equals(PhoneSetup.WAITING) || mStatus.state.equals(PhoneSetup.NO_NETWORK);
+        if (!mMod && (mStatus.state.equals(PhoneSetup.READY) || (waiting && PatchJob.setup(this).due()))
+                && startPatchByItself(mStatus.haveAll)) {
+            return;
         }
         if (mPage == Page.STOP_COPYING) {
             showStopCopying(R.string.setup_stop_text, () -> {

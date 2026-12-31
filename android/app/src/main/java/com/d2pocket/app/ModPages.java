@@ -34,6 +34,7 @@ import android.widget.LinearLayout;
 import android.widget.Space;
 import android.widget.TextView;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDate;
@@ -217,7 +218,8 @@ final class ModPages {
     /** Whether no installed mod has the Median XL patch. */
     boolean needsPatch() {
         for (PhoneSetup.Game game : games()) {
-            if (game.installed && game.patchSha.equalsIgnoreCase(PatchDownloader.DEFAULT_PATCH_SHA256)) {
+            if (game.installed && game.patchSha.equalsIgnoreCase(PatchDownloader.DEFAULT_PATCH_SHA256)
+                    && !PatchJob.setup(mScreen).isUnverified(game.id)) {
                 return false;
             }
         }
@@ -228,8 +230,60 @@ final class ModPages {
         if (mPage == Page.MODS && mScreen.showsMods()) {
             mWay = Way.MODS;
         }
-        PatchJob.start(mScreen);
+        PatchSetup setup = PatchJob.setup(mScreen);
+        if (setup.state() == PatchSetup.State.RUNNING) {
+            go(Page.PATCH);
+            return;
+        }
+        setup.tap();
+        mScreen.lookForPatch(true);
+    }
+
+    void patchLooked(PatchSetup.Found found, boolean byTap) {
+        switch (PatchJob.setup(mScreen).looked(found, byTap)) {
+            case DOWNLOAD:
+                if (!byTap) {
+                    mWay = Way.FILES;
+                }
+                go(Page.PATCH);
+                break;
+            case IMPORT:
+                addDownloaded();
+                break;
+            case RESOLVE:
+                showOtherMod();
+                break;
+            default:
+                mScreen.enter();  // the page from before
+        }
+    }
+
+    /** Another mod waits or is half here: it is dealt with first. */
+    private void showOtherMod() {
+        mWay = Way.FILES;
+        if (hasIncoming()) {
+            mName = null;
+            mProblem = mScreen.getString(R.string.patch_other_first);
+            go(Page.FOUND);
+        } else {
+            say(mScreen.getString(R.string.patch_other_half_title), mScreen.getString(R.string.patch_other_half_text), "",
+                    Page.ADD);
+        }
+    }
+
+    /** How the download or its import ended. */
+    void showPatchEnd() {
+        mWay = Way.FILES;
         go(Page.PATCH);
+    }
+
+    /** The downloaded patch is in as a mod: it is added under the suggested name, without asking. */
+    void addDownloaded() {
+        open(Page.FOUND);
+        // Not when the screen is hidden, and the page has yet to be shown: then its button adds it.
+        if (mName != null) {
+            add();
+        }
     }
 
     boolean isChoice() {
@@ -270,8 +324,13 @@ final class ModPages {
                 open(Page.ADD);
                 break;
             case PATCH:
-                PatchJob.cancel();
-                leaveAdd();
+                PatchSetup setup = PatchJob.setup(mScreen);
+                if (setup.state() == PatchSetup.State.RUNNING) {
+                    setup.cancel();
+                    mScreen.showNow();
+                } else {
+                    leaveAdd();
+                }
                 break;
             case REFUSED:
             case NOTHING:
@@ -284,7 +343,7 @@ final class ModPages {
             case REMOVE:
             case REPLACE:
             case CHECKED:
-                go(Page.MODS);
+                PatchJob.setup(mScreen).afterMod(true, () -> go(Page.MODS), this::lookAgain);
                 break;
             default:
                 leaveAdd();
@@ -316,12 +375,20 @@ final class ModPages {
         go(page);
     }
 
+    /** The one way on after a mod, also past the offer of characters and its outcomes. */
     private void goOn() {
-        if (mNext == Page.CHOOSE && !PhoneSetup.hasAllFiles(dataDir())) {
-            mScreen.openServer(false);
-        } else {
-            open(mNext);
-        }
+        PatchJob.setup(mScreen).afterMod(mNext == Page.CHOOSE || mNext == Page.MODS, () -> {
+            if (mNext == Page.CHOOSE && !PhoneSetup.hasAllFiles(dataDir())) {
+                mScreen.openServer(false);
+            } else {
+                open(mNext);
+            }
+        }, this::lookAgain);
+    }
+
+    /** For a download that was put off or cut off. */
+    private void lookAgain() {
+        mScreen.startPatchByItself(PhoneSetup.hasAllFiles(dataDir()));
     }
 
     private void leaveList() {
@@ -371,6 +438,20 @@ final class ModPages {
             }
         }
         return null;
+    }
+
+    List<String> installedMods() {
+        List<String> ids = new ArrayList<>();
+        for (PhoneSetup.Game game : games()) {
+            if (!game.id.isEmpty() && game.installed) {
+                ids.add(game.id);
+            }
+        }
+        return ids;
+    }
+
+    String incomingState() {
+        return PhoneSetup.modIncoming(dataDir(), sharedDir()).state;
     }
 
     private boolean hasIncoming() {
@@ -714,15 +795,28 @@ final class ModPages {
         }
         Context app = mScreen.getApplicationContext();
         CharacterMove.Info info = new CharacterMove.Info();
+        boolean[] patch = new boolean[1];
         mScreen.work(() -> {
             PhoneSetup.Added added = PhoneSetup.modAdd(dataDir, sharedDir, name);
+            patch[0] = added.ok && PatchDownloader.verifyInstalledPatch(
+                    new File(dataDir, "Mods/" + added.id + "/" + PatchDownloader.DEFAULT_PATCH_FILENAME),
+                    PatchDownloader.DEFAULT_PATCH_SIZE, PatchDownloader.DEFAULT_PATCH_SHA256);
             info.take(CharacterMove.look(app, dataDir, sharedDir));
             return added;
-        }, (screen, added) -> screen.mods().added(added, info));
+        }, (screen, added) -> screen.mods().added(added, info, patch[0]));
     }
 
-    private void added(PhoneSetup.Added added, CharacterMove.Info info) {
+    private void added(PhoneSetup.Added added, CharacterMove.Info info, boolean patch) {
+        PatchSetup setup = PatchJob.setup(mScreen);
+        if (patch) {
+            setup.installed(added.id);
+        } else if (setup.state() == PatchSetup.State.IMPORTING) {
+            setup.failedImport(added.ok ? mScreen.getString(R.string.patch_failed_mismatch) : added.text);
+            showPatchEnd();
+            return;
+        }
         if (added.ok) {
+            setup.resolved();
             mGame = added.id;
             mNext = Page.CHOOSE;
             PhoneSetup.MoveSummary summary = info.app ? info.mods.get(added.id) : null;
@@ -743,7 +837,19 @@ final class ModPages {
         String dataDir = dataDir();
         String sharedDir = sharedDir();
         endTyping();
-        mScreen.work(() -> PhoneSetup.modDrop(dataDir, sharedDir), (screen, dropped) -> screen.mods().leaveAdd());
+        PatchSetup setup = PatchJob.setup(mScreen);
+        boolean ours = setup.state() == PatchSetup.State.IMPORTING;
+        if (ours) {
+            setup.cancel();  // it is the downloaded one that goes
+        }
+        mScreen.work(() -> PhoneSetup.modDrop(dataDir, sharedDir), (screen, dropped) -> {
+            PatchSetup patch = PatchJob.setup(screen);
+            if (ours && dropped) {
+                patch.abandoned();
+            }
+            patch.resolved();
+            patch.afterMod(true, screen.mods()::leaveAdd, screen.mods()::lookAgain);
+        });
     }
 
     private void showWords() {
@@ -759,38 +865,65 @@ final class ModPages {
     // ---- the Median XL patch ----
 
     private void showPatch() {
-        PatchJob job = PatchJob.current();
-        if (job == null) {
-            go(Page.MODS);  // the process was new
+        PatchSetup setup = PatchJob.setup(mScreen);
+        if (setup.state() == PatchSetup.State.RUNNING) {
+            PatchJob job = PatchJob.current();
+            if (job.isRunning()) {
+                showDownloading(job);
+                return;
+            }
+            File file = job.file();
+            if (file != null) {
+                // The server's page may have taken another mod meanwhile, which the import would delete.
+                if (hasIncoming() || (incomingState().equals(PhoneSetup.Incoming.COMING)
+                        && !setup.isOwnSource(new File(dataDir())))) {
+                    setup.putOff();
+                    showOtherMod();
+                    return;
+                }
+                setup.downloaded(file);
+                mScreen.importPatch(file);
+                return;
+            }
+            setup.failed(job.failure());
+        }
+        // A new process: what was due goes on, what had ended says so below.
+        if (setup.state() == PatchSetup.State.IDLE && setup.due() && mScreen.startPatchByItself(
+                PhoneSetup.hasAllFiles(dataDir()))) {
             return;
         }
-        if (job.isRunning()) {
-            long bytes = Math.max(0, job.bytes());
-            long total = PatchDownloader.DEFAULT_PATCH_SIZE;
-            PhoneSetup.Status status = new PhoneSetup.Status();
-            status.title = mScreen.getString(job.bytes() < 0 ? R.string.patch_preparing_title : R.string.patch_title);
-            status.note = mScreen.getString(R.string.patch_note);
-            status.current = PatchDownloader.DEFAULT_PATCH_FILENAME;
-            status.progress = mScreen.getString(R.string.patch_progress, bytes / 1000000, total / 1000000,
-                    (int) (bytes * 100 / total));
-            status.bytes = bytes;
-            status.totalBytes = total;
-            mScreen.showCopying(status, this::goBack);
+        boolean failed = setup.state() == PatchSetup.State.FAILED;
+        boolean stopped = setup.state() == PatchSetup.State.STOPPED
+                || (setup.state() == PatchSetup.State.IDLE && !setup.mayStartByItself());
+        if (!failed && !stopped) {
+            go(Page.MODS);
             return;
         }
-        if (job.file() != null) {
-            PatchJob.cancel();
-            mScreen.importPatch(job.file());
-            return;
-        }
-        String text = mScreen.getString(whyNot(job.failure()));
-        if (!begin(R.string.patch_failed_title, text)) {
+        String text = !failed ? mScreen.getString(R.string.patch_stopped_text)
+                : setup.failure() != null ? mScreen.getString(whyNot(setup.failure())) : setup.problem();
+        if (!begin(failed ? R.string.patch_failed_title : R.string.patch_stopped_title, text)) {
             return;
         }
         mScreen.addText(text);
+        mScreen.addDim(mScreen.getString(R.string.patch_own_file));
         mScreen.addButton(R.string.setup_back, false, this::goBack);
+        mScreen.addButton(R.string.mods_from_phone, false, () -> open(Page.PICK));
         mScreen.addButton(R.string.setup_try_again, true, this::downloadPatch);
         mScreen.end();
+    }
+
+    private void showDownloading(PatchJob job) {
+        long bytes = Math.max(0, job.bytes());
+        long total = PatchDownloader.DEFAULT_PATCH_SIZE;
+        PhoneSetup.Status status = new PhoneSetup.Status();
+        status.title = mScreen.getString(job.bytes() < 0 ? R.string.patch_preparing_title : R.string.patch_title);
+        status.note = mScreen.getString(R.string.patch_note);
+        status.current = PatchDownloader.DEFAULT_PATCH_FILENAME;
+        status.progress = mScreen.getString(R.string.patch_progress, bytes / 1000000, total / 1000000,
+                (int) (bytes * 100 / total));
+        status.bytes = bytes;
+        status.totalBytes = total;
+        mScreen.showCopying(status, this::goBack);
     }
 
     private static int whyNot(PatchDownloader.Failure.Kind kind) {

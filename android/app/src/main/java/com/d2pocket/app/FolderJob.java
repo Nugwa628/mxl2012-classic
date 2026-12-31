@@ -85,6 +85,7 @@ final class FolderJob {
     private boolean mVideos;
     private boolean mCopying;  // the player said yes to copying
     private boolean mOnlyCharacters;
+    private boolean mStopped;  // before all characters had their turn
     private boolean mSureOfAll;
     private boolean mForeignPatch;    // the folder's is not the game's, and the player was asked
     private boolean mKeepPatch;       // the answer was to keep the phone's
@@ -130,6 +131,11 @@ final class FolderJob {
     /** Whether this job brings a mod in: then the states MOD_* are its own, and ModPages shows how it ended. */
     boolean isMod() {
         return mMod;
+    }
+
+    /** Whether it is the patch that the app downloaded, and nothing the player chose. */
+    boolean isDownload() {
+        return mSingle && FolderSource.isAppFile(mTree);
     }
 
     /** Whether the player chose one file, and no folder. */
@@ -253,6 +259,10 @@ final class FolderJob {
         return mOutcomes;
     }
 
+    boolean wasStopped() {
+        return mStopped;
+    }
+
     /** The characters that are still only in the folder. */
     List<String> leftBehind() {
         List<String> names = characters();
@@ -355,6 +365,7 @@ final class FolderJob {
 
     /** The rest stays in the folder, and the record with it. One that is being saved can still come in. */
     void stopBringing() {
+        mStopped = true;
         mSignal.cancel();
         PhoneSetup.folderCancel(mRun);
         mBusy = false;
