@@ -113,6 +113,7 @@ struct SdlGlTarget {
 SdlGlFbo gtSdlGlFbo;
 SdlGlTarget gtSdlGlScene;     // the renderer's frame, at its own size
 SdlGlTarget gtSdlGlPrescaled; // sharp: the frame at a whole multiple
+bool gbSdlGlFboEnabled = true;
 
 SDL_Window * gpSdlGlWindow;   // the game window the context is on
 SDL_GLContext ghSdlGlContext;
@@ -130,6 +131,10 @@ template <typename Fn> void sSdlGlProc(Fn * ppfn, const char * szName, const cha
 // The entry points, once for the context; false when the GL has no framebuffer objects.
 bool sSdlGlLoadFbo() {
     SdlGlFbo & f = gtSdlGlFbo;
+    if (!gbSdlGlFboEnabled) {
+        f.bReady = false;
+        return false;
+    }
     sSdlGlProc(&f.pfnGenFramebuffers, "glGenFramebuffers", "glGenFramebuffersEXT");
     sSdlGlProc(&f.pfnDeleteFramebuffers, "glDeleteFramebuffers", "glDeleteFramebuffersEXT");
     sSdlGlProc(&f.pfnBindFramebuffer, "glBindFramebuffer", "glBindFramebufferEXT");
@@ -173,6 +178,18 @@ bool sSdlGlSizeTarget(SdlGlTarget & t, int nWidth, int nHeight) {
     f.pfnBindFramebuffer(kGlFramebuffer, t.hFramebuffer);
     f.pfnFramebufferRenderbuffer(kGlFramebuffer, kGlColorAttachment0, kGlRenderbuffer, t.hColor);
     GLenum nStatus = f.pfnCheckFramebufferStatus(kGlFramebuffer);
+    if (nStatus == kGlFramebufferComplete) {
+        // New storage is opaque: the renderer masks alpha writes off and a scene may start without a clear.
+        GLfloat afClear[4];
+        GLboolean abMask[4];
+        glGetFloatv(GL_COLOR_CLEAR_VALUE, afClear);
+        glGetBooleanv(GL_COLOR_WRITEMASK, abMask);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glClearColor(afClear[0], afClear[1], afClear[2], afClear[3]);
+        glColorMask(abMask[0], abMask[1], abMask[2], abMask[3]);
+    }
     f.pfnBindFramebuffer(kGlFramebuffer, 0);
     if (nStatus != kGlFramebufferComplete) {
         LogFileWriteStringToFile((char *)"OpenGLSDL: *** a %dx%d framebuffer is incomplete (%04x).", nWidth, nHeight,
@@ -303,10 +320,14 @@ void sSdlGlPresentScene() {
 
     f.pfnBindFramebuffer(kGlFramebuffer, 0);
     GLfloat afClear[4];
+    GLboolean abMask[4];
     glGetFloatv(GL_COLOR_CLEAR_VALUE, afClear);
+    glGetBooleanv(GL_COLOR_WRITEMASK, abMask);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glClearColor(afClear[0], afClear[1], afClear[2], afClear[3]);
+    glColorMask(abMask[0], abMask[1], abMask[2], abMask[3]);
 
     int nMode = Win32Posix_GetScaleMode();
     int nMultiple = Win32Posix_ScaleMultiple(nGameWidth, nGameHeight, nWidth, nHeight);
@@ -808,6 +829,10 @@ bool sSdlGlProbe(char * szWhy, size_t nWhy, char * szWhat, size_t nWhat) {
 }
 
 }  // namespace
+
+void OGL_SdlSetFboEnabled(bool bEnabled) {
+    gbSdlGlFboEnabled = bEnabled;
+}
 
 BOOL OGL_SdlPreferOpenGL(BOOL bAsked) {
     const SdlGlChoice eChoice = OGL_SdlChoice(bAsked, GetCommandLineA());

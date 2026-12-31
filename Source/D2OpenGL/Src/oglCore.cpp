@@ -236,6 +236,7 @@ static BOOL OGL_OpenOpenGLWindow(int nResolutionMode) {
     glAlphaFunc(0x205, 0.0);
     glTexEnvf(0x2300, 0x2200, 8448.0);
     glClearColor(0.0, 0.0, 0.0, 1.0);
+    OGL_ClearColorBuffer();
     glPixelStorei(0xcf5, 1);
     glPixelStorei(0xd05, 1);
     GLenum nError = glGetError();
@@ -365,6 +366,12 @@ BOOL OGL_CheckCutScene() {
     return (uint32_t)DAT_0055259c;
 }
 
+void OGL_ClearColorBuffer() {
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClear(0x4000);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+}
+
 // 1.14d mac: 002df903
 BOOL OGL_BeginScene(BOOL bClear, BYTE nRed, BYTE nGreen, BYTE nBlue) {
     BOOL bResult = 0;
@@ -374,7 +381,13 @@ BOOL OGL_BeginScene(BOOL bClear, BYTE nRed, BYTE nGreen, BYTE nBlue) {
 
     BOOL_005e9e2c = 1;
     if (bClear) {
+      OGL_ClearColorBuffer();
+    } else {
+      // Swapping a non-FBO window can leave destination alpha undefined; clear alpha
+      // alone to 1.0 (preserving RGB) before masking alpha writes off for draws.
+      glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
       glClear(0x4000);
+      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     }
 
     DAT_005525a0 = 0;

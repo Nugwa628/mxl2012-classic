@@ -312,7 +312,7 @@ void OGL_PlayVideoFile(char * szFile, int nResolutionMode, BYTE * pBuffer, int n
                   aQuad[3].y = fTop;
                   aQuad[3].s = 1.0;
                   aQuad[3].t = fTexBottom;
-                  glClear(0x4000);
+                  D2OpenGL::oglCore::OGL_ClearColorBuffer();
                   glBegin(5);
                   glTexCoord2f(0.0, 0.0);
                   glVertex2f(0.0, y_00);

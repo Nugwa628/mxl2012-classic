@@ -29,6 +29,10 @@ inline SdlGlChoice OGL_SdlChoice(BOOL bAsked, const char * szLine) {
 // give one leaves the game on D2Uni.
 BOOL OGL_SdlPreferOpenGL(BOOL bAsked);
 
+// Test hook: toggles offscreen FBO usage before the next OGL_MacOpenWindow so the direct-window
+// fallback path can be exercised on GLs that support framebuffer objects.
+void OGL_SdlSetFboEnabled(bool bEnabled);
+
 }  // namespace D2OpenGL::oglMac
 
 #endif  // D2_BACKEND_POSIX
