@@ -143,9 +143,18 @@ final class PatchSetup {
     private String mProblem;
     private boolean mResumeTaken;
     private volatile String mTargetOverlaySha;
+    private volatile ClassicFeed.Overlay mTargetOverlay;
 
     PatchSetup(Phone phone) {
         mPhone = phone;
+    }
+
+    ClassicFeed.Overlay targetOverlay() {
+        return mTargetOverlay;
+    }
+
+    static ClassicFeed.Overlay resolveOverlay(ClassicFeed freshFeed, ClassicFeed.Overlay fallbackOverlay) {
+        return freshFeed != null ? freshFeed.warlockOverlay : fallbackOverlay;
     }
 
     State state() {
@@ -230,8 +239,11 @@ final class PatchSetup {
 
     Found look(File dataDir, List<String> mods, boolean pending, boolean coming, long size, String sha,
             ClassicFeed.Overlay overlay) {
-        if (overlay != null && overlay.required) {
-            mTargetOverlaySha = overlay.sha256;
+        if (overlay != null) {
+            mTargetOverlay = overlay;
+            if (overlay.required) {
+                mTargetOverlaySha = overlay.sha256;
+            }
         }
         boolean installed = isRight(dataDir, size, sha) && overlayReady(dataDir, overlay);
         for (String id : mods) {

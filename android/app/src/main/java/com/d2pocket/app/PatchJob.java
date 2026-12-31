@@ -156,7 +156,12 @@ final class PatchJob {
 
                 @Override
                 public void startDownload() {
-                    start(app);
+                    ClassicFeed.Overlay known = sSetup != null ? sSetup.targetOverlay() : null;
+                    if (known == null) {
+                        ClassicFeed feed = UpdateNotice.feed();
+                        known = feed != null ? feed.warlockOverlay : null;
+                    }
+                    start(app, known);
                 }
 
                 @Override
@@ -169,6 +174,15 @@ final class PatchJob {
     }
 
     static void start(Context context) {
+        ClassicFeed.Overlay known = sSetup != null ? sSetup.targetOverlay() : null;
+        if (known == null) {
+            ClassicFeed feed = UpdateNotice.feed();
+            known = feed != null ? feed.warlockOverlay : null;
+        }
+        start(context, known);
+    }
+
+    static void start(Context context, ClassicFeed.Overlay fallbackOverlay) {
         if (sCurrent != null && sCurrent.mRunning) {
             return;
         }
@@ -179,7 +193,7 @@ final class PatchJob {
         PatchJob job = new PatchJob();
         sCurrent = job;
         clearPendingOverlay(app);
-        Thread thread = new Thread(() -> job.run(dir, pendingRecord), "patch");
+        Thread thread = new Thread(() -> job.run(dir, pendingRecord, fallbackOverlay), "patch");
         thread.setDaemon(true);
         thread.start();
     }
@@ -203,11 +217,11 @@ final class PatchJob {
         }
     }
 
-    private void run(File dir, File pendingRecord) {
+    private void run(File dir, File pendingRecord, ClassicFeed.Overlay fallbackOverlay) {
         try {
             synchronized (FOLDER_LOCK) {
                 if (!mCancelled.get()) {
-                    fetch(dir, pendingRecord);
+                    fetch(dir, pendingRecord, fallbackOverlay);
                 }
             }
         } finally {
@@ -215,15 +229,15 @@ final class PatchJob {
         }
     }
 
-    private void fetch(File dir, File pendingRecord) {
+    private void fetch(File dir, File pendingRecord, ClassicFeed.Overlay fallbackOverlay) {
         try {
             ClassicFeed feed = null;
             try {
                 feed = ClassicFeed.fetch(ClassicFeed.SITE_ROOTS);
             } catch (IOException e) {
-                // The pinned path does without the feed.
+                // Retain the previously accepted overlay spec across transient feed fetch failures.
             }
-            ClassicFeed.Overlay overlay = feed != null ? feed.warlockOverlay : null;
+            ClassicFeed.Overlay overlay = PatchSetup.resolveOverlay(feed, fallbackOverlay);
             long patchSize = PatchDownloader.DEFAULT_PATCH_SIZE;
             long totalSize = patchSize + (overlay != null ? overlay.size : 0);
             mTotalBytes = totalSize;

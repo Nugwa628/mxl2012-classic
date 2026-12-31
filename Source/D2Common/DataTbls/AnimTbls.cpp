@@ -58,9 +58,30 @@ static bool sParseUintBounded(const char* pTok, size_t nLen, uint32_t nMax, uint
     return true;
 }
 
+static bool sValidateAnimDataArchive(const D2AnimDataBucketStrc * pArchive, uint32_t nSize) {
+    if (!pArchive || nSize < 256 * sizeof(uint32_t)) {
+      return false;
+    }
+    const uint8_t* pBytes = (const uint8_t*)pArchive;
+    size_t nOffset = 0;
+    for (int i = 0; i < 256; ++i) {
+      if (nOffset > (size_t)nSize || (size_t)nSize - nOffset < sizeof(uint32_t)) {
+        return false;
+      }
+      uint32_t nCount = 0;
+      std::memcpy(&nCount, pBytes + nOffset, sizeof(uint32_t));
+      nOffset += sizeof(uint32_t);
+      if (nCount > ((size_t)nSize - nOffset) / sizeof(D2AnimDataRecordStrc)) {
+        return false;
+      }
+      nOffset += (size_t)nCount * sizeof(D2AnimDataRecordStrc);
+    }
+    return true;
+}
+
 D2AnimDataBucketStrc * MergeWkAnimDataTxt(D2PoolManagerStrc * pMemory, D2AnimDataBucketStrc * pBaseArchive, uint32_t nBaseSize) {
-    if (!pBaseArchive || nBaseSize < 256 * sizeof(uint32_t)) {
-      return pBaseArchive;
+    if (!sValidateAnimDataArchive(pBaseArchive, nBaseSize)) {
+      return nullptr;
     }
     char szWkPath[] = "DATA\\GLOBAL\\animdata\\wk.txt";
     if (!Class7ArchiveHasFile(szWkPath)) {
@@ -81,14 +102,14 @@ D2AnimDataBucketStrc * MergeWkAnimDataTxt(D2PoolManagerStrc * pMemory, D2AnimDat
     for (int i = 0; i < 256; ++i) {
       if (nOffset > nBaseSize || (size_t)nBaseSize - nOffset < sizeof(uint32_t)) {
         D2_FREE_AT(pWkBuf, ".\\DATATBLS\\AnimTbls.cpp", __LINE__);
-        return pBaseArchive;
+        return nullptr;
       }
       uint32_t nCount = 0;
       std::memcpy(&nCount, pBaseBytes + nOffset, sizeof(uint32_t));
       nOffset += sizeof(uint32_t);
       if (nCount > ((size_t)nBaseSize - nOffset) / sizeof(D2AnimDataRecordStrc)) {
         D2_FREE_AT(pWkBuf, ".\\DATATBLS\\AnimTbls.cpp", __LINE__);
-        return pBaseArchive;
+        return nullptr;
       }
       if (nCount > 0) {
         aBuckets[i].resize(nCount);
@@ -158,7 +179,7 @@ D2AnimDataBucketStrc * MergeWkAnimDataTxt(D2PoolManagerStrc * pMemory, D2AnimDat
           }
         } else if (nCol == 1) {
           uint32_t nFrames = 0;
-          if (!sParseUintBounded(pTok, nTokLen, UINT32_MAX, &nFrames)) {
+          if (!sParseUintBounded(pTok, nTokLen, 0x800u, &nFrames)) {
             bRowValid = false;
             break;
           }
@@ -240,7 +261,22 @@ D2AnimDataStrc * __fastcall AllocTxtAnimTbls(D2PoolManagerStrc * pMemory) {
     /* LPCSTR param_2 for wsprintfA */ /* LPSTR param_1 for wsprintfA */ wsprintfA(szFilePath, "%s\\AnimData.d2", "DATA\\GLOBAL");
     uint32_t nBaseSize = 0;
     D2AnimDataBucketStrc* pArchive = (D2AnimDataBucketStrc*)D2Hell::D2FileAllocAndLoadD2File(pMemory, szFilePath, &nBaseSize, ".\\DATATBLS\\AnimTbls.cpp", 0x8a);
-    pArchive = MergeWkAnimDataTxt(pMemory, pArchive, nBaseSize);
+    if (!pArchive || !sValidateAnimDataArchive(pArchive, nBaseSize)) {
+      if (pArchive) {
+        D2_FREE_AT(pArchive, ".\\DATATBLS\\AnimTbls.cpp", __LINE__);
+      }
+      D2_FREE_POOL_AT(nullptr, pAnimTbls, ".\\DATATBLS\\AnimTbls.cpp", __LINE__);
+      Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("AnimData.d2 is malformed", Fog::Src::ErrorManager::GetInstructionPointer(), __LINE__);
+      exit(-1);
+    }
+    D2AnimDataBucketStrc* pMerged = MergeWkAnimDataTxt(pMemory, pArchive, nBaseSize);
+    if (!pMerged) {
+      D2_FREE_AT(pArchive, ".\\DATATBLS\\AnimTbls.cpp", __LINE__);
+      D2_FREE_POOL_AT(nullptr, pAnimTbls, ".\\DATATBLS\\AnimTbls.cpp", __LINE__);
+      Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("AnimData.d2 merge failed", Fog::Src::ErrorManager::GetInstructionPointer(), __LINE__);
+      exit(-1);
+    }
+    pArchive = pMerged;
     pAnimTbls->pRecords = (D2AnimDataRecordStrc*)pArchive;
     D2AnimDataBucketStrc** pHashEntry = pAnimTbls->pHashTable;
     int nHashBucketCount = 0x100;

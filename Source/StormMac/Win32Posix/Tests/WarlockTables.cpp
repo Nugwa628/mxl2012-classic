@@ -539,6 +539,8 @@ void animdata_wk_merge_validates_bounds_and_tokens() {
         "WKA1HTH\t18\t\r\n"
         "WKA1HTH\t18x\t256\r\n"
         "WKA1HTH\t4294967296\t256\r\n"
+        "WKA1HTH\t2147483648\t256\r\n"
+        "WKA1HTH\t2049\t256\r\n"
         "WKA1HTH\t18\t256\t256\r\n"
         "WKA1HTH\t18\t256\t\t1\r\n"
         "WKA1HTHXX\t18\t256\r\n"
@@ -546,17 +548,21 @@ void animdata_wk_merge_validates_bounds_and_tokens() {
         "WKTAIL\t8\t128\t2";
     WritePath(szWkPath, szGoodWk.data(), szGoodWk.size());
 
-    // 1. Truncated base animdata.d2 bails cleanly without OOB read.
+    // 1. Truncated or overflowing base animdata.d2 returns nullptr from merge and halts in AllocTxtAnimTbls before traversal.
     std::vector<uint8_t> aShort(128, 0);
-    Check(AnimTbls::MergeWkAnimDataTxt(nullptr, (D2AnimDataBucketStrc*)aShort.data(), (uint32_t)aShort.size())
-              == (D2AnimDataBucketStrc*)aShort.data(),
+    Check(AnimTbls::MergeWkAnimDataTxt(nullptr, (D2AnimDataBucketStrc*)aShort.data(), (uint32_t)aShort.size()) == nullptr,
           "short animdata.d2 rejected");
+    WritePath(szAnimPath, aShort.data(), aShort.size());
+    Check(Halts([] { AnimTbls::AllocTxtAnimTbls(nullptr); }, ""),
+          "short animdata.d2 halts before bucket traversal");
     std::vector<uint8_t> aBadCount(256 * sizeof(uint32_t), 0);
     uint32_t nHuge = 0xffffffffu;
     std::memcpy(aBadCount.data(), &nHuge, sizeof(nHuge));
-    Check(AnimTbls::MergeWkAnimDataTxt(nullptr, (D2AnimDataBucketStrc*)aBadCount.data(), (uint32_t)aBadCount.size())
-              == (D2AnimDataBucketStrc*)aBadCount.data(),
+    Check(AnimTbls::MergeWkAnimDataTxt(nullptr, (D2AnimDataBucketStrc*)aBadCount.data(), (uint32_t)aBadCount.size()) == nullptr,
           "overflowing bucket count rejected");
+    WritePath(szAnimPath, aBadCount.data(), aBadCount.size());
+    Check(Halts([] { AnimTbls::AllocTxtAnimTbls(nullptr); }, ""),
+          "overflowing animdata.d2 halts before bucket traversal");
 
     // 2. Valid base + mixed valid/malformed wk.txt rows (without trailing NUL in loader buffer).
     const std::vector<uint8_t> aBase = MakeArchive({ MakeRecord("WKA1HTH", 9, 100, 7) });

@@ -778,6 +778,14 @@ public final class ClassicFeedAndPatchTest {
         check(!recordFile.exists() && PatchSetup.PendingOverlay.load(recordFile) == null, "pending overlay cleared");
         Files.write(recordFile.toPath(), bytes("file=/tmp/x\nsize=notanumber\n"));
         check(PatchSetup.PendingOverlay.load(recordFile) == null, "corrupt pending overlay ignored");
+
+        // 8. Transient feed failure during download retains the previously accepted overlay spec.
+        check(PatchSetup.resolveOverlay(null, feed.warlockOverlay) == feed.warlockOverlay,
+                "transient feed failure retains known required overlay");
+        check(PatchSetup.resolveOverlay(legacyFeed, feed.warlockOverlay) == null,
+                "successful feed without overlay clears fallback");
+        check(setup.targetOverlay() == feed.warlockOverlay,
+                "PatchSetup records accepted overlay spec for download handoff");
     }
 
     private static void redirects(Site primary, Site other) throws Exception {
