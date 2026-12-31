@@ -5,6 +5,7 @@
 #include "Source/D2Client/Skills/WarlockBlades.h"
 #include "Source/D2Client/Skills/WarlockCasts.h"
 #include "Source/D2Client/Skills/WarlockPets.h"
+#include "Source/D2Client/Unit/WarlockChains.h"
 #include "Source/D2Client/D2ClientStrc.h"
 #include "Source/D2Client/D2LightMapStrc.h"
 #include "Source/D2Client/Draw/dLightMap.h"
@@ -344,9 +345,6 @@ int ganMissileRingCosOffsets[64] = {
     0x1d,
     0x1d
 }; D2_GLOBAL_GUARD(ganMissileRingCosOffsets, "ganMissileRingCosOffsets");
-namespace D2Client::UNIT::WarlockChains {
-BOOL __fastcall CltDoFuncMiasmaChains(D2UnitStrc* pUnit, eD2Skills eSkill, int nSkillLvl);
-}
 
 static D2SkillCltDoFunc SKILLCLTDOFUNCS[130] = {
     nullptr,
@@ -469,7 +467,11 @@ static D2SkillCltDoFunc SKILLCLTDOFUNCS[130] = {
     nullptr,
     nullptr,
     nullptr,
+#if D2_HOST_CHECKS
     (D2SkillCltDoFunc)&D2Client::UNIT::WarlockChains::CltDoFuncMiasmaChains,
+#else
+    nullptr,
+#endif
     nullptr,
     nullptr,
     nullptr,
@@ -1383,6 +1385,15 @@ static int32_t __stdcall sCastSkillClient(D2UnitStrc * pUnit, eD2Skills eSkill, 
       return 0;
     }
 
+    // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
+    // Portions adapted from Iblis-Engine
+    //   https://github.com/CaptainLegbreak/Iblis-Engine
+    //   Commit: 515014b13e92bceeda884da80eb01051983c8fb1
+    //   Source: engine/patches/0153-skill-requirements.patch
+    //   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
+    //   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
+    // MODIFIED for mxl2012-classic on 2026-12-31:
+    //   Delegates requirespettype client gating to WarlockPets::CheckRequiresPetType via WarlockTbls::Skill.
     if (!WarlockPets::CheckRequiresPetType(pUnit, eSkill)) {
       return 0;
     }

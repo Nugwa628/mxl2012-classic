@@ -119,6 +119,15 @@ static D2MonSeqMonsterTbls * __stdcall GetMonsterSequenceTable(D2UnitStrc * pUni
     (D2MonSeqMonsterTbls*)&D2Common::Merc::gaPlayerSeqTblsDragonFlight,
     (D2MonSeqMonsterTbls*)&D2Common::Merc::gaPlayerSeqTblsShapeshift,
     (D2MonSeqMonsterTbls*)&D2Common::Merc::gaPlayerSeqTblsBladeFury,
+    // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
+    // Portions adapted from Iblis-Engine
+    //   https://github.com/CaptainLegbreak/Iblis-Engine
+    //   Commit: 515014b13e92bceeda884da80eb01051983c8fb1
+    //   Source: engine/patches/0045-cleave.patch
+    //   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
+    //   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
+    // MODIFIED for mxl2012-classic on 2026-12-31:
+    //   Expanded apFixedSequenceTable[24]->[27] with Warlock sequences 24-26 from MercWarlockSeq.h.
     gaPlayerSeqTblsWarlock24,
     gaPlayerSeqTblsWarlock25,
     gaPlayerSeqTblsWarlock26

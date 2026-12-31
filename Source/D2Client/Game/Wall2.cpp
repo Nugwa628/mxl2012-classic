@@ -1210,7 +1210,10 @@ BOOL __stdcall CollectRoomTilesAndUnits(D2RoomStrc * pRoom, D2Wall2DrawContextSt
       D2Wall2CellStrc* pCell = &pWall2->pWall2[nIsoX + pWall2->nWall2GridDim * nIsoY];
       if (UNIT::CUnit::IsAlive(pUnit)) {
         sInsertUnitDraw(pWall2, pCell, pUnit);
-      // SPDX-License-Identifier: GPL-3.0-only (Iblis-Engine 515014b13e92bceeda884da80eb01051983c8fb1, 0274)
+      // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
+      // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
+      //   Source: engine/patches/0274-floor-missiles.patch
+      // MODIFIED for mxl2012-classic on 2026-12-31: routes floor missiles via WarlockGfx::IsFloorMissile (MissileX.Floor).
       } else if (FlagBit_D2UnitStrc_eUnitFlags_20(pUnit) || ENGINE::WarlockGfx::IsFloorMissile(pUnit)) {
         sInsertUnitDraw(pWall2, pCell, pUnit);
       } else {
