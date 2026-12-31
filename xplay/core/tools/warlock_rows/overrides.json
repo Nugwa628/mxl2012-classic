@@ -1,0 +1,288 @@
+{
+ "native_overrides": {
+  "skills": {
+   "Summon Goatman": {
+    "passivestat5": "",
+    "passivecalc5": "",
+    "passivestat7": "",
+    "passivecalc7": ""
+   },
+   "Summon Tainted": {
+    "passivestat4": "",
+    "passivecalc4": "",
+    "passivestat7": "",
+    "passivecalc7": ""
+   },
+   "Summon Defiler": {
+    "passivestat4": "",
+    "passivecalc4": "",
+    "passivestat7": "",
+    "passivecalc7": ""
+   },
+   "Bind Demon": {
+    "passivestat5": "",
+    "passivecalc5": "",
+    "passivestat7": "",
+    "passivecalc7": ""
+   },
+   "Miasma Chains": {
+    "cltdofunc": "120"
+   }
+  },
+  "monstats": {
+   "wargoatman": {
+    "MonSound": "goatman",
+    "UMonSound": "goatman",
+    "AI": "NecroPet",
+    "Sk4mode": "A1"
+   },
+   "warbighead": {
+    "MonSound": "bighead",
+    "UMonSound": "bighead",
+    "AI": "NecroPet"
+   },
+   "warputriddefiler": {
+    "MonSound": "putriddefiler",
+    "UMonSound": "putriddefiler",
+    "AI": "NecroPet"
+   }
+  },
+  "charstats": {
+   "Warlock": {
+    "Skill 8": "",
+    "item1": "",
+    "item1count": "",
+    "item1loc": "",
+    "item2": "",
+    "item2count": "",
+    "item2loc": "",
+    "item3": "",
+    "item3count": "",
+    "item3loc": "",
+    "item4": "",
+    "item4count": "",
+    "item4loc": "",
+    "item5": "",
+    "item5count": "",
+    "item5loc": "",
+    "item6": "",
+    "item6count": "",
+    "item6loc": "",
+    "item7": "",
+    "item7count": "",
+    "item7loc": "",
+    "item8": "",
+    "item8count": "",
+    "item8loc": "",
+    "item9": "",
+    "item9count": "",
+    "item9loc": "",
+    "item10": "",
+    "item10count": "",
+    "item10loc": ""
+   }
+  },
+  "states": {
+   "chronicleportal": {
+    "stat": ""
+   }
+  }
+ },
+ "overrides": {
+  "overlay": {
+   "warlock_fire_cast_1": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlock_shadow_cast_1": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlock_psychic_cast_1": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "apocalypse": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlock_psychic_cast_2": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "hexbanedebuff": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "hexsyphondebuff": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "surge_hex_explode": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "engorgecast": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "engorgestate": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlockdemonground": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlockdemontorso": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlockconsume": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "death_mark": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlock_death_mark_pet": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "hex_enchant": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychic_hit": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "healthlink": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "shadow_hit": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "hexpurgedebuff": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "hex_purge_explosion": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "chronicle_backlight": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward_hit0": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward_hit1": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward_hit2": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward_hit3": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward_hit4": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward_hit5": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward_hit6": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "psychicward_hit7": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlock_psychic_cast_1_no_hex": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "eldritchblastperiodic": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "lightningenchant": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "coldenchant": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "talicfirepierce": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "madawclightpierce": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "korliccoldpierce": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "colossal_lightning": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "warlock_shadow_cast_2": {
+    "Open": "1",
+    "Beta": "1"
+   },
+   "herald": {
+    "Open": "1",
+    "Beta": "1"
+   }
+  },
+  "missiles": {
+   "sigillethargymedium": {
+    "floor": "1"
+   },
+   "sigilrancormedium": {
+    "floor": "1"
+   },
+   "sigildeathmedium": {
+    "floor": "1"
+   },
+   "sigillethargysmall": {
+    "floor": "1"
+   },
+   "sigilrancorsmall": {
+    "floor": "1"
+   },
+   "sigildeathsmall": {
+    "floor": "1"
+   },
+   "sigillethargylarge": {
+    "floor": "1"
+   },
+   "sigilrancorlarge": {
+    "floor": "1"
+   },
+   "sigildeathlarge": {
+    "floor": "1"
+   }
+  }
+ }
+}
