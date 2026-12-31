@@ -179,6 +179,42 @@ if [[ $SKIP_DENY -eq 0 ]]; then
     done
 fi
 
+note "legal notices"
+python3 -B "$REPO_ROOT/android/gen-rust-notices.py" --check --offline || die "NOTICE is out of date with xplay/Cargo.lock"
+python3 -B "$REPO_ROOT/android/gen-third-party-licenses.py" --check --offline || die "THIRD_PARTY_LICENSES.txt is out of date"
+
+validate_desktop_archive() {
+    local archive="$1"
+    python3 -B - "$archive" "$REPO_ROOT" "$CLIENT_SHA" "$SOURCE_URL" <<'PY' || die "desktop archive failed legal validation: $archive"
+import sys, zipfile
+from pathlib import Path
+
+archive_path, repo_root, expected_commit, expected_url = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+def norm(b: bytes) -> bytes:
+    return b.replace(b"\r\n", b"\n")
+try:
+    with zipfile.ZipFile(archive_path) as zf:
+        names = set(zf.namelist())
+        for req in ("LICENSE", "LICENSE-GPL-3.0.txt", "NOTICE", "THIRD_PARTY_LICENSES.txt", "SOURCE_OFFER.txt"):
+            if req not in names:
+                sys.exit(f"ERROR: {archive_path.name}: missing {req}")
+        for req in ("LICENSE", "LICENSE-GPL-3.0.txt", "NOTICE", "THIRD_PARTY_LICENSES.txt"):
+            if norm(zf.read(req)) != norm((repo_root / req).read_bytes()):
+                sys.exit(f"ERROR: {archive_path.name}: {req} does not match repository")
+        offer = norm(zf.read("SOURCE_OFFER.txt")).decode("utf-8")
+        lines = [ln.strip() for ln in offer.splitlines()]
+        commit_lines = [ln for ln in lines if ln.startswith("Source commit:")]
+        if commit_lines != [f"Source commit: {expected_commit}"]:
+            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt must have exact Source commit line {expected_commit}")
+        if expected_url not in lines:
+            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt missing exact source URL line {expected_url}")
+        if "@D2_SOURCE_URL@" in offer or "@D2_SOURCE_COMMIT@" in offer or "test build" in offer.lower():
+            sys.exit(f"ERROR: {archive_path.name}: SOURCE_OFFER.txt contains unexpanded or test-build marker")
+except (zipfile.BadZipFile, RuntimeError, OSError, UnicodeDecodeError) as e:
+    sys.exit(f"ERROR: {archive_path.name}: unreadable archive: {e}")
+PY
+}
+
 RELEASE_DEFS=(
     -DCMAKE_BUILD_TYPE=RelWithDebInfo
     -DD2_XPLAY=rust
@@ -203,6 +239,7 @@ if [[ $WANT_LINUX -eq 1 ]]; then
     rm -f "$zip"
     "$REPO_ROOT/desktop/package-linux.sh" "$build" "$pkg"
     [[ -f "$zip" ]] || die "package-linux.sh did not make a release zip"
+    validate_desktop_archive "$zip"
     FEED_ARGS+=(--linux-zip "$zip")
 fi
 
@@ -242,6 +279,7 @@ if [[ $WANT_WINDOWS -eq 1 ]]; then
     rm -f "$zip"
     "$REPO_ROOT/desktop/package-windows.sh" "$package_from" "$pkg"
     [[ -f "$zip" ]] || die "package-windows.sh did not make a release zip"
+    validate_desktop_archive "$zip"
     if [[ $SKIP_SIGN -eq 0 ]]; then
         check_dir="$(mktemp -d "$BUILD_ROOT/verify-zip.XXXXXX")"
         trap 'rm -rf "$check_dir"' EXIT

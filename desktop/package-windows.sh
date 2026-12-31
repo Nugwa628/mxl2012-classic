@@ -33,6 +33,9 @@ else
     cp "$build/d2_xplay_client.dll" "$stage/"
 fi
 kind="$("$repo/desktop/source-offer.sh" "$build" "$stage/$exe" "$stage/SOURCE_OFFER.txt" $allow_stub)"
+if [[ "$kind" == release ]]; then
+    "$repo/tools/check-no-dev-overlay.sh" "${programs[@]}" || die "refusing to pack release binary with the development overlay"
+fi
 [[ $kind == release || -n "$suffix" ]] || suffix=-test
 cp "$repo/LICENSE" "$repo/LICENSE-GPL-3.0.txt" "$repo/NOTICE" "$repo/THIRD_PARTY_LICENSES.txt" "$stage/"
 sed "s/@NAME@/$name/g" "$repo/desktop/README-windows.txt" > "$stage/README-windows.txt"

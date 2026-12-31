@@ -85,6 +85,10 @@ fi
 
 KIND="$("${REPO_ROOT}/desktop/source-offer.sh" "${BUILD_DIR}" "${STAGE}/diablo2" "${STAGE}/SOURCE_OFFER.txt" "${ALLOW_STUB}")"
 
+if [[ "${KIND}" == release ]]; then
+    "${REPO_ROOT}/tools/check-no-dev-overlay.sh" "${STAGE}/diablo2" || exit 1
+fi
+
 if grep -aFq "The Wi-Fi game was closed because you were away." "${STAGE}/diablo2"; then
     echo "ERROR: refusing to pack diablo2 built with Wi-Fi play (configure without -DD2_MBEDTLS_DIR)" >&2
     exit 1
