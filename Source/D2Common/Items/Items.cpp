@@ -19,6 +19,7 @@
 #include "Source/D2Common/DataTbls/ItemStats.h"
 #include "Source/D2Common/DataTbls/ItemTbls.h"
 #include "Source/D2Common/DataTbls/MonsterTbls.h"
+#include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/D2Common/Drlg/D2DrlgActStrc.h"
 #include "Source/D2Common/Drlg/Preset.h"
 #include "Source/D2Common/Inventory/CharmPage.h"
@@ -38,6 +39,7 @@
 #include "Source/D2Common/D2SeedStrc.h"
 #include "Source/D2Common/DataTbls/ItemTbls.h"
 #include "Source/D2Common/DataTbls/MonsterTbls.h"
+#include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/D2Common/Dungeon/Dungeon.h"
 #include "Source/D2Common/Drlg/D2DrlgLevelDataList.h"
 #include "Source/D2Common/Drlg/D2DrlgReplaceRoomStrc.h"
@@ -4901,7 +4903,7 @@ BOOL __stdcall CheckEquipRequirements(D2UnitStrc * pUnit, D2UnitStrc * pCharUnit
     nBaseReqDex = pItemsTxt->wReqDex;
     int nStrAdjust = 0;
     int nDexAdjust = 0;
-    if (const int nReqPercent = Stats::StatsEx::UnitGetStatValueUnchecked(pUnit, UNITSTAT_item_req_percent, 0)) {
+    if (const int nReqPercent = ITEMSGetEffectiveReqPercent(pCharUnit, pUnit)) {
       nStrAdjust = DATATBLS::DataTbls::D2ApplyPercent(nBaseReqStr, nReqPercent, 100);
       nDexAdjust = DATATBLS::DataTbls::D2ApplyPercent(nBaseReqDex, nReqPercent, 100);
     }
@@ -6137,3 +6139,22 @@ BOOL __stdcall Unknown5(D2UnitStrc * pUnit, D2UnitStrc * pItem) {
 static void * keep_0062a960 = (0 ? (BitManipReadInline(*(D2BitBufferStrc * *)0, *(int32_t *)0), (void *)0) : (void *)0);
 
 } // namespace D2Common::ITEMS::Items
+
+namespace D2Common::ITEMS {
+
+int32_t __stdcall ITEMSGetEffectiveReqPercent(D2UnitStrc * pCharUnit, D2UnitStrc * pItemUnit) {
+    if (!pItemUnit) {
+      return 0;
+    }
+
+    int32_t nReqPercent = Stats::StatsEx::UnitGetStatValueUnchecked(pItemUnit, UNITSTAT_item_req_percent, 0);
+    if (DATATBLS::WarlockTbls::Present() && pCharUnit && UnitGetType(pCharUnit) == UNIT_PLAYER &&
+        Items::ITEMSIsA(pItemUnit, ITEMTYPE_Weapon)) {
+      constexpr eD2UnitStat kStatPassiveMasteryItemReqPercent = (eD2UnitStat)508;
+      nReqPercent += Stats::StatsEx::StatsGetCurrentStat(pCharUnit, kStatPassiveMasteryItemReqPercent, ITEMTYPE_Weapon);
+    }
+
+    return nReqPercent;
+}
+
+} // namespace D2Common::ITEMS
