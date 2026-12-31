@@ -298,6 +298,16 @@ static void __stdcall sDrawPartyMemberClass(int32_t nScreenY, int32_t nCharType,
       case 6:
         nLocaleId = 0x2772;
       break;
+      case CLASS_WARLOCK: {
+        static uint16_t kWarlockFallback[] = { 'W', 'a', 'r', 'l', 'o', 'c', 'k', 0 };
+        uint16_t* pwszWarlock = D2Lang::StrTable::strtable::GetLocaleString(0x3395);
+        uint16_t* pwszErr = D2Lang::StrTable::strtable::GetLocaleString(0x1507);
+        if (!pwszWarlock || !pwszWarlock[0] || (pwszErr && D2Lang::Unicode::UNISYS::StringCompareWideStrings(pwszWarlock, pwszErr) == 0)) {
+          pwszWarlock = kWarlockFallback;
+        }
+        D2Win::Src::D2WinFont::D2WinFontDrawText(pwszWarlock, Inv::gnPanelOffsetX + 0x24, nScreenY - Inv::gnPanelOffsetY, nColor, 0);
+        return;
+      }
       default:
         return;
     }

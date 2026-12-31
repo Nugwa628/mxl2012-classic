@@ -736,6 +736,9 @@ static BOOL __stdcall sDrawPartyMembersHirelingIcons(int * pnY, int * pnYOffset,
           case 5:
             pClassIcon = ClassIcons[6];
             break;
+          case CLASS_WARLOCK:
+            pClassIcon = ClassIcons[4];
+            break;
           default:
             continue;
         }
