@@ -69,6 +69,7 @@ chmod 0644 "${STAGE}/libSDL3.so.0"
 strip --strip-unneeded "${STAGE}/libSDL3.so.0" 2>/dev/null || true
 
 cp "${REPO_ROOT}/LICENSE" "${STAGE}/LICENSE"
+cp "${REPO_ROOT}/LICENSE-GPL-3.0.txt" "${STAGE}/LICENSE-GPL-3.0.txt"
 cp "${REPO_ROOT}/NOTICE" "${STAGE}/NOTICE"
 cp "${REPO_ROOT}/THIRD_PARTY_LICENSES.txt" "${STAGE}/THIRD_PARTY_LICENSES.txt"
 cp "${REPO_ROOT}/desktop/README-linux.txt" "${STAGE}/README-linux.txt"
@@ -175,7 +176,9 @@ fi
 OUT_ZIP="$(realpath "${OUT_DIR}")/${ZIP_NAME}"
 rm -f "${OUT_ZIP}"
 
-(cd "${STAGE}" && zip -q -9 "${OUT_ZIP}" diablo2 libSDL3.so.0 LICENSE NOTICE THIRD_PARTY_LICENSES.txt SOURCE_OFFER.txt README-linux.txt)
+(cd "${STAGE}" && zip -q -9 "${OUT_ZIP}" diablo2 libSDL3.so.0 LICENSE LICENSE-GPL-3.0.txt NOTICE THIRD_PARTY_LICENSES.txt SOURCE_OFFER.txt README-linux.txt)
+
+python3 -B "${REPO_ROOT}/tools/check-quarantine.py" "${OUT_ZIP}" || { rm -f "${OUT_ZIP}"; exit 1; }
 
 ZIP_BYTES="$(wc -c < "${OUT_ZIP}" | tr -d '[:space:]')"
 echo "Packed ${OUT_ZIP} (${ZIP_BYTES} bytes)"

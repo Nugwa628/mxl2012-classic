@@ -25,6 +25,19 @@ if (rawSourceUrl && !(rawSourceUrl ==~ /^https?:\/\/\S+$/)) {
 def effectiveSourceUrlText = rawSourceUrl ?: "UNCONFIGURED-SOURCE-URL (not for release; set D2_SOURCE_URL)"
 def escapedSourceUrl = rawSourceUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
+// A build without a commit is a test build; release tasks check the commit against HEAD in verifyReleaseBuild.
+def rawSourceCommit = (findProperty("D2_SOURCE_COMMIT")?.toString() ?: System.getenv("D2_SOURCE_COMMIT") ?: "").trim()
+def effectiveSourceCommitText = (rawSourceCommit ==~ /^[0-9a-f]{40}$/) ? rawSourceCommit : "test build (not for release)"
+def sourceRepoDir = file("../..")
+def gitOutput = { String... args ->
+    def process = new ProcessBuilder(["git", "--no-optional-locks", "-C", sourceRepoDir.absolutePath] + args.toList()).redirectErrorStream(true).start()
+    def text = process.inputStream.getText("UTF-8").trim()
+    if (process.waitFor() != 0) {
+        throw new GradleException("git ${args.join(' ')} failed: ${text}")
+    }
+    return text
+}
+
 def readPropOrEnv = { String name ->
     (findProperty(name)?.toString() ?: System.getenv(name) ?: "").trim()
 }
@@ -72,6 +85,8 @@ def generatedLegalAssetsDir = layout.buildDirectory.dir("generated/assets/legal"
 
 def syncLegalAssets = tasks.register("syncLegalAssets", Copy) {
     inputs.property("sourceUrl", effectiveSourceUrlText)
+    inputs.property("sourceCommit", effectiveSourceCommitText)
+    from(file("../../LICENSE-GPL-3.0.txt"))
     from(file("../../LICENSE")) {
         rename { "LICENSE-AGPL-3.0.txt" }
     }
@@ -80,7 +95,7 @@ def syncLegalAssets = tasks.register("syncLegalAssets", Copy) {
     }
     from(file("../../THIRD_PARTY_LICENSES.txt"))
     from(file("../SOURCE_OFFER.txt")) {
-        filter { line -> line.replace("@D2_SOURCE_URL@", effectiveSourceUrlText) }
+        filter { line -> line.replace("@D2_SOURCE_URL@", effectiveSourceUrlText).replace("@D2_SOURCE_COMMIT@", effectiveSourceCommitText) }
     }
     into(generatedLegalAssetsDir)
 }
@@ -197,6 +212,13 @@ def verifyReleaseBuild = tasks.register("verifyReleaseBuild") {
         def lowerUrl = rawSourceUrl.toLowerCase(Locale.ROOT)
         if (lowerUrl.contains("unconfigured") || lowerUrl.contains("localhost") || lowerUrl.contains("127.0.0.1") || lowerUrl.contains("::1") || lowerUrl.contains("todo") || lowerUrl.contains("placeholder")) {
             throw new GradleException("Release build refused placeholder/loopback D2_SOURCE_URL: ${rawSourceUrl}")
+        }
+        def headCommit = gitOutput("rev-parse", "HEAD")
+        if (rawSourceCommit != headCommit) {
+            throw new GradleException("Release build requires D2_SOURCE_COMMIT=${headCommit} (HEAD), got '${rawSourceCommit}'")
+        }
+        if (gitOutput("status", "--porcelain")) {
+            throw new GradleException("Release build refuses a tree with uncommitted changes")
         }
         def lowerHost = releaseRealmHost.toLowerCase(Locale.ROOT)
         if (!releaseRealmHost || (releaseRealmHost ==~ /.*[\s;].*/) || (lowerHost ==~ /^(localhost|127\.0\.0\.1|::1|\[::1\]|0\.0\.0\.0)(:[0-9]+)?$/) || lowerHost.contains("unconfigured") || lowerHost.contains("placeholder") || lowerHost.contains("todo")) {

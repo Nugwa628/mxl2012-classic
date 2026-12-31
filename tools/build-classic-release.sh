@@ -153,9 +153,10 @@ if [[ -n "$EXPECT_PROTO" ]]; then
     [[ "$PROTO_SHA" == "$EXPECT_PROTO"* ]] || die "d2-proto is at $PROTO_SHA, expected $EXPECT_PROTO"
     [[ -z "$(git -C "$PROTO_DIR" status --porcelain)" ]] || die "d2-proto has uncommitted changes"
 fi
-if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
-    echo "WARNING: the client tree has uncommitted changes: $CLIENT_SHA does not describe this build; do not publish it" >&2
-fi
+[[ -z "${D2_SOURCE_COMMIT:-}" || "$D2_SOURCE_COMMIT" == "$CLIENT_SHA" ]] ||
+    die "D2_SOURCE_COMMIT is $D2_SOURCE_COMMIT, but the client HEAD is $CLIENT_SHA"
+TREE_CHANGES="$(git --no-optional-locks -C "$REPO_ROOT" status --porcelain)" || die "cannot read the state of the client tree"
+[[ -z "$TREE_CHANGES" ]] || die "the client tree has uncommitted changes: $CLIENT_SHA would not describe this build"
 note "release $TAG: client $CLIENT_SHA, d2-proto $PROTO_SHA"
 
 mkdir -p "$OUT_DIR"
@@ -178,6 +179,7 @@ RELEASE_DEFS=(
     -DD2_XPLAY=rust
     -DD2_RELEASE_BUILD=ON
     "-DD2_SOURCE_URL=$SOURCE_URL"
+    "-DD2_SOURCE_COMMIT=$CLIENT_SHA"
     "-DD2_REALM_HOST=$REALM_HOST"
     "-DD2_REALM_TRUST=$REALM_TRUST"
 )
@@ -250,7 +252,7 @@ fi
 
 if [[ $WANT_ANDROID -eq 1 ]]; then
     note "android-universal"
-    run_heavy env "D2_SOURCE_URL=$SOURCE_URL" "D2_REALM_HOST=$REALM_HOST" "D2_REALM_TRUST=$REALM_TRUST" \
+    run_heavy env "D2_SOURCE_URL=$SOURCE_URL" "D2_SOURCE_COMMIT=$CLIENT_SHA" "D2_REALM_HOST=$REALM_HOST" "D2_REALM_TRUST=$REALM_TRUST" \
         "$REPO_ROOT/android/build-apk.sh" --release --xplay=rust ${OFFLINE_ARGS[@]+"${OFFLINE_ARGS[@]}"}
     built="$REPO_ROOT/android/app/build/outputs/apk/release/app-release.apk"
     "$REPO_ROOT/android/verify-apk.sh" "$built" --release --expect-rust "--expect-host=$REALM_HOST"
@@ -268,6 +270,13 @@ fi
 [[ -z "$MAC_ARM_ZIP" ]] || FEED_ARGS+=(--macos-arm64-zip "$MAC_ARM_ZIP")
 [[ -z "$MAC_X64_ZIP" ]] || FEED_ARGS+=(--macos-x64-zip "$MAC_X64_ZIP")
 [[ -z "$PATCH_FILE" ]] || FEED_ARGS+=(--patch-file "$PATCH_FILE")
+
+note "quarantine scan"
+packages=()
+for f in "${FEED_ARGS[@]}"; do
+    [[ "$f" == --* ]] || packages+=("$f")
+done
+python3 -B "$SCRIPT_DIR/check-quarantine.py" "${packages[@]}" || die "a package failed the quarantine scan"
 
 note "feeds"
 python3 "$SCRIPT_DIR/gen-classic-feeds.py" --version "$TAG" --tag "$TAG" --out-dir "$OUT_DIR" \

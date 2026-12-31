@@ -1,0 +1,4 @@
+# Third-party notices that must stay verbatim carry their authors' published contact addresses.
+NOTICE :: (slouken@libsdl|jloup@gzip|madler@alumni)\b
+3rdparty/iblis-engine/NOTICE-SDL.txt :: slouken@libsdl\b
+3rdparty/iblis-engine/NOTICE-ZLIB.txt :: (jloup@gzip|madler@alumni)\b
