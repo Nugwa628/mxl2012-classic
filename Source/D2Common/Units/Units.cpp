@@ -1329,6 +1329,11 @@ static int32_t sGetAnimFrameTime(eD2UnitType eUnitType, int32_t nClassId, int32_
     switch (eUnitType) {
       case UNIT_PLAYER:
         {
+          // MODIFIED for classic on 2027-01-01: slow Warlock (class 7) Walk/TownWalk base anim speed
+          // from 213 (0xd5) to 110 to match its 8-frame D2R-derived full-stride walk cycle.
+          if (nClassId == 7 && (nAnimMode == eD2PlayerAnimMode_ns::Walk || nAnimMode == eD2PlayerAnimMode_ns::TownWalk)) {
+            return 110;
+          }
           return nAnimMode != 3 ? 0xd5 : 0x65;
         }
       case UNIT_MONSTER:
