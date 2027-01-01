@@ -595,8 +595,8 @@ private:
             return Fail("leading zero in integer");
         }
         uint64_t uVal = 0;
-        const uint64_t uLimit = bNeg ? static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1ull
-                                     : static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+        const uint64_t uLimit = bNeg ? static_cast<uint64_t>((std::numeric_limits<int64_t>::max)()) + 1ull
+                                     : static_cast<uint64_t>((std::numeric_limits<int64_t>::max)());
         while (m_nPos < m_nSize && m_pData[m_nPos] >= '0' && m_pData[m_nPos] <= '9') {
             uint64_t d = static_cast<uint64_t>(m_pData[m_nPos++] - '0');
             if (uVal > (uLimit - d) / 10ull) {
@@ -607,7 +607,7 @@ private:
         if (m_nPos < m_nSize && (m_pData[m_nPos] == '.' || m_pData[m_nPos] == 'e' || m_pData[m_nPos] == 'E')) {
             return Fail("expected integer, not float");
         }
-        *pnOut = bNeg ? (uVal == uLimit ? std::numeric_limits<int64_t>::min() : -static_cast<int64_t>(uVal))
+        *pnOut = bNeg ? (uVal == uLimit ? (std::numeric_limits<int64_t>::min)() : -static_cast<int64_t>(uVal))
                       : static_cast<int64_t>(uVal);
         return true;
     }

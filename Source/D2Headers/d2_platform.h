@@ -73,13 +73,14 @@ extern "C" void* _AddressOfReturnAddress(void);
 // Core type aliases MUST come before system headers to prevent
 // std::byte (C++17) from shadowing our byte typedef
 
-#if D2_BACKEND_POSIX && defined(__linux__)
-// glibc's <sys/types.h> and <sys/select.h>, which <cstdlib> reaches under _GNU_SOURCE (macOS's
-// C library does not), define u_long (64 bits) and fd_set (a bit set), two names the Win32
-// surface defines as Winsock has them (Win32Posix.h, Win32PosixSockets.h). They are read here
-// first under other names, with the host's fd_set macros put away, so the surface's are the only
-// u_long and fd_set a game unit sees. A unit that reads the host's own first (Win32PosixHost.h)
-// has both headers already, and this changes nothing for it.
+#if D2_BACKEND_POSIX && !defined(_WIN32)
+// The host's <sys/types.h> and <sys/select.h> (reached by glibc <cstdlib> under _GNU_SOURCE,
+// and by macOS libc++ <map>/<vector>/<locale> via <nl_types.h>) define u_long (64 bits) and
+// fd_set (a bit set), two names the Win32 surface defines as Winsock has them (Win32Posix.h,
+// Win32PosixSockets.h). They are read here first under other names, with the host's fd_set
+// macros put away, so the surface's are the only u_long and fd_set a game unit sees. A unit
+// that reads the host's own first (Win32PosixHost.h) has both headers already, and this
+// changes nothing for it.
 #  pragma push_macro("u_long")
 #  pragma push_macro("fd_set")
 #  undef u_long
@@ -97,6 +98,7 @@ extern "C" void* _AddressOfReturnAddress(void);
 #  undef FD_ISSET
 #  undef FD_SET
 #  undef FD_CLR
+#  undef FD_COPY
 #endif
 #include <cstdint>
 #include <cstddef>

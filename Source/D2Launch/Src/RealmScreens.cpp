@@ -151,12 +151,12 @@ void DrawPanel(const Box& tBox) {
     for (int nY = 0; nY < tBox.nHeight;) {
         const bool bTop = nY == 0;
         const bool bBottom = nY >= tBox.nHeight - kEdge;
-        const int nHigh = bTop || bBottom ? kEdge : std::min(kSize - 2 * kEdge, tBox.nHeight - kEdge - nY);
+        const int nHigh = bTop || bBottom ? kEdge : (std::min)(kSize - 2 * kEdge, tBox.nHeight - kEdge - nY);
         const int nFromY = bTop ? 0 : bBottom ? kSize - kEdge : kEdge;
         for (int nX = 0; nX < tBox.nWidth;) {
             const bool bFirst = nX == 0;
             const bool bLast = nX >= tBox.nWidth - kEdge;
-            const int nWide = bFirst || bLast ? kEdge : std::min(kSize - 2 * kEdge, tBox.nWidth - kEdge - nX);
+            const int nWide = bFirst || bLast ? kEdge : (std::min)(kSize - 2 * kEdge, tBox.nWidth - kEdge - nX);
             const int nFromX = bFirst ? 0 : bLast ? kSize - kEdge : kEdge;
             DrawPart(DC6_FrontEnd_TileableDialog, 0, {tBox.nX + nX, tBox.nY + nY, nWide, nHigh}, nFromX, nFromY, kSize);
             nX += nWide;
@@ -168,7 +168,7 @@ void DrawPanel(const Box& tBox) {
 void DrawInputBox(const Box& tBox, const std::string& sShown, bool bFocused, bool bPlaceholder) {
     Fill(tBox, Palette(6, 6, 8), 245);
     Frame(tBox, bFocused ? Palette(255, 233, 168) : Palette(110, 88, 52), bFocused ? 3 : 2);
-    const int nInnerWidth = std::max(0, tBox.nWidth - 24);
+    const int nInnerWidth = (std::max)(0, tBox.nWidth - 24);
     const std::string sDraw =
         bPlaceholder ? sShown : RW::FitInputTail(sShown, nInnerWidth, [](const std::string& s) { return TextWidth(kTextFont, s); });
     DrawLine(tBox.nX + 12, tBox.nY + (tBox.nHeight - 20) / 2, kTextFont, bPlaceholder ? kGrey : kGold, kLeft, sDraw);
@@ -462,8 +462,8 @@ BOOL __fastcall DrawBackground(D2ControlStrc* pControl) {
 }
 
 void MoveScroll(int nDelta) {
-    const int nMaxTop = std::max(0, gScreen.nCount - gScreen.nVisible);
-    gScreen.nScrollTop = std::max(0, std::min(gScreen.nScrollTop + nDelta, nMaxTop));
+    const int nMaxTop = (std::max)(0, gScreen.nCount - gScreen.nVisible);
+    gScreen.nScrollTop = (std::max)(0, (std::min)(gScreen.nScrollTop + nDelta, nMaxTop));
 }
 
 void TickArrows() {
@@ -668,7 +668,7 @@ void Begin(const std::string& sTitle, void (*pfnDraw)(), void (*pfnTick)()) {
     const int64_t nDeaf = gScreen.nDeafUntilMs;
     gScreen = Screen{};
     gScreen.bOpen = true;
-    gScreen.nDeafUntilMs = std::max(nDeaf, NowMs() + kDeafMs);
+    gScreen.nDeafUntilMs = (std::max)(nDeaf, NowMs() + kDeafMs);
     gScreen.sTitle = sTitle;
     gScreen.pfnDraw = pfnDraw;
     gScreen.pfnTick = pfnTick;
@@ -782,7 +782,7 @@ void DrawError() {
         const auto aLines = RW::WrapLines(sP, 640, [](const std::string& s) { return TextWidth(kTextFont, s); });
         nTotal += static_cast<int>(aLines.size()) * (kLineHeight + 2) + 14;
     }
-    int nY = kWholePanel.nY + std::max(32, (kWholePanel.nHeight - nTotal) / 2);
+    int nY = kWholePanel.nY + (std::max)(32, (kWholePanel.nHeight - nTotal) / 2);
     for (size_t i = 0; i < tMsg.aParagraphs.size(); ++i) {
         nY += DrawWrapped({80, nY, 640, 0}, i == 0 ? kWhite : kGold, kCenter, tMsg.aParagraphs[i]) + 14;
     }

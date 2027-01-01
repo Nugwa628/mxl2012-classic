@@ -6,6 +6,8 @@
 #include "Source/StormMac/Win32Posix/Tests/ServerMessagesTest.cpp"
 #undef main
 
+#include <algorithm>
+#include <array>
 #include <map>
 #include <random>
 

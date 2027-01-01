@@ -40,7 +40,7 @@ int ToInt(std::string_view s, int nFallback) {
 }
 
 std::string CapLabel(std::string_view s) {
-    return std::string(s.substr(0, std::min(s.size(), kMaxLabelBytes)));
+    return std::string(s.substr(0, (std::min)(s.size(), kMaxLabelBytes)));
 }
 
 int CountRunes(std::string_view sRunes) {
