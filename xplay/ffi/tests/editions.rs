@@ -105,6 +105,6 @@ fn each_edition_plays_and_a_mixture_does_not() {
     refuses(&mixed(V005, Warlock, TableKind::States), "states");
     refuses(&mixed(Warlock, V005, TableKind::Stats), "itemstatcost");
     refuses(&mixed(Warlock, V005, TableKind::Skills), "skills");
-    // Missiles, overlays and pet types come as counts, and the first of them that is off is named.
-    refuses(&mixed(V005, Warlock, TableKind::Counts), "missiles");
+    // Item types, missiles, overlays and pet types come as counts, and the first of them that is off is named.
+    refuses(&mixed(V005, Warlock, TableKind::Counts), "itemtypes");
 }

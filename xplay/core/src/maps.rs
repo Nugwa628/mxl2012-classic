@@ -392,7 +392,17 @@ mod tests {
     fn median_warlock_only_appends() {
         let (old, new) = (MapBundle::median().unwrap(), MapBundle::median_warlock().unwrap());
         for &table in Table::ALL {
-            assert_eq!(old.native_rows(table), new.native_rows(table), "{}", table.name());
+            if table == Table::ItemTypes {
+                assert!(
+                    new.native_rows(table) >= old.native_rows(table),
+                    "{}: {} < {}",
+                    table.name(),
+                    new.native_rows(table),
+                    old.native_rows(table)
+                );
+            } else {
+                assert_eq!(old.native_rows(table), new.native_rows(table), "{}", table.name());
+            }
             for classic in 0..old.classic_rows(table) as u32 {
                 assert_eq!(old.to_native(table, classic), new.to_native(table, classic), "{} {classic}", table.name());
             }
@@ -402,6 +412,7 @@ mod tests {
         use Table::*;
         let wanted = [
             (ItemStatCost, 511),
+            (ItemTypes, 230),
             (Missiles, 2822),
             (MonStats, 1825),
             (MonStats2, 1213),
@@ -420,6 +431,9 @@ mod tests {
             assert_eq!(maps.to_classic(table, native), Classic::Same(classic), "{} {native}", table.name());
             assert_eq!(maps.to_native(table, classic.into()), Some(native as u16));
         };
+        for (native, classic) in [(67, 227), (106, 228), (274, 229)] {
+            same(Table::ItemTypes, native, classic);
+        }
         (185..232).for_each(|state| same(Table::States, state, state as u16 + 70));
         (302..314).for_each(|state| same(Table::States, state, state as u16));
         same(Table::States, 232, 186);

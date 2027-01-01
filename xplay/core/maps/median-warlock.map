@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Made by tools/make_maps.py --warlock: row numbers only. The format is in contracts/ABI.md, section 10.
 schema 1
-source fcbf55cea9aad4bd827fe8ed85c880ed11238d5c3a46991df4df32e7189c82dd fb58b457173184fec6ac3ee62c0d978c69a43d291f4be0fbd3cd8bf4d73ddce8
+source d89d5ecfb18576f8190ede5ef61181af881bf294f842816d1aea8651161d0288 20ca8884092ef56cbaa817c087dcc7b07bcd1d33b5b71f914621061c541aa93e
 table charstats 8 8
 = 0 0 8
 table itemstatcost 539 511
@@ -26,15 +26,18 @@ table itemstatcost 539 511
 ! 205 9
 ! 359 2
 ! 363 5
-table itemtypes 274 227
+table itemtypes 275 230
 = 0 0 1
 = 2 2 65
+= 67 227 1
 = 68 67 36
+= 106 228 1
 = 109 103 124
+= 274 229 1
 < 0 1 1
 ! 1 1
-! 67 1
-! 104 5
+! 104 2
+! 107 2
 ! 233 41
 table missiles 2727 2822
 = 0 0 684
