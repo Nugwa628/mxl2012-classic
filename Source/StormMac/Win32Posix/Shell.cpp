@@ -72,8 +72,14 @@ using namespace Win32Posix;
 
 namespace {
 
-struct CrashMetadata {
+struct CrashMetaSnapshot {
     char szLogDir[1024];
+#if defined(_WIN32)
+    wchar_t szLogDirW[1024];
+    uintptr_t nMainModBase;
+    size_t nMainModSize;
+    char szMainModName[260];
+#endif
     char szApp[64];
     char szVersion[64];
     char szCommit[64];
@@ -87,11 +93,17 @@ struct CrashMetadata {
     char szScale[32];
     char szMpqs[256];
     char szModId[64];
-    std::atomic<int> nInitialized{0};
-    std::atomic<int> nHaltWritten{0};
 };
 
-CrashMetadata g_tCrash;
+constexpr uint32_t kCrashMetaPoolSize = 32;
+CrashMetaSnapshot g_aMetaPool[kCrashMetaPoolSize];
+std::atomic<uint32_t> g_nMetaPoolNext{0};
+std::atomic<const CrashMetaSnapshot*> g_pMetaSnapshot{nullptr};
+std::atomic<int> g_nHaltWritten{0};
+std::mutex g_tMetaWriteLock;
+#if !defined(_WIN32)
+std::atomic<int> g_nCrashDirFd{-1};
+#endif
 
 void CopySanitized(char* pDst, size_t nDstSize, const char* szSrc) {
     if (!pDst || nDstSize == 0) {
@@ -137,6 +149,41 @@ void AppendUInt(char* pDst, size_t nDstSize, size_t& nPos, unsigned long long nV
     if (nDstSize > 0) {
         pDst[nPos] = '\0';
     }
+}
+
+// Strips directory prefixes from every path token in a backtrace line so no full paths leak.
+void SanitizeFrameLine(const char* szIn, char* szOut, size_t nOutSize) {
+    if (!szOut || nOutSize == 0) {
+        return;
+    }
+    if (!szIn) {
+        szOut[0] = '\0';
+        return;
+    }
+    size_t nOut = 0;
+    const char* p = szIn;
+    while (*p && nOut + 1 < nOutSize) {
+        if (*p == ' ' || *p == '\t' || *p == '(' || *p == ')' || *p == '[' || *p == ']') {
+            szOut[nOut++] = *p++;
+            continue;
+        }
+        const char* pStart = p;
+        const char* pLastSlash = nullptr;
+        while (*p && *p != ' ' && *p != '\t' && *p != '(' && *p != ')' && *p != '[' && *p != ']') {
+            if (*p == '/' || *p == '\\') {
+                pLastSlash = p;
+            }
+            ++p;
+        }
+        const char* pCopy = pLastSlash ? pLastSlash + 1 : pStart;
+        while (pCopy < p && nOut + 1 < nOutSize) {
+            char c = *pCopy++;
+            if (c != '\r' && c != '\n' && c != '/' && c != '\\') {
+                szOut[nOut++] = c;
+            }
+        }
+    }
+    szOut[nOut] = '\0';
 }
 
 void FormatUtcStampParts(int nYear, int nMonth, int nDay, int nHour, int nMin, int nSec, char szOut[20]) {
@@ -299,57 +346,57 @@ struct CrashSink {
     }
 };
 
-void WriteMetadataToSink(CrashSink& tSink) {
+void WriteMetadataToSink(CrashSink& tSink, const CrashMetaSnapshot* pMeta) {
     tSink.WriteStr("[BUILD]\n");
     tSink.WriteStr("app=");
-    tSink.WriteStr(g_tCrash.szApp[0] ? g_tCrash.szApp : D2_APP_NAME);
+    tSink.WriteStr((pMeta && pMeta->szApp[0]) ? pMeta->szApp : D2_APP_NAME);
     tSink.WriteStr("\nversion=");
-    tSink.WriteStr(g_tCrash.szVersion[0] ? g_tCrash.szVersion : D2_APP_VERSION);
+    tSink.WriteStr((pMeta && pMeta->szVersion[0]) ? pMeta->szVersion : D2_APP_VERSION);
     tSink.WriteStr("\ncommit=");
-    tSink.WriteStr(g_tCrash.szCommit[0] ? g_tCrash.szCommit : D2_SOURCE_COMMIT);
+    tSink.WriteStr((pMeta && pMeta->szCommit[0]) ? pMeta->szCommit : D2_SOURCE_COMMIT);
     tSink.WriteStr("\nbuild_type=");
-    tSink.WriteStr(g_tCrash.szBuildType[0] ? g_tCrash.szBuildType : "unknown");
+    tSink.WriteStr((pMeta && pMeta->szBuildType[0]) ? pMeta->szBuildType : "unknown");
     tSink.WriteStr("\nos=");
-    tSink.WriteStr(g_tCrash.szOs[0] ? g_tCrash.szOs : POSIX_CrashPlatformName());
+    tSink.WriteStr((pMeta && pMeta->szOs[0]) ? pMeta->szOs : POSIX_CrashPlatformName());
     tSink.WriteStr("\narch=");
-    tSink.WriteStr(g_tCrash.szArch[0] ? g_tCrash.szArch : "unknown");
+    tSink.WriteStr((pMeta && pMeta->szArch[0]) ? pMeta->szArch : "unknown");
     tSink.WriteStr("\nos_release=");
-    tSink.WriteStr(g_tCrash.szOsRelease[0] ? g_tCrash.szOsRelease : "unknown");
+    tSink.WriteStr((pMeta && pMeta->szOsRelease[0]) ? pMeta->szOsRelease : "unknown");
     tSink.WriteStr("\n[RUNTIME]\n");
     tSink.WriteStr("renderer=");
-    tSink.WriteStr(g_tCrash.szRenderer[0] ? g_tCrash.szRenderer : "uninitialized");
+    tSink.WriteStr((pMeta && pMeta->szRenderer[0]) ? pMeta->szRenderer : "uninitialized");
     tSink.WriteStr("\nflags=");
-    tSink.WriteStr(g_tCrash.szFlags[0] ? g_tCrash.szFlags : "none");
+    tSink.WriteStr((pMeta && pMeta->szFlags[0]) ? pMeta->szFlags : "none");
     tSink.WriteStr("\nresolution=");
-    tSink.WriteStr(g_tCrash.szResolution[0] ? g_tCrash.szResolution : "0x0");
+    tSink.WriteStr((pMeta && pMeta->szResolution[0]) ? pMeta->szResolution : "0x0");
     tSink.WriteStr("\nscale=");
-    tSink.WriteStr(g_tCrash.szScale[0] ? g_tCrash.szScale : "unknown");
+    tSink.WriteStr((pMeta && pMeta->szScale[0]) ? pMeta->szScale : "unknown");
     tSink.WriteStr("\n[MPQS]\n");
     tSink.WriteStr("archives=");
-    tSink.WriteStr(g_tCrash.szMpqs[0] ? g_tCrash.szMpqs : "none");
+    tSink.WriteStr((pMeta && pMeta->szMpqs[0]) ? pMeta->szMpqs : "none");
     tSink.WriteStr("\nmod_id=");
-    tSink.WriteStr(g_tCrash.szModId[0] ? g_tCrash.szModId : "none");
+    tSink.WriteStr((pMeta && pMeta->szModId[0]) ? pMeta->szModId : "none");
     tSink.WriteChar('\n');
 }
 
-bool BuildCrashPath(const char* szDir, const char* szStamp, int nAttempt,
-                    char* szFullPath, size_t nFullSize, char* szLeafOut, size_t nLeafSize) {
-    if (!szDir || !szDir[0] || !szStamp || !szStamp[0] || !szFullPath || nFullSize < 32) {
-        return false;
-    }
-    char szLeaf[64];
-    size_t nLeafPos = 0;
-    AppendStr(szLeaf, sizeof(szLeaf), nLeafPos, "crash-");
-    AppendStr(szLeaf, sizeof(szLeaf), nLeafPos, szStamp);
+void BuildCrashLeaf(const char* szStamp, int nAttempt, char* szLeafOut, size_t nLeafSize) {
+    size_t nPos = 0;
+    AppendStr(szLeafOut, nLeafSize, nPos, "crash-");
+    AppendStr(szLeafOut, nLeafSize, nPos, szStamp);
     if (nAttempt > 0) {
-        AppendStr(szLeaf, sizeof(szLeaf), nLeafPos, "-");
-        AppendUInt(szLeaf, sizeof(szLeaf), nLeafPos, (unsigned long long)nAttempt, 1);
+        AppendStr(szLeafOut, nLeafSize, nPos, "-");
+        AppendUInt(szLeafOut, nLeafSize, nPos, (unsigned long long)nAttempt, 1);
     }
-    AppendStr(szLeaf, sizeof(szLeaf), nLeafPos, ".log");
+    AppendStr(szLeafOut, nLeafSize, nPos, ".log");
+}
 
-    size_t nDirLen = strlen(szDir);
-    if (nDirLen + 1 + nLeafPos + 1 > nFullSize) {
-        return false;
+void JoinDirAndLeaf(const char* szDir, const char* szLeaf, char* szFullPath, size_t nFullSize) {
+    if (!szFullPath || nFullSize == 0) {
+        return;
+    }
+    szFullPath[0] = '\0';
+    if (!szDir || !szDir[0] || !szLeaf || !szLeaf[0]) {
+        return;
     }
     size_t nPos = 0;
     AppendStr(szFullPath, nFullSize, nPos, szDir);
@@ -357,58 +404,6 @@ bool BuildCrashPath(const char* szDir, const char* szStamp, int nAttempt,
         AppendStr(szFullPath, nFullSize, nPos, "/");
     }
     AppendStr(szFullPath, nFullSize, nPos, szLeaf);
-    if (szLeafOut && nLeafSize > 0) {
-        CopySanitized(szLeafOut, nLeafSize, szLeaf);
-    }
-    return true;
-}
-
-bool MakeCrashDirs(const std::string& sPath) {
-    if (sPath.empty()) {
-        return false;
-    }
-#if defined(_WIN32)
-    std::string s = sPath;
-    for (char& c : s) {
-        if (c == '\\') {
-            c = '/';
-        }
-    }
-    for (size_t i = 1; i <= s.size(); ++i) {
-        if (i == s.size() || s[i] == '/') {
-            if (i == 2 && s[1] == ':') {
-                continue;
-            }
-            std::string sSub = s.substr(0, i);
-            if (!CreateDirectoryA(sSub.c_str(), nullptr)) {
-                DWORD dwErr = GetLastError();
-                if (dwErr != ERROR_ALREADY_EXISTS) {
-                    return false;
-                }
-            }
-        }
-    }
-    DWORD dwAttr = GetFileAttributesA(s.c_str());
-    return dwAttr != INVALID_FILE_ATTRIBUTES && (dwAttr & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
-           (dwAttr & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
-#else
-    for (size_t i = 1; i <= sPath.size(); ++i) {
-        if (i == sPath.size() || sPath[i] == '/') {
-            std::string sSub = sPath.substr(0, i);
-            if (mkdir(sSub.c_str(), 0755) != 0 && errno != EEXIST) {
-#ifdef __ANDROID__
-                if (i == sPath.size()) {
-                    return false;
-                }
-#else
-                return false;
-#endif
-            }
-        }
-    }
-    struct stat tSt;
-    return lstat(sPath.c_str(), &tSt) == 0 && S_ISDIR(tSt.st_mode) && !S_ISLNK(tSt.st_mode);
-#endif
 }
 
 std::string FallbackTempCrashDir() {
@@ -433,15 +428,98 @@ std::string FallbackTempCrashDir() {
 }
 
 #if defined(_WIN32)
-HANDLE OpenCrashHandleSafe(const char* szDir, const char* szStamp,
+bool Utf8ToWideBuf(const char* szUtf8, wchar_t* pOut, size_t nOutChars) {
+    if (!szUtf8 || !szUtf8[0] || !pOut || nOutChars < 2) {
+        return false;
+    }
+    int nLen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, szUtf8, -1, pOut, (int)nOutChars);
+    if (nLen <= 0 || (size_t)nLen > nOutChars) {
+        pOut[0] = L'\0';
+        return false;
+    }
+    return true;
+}
+
+bool EnsureSafeWinDirW(const wchar_t* szDirW, bool* pbWasReparse) {
+    if (pbWasReparse) {
+        *pbWasReparse = false;
+    }
+    if (!szDirW || !szDirW[0]) {
+        return false;
+    }
+    std::wstring s(szDirW);
+    for (wchar_t& c : s) {
+        if (c == L'/') {
+            c = L'\\';
+        }
+    }
+    while (s.size() > 3 && s.back() == L'\\') {
+        s.pop_back();
+    }
+    for (size_t i = 1; i <= s.size(); ++i) {
+        if (i == s.size() || s[i] == L'\\') {
+            if (i == 2 && s[1] == L':') {
+                continue;
+            }
+            std::wstring sSub = s.substr(0, i);
+            DWORD dwAttr = GetFileAttributesW(sSub.c_str());
+            if (dwAttr == INVALID_FILE_ATTRIBUTES) {
+                if (!CreateDirectoryW(sSub.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+                    return false;
+                }
+                dwAttr = GetFileAttributesW(sSub.c_str());
+            }
+            if (dwAttr == INVALID_FILE_ATTRIBUTES || (dwAttr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                return false;
+            }
+            if ((dwAttr & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+                if (pbWasReparse) {
+                    *pbWasReparse = true;
+                }
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+HANDLE OpenCrashHandleSafe(const CrashMetaSnapshot* pMeta, const char* szStamp,
                            char* szFullPath, size_t nFullSize, char* szLeafOut, size_t nLeafSize) {
+    if (!pMeta || !pMeta->szLogDirW[0]) {
+        return INVALID_HANDLE_VALUE;
+    }
+    DWORD dwDirAttr = GetFileAttributesW(pMeta->szLogDirW);
+    if (dwDirAttr == INVALID_FILE_ATTRIBUTES || (dwDirAttr & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (dwDirAttr & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return INVALID_HANDLE_VALUE;
+    }
+    size_t nDirLenW = wcslen(pMeta->szLogDirW);
     for (int nAttempt = 0; nAttempt < 100; ++nAttempt) {
-        if (!BuildCrashPath(szDir, szStamp, nAttempt, szFullPath, nFullSize, szLeafOut, nLeafSize)) {
+        char szLeaf[64];
+        BuildCrashLeaf(szStamp, nAttempt, szLeaf, sizeof(szLeaf));
+        wchar_t szFullW[1120];
+        size_t nLeafLen = strlen(szLeaf);
+        if (nDirLenW + 1 + nLeafLen + 1 > sizeof(szFullW) / sizeof(szFullW[0])) {
             return INVALID_HANDLE_VALUE;
         }
-        HANDLE h = CreateFileA(szFullPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                               CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        memcpy(szFullW, pMeta->szLogDirW, nDirLenW * sizeof(wchar_t));
+        size_t nPosW = nDirLenW;
+        if (nPosW > 0 && szFullW[nPosW - 1] != L'\\' && szFullW[nPosW - 1] != L'/') {
+            szFullW[nPosW++] = L'\\';
+        }
+        for (size_t i = 0; i < nLeafLen; ++i) {
+            szFullW[nPosW++] = (wchar_t)(unsigned char)szLeaf[i];
+        }
+        szFullW[nPosW] = L'\0';
+        HANDLE h = CreateFileW(szFullW, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                               CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (h != INVALID_HANDLE_VALUE) {
+            if (szLeafOut && nLeafSize > 0) {
+                CopySanitized(szLeafOut, nLeafSize, szLeaf);
+            }
+            if (szFullPath && nFullSize > 0) {
+                JoinDirAndLeaf(pMeta->szLogDir, szLeaf, szFullPath, nFullSize);
+            }
             return h;
         }
         DWORD dwErr = GetLastError();
@@ -452,18 +530,71 @@ HANDLE OpenCrashHandleSafe(const char* szDir, const char* szStamp,
     return INVALID_HANDLE_VALUE;
 }
 #else
-int OpenCrashFdSafe(const char* szDir, const char* szStamp,
+int OpenPinnedCrashDir(const std::string& sDir, bool bRequireOwnedByEuid, bool* pbWasSymlink) {
+    if (pbWasSymlink) {
+        *pbWasSymlink = false;
+    }
+    if (sDir.empty()) {
+        return -1;
+    }
+    for (size_t i = 1; i <= sDir.size(); ++i) {
+        if (i == sDir.size() || sDir[i] == '/') {
+            std::string sSub = sDir.substr(0, i);
+            if (mkdir(sSub.c_str(), 0755) != 0 && errno != EEXIST) {
+#ifdef __ANDROID__
+                if (i == sDir.size()) {
+                    return -1;
+                }
+#else
+                return -1;
+#endif
+            }
+        }
+    }
+    int nFlags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+#ifdef O_NOFOLLOW
+    nFlags |= O_NOFOLLOW;
+#endif
+    int nFd = open(sDir.c_str(), nFlags);
+    if (nFd < 0) {
+        if (pbWasSymlink && (errno == ELOOP || errno == ENOTDIR)) {
+            *pbWasSymlink = true;
+        }
+        return -1;
+    }
+    struct stat tSt;
+    if (fstat(nFd, &tSt) != 0 || !S_ISDIR(tSt.st_mode)) {
+        close(nFd);
+        return -1;
+    }
+    if (bRequireOwnedByEuid && tSt.st_uid != geteuid()) {
+        close(nFd);
+        return -1;
+    }
+    return nFd;
+}
+
+int OpenCrashFdSafe(const CrashMetaSnapshot* pMeta, const char* szStamp,
                     char* szFullPath, size_t nFullSize, char* szLeafOut, size_t nLeafSize) {
-    int nFlags = O_WRONLY | O_CREAT | O_EXCL;
+    int nDirFd = g_nCrashDirFd.load(std::memory_order_acquire);
+    if (nDirFd < 0) {
+        return -1;
+    }
+    int nFlags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
 #ifdef O_NOFOLLOW
     nFlags |= O_NOFOLLOW;
 #endif
     for (int nAttempt = 0; nAttempt < 100; ++nAttempt) {
-        if (!BuildCrashPath(szDir, szStamp, nAttempt, szFullPath, nFullSize, szLeafOut, nLeafSize)) {
-            return -1;
-        }
-        int nFd = open(szFullPath, nFlags, 0644);
+        char szLeaf[64];
+        BuildCrashLeaf(szStamp, nAttempt, szLeaf, sizeof(szLeaf));
+        int nFd = openat(nDirFd, szLeaf, nFlags, 0600);
         if (nFd >= 0) {
+            if (szLeafOut && nLeafSize > 0) {
+                CopySanitized(szLeafOut, nLeafSize, szLeaf);
+            }
+            if (szFullPath && nFullSize > 0) {
+                JoinDirAndLeaf(pMeta ? pMeta->szLogDir : "", szLeaf, szFullPath, nFullSize);
+            }
             return nFd;
         }
         if (errno != EEXIST && errno != ELOOP) {
@@ -473,6 +604,22 @@ int OpenCrashFdSafe(const char* szDir, const char* szStamp,
     return -1;
 }
 #endif
+
+// Allocates an immutable slot from g_aMetaPool; never mutates a previously published slot.
+CrashMetaSnapshot* AllocNextSnapshotLocked() {
+    uint32_t nIdx = g_nMetaPoolNext.fetch_add(1, std::memory_order_relaxed);
+    if (nIdx >= kCrashMetaPoolSize) {
+        return nullptr;
+    }
+    CrashMetaSnapshot* pNext = &g_aMetaPool[nIdx];
+    const CrashMetaSnapshot* pPrev = g_pMetaSnapshot.load(std::memory_order_acquire);
+    if (pPrev) {
+        *pNext = *pPrev;
+    } else {
+        memset(pNext, 0, sizeof(*pNext));
+    }
+    return pNext;
+}
 
 }  // namespace
 
@@ -491,9 +638,16 @@ const char* POSIX_CrashPlatformName(void) {
 }
 
 void POSIX_CrashInit(void) {
+    std::lock_guard<std::mutex> tLock(g_tMetaWriteLock);
+    CrashMetaSnapshot* pNext = AllocNextSnapshotLocked();
+    if (!pNext) {
+        return;
+    }
+
     const char* szEnv = getenv("D2_INSTALL_DIR");
+    const bool bHasEnv = szEnv && *szEnv;
     std::string sBase;
-    if (szEnv && *szEnv) {
+    if (bHasEnv) {
         sBase = szEnv;
         while (sBase.size() > 1 && (sBase.back() == '/' || sBase.back() == '\\')) {
             sBase.pop_back();
@@ -502,82 +656,159 @@ void POSIX_CrashInit(void) {
         sBase = Win32Posix::SharedDir();
     }
     std::string sDir = sBase + "/logs";
-    if (!MakeCrashDirs(sDir)) {
+
+#if defined(_WIN32)
+    bool bWasReparse = false;
+    wchar_t szDirW[1024] = L"";
+    bool bPinned = Utf8ToWideBuf(sDir.c_str(), szDirW, sizeof(szDirW) / sizeof(szDirW[0])) &&
+                   EnsureSafeWinDirW(szDirW, &bWasReparse);
+    if (!bPinned && !bHasEnv && !bWasReparse) {
         sDir = FallbackTempCrashDir();
-        MakeCrashDirs(sDir);
+        bPinned = Utf8ToWideBuf(sDir.c_str(), szDirW, sizeof(szDirW) / sizeof(szDirW[0])) &&
+                  EnsureSafeWinDirW(szDirW, &bWasReparse);
     }
-    CopySanitized(g_tCrash.szLogDir, sizeof(g_tCrash.szLogDir), sDir.c_str());
-    CopySanitized(g_tCrash.szApp, sizeof(g_tCrash.szApp), D2_APP_NAME);
-    CopySanitized(g_tCrash.szVersion, sizeof(g_tCrash.szVersion), D2_APP_VERSION);
-    CopySanitized(g_tCrash.szCommit, sizeof(g_tCrash.szCommit), D2_SOURCE_COMMIT);
-#if (defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD) || defined(NDEBUG)
-    CopySanitized(g_tCrash.szBuildType, sizeof(g_tCrash.szBuildType), "release");
-#else
-    CopySanitized(g_tCrash.szBuildType, sizeof(g_tCrash.szBuildType), "debug");
-#endif
-    CopySanitized(g_tCrash.szOs, sizeof(g_tCrash.szOs), POSIX_CrashPlatformName());
-#if defined(__x86_64__) || defined(_M_X64)
-    CopySanitized(g_tCrash.szArch, sizeof(g_tCrash.szArch), "x86_64");
-#elif defined(__aarch64__) || defined(_M_ARM64)
-    CopySanitized(g_tCrash.szArch, sizeof(g_tCrash.szArch), "arm64");
-#elif defined(__i386__) || defined(_M_IX86)
-    CopySanitized(g_tCrash.szArch, sizeof(g_tCrash.szArch), "x86");
-#else
-    CopySanitized(g_tCrash.szArch, sizeof(g_tCrash.szArch), "unknown");
-#endif
-    CopySanitized(g_tCrash.szOsRelease, sizeof(g_tCrash.szOsRelease), POSIX_GetSystemRelease());
-    if (!g_tCrash.szModId[0]) {
-        const std::string& sMod = Win32Posix::ModId();
-        if (!sMod.empty()) {
-            CopySanitized(g_tCrash.szModId, sizeof(g_tCrash.szModId), sMod.c_str());
+    if (bPinned) {
+        CopySanitized(pNext->szLogDir, sizeof(pNext->szLogDir), sDir.c_str());
+        wcsncpy(pNext->szLogDirW, szDirW, sizeof(pNext->szLogDirW) / sizeof(pNext->szLogDirW[0]) - 1);
+        pNext->szLogDirW[sizeof(pNext->szLogDirW) / sizeof(pNext->szLogDirW[0]) - 1] = L'\0';
+    } else {
+        pNext->szLogDir[0] = '\0';
+        pNext->szLogDirW[0] = L'\0';
+    }
+    HMODULE hMain = GetModuleHandleW(nullptr);
+    if (hMain) {
+        pNext->nMainModBase = reinterpret_cast<uintptr_t>(hMain);
+        const auto* pDos = reinterpret_cast<const IMAGE_DOS_HEADER*>(hMain);
+        if (pDos->e_magic == IMAGE_DOS_SIGNATURE) {
+            const auto* pNt = reinterpret_cast<const IMAGE_NT_HEADERS*>(
+                reinterpret_cast<const BYTE*>(hMain) + pDos->e_lfanew);
+            if (pNt->Signature == IMAGE_NT_SIGNATURE) {
+                pNext->nMainModSize = pNt->OptionalHeader.SizeOfImage;
+            }
+        }
+        wchar_t aModPath[MAX_PATH] = L"";
+        DWORD nModLen = GetModuleFileNameW(hMain, aModPath, MAX_PATH - 1);
+        if (nModLen > 0 && nModLen < MAX_PATH) {
+            aModPath[nModLen] = L'\0';
+            const wchar_t* pLeaf = wcsrchr(aModPath, L'\\');
+            const wchar_t* pSlash = wcsrchr(aModPath, L'/');
+            if (pSlash && (!pLeaf || pSlash > pLeaf)) {
+                pLeaf = pSlash;
+            }
+            const wchar_t* pSrc = pLeaf ? pLeaf + 1 : aModPath;
+            size_t i = 0;
+            for (; pSrc[i] && i + 1 < sizeof(pNext->szMainModName); ++i) {
+                pNext->szMainModName[i] = (pSrc[i] >= 0x20 && pSrc[i] < 0x7f) ? (char)pSrc[i] : '?';
+            }
+            pNext->szMainModName[i] = '\0';
         }
     }
-    g_tCrash.nInitialized.store(1, std::memory_order_release);
+#else
+    bool bWasSymlink = false;
+    int nPinnedFd = OpenPinnedCrashDir(sDir, false, &bWasSymlink);
+    if (nPinnedFd < 0 && !bHasEnv && !bWasSymlink) {
+        sDir = FallbackTempCrashDir();
+        nPinnedFd = OpenPinnedCrashDir(sDir, true, &bWasSymlink);
+    }
+    int nOldFd = g_nCrashDirFd.exchange(nPinnedFd, std::memory_order_acq_rel);
+    if (nOldFd >= 0) {
+        close(nOldFd);
+    }
+    if (nPinnedFd >= 0) {
+        CopySanitized(pNext->szLogDir, sizeof(pNext->szLogDir), sDir.c_str());
+    } else {
+        pNext->szLogDir[0] = '\0';
+    }
+#endif
+
+    CopySanitized(pNext->szApp, sizeof(pNext->szApp), D2_APP_NAME);
+    CopySanitized(pNext->szVersion, sizeof(pNext->szVersion), D2_APP_VERSION);
+    CopySanitized(pNext->szCommit, sizeof(pNext->szCommit), D2_SOURCE_COMMIT);
+#if (defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD) || defined(NDEBUG)
+    CopySanitized(pNext->szBuildType, sizeof(pNext->szBuildType), "release");
+#else
+    CopySanitized(pNext->szBuildType, sizeof(pNext->szBuildType), "debug");
+#endif
+    CopySanitized(pNext->szOs, sizeof(pNext->szOs), POSIX_CrashPlatformName());
+#if defined(__x86_64__) || defined(_M_X64)
+    CopySanitized(pNext->szArch, sizeof(pNext->szArch), "x86_64");
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    CopySanitized(pNext->szArch, sizeof(pNext->szArch), "arm64");
+#elif defined(__i386__) || defined(_M_IX86)
+    CopySanitized(pNext->szArch, sizeof(pNext->szArch), "x86");
+#else
+    CopySanitized(pNext->szArch, sizeof(pNext->szArch), "unknown");
+#endif
+    CopySanitized(pNext->szOsRelease, sizeof(pNext->szOsRelease), POSIX_GetSystemRelease());
+    if (!pNext->szModId[0]) {
+        const std::string& sMod = Win32Posix::ModId();
+        if (!sMod.empty()) {
+            CopySanitized(pNext->szModId, sizeof(pNext->szModId), sMod.c_str());
+        }
+    }
+    g_pMetaSnapshot.store(pNext, std::memory_order_release);
 }
 
 void POSIX_CrashSetRenderer(const char* szRenderer, const char* szFlags, int nWidth, int nHeight, const char* szScale) {
-    if (!g_tCrash.nInitialized.load(std::memory_order_acquire)) {
+    if (!g_pMetaSnapshot.load(std::memory_order_acquire)) {
         POSIX_CrashInit();
     }
-    CopySanitized(g_tCrash.szRenderer, sizeof(g_tCrash.szRenderer), szRenderer ? szRenderer : "unknown");
-    CopySanitized(g_tCrash.szFlags, sizeof(g_tCrash.szFlags), szFlags ? szFlags : "none");
+    std::lock_guard<std::mutex> tLock(g_tMetaWriteLock);
+    CrashMetaSnapshot* pNext = AllocNextSnapshotLocked();
+    if (!pNext) {
+        return;
+    }
+    CopySanitized(pNext->szRenderer, sizeof(pNext->szRenderer), szRenderer ? szRenderer : "unknown");
+    CopySanitized(pNext->szFlags, sizeof(pNext->szFlags), szFlags ? szFlags : "none");
     char szRes[32];
     size_t nPos = 0;
     AppendUInt(szRes, sizeof(szRes), nPos, (unsigned long long)(nWidth > 0 ? nWidth : 0), 1);
     AppendStr(szRes, sizeof(szRes), nPos, "x");
     AppendUInt(szRes, sizeof(szRes), nPos, (unsigned long long)(nHeight > 0 ? nHeight : 0), 1);
-    CopySanitized(g_tCrash.szResolution, sizeof(g_tCrash.szResolution), szRes);
-    CopySanitized(g_tCrash.szScale, sizeof(g_tCrash.szScale), szScale ? szScale : "unknown");
+    CopySanitized(pNext->szResolution, sizeof(pNext->szResolution), szRes);
+    CopySanitized(pNext->szScale, sizeof(pNext->szScale), szScale ? szScale : "unknown");
+    g_pMetaSnapshot.store(pNext, std::memory_order_release);
 }
 
 void POSIX_CrashSetMpqs(const char* szSummary, const char* szModId) {
-    if (!g_tCrash.nInitialized.load(std::memory_order_acquire)) {
+    if (!g_pMetaSnapshot.load(std::memory_order_acquire)) {
         POSIX_CrashInit();
     }
-    CopySanitized(g_tCrash.szMpqs, sizeof(g_tCrash.szMpqs), szSummary ? szSummary : "none");
+    std::lock_guard<std::mutex> tLock(g_tMetaWriteLock);
+    CrashMetaSnapshot* pNext = AllocNextSnapshotLocked();
+    if (!pNext) {
+        return;
+    }
+    CopySanitized(pNext->szMpqs, sizeof(pNext->szMpqs), szSummary ? szSummary : "none");
     if (szModId) {
-        CopySanitized(g_tCrash.szModId, sizeof(g_tCrash.szModId), szModId);
-    } else if (!g_tCrash.szModId[0]) {
+        CopySanitized(pNext->szModId, sizeof(pNext->szModId), szModId);
+    } else if (!pNext->szModId[0]) {
         const std::string& sMod = Win32Posix::ModId();
         if (!sMod.empty()) {
-            CopySanitized(g_tCrash.szModId, sizeof(g_tCrash.szModId), sMod.c_str());
+            CopySanitized(pNext->szModId, sizeof(pNext->szModId), sMod.c_str());
         }
     }
+    g_pMetaSnapshot.store(pNext, std::memory_order_release);
 }
 
 int POSIX_CrashOpenReportFile(char* szPathOut, size_t nPathOutSize, char* szDirOut, size_t nDirOutSize) {
-    if (!g_tCrash.nInitialized.load(std::memory_order_acquire)) {
+    const CrashMetaSnapshot* pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
+    if (!pMeta) {
         POSIX_CrashInit();
+        pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
+    }
+    if (!pMeta || !pMeta->szLogDir[0]) {
+        return -1;
     }
     if (szDirOut && nDirOutSize > 0) {
-        CopySanitized(szDirOut, nDirOutSize, g_tCrash.szLogDir);
+        CopySanitized(szDirOut, nDirOutSize, pMeta->szLogDir);
     }
     char szStamp[20];
     GetUtcStampSafe(szStamp);
     char szPath[1024];
     char szLeaf[64];
 #if defined(_WIN32)
-    HANDLE h = OpenCrashHandleSafe(g_tCrash.szLogDir, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
+    HANDLE h = OpenCrashHandleSafe(pMeta, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
     if (h == INVALID_HANDLE_VALUE) {
         return -1;
     }
@@ -587,7 +818,7 @@ int POSIX_CrashOpenReportFile(char* szPathOut, size_t nPathOutSize, char* szDirO
         return -1;
     }
 #else
-    int nFd = OpenCrashFdSafe(g_tCrash.szLogDir, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
+    int nFd = OpenCrashFdSafe(pMeta, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
     if (nFd < 0) {
         return -1;
     }
@@ -602,19 +833,21 @@ size_t POSIX_CrashFormatMetadata(char* szBuf, size_t nBufSize) {
     if (!szBuf || nBufSize == 0) {
         return 0;
     }
-    if (!g_tCrash.nInitialized.load(std::memory_order_acquire)) {
+    const CrashMetaSnapshot* pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
+    if (!pMeta) {
         POSIX_CrashInit();
+        pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
     }
     CrashSink tSink;
     tSink.pMem = szBuf;
     tSink.nMemCap = nBufSize;
-    WriteMetadataToSink(tSink);
+    WriteMetadataToSink(tSink, pMeta);
     tSink.Flush();
     return tSink.nMemPos;
 }
 
 int POSIX_CrashConsumeHaltWritten(void) {
-    return g_tCrash.nHaltWritten.exchange(0, std::memory_order_acq_rel);
+    return g_nHaltWritten.exchange(0, std::memory_order_acq_rel);
 }
 
 #if defined(_WIN32)
@@ -678,7 +911,9 @@ void WriteFrame(POSIX_LINEPROC pfnLine, void* pContext, DWORD64 nAddress) {
     } else {
         snprintf(szLine, sizeof(szLine), "%p", reinterpret_cast<void*>(nAddress));
     }
-    pfnLine(pContext, szLine);
+    char szClean[MAX_PATH * 3 + 64];
+    SanitizeFrameLine(szLine, szClean, sizeof(szClean));
+    pfnLine(pContext, szClean);
 }
 
 void WalkStack(CONTEXT t, POSIX_LINEPROC pfnLine, void* pContext, int nSkip) {
@@ -702,24 +937,14 @@ void WalkStack(CONTEXT t, POSIX_LINEPROC pfnLine, void* pContext, int nSkip) {
     }
 }
 
-void WriteFrameSafe(CrashSink& tSink, DWORD64 nAddress) {
-    wchar_t aPath[MAX_PATH] = L"";
-    HMODULE hModule = nullptr;
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<LPCWSTR>(nAddress), &hModule)) {
-        GetModuleFileNameW(hModule, aPath, MAX_PATH - 1);
-        const wchar_t* pLeaf = wcsrchr(aPath, L'\\');
-        const wchar_t* pSrc = pLeaf ? pLeaf + 1 : aPath;
-        char szMod[MAX_PATH];
-        size_t i = 0;
-        for (; pSrc[i] && i + 1 < sizeof(szMod); ++i) {
-            szMod[i] = (pSrc[i] >= 0x20 && pSrc[i] < 0x7f) ? (char)pSrc[i] : '?';
-        }
-        szMod[i] = '\0';
+// Uses pre-cached main module bounds only; never acquires the Windows loader lock in SEH.
+void WriteFrameSafe(CrashSink& tSink, const CrashMetaSnapshot* pMeta, DWORD64 nAddress) {
+    if (pMeta && pMeta->nMainModBase && pMeta->nMainModSize &&
+        nAddress >= pMeta->nMainModBase && nAddress < pMeta->nMainModBase + pMeta->nMainModSize) {
         tSink.WriteStr("  ");
-        tSink.WriteStr(szMod);
+        tSink.WriteStr(pMeta->szMainModName[0] ? pMeta->szMainModName : "module");
         tSink.WriteChar('+');
-        tSink.WriteHexU64((uint64_t)(nAddress - reinterpret_cast<uintptr_t>(hModule)));
+        tSink.WriteHexU64((uint64_t)(nAddress - pMeta->nMainModBase));
         tSink.WriteStr(" [");
         tSink.WriteHexU64((uint64_t)nAddress);
         tSink.WriteStr("]\n");
@@ -730,12 +955,12 @@ void WriteFrameSafe(CrashSink& tSink, DWORD64 nAddress) {
     }
 }
 
-void WalkStackSafe(CONTEXT t, CrashSink& tSink, int nSkip) {
+void WalkStackSafe(CONTEXT t, CrashSink& tSink, const CrashMetaSnapshot* pMeta, int nSkip) {
     ULONG_PTR nLow, nHigh;
     GetCurrentThreadStackLimits(&nLow, &nHigh);
     for (int i = 0; i < 64 && t.Rip; i++) {
         if (i >= nSkip) {
-            WriteFrameSafe(tSink, t.Rip);
+            WriteFrameSafe(tSink, pMeta, t.Rip);
         }
         if (t.Rsp < nLow || t.Rsp + 8 > nHigh) {
             return;
@@ -755,12 +980,13 @@ void Report(int nSignal, void* pAddress, const CONTEXT& t) {
     if (g_nCrashing.exchange(1) != 0) {
         return;
     }
+    const CrashMetaSnapshot* pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
     char szStamp[20];
     GetUtcStampSafe(szStamp);
     char szPath[1024];
     char szLeaf[64];
     szLeaf[0] = '\0';
-    HANDLE hFile = OpenCrashHandleSafe(g_tCrash.szLogDir, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
+    HANDLE hFile = OpenCrashHandleSafe(pMeta, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
     if (hFile != INVALID_HANDLE_VALUE) {
         CrashSink tSink;
         tSink.hFile = hFile;
@@ -773,9 +999,16 @@ void Report(int nSignal, void* pAddress, const CONTEXT& t) {
         tSink.WriteStr(" utc=");
         tSink.WriteStr(szStamp);
         tSink.WriteChar('\n');
-        WriteMetadataToSink(tSink);
+        WriteMetadataToSink(tSink, pMeta);
         tSink.WriteStr("[STACK]\n");
-        WalkStackSafe(t, tSink, 0);
+        tSink.WriteStr("pc=");
+        tSink.WriteHexU64((uint64_t)t.Rip);
+        tSink.WriteStr(" sp=");
+        tSink.WriteHexU64((uint64_t)t.Rsp);
+        tSink.WriteStr(" fp=");
+        tSink.WriteHexU64((uint64_t)t.Rbp);
+        tSink.WriteChar('\n');
+        WalkStackSafe(t, tSink, pMeta, 0);
         tSink.Flush();
         CloseHandle(hFile);
     }
@@ -876,8 +1109,10 @@ __attribute__((noinline)) void POSIX_WriteBacktrace(POSIX_LINEPROC pfnLine, void
 }
 
 extern "C" void D2CRASH_ReportHalt(int nLine, void* nAddress) {
-    if (!g_tCrash.nInitialized.load(std::memory_order_acquire)) {
+    const CrashMetaSnapshot* pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
+    if (!pMeta) {
         POSIX_CrashInit();
+        pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
     }
     char szStamp[20];
     GetUtcStampSafe(szStamp);
@@ -886,7 +1121,7 @@ extern "C" void D2CRASH_ReportHalt(int nLine, void* nAddress) {
     szLeaf[0] = '\0';
     CONTEXT t;
     RtlCaptureContext(&t);
-    HANDLE hFile = OpenCrashHandleSafe(g_tCrash.szLogDir, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
+    HANDLE hFile = OpenCrashHandleSafe(pMeta, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
     if (hFile != INVALID_HANDLE_VALUE) {
         CrashSink tSink;
         tSink.hFile = hFile;
@@ -897,12 +1132,12 @@ extern "C" void D2CRASH_ReportHalt(int nLine, void* nAddress) {
         tSink.WriteStr(" utc=");
         tSink.WriteStr(szStamp);
         tSink.WriteChar('\n');
-        WriteMetadataToSink(tSink);
+        WriteMetadataToSink(tSink, pMeta);
         tSink.WriteStr("[STACK]\n");
-        WalkStackSafe(t, tSink, 1);
+        WalkStackSafe(t, tSink, pMeta, 1);
         tSink.Flush();
         CloseHandle(hFile);
-        g_tCrash.nHaltWritten.store(1, std::memory_order_release);
+        g_nHaltWritten.store(1, std::memory_order_release);
     }
     CrashSink tErr;
     tErr.hFile = GetStdHandle(STD_ERROR_HANDLE);
@@ -1066,55 +1301,72 @@ HRESULT SHGetFolderPathA(HWND hwnd, int nFolder, HANDLE hToken, DWORD dwFlags, L
 
 namespace {
 
+void WriteSanitizedLineToSink(void* pContext, const char* szLine) {
+    auto* pSink = static_cast<CrashSink*>(pContext);
+    if (!pSink || !szLine) {
+        return;
+    }
+    pSink->WriteStr(szLine);
+    pSink->WriteChar('\n');
+}
+
 #if !defined(__ANDROID__)
 POSIX_CRASHPROC g_pfnCrash = nullptr;
 std::atomic<int> g_nCrashing{0};
 alignas(16) char g_aAltStack[256 * 1024];
 
-void* FaultPc(void* pContext) {
-#if defined(__APPLE__) && defined(__aarch64__)
-    return pContext ? (void*)((ucontext_t*)pContext)->uc_mcontext->__ss.__pc : nullptr;
-#elif defined(__APPLE__) && defined(__x86_64__)
-    return pContext ? (void*)((ucontext_t*)pContext)->uc_mcontext->__ss.__rip : nullptr;
-#elif defined(__linux__) && defined(__aarch64__)
-    return pContext ? (void*)((ucontext_t*)pContext)->uc_mcontext.pc : nullptr;
-#elif defined(__linux__) && defined(__x86_64__)
-    return pContext ? (void*)((ucontext_t*)pContext)->uc_mcontext.gregs[REG_RIP] : nullptr;
-#else
-    (void)pContext;
-    return nullptr;
-#endif
-}
+struct FaultRegs {
+    uintptr_t nPc = 0;
+    uintptr_t nSp = 0;
+    uintptr_t nFp = 0;
+    uintptr_t nLr = 0;
+    bool bHasLr = false;
+};
 
-void WriteBacktraceToFdSafe(int nFd, void* pFaultPc) {
-    CrashSink tSink;
-    tSink.nFd = nFd;
-    if (pFaultPc) {
-        tSink.WriteStr("fault_pc ");
-        tSink.WritePtr(pFaultPc);
-        tSink.WriteChar('\n');
-        tSink.Flush();
+FaultRegs ExtractFaultRegs(void* pContext) {
+    FaultRegs tRegs;
+    if (!pContext) {
+        return tRegs;
     }
-    void* aFrames[64];
-    int nFrames = backtrace(aFrames, (int)(sizeof(aFrames) / sizeof(aFrames[0])));
-    if (nFrames > 0) {
-        backtrace_symbols_fd(aFrames, nFrames, nFd);
-    } else {
-        tSink.WriteStr("(no frames)\n");
-        tSink.Flush();
-    }
+#if defined(__APPLE__) && defined(__aarch64__)
+    const auto& ss = ((ucontext_t*)pContext)->uc_mcontext->__ss;
+    tRegs.nPc = (uintptr_t)ss.__pc;
+    tRegs.nSp = (uintptr_t)ss.__sp;
+    tRegs.nFp = (uintptr_t)ss.__fp;
+    tRegs.nLr = (uintptr_t)ss.__lr;
+    tRegs.bHasLr = true;
+#elif defined(__APPLE__) && defined(__x86_64__)
+    const auto& ss = ((ucontext_t*)pContext)->uc_mcontext->__ss;
+    tRegs.nPc = (uintptr_t)ss.__rip;
+    tRegs.nSp = (uintptr_t)ss.__rsp;
+    tRegs.nFp = (uintptr_t)ss.__rbp;
+#elif defined(__linux__) && defined(__aarch64__)
+    const auto& mc = ((ucontext_t*)pContext)->uc_mcontext;
+    tRegs.nPc = (uintptr_t)mc.pc;
+    tRegs.nSp = (uintptr_t)mc.sp;
+    tRegs.nFp = (uintptr_t)mc.regs[29];
+    tRegs.nLr = (uintptr_t)mc.regs[30];
+    tRegs.bHasLr = true;
+#elif defined(__linux__) && defined(__x86_64__)
+    const auto& mc = ((ucontext_t*)pContext)->uc_mcontext;
+    tRegs.nPc = (uintptr_t)mc.gregs[REG_RIP];
+    tRegs.nSp = (uintptr_t)mc.gregs[REG_RSP];
+    tRegs.nFp = (uintptr_t)mc.gregs[REG_RBP];
+#endif
+    return tRegs;
 }
 
 void OnFatalSignal(int nSignal, siginfo_t* pInfo, void* pContext) {
     if (g_nCrashing.exchange(1) == 0) {
+        const CrashMetaSnapshot* pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
         void* pAddr = pInfo ? pInfo->si_addr : nullptr;
-        void* pPc = FaultPc(pContext);
+        FaultRegs tRegs = ExtractFaultRegs(pContext);
         char szStamp[20];
         GetUtcStampSafe(szStamp);
         char szPath[1024];
         char szLeaf[64];
         szLeaf[0] = '\0';
-        int nFd = OpenCrashFdSafe(g_tCrash.szLogDir, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
+        int nFd = OpenCrashFdSafe(pMeta, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
         if (nFd >= 0) {
             CrashSink tSink;
             tSink.nFd = nFd;
@@ -1123,14 +1375,24 @@ void OnFatalSignal(int nSignal, siginfo_t* pInfo, void* pContext) {
             tSink.WriteStr(" address=");
             tSink.WritePtr(pAddr);
             tSink.WriteStr(" pc=");
-            tSink.WritePtr(pPc);
+            tSink.WriteHexU64((uint64_t)tRegs.nPc);
             tSink.WriteStr(" utc=");
             tSink.WriteStr(szStamp);
             tSink.WriteChar('\n');
-            WriteMetadataToSink(tSink);
+            WriteMetadataToSink(tSink, pMeta);
             tSink.WriteStr("[STACK]\n");
+            tSink.WriteStr("pc=");
+            tSink.WriteHexU64((uint64_t)tRegs.nPc);
+            tSink.WriteStr(" sp=");
+            tSink.WriteHexU64((uint64_t)tRegs.nSp);
+            tSink.WriteStr(" fp=");
+            tSink.WriteHexU64((uint64_t)tRegs.nFp);
+            if (tRegs.bHasLr) {
+                tSink.WriteStr(" lr=");
+                tSink.WriteHexU64((uint64_t)tRegs.nLr);
+            }
+            tSink.WriteChar('\n');
             tSink.Flush();
-            WriteBacktraceToFdSafe(nFd, pPc);
             close(nFd);
         }
         CrashSink tErr;
@@ -1140,7 +1402,7 @@ void OnFatalSignal(int nSignal, siginfo_t* pInfo, void* pContext) {
         tErr.WriteStr(" at ");
         tErr.WritePtr(pAddr);
         tErr.WriteStr(" pc ");
-        tErr.WritePtr(pPc);
+        tErr.WriteHexU64((uint64_t)tRegs.nPc);
         if (szLeaf[0]) {
             tErr.WriteStr(" -> logs/");
             tErr.WriteStr(szLeaf);
@@ -1254,7 +1516,9 @@ void POSIX_WriteBacktrace(POSIX_LINEPROC pfnLine, void* pContext, int nSkipFrame
         } else {
             snprintf(szLine, sizeof(szLine), "%p", aFrames[i]);
         }
-        pfnLine(pContext, szLine);
+        char szClean[512];
+        SanitizeFrameLine(szLine, szClean, sizeof(szClean));
+        pfnLine(pContext, szClean);
     }
 #else
     void* aFrames[64];
@@ -1265,22 +1529,26 @@ void POSIX_WriteBacktrace(POSIX_LINEPROC pfnLine, void* pContext, int nSkipFrame
         if (!pszSymbols) {
             snprintf(szFallback, sizeof(szFallback), "%p", aFrames[i]);
         }
-        pfnLine(pContext, pszSymbols ? pszSymbols[i] : szFallback);
+        char szClean[512];
+        SanitizeFrameLine(pszSymbols ? pszSymbols[i] : szFallback, szClean, sizeof(szClean));
+        pfnLine(pContext, szClean);
     }
     free(pszSymbols);
 #endif
 }
 
 extern "C" void D2CRASH_ReportHalt(int nLine, void* nAddress) {
-    if (!g_tCrash.nInitialized.load(std::memory_order_acquire)) {
+    const CrashMetaSnapshot* pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
+    if (!pMeta) {
         POSIX_CrashInit();
+        pMeta = g_pMetaSnapshot.load(std::memory_order_acquire);
     }
     char szStamp[20];
     GetUtcStampSafe(szStamp);
     char szPath[1024];
     char szLeaf[64];
     szLeaf[0] = '\0';
-    int nFd = OpenCrashFdSafe(g_tCrash.szLogDir, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
+    int nFd = OpenCrashFdSafe(pMeta, szStamp, szPath, sizeof(szPath), szLeaf, sizeof(szLeaf));
     if (nFd >= 0) {
         CrashSink tSink;
         tSink.nFd = nFd;
@@ -1291,24 +1559,12 @@ extern "C" void D2CRASH_ReportHalt(int nLine, void* nAddress) {
         tSink.WriteStr(" utc=");
         tSink.WriteStr(szStamp);
         tSink.WriteChar('\n');
-        WriteMetadataToSink(tSink);
+        WriteMetadataToSink(tSink, pMeta);
         tSink.WriteStr("[STACK]\n");
+        POSIX_WriteBacktrace(WriteSanitizedLineToSink, &tSink, 1);
         tSink.Flush();
-#if defined(__ANDROID__)
-        void* aFrames[64];
-        UnwindState tState = {aFrames, aFrames + (sizeof(aFrames) / sizeof(aFrames[0]))};
-        _Unwind_Backtrace(UnwindFrame, &tState);
-        int nFrames = (int)(tState.pCurrent - aFrames);
-        for (int i = 1; i < nFrames; ++i) {
-            tSink.WritePtr(aFrames[i]);
-            tSink.WriteChar('\n');
-        }
-        tSink.Flush();
-#else
-        WriteBacktraceToFdSafe(nFd, nullptr);
-#endif
         close(nFd);
-        g_tCrash.nHaltWritten.store(1, std::memory_order_release);
+        g_nHaltWritten.store(1, std::memory_order_release);
     }
     CrashSink tErr;
     tErr.nFd = STDERR_FILENO;

@@ -96,6 +96,14 @@ std::string ReadFileRaw(const std::string& sPath) {
     return sData;
 }
 
+std::string StackSection(const std::string& sBody) {
+    size_t nPos = sBody.find("[STACK]\n");
+    if (nPos == std::string::npos) {
+        return std::string();
+    }
+    return sBody.substr(nPos + 8);
+}
+
 void FormatUtcForEpoch(time_t tSec, char szOut[20]) {
     struct tm tUtc;
     gmtime_r(&tSec, &tUtc);
@@ -129,7 +137,11 @@ void TestHaltReport() {
     std::vector<std::string> aLogs = ListCrashLogs(sLogsDir);
     CHECK(aLogs.size() == 1);
     if (!aLogs.empty()) {
-        std::string sBody = ReadFileRaw(sLogsDir + "/" + aLogs[0]);
+        std::string sPath = sLogsDir + "/" + aLogs[0];
+        struct stat tSt;
+        CHECK(lstat(sPath.c_str(), &tSt) == 0);
+        CHECK((tSt.st_mode & 0777) == 0600);
+        std::string sBody = ReadFileRaw(sPath);
         CHECK(!sBody.empty());
         CHECK(sBody.find('\0') == std::string::npos);
         CHECK(sBody.find(sHome) == std::string::npos);
@@ -144,7 +156,9 @@ void TestHaltReport() {
         CHECK(sBody.find("scale=sharp") != std::string::npos);
         CHECK(sBody.find("warlock_overlay=1") != std::string::npos);
         CHECK(sBody.find("mod_id=testmod") != std::string::npos);
-        CHECK(sBody.find("[STACK]") != std::string::npos);
+        std::string sStack = StackSection(sBody);
+        CHECK(!sStack.empty());
+        CHECK(sStack.find('/') == std::string::npos);
     }
     RemoveTree(sTmp);
 }
@@ -190,13 +204,21 @@ void TestFatalSignal() {
     std::vector<std::string> aLogs = ListCrashLogs(sLogsDir);
     CHECK(aLogs.size() == 1);
     if (!aLogs.empty()) {
-        std::string sBody = ReadFileRaw(sLogsDir + "/" + aLogs[0]);
+        std::string sPath = sLogsDir + "/" + aLogs[0];
+        struct stat tSt;
+        CHECK(lstat(sPath.c_str(), &tSt) == 0);
+        CHECK((tSt.st_mode & 0777) == 0600);
+        std::string sBody = ReadFileRaw(sPath);
         CHECK(!sBody.empty());
         CHECK(sBody.find('\0') == std::string::npos);
         CHECK(sBody.find("[CRASH] kind=SIGNAL") != std::string::npos);
+        CHECK(sBody.find("pc=0x") != std::string::npos);
         CHECK(sBody.find("renderer=D2Uni") != std::string::npos);
         CHECK(sBody.find("resolution=800x600") != std::string::npos);
-        CHECK(sBody.find("[STACK]") != std::string::npos);
+        std::string sStack = StackSection(sBody);
+        CHECK(sStack.find("pc=0x") != std::string::npos);
+        CHECK(sStack.find("sp=0x") != std::string::npos);
+        CHECK(sStack.find('/') == std::string::npos);
     }
     RemoveTree(sTmp);
 }
@@ -256,6 +278,7 @@ void TestCrashyReportAndSymlink() {
         std::string sFull = sLogsDir + "/" + sName;
         struct stat tSt;
         if (lstat(sFull.c_str(), &tSt) == 0 && S_ISREG(tSt.st_mode)) {
+            CHECK((tSt.st_mode & 0777) == 0600);
             std::string sBody = ReadFileRaw(sFull);
             if (sBody.find("crashy_report_ok") != std::string::npos) {
                 bFoundReal = true;
@@ -263,6 +286,60 @@ void TestCrashyReportAndSymlink() {
         }
     }
     CHECK(bFoundReal);
+    RemoveTree(sTmp);
+}
+
+void TestPinnedDirAndSymlinkLogsFailClosed() {
+    std::string sTmp = MakeTempDir();
+    std::string sInstall = sTmp + "/install";
+    std::string sLogs = sInstall + "/logs";
+    std::string sMoved = sInstall + "/logs_moved";
+    std::string sEvilTarget = sTmp + "/evil_target";
+    mkdir(sInstall.c_str(), 0755);
+    mkdir(sEvilTarget.c_str(), 0755);
+
+    pid_t nPid1 = fork();
+    if (nPid1 == 0) {
+        setenv("D2_INSTALL_DIR", sInstall.c_str(), 1);
+        POSIX_CrashInit();
+        if (rename(sLogs.c_str(), sMoved.c_str()) != 0) {
+            _exit(2);
+        }
+        if (symlink(sEvilTarget.c_str(), sLogs.c_str()) != 0) {
+            _exit(3);
+        }
+        D2CRASH_ReportHalt(555, (void*)0x555);
+        _exit(0);
+    }
+    int nStatus1 = 0;
+    CHECK(waitpid(nPid1, &nStatus1, 0) == nPid1);
+    CHECK(WIFEXITED(nStatus1) && WEXITSTATUS(nStatus1) == 0);
+    CHECK(ListCrashLogs(sEvilTarget).empty());
+    CHECK(ListCrashLogs(sMoved).size() == 1);
+
+    std::string sInstall2 = sTmp + "/install2";
+    std::string sLogs2 = sInstall2 + "/logs";
+    std::string sEvilTarget2 = sTmp + "/evil_target2";
+    mkdir(sInstall2.c_str(), 0755);
+    mkdir(sEvilTarget2.c_str(), 0755);
+    CHECK(symlink(sEvilTarget2.c_str(), sLogs2.c_str()) == 0);
+
+    pid_t nPid2 = fork();
+    if (nPid2 == 0) {
+        setenv("D2_INSTALL_DIR", sInstall2.c_str(), 1);
+        POSIX_CrashInit();
+        Fog::_3rdparty::crashy::Report tReport;
+        if (tReport.open((char*)"Crash.txt")) {
+            _exit(4);
+        }
+        D2CRASH_ReportHalt(666, (void*)0x666);
+        _exit(0);
+    }
+    int nStatus2 = 0;
+    CHECK(waitpid(nPid2, &nStatus2, 0) == nPid2);
+    CHECK(WIFEXITED(nStatus2) && WEXITSTATUS(nStatus2) == 0);
+    CHECK(ListCrashLogs(sEvilTarget2).empty());
+
     RemoveTree(sTmp);
 }
 
@@ -287,6 +364,11 @@ void TestUnsetInstallDirFallback() {
     std::string sFallbackLogs = sXdg + "/" D2_APP_NAME "/logs";
     std::vector<std::string> aLogs = ListCrashLogs(sFallbackLogs);
     CHECK(aLogs.size() == 1);
+    if (!aLogs.empty()) {
+        struct stat tSt;
+        CHECK(lstat((sFallbackLogs + "/" + aLogs[0]).c_str(), &tSt) == 0);
+        CHECK((tSt.st_mode & 0777) == 0600);
+    }
     RemoveTree(sTmp);
 }
 
@@ -296,11 +378,12 @@ int main() {
     TestHaltReport();
     TestFatalSignal();
     TestCrashyReportAndSymlink();
+    TestPinnedDirAndSymlinkLogsFailClosed();
     TestUnsetInstallDirFallback();
     if (g_nFailures != 0) {
         fprintf(stderr, "CrashReportTest: %d failure(s)\n", g_nFailures);
         return 1;
     }
-    printf("CrashReportTest: all 4 tests passed\n");
+    printf("CrashReportTest: all 5 tests passed\n");
     return 0;
 }

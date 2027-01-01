@@ -45,7 +45,7 @@ bool CopyFileBytes(const char* szFrom, const char* szTo) {
 #ifdef O_NOFOLLOW
     nFlags |= O_NOFOLLOW;
 #endif
-    int nOut = open(szTo, nFlags, 0644);
+    int nOut = open(szTo, nFlags, 0600);
     if (nOut < 0) {
         close(nIn);
         return false;
