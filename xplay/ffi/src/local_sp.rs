@@ -74,13 +74,18 @@ pub fn is_valid_host_dir(path: &str) -> bool {
 }
 
 #[cfg(not(target_os = "android"))]
-fn discover_mods_dir(explicit: Option<&Path>, mod_mpq_dir: Option<&Path>) -> Option<PathBuf> {
+fn discover_mods_dir_in(
+    explicit: Option<&Path>,
+    env_dir: Option<&std::ffi::OsStr>,
+    mod_mpq_dir: Option<&Path>,
+    exe_dir: Option<&Path>,
+) -> Option<PathBuf> {
     if let Some(path) = explicit
         && path.is_dir()
     {
         return Some(path.to_path_buf());
     }
-    if let Some(env_dir) = std::env::var_os("D2_SP_MODS_DIR")
+    if let Some(env_dir) = env_dir
         && !env_dir.is_empty()
     {
         let path = PathBuf::from(env_dir);
@@ -88,21 +93,24 @@ fn discover_mods_dir(explicit: Option<&Path>, mod_mpq_dir: Option<&Path>) -> Opt
             return Some(path);
         }
     }
-    if let Some(mod_dir) = mod_mpq_dir {
-        let candidate = mod_dir.join("mods");
-        if candidate.is_dir() {
-            return Some(candidate);
-        }
-    }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        let candidate = dir.join("mods");
-        if candidate.is_dir() {
-            return Some(candidate);
+    // Prefer sp-mods over mods across both roots so a launcher install's sp-mods wins over MPQ mods/.
+    for subdir in ["sp-mods", "mods"] {
+        for base in [mod_mpq_dir, exe_dir].into_iter().flatten() {
+            let candidate = base.join(subdir);
+            if candidate.is_dir() {
+                return Some(candidate);
+            }
         }
     }
     None
+}
+
+#[cfg(not(target_os = "android"))]
+fn discover_mods_dir(explicit: Option<&Path>, mod_mpq_dir: Option<&Path>) -> Option<PathBuf> {
+    let env_dir = std::env::var_os("D2_SP_MODS_DIR");
+    let exe_path = std::env::current_exe().ok();
+    let exe_dir = exe_path.as_deref().and_then(Path::parent);
+    discover_mods_dir_in(explicit, env_dir.as_deref(), mod_mpq_dir, exe_dir)
 }
 
 #[cfg(windows)]
@@ -673,5 +681,83 @@ mod tests {
         assert!(!is_valid_host_dir(r"C:\d2work\Save\"));
         assert!(!is_valid_host_dir("c:/d2work/Save/"));
         assert!(is_valid_host_dir("/d2work/Save/"));
+    }
+
+    struct TempDirGuard(PathBuf);
+
+    impl TempDirGuard {
+        fn new(label: &str) -> std::io::Result<Self> {
+            let path = std::env::temp_dir().join(format!(
+                "d2_local_sp_{label}_{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path)?;
+            Ok(Self(path))
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn discover_mods_dir_prefers_sp_mods_in_mod_mpq_dir() -> std::io::Result<()> {
+        let root = TempDirGuard::new("sp_mods_mod_dir")?;
+        let mod_dir = root.0.join("mod_mpq");
+        let exe_dir = root.0.join("exe");
+        let mod_sp = mod_dir.join("sp-mods");
+        let mod_legacy = mod_dir.join("mods");
+        let exe_sp = exe_dir.join("sp-mods");
+        let exe_legacy = exe_dir.join("mods");
+        for d in [&mod_sp, &mod_legacy, &exe_sp, &exe_legacy] {
+            std::fs::create_dir_all(d)?;
+        }
+        assert_eq!(
+            discover_mods_dir_in(None, None, Some(&mod_dir), Some(&exe_dir)),
+            Some(mod_sp)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn discover_mods_dir_prefers_exe_sp_mods_over_any_mods() -> std::io::Result<()> {
+        let root = TempDirGuard::new("sp_mods_exe_dir")?;
+        let mod_dir = root.0.join("mod_mpq");
+        let exe_dir = root.0.join("exe");
+        let mod_legacy = mod_dir.join("mods");
+        let exe_sp = exe_dir.join("sp-mods");
+        let exe_legacy = exe_dir.join("mods");
+        for d in [&mod_legacy, &exe_sp, &exe_legacy] {
+            std::fs::create_dir_all(d)?;
+        }
+        assert_eq!(
+            discover_mods_dir_in(None, None, Some(&mod_dir), Some(&exe_dir)),
+            Some(exe_sp)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn discover_mods_dir_falls_back_to_mods_when_sp_mods_absent() -> std::io::Result<()> {
+        let root = TempDirGuard::new("mods_fallback")?;
+        let mod_dir = root.0.join("mod_mpq");
+        let exe_dir = root.0.join("exe");
+        let mod_legacy = mod_dir.join("mods");
+        let exe_legacy = exe_dir.join("mods");
+        std::fs::create_dir_all(&mod_legacy)?;
+        std::fs::create_dir_all(&exe_legacy)?;
+        assert_eq!(
+            discover_mods_dir_in(None, None, Some(&mod_dir), Some(&exe_dir)),
+            Some(mod_legacy.clone())
+        );
+        std::fs::remove_dir_all(&mod_legacy)?;
+        assert_eq!(
+            discover_mods_dir_in(None, None, Some(&mod_dir), Some(&exe_dir)),
+            Some(exe_legacy)
+        );
+        Ok(())
     }
 }
