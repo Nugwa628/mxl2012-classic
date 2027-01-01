@@ -245,7 +245,15 @@ bool __fastcall WriteCrashReportProcessInfo(::Fog::_3rdparty::crashy::Report * p
     nSysLocaleIdx = D2Lang::StrTable::strtable::GetRegistryLanguage();
     pReport->printf("<Locale.System> %s\n", gaLanguageNames[nSysLocaleIdx]);
     pReport->printf("<Game.Type> %s\n", "Client");
+#if D2_BACKEND_POSIX
+#ifdef D2_SOURCE_COMMIT
+    pReport->printf("<Game.Build> %s\n", D2_SOURCE_COMMIT);
+#else
+    pReport->printf("<Game.Build> %s\n", "unknown");
+#endif
+#else
     pReport->printf("<Game.Build> %s\n", "79b7ae8fe1e97d05d57ebdc4b65bf012d38c797e");
+#endif
     memset(aLogFilePaths, 0, sizeof(aLogFilePaths));
     LogManager::InitLogFilePathPointers(aLogFilePaths, 0x15);
     uint32_t nLogIdx = 0;
@@ -313,7 +321,15 @@ void __fastcall WriteCrashReportProcessInfo(::Fog::_3rdparty::crashy::Report * p
     nLocaleIdx = D2Lang::StrTable::strtable::GetRegistryLanguage();
     pReport->printf("<Locale.System> %s\n", gaMacLanguageNames[nLocaleIdx]);
     pReport->printf("<Game.Type> %s\n", "Client");
+#if D2_BACKEND_POSIX
+#ifdef D2_SOURCE_COMMIT
+    pReport->printf("<Game.Build> %s\n", D2_SOURCE_COMMIT);
+#else
+    pReport->printf("<Game.Build> %s\n", "unknown");
+#endif
+#else
     pReport->printf("<Game.Build> %s\n", "79b7ae8fe1e97d05d57ebdc4b65bf012d38c797e");
+#endif
     memset(aLogFilePaths, 0, sizeof(aLogFilePaths));
     LogManager::InitLogFilePathPointers(aLogFilePaths, 0x15);
     uint32_t nLogIdx = 0;
@@ -907,8 +923,12 @@ bool __fastcall CrashFillupCrashTxt(char * szSummary, char * szReason, char * * 
     if (InterlockedIncrement((LONG*)&nReportsInProgress) == 0) {
       g_dwErrorState = 1;
       if (crashFile.open((char*)"Crash.txt")) {
+        char szMeta[1024];
+        if (POSIX_CrashFormatMetadata(szMeta, sizeof(szMeta)) > 0) {
+          crashFile.printf("[ERROR] kind=ERROR\n%s", szMeta);
+        }
         WriteCrashReportProcessInfo(&crashFile);
-        crashFile.printf("<Inspector.Summary:>\n%s\n<:Inspector.Summary>\n", szSummary);
+        crashFile.printf("<Inspector.Summary:>\n%s\n<:Inspector.Summary>\n", szSummary ? szSummary : "");
         if (nLineNumber != 0) {
           crashFile.printf("<Inspector.LineNumber>%u\n", nLineNumber);
         }
@@ -921,8 +941,10 @@ bool __fastcall CrashFillupCrashTxt(char * szSummary, char * szReason, char * * 
         }
 
         crashFile.close();
-        LogManager::LogFileWriteStringToFile((char*)"[CRASH] report written to %s", crashFile.szFilePath);
-        fprintf(stderr, "Diablo II: crash report written to %s\n", crashFile.szFilePath);
+        const char* szSlash = strrchr(crashFile.szFilePath, '/');
+        const char* szLeaf = szSlash ? szSlash + 1 : crashFile.szFilePath;
+        LogManager::LogFileWriteStringToFile((char*)"[CRASH] report written to logs/%s", szLeaf);
+        fprintf(stderr, "Diablo II: crash report written to logs/%s\n", szLeaf);
         bWritten = true;
       }
     }
@@ -976,7 +998,13 @@ void ErrorHandler(eFOG_ErrorType eErrorType, char * szFile, int32_t nLine, char 
         nLineSaved = nLine; // steer-ok: the original saves nLine before the StripPathPrefixToRelative call
         szRelativeFile = StripPathPrefixToRelative(szFile);
         Storm::Source::SSTR::SStrPrintf(szErrorMessageBuffer, sizeof(szErrorMessageBuffer), "[%s] (%s) failed at %s(%i)", gaErrorTypeNames[eErrorType], szFormattedReasonBuffer, szRelativeFile, nLineSaved);
+#if D2_BACKEND_POSIX
+        if (eErrorType != ERROR_Halt || !POSIX_CrashConsumeHaltWritten()) {
+          CrashFillupCrashTxt(szErrorMessageBuffer, szFormattedReasonBuffer, nullptr, 0, nLine, false);
+        }
+#else
         CrashFillupCrashTxt(szErrorMessageBuffer, szFormattedReasonBuffer, nullptr, 0, nLine, false);
+#endif
       }
       if (!bIsFatalErrorType) {
         g_dwErrorState = 0;
@@ -5388,26 +5416,9 @@ void FOG_InitErrorManager(void* pUnused, char* szText, int bStoreStartupInfo) {
 #endif
 
 #if D2_BACKEND_POSIX
-// The POSIX crash path: a fatal signal (Win32PosixShell.h) is written to the log and to
-// Crash.txt (CrashFillupCrashTxt), the log is flushed, and the process ends, as the Mac's
-// crash callback ends in CRASHY_Exit. Registers, other threads and the module list are the
-// Windows and Mac crash libraries' and are not here.
-static void ERRORMANAGER_OnPosixCrash(int nSignal, void* pFaultAddress) {
-    char szSummary[0x80];
-    LogManager::LogFileWriteStringToFile((char*)"[CRASH] signal %d at %p", nSignal, pFaultAddress);
-    snprintf(szSummary, sizeof(szSummary), "Signal %d at %p", nSignal, pFaultAddress);
-    CrashFillupCrashTxt(szSummary, szSummary, nullptr, 0, 0, false);
-    LogManager::ExitOrCrashCleanUpJmp();
-    _Exit(-1);
-}
-
-// The POSIX error manager: the portable half of the Mac's FOG_InitErrorManager (002eed78) and
-// of the Windows one - the report strings, the two locks, the timer, the pool system, the bit
-// mask self-check, the system record, the log writer - with the crash path above in place of
-// the crash reporter.
 void __fastcall InitErrorManager(char * dwUnused1, char * szText, BOOL bLogGameStrartupInfo) {
     static char gszFogCrashReportCustomMessage[0x400] = {};
-    static char gszFogVersionString[16] = {};
+    static char gszFogVersionString[32] = {};
     if (gbFogErrorManagerInitialized) {
       if (bLogGameStrartupInfo) {
         Source::SFile::LogFileStoreGameStartupInfo();
@@ -5415,15 +5426,30 @@ void __fastcall InitErrorManager(char * dwUnused1, char * szText, BOOL bLogGameS
       return;
     }
 
-    POSIX_SetCrashHandler(ERRORMANAGER_OnPosixCrash);
+    POSIX_CrashInit();
+    POSIX_SetCrashHandler(nullptr);
     g_nProjectId = 0x108;
+#ifdef D2_APP_NAME
+    szProduct = (char*)D2_APP_NAME;
+    g_szApplicationName = (char*)D2_APP_NAME;
+    g_szModuleName = (char*)D2_APP_NAME;
+#else
     szProduct = (char*)"Diablo II";
     g_szApplicationName = (char*)"Diablo II";
     g_szModuleName = (char*)"Diablo II";
+#endif
+#ifdef D2_APP_VERSION
+    snprintf(gszFogVersionString, sizeof(gszFogVersionString), "%s", D2_APP_VERSION);
+#else
     snprintf(gszFogVersionString, sizeof(gszFogVersionString), "D2 %i.%i%c", 1, 14, 'd');
+#endif
     g_szMilestone = gszFogVersionString;
-    g_szBuildNumber = (char*)"77";
-    g_szPlatform = (char*)"OSX";
+#ifdef D2_SOURCE_COMMIT
+    g_szBuildNumber = (char*)D2_SOURCE_COMMIT;
+#else
+    g_szBuildNumber = (char*)"unknown";
+#endif
+    g_szPlatform = (char*)POSIX_CrashPlatformName();
     g_szPrimaryAssignment = (char*)".ClassicErrorReporter";
     g_szAssignments = (char*)".ClassicErrorReporter";
     if (szText) {
@@ -5443,9 +5469,6 @@ void __fastcall InitErrorManager(char * dwUnused1, char * szText, BOOL bLogGameS
       }
     }
 
-    // The record the Mac fills from Gestalt 'sysv' and 'ram ': the system version as the
-    // decimal it prints, the physical memory as a DWORD (saturated above 4 GB, as the 32-bit
-    // GlobalMemoryStatus does). AdjustMemoryBudget exits on a machine under 23 MB.
     gSystemInfo.eOSType = 9;
     gSystemInfo.fOSVersion = POSIX_GetSystemVersion();
     MEMORYSTATUS memoryStatus;
@@ -5459,6 +5482,7 @@ void __fastcall InitErrorManager(char * dwUnused1, char * szText, BOOL bLogGameS
     }
 
     atexit(ExitAtExit);
+    Storm::Source::SErr::SErrSetBlizzardErrorFunction((pfnBlizzardError)CrashFillupCrashTxt);
 }
 #endif
 

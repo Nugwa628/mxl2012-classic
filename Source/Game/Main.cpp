@@ -1184,6 +1184,22 @@ int __fastcall ApplicationMain(HINSTANCE hInstance, D2IniConfigStrc * pD2IniData
 #endif
         return 0;
       }
+#if D2_BACKEND_POSIX
+      {
+        const char* szRenderer = (eD2ApplicationModeAndRenderer == RENDERED_Unused5) ? "D2OpenGL" : "D2Uni";
+        const bool bWide = D2gfx::InGameSize::RendererDrawsWide(eD2ApplicationModeAndRenderer) && D2gfx::InGameSize::IsWide();
+        const int nLogicalW = nResolution == 0 ? 640 : (bWide ? D2gfx::InGameSize::kWideWidth : D2gfx::InGameSize::kNarrowWidth);
+        const int nLogicalH = nResolution == 0 ? 480 : 600;
+        const int nScaleMode = Win32Posix_GetScaleMode();
+        const char* szScale = nScaleMode == kWin32PosixScaleInteger ? "integer" : (nScaleMode == kWin32PosixScaleSmooth ? "smooth" : "sharp");
+        char szFlags[64];
+        snprintf(szFlags, sizeof(szFlags), "%s %s %s",
+                 (eD2ApplicationModeAndRenderer == RENDERED_Unused5) ? "-opengl" : "-nogl",
+                 bWide ? "-wide" : "4:3",
+                 bWindowed ? "-w" : "fullscreen");
+        POSIX_CrashSetRenderer(szRenderer, szFlags, nLogicalW, nLogicalH, szScale);
+      }
+#endif
 #if D2_PLAIN_WIN32
       if (gbEnableKeyhookDll) {
         /* LPCSTR lpLibFileName for LoadLibraryA */ ghKeyhookDll = LoadLibraryA("Keyhook.dll");

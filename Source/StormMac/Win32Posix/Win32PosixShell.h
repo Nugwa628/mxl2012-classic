@@ -48,6 +48,14 @@ void POSIX_SetCrashHandler(POSIX_CRASHPROC pfnCrash);
 typedef void (*POSIX_LINEPROC)(void* pContext, const char* szLine);
 void POSIX_WriteBacktrace(POSIX_LINEPROC pfnLine, void* pContext, int nSkipFrames);
 
+void POSIX_CrashInit(void);
+void POSIX_CrashSetRenderer(const char* szRenderer, const char* szFlags, int nWidth, int nHeight, const char* szScale);
+void POSIX_CrashSetMpqs(const char* szSummary, const char* szModId);
+const char* POSIX_CrashPlatformName(void);
+int POSIX_CrashOpenReportFile(char* szPathOut, size_t nPathOutSize, char* szDirOut, size_t nDirOutSize);
+size_t POSIX_CrashFormatMetadata(char* szBuf, size_t nBufSize);
+int POSIX_CrashConsumeHaltWritten(void);
+
 // ---- the game data ----
 // Finds the player's game data before the game starts (GameData.cpp): nonzero when the MPQ
 // directory holds d2data.mpq, if need be after asking for the folder with the native folder

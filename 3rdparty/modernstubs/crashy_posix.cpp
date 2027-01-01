@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
+#include "Source/StormMac/Win32Posix/Win32PosixShell.h"
 
 #include "3rdparty/crashy/include/crashy/crashy.h"
 #include "3rdparty/crashy/src/Utils.h"
@@ -35,57 +36,16 @@
 
 namespace {
 
-// The report directory's parent: the temporary directory's "Blizzard Error", as on Windows.
-std::string ReportRoot() {
-#if defined(__ANDROID__) || defined(_WIN32)
-    char szWinTmp[MAX_PATH] = "";
-    DWORD nLen = ::GetTempPathA((DWORD)sizeof(szWinTmp), szWinTmp);
-    std::string s;
-    if (nLen > 0 && nLen < sizeof(szWinTmp)) {
-        s = Win32Posix::Path_ToPosix(szWinTmp);
-    } else if (nLen >= sizeof(szWinTmp)) {
-        std::string sWin(nLen, '\0');
-        DWORD nGot = ::GetTempPathA(nLen, &sWin[0]);
-        if (nGot > 0 && nGot < nLen) {
-            s = Win32Posix::Path_ToPosix(sWin.c_str());
-        }
-    }
-    if (s.empty()) {
-        s = Win32Posix::InstallDir() + "/tmp";
-    }
-#else
-    const char* szTmp = getenv("TMPDIR");
-    std::string s = szTmp && *szTmp ? szTmp : "/tmp";
-#endif
-    while (s.size() > 1 && s.back() == '/') {
-        s.pop_back();
-    }
-    return s + "/Blizzard Error";
-}
-
-bool MakeDirs(const std::string& sPath) {
-    for (size_t i = 1; i <= sPath.size(); ++i) {
-        if (i == sPath.size() || sPath[i] == '/') {
-            if (mkdir(sPath.substr(0, i).c_str(), 0755) != 0 && errno != EEXIST) {
-#ifdef __ANDROID__
-                if (i == sPath.size()) {
-                    return false;
-                }
-#else
-                return false;
-#endif
-            }
-        }
-    }
-    return true;
-}
-
 bool CopyFileBytes(const char* szFrom, const char* szTo) {
     int nIn = open(szFrom, O_RDONLY);
     if (nIn < 0) {
         return false;
     }
-    int nOut = open(szTo, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int nFlags = O_WRONLY | O_CREAT | O_TRUNC;
+#ifdef O_NOFOLLOW
+    nFlags |= O_NOFOLLOW;
+#endif
+    int nOut = open(szTo, nFlags, 0600);
     if (nOut < 0) {
         close(nIn);
         return false;
@@ -132,18 +92,25 @@ Report::~Report() {
 }
 
 bool Report::open(char* szFileName) {
-    time_t tNow = ::time(nullptr);
-    struct tm tLocal;
-    localtime_r(&tNow, &tLocal);
-    char szStamp[32];
-    strftime(szStamp, sizeof(szStamp), "%Y-%m-%d %H.%M.%S", &tLocal);
-    std::string sDir = ReportRoot() + "/" + szStamp;
-    if (!MakeDirs(sDir) || !StorePath(szReportDir, sizeof(szReportDir), sDir) ||
-        !StorePath(szFilePath, sizeof(szFilePath), sDir + "/" + szFileName)) {
+    (void)szFileName;
+    if (pFile) {
+        fclose(pFile);
+        pFile = nullptr;
+    }
+    szReportDir[0] = '\0';
+    szFilePath[0] = '\0';
+    int nFd = POSIX_CrashOpenReportFile(szFilePath, sizeof(szFilePath), szReportDir, sizeof(szReportDir));
+    if (nFd < 0) {
         return false;
     }
-    pFile = fopen(szFilePath, "w");
-    return pFile != nullptr;
+    pFile = fdopen(nFd, "w");
+    if (!pFile) {
+        ::close(nFd);
+        szReportDir[0] = '\0';
+        szFilePath[0] = '\0';
+        return false;
+    }
+    return true;
 }
 
 int8_t Report::close() {
@@ -168,10 +135,12 @@ int8_t Report::add_attachment(char* szPath, int8_t bCopyToReportDir) {
         size_t nSlash = sPath.find_last_of('/');
         std::string sCopy = std::string(szReportDir) + "/" +
                             (nSlash == std::string::npos ? sPath : sPath.substr(nSlash + 1));
-        if (!CopyFileBytes(sPath.c_str(), sCopy.c_str())) {
-            return 0;
+        if (sCopy != sPath) {
+            if (!CopyFileBytes(sPath.c_str(), sCopy.c_str())) {
+                return 0;
+            }
+            sPath = sCopy;
         }
-        sPath = sCopy;
     }
     if (!StorePath(aszAttachmentPaths[nAttachmentCount], sizeof(aszAttachmentPaths[0]), sPath)) {
         return 0;
