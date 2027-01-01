@@ -483,7 +483,7 @@ std::wstring Utf8ToWideString(const std::string& sUtf8) {
     if (sUtf8.empty()) {
         return std::wstring();
     }
-    int nChars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sUtf8.c_str(), (int)sUtf8.size(), nullptr, 0);
+    int nChars = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sUtf8.c_str(), (int)sUtf8.size(), static_cast<LPWSTR>(nullptr), 0);
     if (nChars <= 0) {
         return std::wstring();
     }
