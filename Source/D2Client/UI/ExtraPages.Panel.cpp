@@ -95,8 +95,8 @@ struct Rect {
 constexpr Rect kFullFrames[4] = {{0, 0, 256, 256}, {256, 0, 320, 256}, {0, 256, 256, 432}, {256, 256, 320, 432}};
 
 void FillRect(Picture& t, int x0, int y0, int x1, int y1, int16_t nColor) {
-    const int nLX = std::max(0, x0), nRX = std::min(t.nWidth, x1);
-    const int nTY = std::max(0, y0), nBY = std::min(t.nHeight, y1);
+    const int nLX = (std::max)(0, x0), nRX = (std::min)(t.nWidth, x1);
+    const int nTY = (std::max)(0, y0), nBY = (std::min)(t.nHeight, y1);
     for (int y = nTY; y < nBY; y++) {
         for (int x = nLX; x < nRX; x++) {
             t.At(x, y) = nColor;
@@ -131,7 +131,7 @@ void DrawOutline(Picture& t, int x0, int y0, int x1, int y1, int16_t nColor) {
 
 void DrawThickLine(Picture& t, int x0, int y0, int x1, int y1, int16_t nColor) {
     const int nDX = std::abs(x1 - x0), nDY = std::abs(y1 - y0);
-    const int nSteps = std::max(nDX, nDY);
+    const int nSteps = (std::max)(nDX, nDY);
     if (nSteps == 0) {
         DrawPixel(t, x0, y0, nColor);
         return;
@@ -312,10 +312,10 @@ Picture ScaleSpriteToFit(const Picture& tSrc, int nMax) {
     for (int y = 0; y < tSrc.nHeight; y++) {
         for (int x = 0; x < tSrc.nWidth; x++) {
             if (tSrc.At(x, y) >= 0) {
-                x0 = std::min(x0, x);
-                y0 = std::min(y0, y);
-                x1 = std::max(x1, x + 1);
-                y1 = std::max(y1, y + 1);
+                x0 = (std::min)(x0, x);
+                y0 = (std::min)(y0, y);
+                x1 = (std::max)(x1, x + 1);
+                y1 = (std::max)(y1, y + 1);
             }
         }
     }
@@ -323,9 +323,9 @@ Picture ScaleSpriteToFit(const Picture& tSrc, int nMax) {
         return {};
     }
     const int nW = x1 - x0, nH = y1 - y0;
-    const double fScale = std::min({1.0, static_cast<double>(nMax) / nW, static_cast<double>(nMax) / nH});
-    const int nOutW = std::max(1, static_cast<int>(std::lround(nW * fScale)));
-    const int nOutH = std::max(1, static_cast<int>(std::lround(nH * fScale)));
+    const double fScale = (std::min)({1.0, static_cast<double>(nMax) / nW, static_cast<double>(nMax) / nH});
+    const int nOutW = (std::max)(1, static_cast<int>(std::lround(nW * fScale)));
+    const int nOutH = (std::max)(1, static_cast<int>(std::lround(nH * fScale)));
     Picture tOut(nOutW, nOutH);
     PasteScaled(tOut, tSrc, {x0, y0, x1, y1}, {0, 0, nOutW, nOutH});
     return tOut;
@@ -826,7 +826,7 @@ void DrawBonuses(const ViewLayout& tLayout) {
     RefreshWrappedBonuses();
     const int nTotal = static_cast<int>(s_aWrapped.size());
     const int nOldFont = Font::SetAndReturnLastFont(kFont8);
-    const int nShow = std::min(kViewBonusVisibleLines, std::max(0, nTotal - s_nBonusScroll));
+    const int nShow = (std::min)(kViewBonusVisibleLines, (std::max)(0, nTotal - s_nBonusScroll));
     for (int i = 0; i < nShow; i++) {
         const WrappedBonusLine& tLine = s_aWrapped[static_cast<size_t>(s_nBonusScroll + i)];
         Font::D2WinFontDrawText(const_cast<uint16_t*>(tLine.aText.data()), tLayout.nBonusTextX, tLayout.nBonusFirstBaseY + kViewBonusLineH * i,
@@ -1106,7 +1106,7 @@ void DrawTip() {
     const int nBoundL = t.eKind == kTargetButton ? 0 : tLayout.rcPanel.nLeft;
     const int nBoundR = t.eKind == kTargetButton ? ui::ScreenSizeX : tLayout.rcPanel.nRight;
     const int nMinCenter = nBoundL + nWidth / 2 + 4;
-    const int nMaxCenter = std::max(nMinCenter, nBoundR - nWidth / 2 - 4);
+    const int nMaxCenter = (std::max)(nMinCenter, nBoundR - nWidth / 2 - 4);
     const int nCenterX = std::clamp((t.rc.nLeft + t.rc.nRight) / 2, nMinCenter, nMaxCenter);
     Font::TextTooltipSetAttributes(wsz, nCenterX, t.rc.nTop - 3, 0, 1);
     Font::SetAndReturnLastFont(nOld);
@@ -1188,7 +1188,7 @@ bool HandleKeyDown(uint32_t nVirtualKey, bool bRepeat) {
         return true;
     }
     if (IsShown() && s_ePage == kPageBonuses) {
-        const int nPageStep = std::max(1, kViewBonusVisibleLines - 1);
+        const int nPageStep = (std::max)(1, kViewBonusVisibleLines - 1);
         if (nVirtualKey == kVkPageUp) {
             ScrollBonuses(-nPageStep);
             return true;

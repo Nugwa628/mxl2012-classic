@@ -423,7 +423,7 @@ void PasteStone(Picture& t, Rect rc) {
     constexpr int kHeight = 188;
     int k = 0;
     for (int y = rc.y0; y < rc.y1; y += kHeight, k++) {
-        const int h = std::min(kHeight, rc.y1 - y);
+        const int h = (std::min)(kHeight, rc.y1 - y);
         const int nTop = k % 2 ? 34 + kHeight - h : 34;
         Paste(t, s_pVisit->pPieces->tStone, {rc.x0, nTop, rc.x1, nTop + h}, rc.x0, y, k % 2);
     }
@@ -539,7 +539,7 @@ void DrawText(const std::string& s, int nX, int nBase, int nColor, int nFont, Al
 std::vector<std::string> Wrap(const std::string& s, int nWidth, int nFont) {
     std::vector<std::string> aLines(1);
     for (size_t i = 0; i < s.size();) {
-        const size_t nEnd = std::min(s.find(' ', i), s.size());
+        const size_t nEnd = (std::min)(s.find(' ', i), s.size());
         const std::string sWord = s.substr(i, nEnd - i);
         std::string& sLine = aLines.back();
         if (!sLine.empty() && WidthOf(sLine + " " + sWord, nFont) > nWidth) {
@@ -760,7 +760,7 @@ void DrawTip() {
         int nWidth = 0, nHeight = 0;
         Font::TextCalcTextDimensions(wsz, &nWidth, &nHeight);
         const int nLeft = (t.rc.nLeft + t.rc.nRight - nWidth) / 2;
-        Font::TextTooltipSetAttributes(wsz, std::max(nLeft, PanelX()), t.rc.nTop, 0, 0);
+        Font::TextTooltipSetAttributes(wsz, (std::max)(nLeft, PanelX()), t.rc.nTop, 0, 0);
         Font::SetAndReturnLastFont(nOld);
         return;
     }

@@ -74,8 +74,8 @@ struct BitReader {
         if (bSamePlaceWidth && nRemA != nRemB) {
             return false;
         }
-        const size_t nMin = std::min(nRemA, nRemB);
-        const size_t nMax = std::max(nRemA, nRemB);
+        const size_t nMin = (std::min)(nRemA, nRemB);
+        const size_t nMax = (std::max)(nRemA, nRemB);
         if (nMax - nMin > 7) {
             return false;
         }

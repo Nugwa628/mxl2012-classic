@@ -282,7 +282,7 @@ inline ViewRect ScrollThumbRect(const ViewRect& rcTrack, int nScroll, int nTotal
         return {};
     }
     const int nTrackH = rcTrack.Height();
-    const int nThumbH = std::clamp(nTrackH * nVisibleLines / nTotalLines, std::min(kViewScrollMinThumbH, nTrackH), nTrackH);
+    const int nThumbH = std::clamp(nTrackH * nVisibleLines / nTotalLines, (std::min)(kViewScrollMinThumbH, nTrackH), nTrackH);
     const int nClamped = std::clamp(nScroll, 0, nMax);
     const int nTravel = nTrackH - nThumbH;
     const int nTop = rcTrack.nTop + (nTravel > 0 ? (nTravel * nClamped + nMax / 2) / nMax : 0);
@@ -304,7 +304,7 @@ inline int ScrollTrackStep(const ViewRect& rcThumb, int nClickY, int nScroll, in
     if (rcThumb.Empty()) {
         return 0;
     }
-    const int nPageStep = std::max(1, nVisibleLines - 1);
+    const int nPageStep = (std::max)(1, nVisibleLines - 1);
     if (nClickY < rcThumb.nTop) {
         return ClampBonusScroll(nScroll - nPageStep, nTotalLines, nVisibleLines);
     }

@@ -435,7 +435,7 @@ bool AimPoint(const Aim& tAim, int nTiles, int nMaxTiles, int* pnX, int* pnY) {
     if (!pPlayer) {
         return false;
     }
-    const float fTilt = std::min(hypotf(tAim.fAimX, tAim.fAimY), 1.0f);
+    const float fTilt = (std::min)(hypotf(tAim.fAimX, tAim.fAimY), 1.0f);
     const float fTiles = fTilt > 0.0f ? 1.0f + fTilt * (nMaxTiles - 1) : static_cast<float>(nTiles);
     const Direction2 tDir = AimDirection(tAim);
     *pnX = D2Common::Units::GetXPosFromDynamicPathUnit(pPlayer) + static_cast<int>(lroundf(tDir.fX * fTiles));

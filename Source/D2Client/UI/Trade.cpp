@@ -512,7 +512,7 @@ int PadListTrade(::Win32Posix::Pad::SnapItem* pItems, int nMax) {
       const int nCol = D2Common::Units::GetXPosFromDynamicPathUnit(pItem), nRow = D2Common::Units::GetYPosFromDynamicPathUnit(pItem);
       const int nX = tGrid.nPixelLeft + nCol * tGrid.nCellWidth, nY = tGrid.nTop + nRow * tGrid.nCellHeight;
       // The grid's first column of pixels takes no click, and its last cells end where the grid does.
-      Add({nCol ? nX : nX + 1, nY, std::min(nX + nWidth * tGrid.nCellWidth, tGrid.nRight), std::min(nY + nHeight * tGrid.nCellHeight, tGrid.nBottom + 1)},
+      Add({nCol ? nX : nX + 1, nY, (std::min)(nX + nWidth * tGrid.nCellWidth, tGrid.nRight), (std::min)(nY + nHeight * tGrid.nCellHeight, tGrid.nBottom + 1)},
           ::Win32Posix::Pad::kSnapOther, nRow * tGrid.nGridCols + nCol);
     }
     return nCount;

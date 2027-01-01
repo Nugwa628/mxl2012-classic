@@ -107,7 +107,7 @@ Verdict CheckEvent(uint8_t* pBody, uint32_t* pnBody) {
     if (!t.Good()) return Verdict::Broken;
     if (nName > kUserName || (nEvent == kWhisperSent && !nName)) return Verdict::Drop;  // without a name ComCallback reads a null pointer
     if ((nEvent == 1 || nEvent == 2 || nEvent == 9) && !StatsReadable(szText, nText)) nText = 4;
-    nText = Fitting(szText, nText, nEvent == 7 ? kChannelName : std::min(kEventText, kEventRoom - kEventHead - (nName + 1) - 1));
+    nText = Fitting(szText, nText, nEvent == 7 ? kChannelName : (std::min)(kEventText, kEventRoom - kEventHead - (nName + 1) - 1));
     szText[nText] = 0;
     *pnBody = kEventHead + nName + 1 + nText + 1;
     return Verdict::Use;

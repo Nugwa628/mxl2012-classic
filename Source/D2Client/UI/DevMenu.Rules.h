@@ -53,7 +53,7 @@ inline bool Matches(std::string_view sText, std::string_view sQuery) {
         if (nStart == std::string::npos) {
             break;
         }
-        const size_t nEnd = std::min(sWords.find_first_of(" \t", nStart), sWords.size());
+        const size_t nEnd = (std::min)(sWords.find_first_of(" \t", nStart), sWords.size());
         if (sHay.find(sWords.substr(nStart, nEnd - nStart)) == std::string::npos) {
             return false;
         }
@@ -130,7 +130,7 @@ struct Layout {
 
 inline Layout ComputeLayout(int nScreenW, int nScreenH, Tab eTab) {
     Layout t;
-    const int nW = std::min(620, nScreenW - 20), nH = std::min(440, nScreenH - 20);
+    const int nW = (std::min)(620, nScreenW - 20), nH = (std::min)(440, nScreenH - 20);
     const int x = (nScreenW - nW) / 2, y = (nScreenH - nH) / 2, l = x + 10, r = x + nW - 10, nInner = r - l;
     t.box = {x, y, x + nW, y + nH};
     for (int i = 0; i < kTabCount; i++) {
@@ -149,7 +149,7 @@ inline Layout ComputeLayout(int nScreenW, int nScreenH, Tab eTab) {
         }
         t.search = {l, nTop, r, nTop + 28};
         nTop += 34;
-        t.nVisibleRows = std::max(1, (y + nH - 90 - nTop) / kRowH);
+        t.nVisibleRows = (std::max)(1, (y + nH - 90 - nTop) / kRowH);
         t.list = {l, nTop, r - 12, nTop + t.nVisibleRows * kRowH};
         t.track = {r - 10, nTop, r, t.list.nBottom};
     } else if (eTab == Tab::Character) {
@@ -218,7 +218,7 @@ struct Model {
         bOpen = true;
         bTouch = bIsTouch;
         pCatalog = pList;
-        nMaxLevel = nMax > 0 ? std::min(nMax, 255) : 120;
+        nMaxLevel = nMax > 0 ? (std::min)(nMax, 255) : 120;
         bAsking = false;
         bDragging = bSwallowClick = false;
         SetTab(eTab, nVisibleRows);
@@ -268,8 +268,8 @@ struct Model {
             return;
         }
         const int nTop = nSelected > 0 && aRows[nSelected - 1].eKind == Row::kHeader ? nSelected - 1 : nSelected;
-        nScroll = std::min(nScroll, nTop);
-        nScroll = std::max(nScroll, nSelected - nVisibleRows + 1);
+        nScroll = (std::min)(nScroll, nTop);
+        nScroll = (std::max)(nScroll, nSelected - nVisibleRows + 1);
     }
 
     void Scroll(int nBy, int nVisibleRows) {

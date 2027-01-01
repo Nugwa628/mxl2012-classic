@@ -98,7 +98,12 @@ void ResolveRuntimeStates() {
     }
 }
 
-[[noreturn]] __attribute__((format(printf, 1, 2))) void Halt(const char* szFormat, ...) {
+#if defined(__GNUC__) || defined(__clang__)
+[[noreturn]] __attribute__((format(printf, 1, 2)))
+#else
+[[noreturn]]
+#endif
+void Halt(const char* szFormat, ...) {
     char szMessage[256];
     va_list tArgs;
     va_start(tArgs, szFormat);

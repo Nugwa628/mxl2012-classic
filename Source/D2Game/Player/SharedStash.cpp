@@ -658,7 +658,7 @@ bool MoveGold(D2UnitStrc* pPlayer, Held& t, uint32_t nAmount, bool bIn) {
     if (nAmount == 0 || nAmount > nFrom) {
         return false;
     }
-    const uint32_t nMoved = std::min(nAmount, nTo < nMax ? nMax - nTo : 0);
+    const uint32_t nMoved = (std::min)(nAmount, nTo < nMax ? nMax - nTo : 0);
     if (nMoved == 0) {
         Tell(pPlayer, StashWire::kTextGoldFull);
         return true;

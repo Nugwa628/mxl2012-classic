@@ -126,7 +126,7 @@ void AddLine(std::vector<BonusLine>* pa, BonusLine::Kind eKind, const Text& s) {
     BonusLine& t = pa->emplace_back();
     t.eKind = eKind;
     std::fill(std::begin(t.wsz), std::end(t.wsz), 0);
-    std::copy_n(s.begin(), std::min(s.size(), kMostLine), t.wsz);
+    std::copy_n(s.begin(), (std::min)(s.size(), kMostLine), t.wsz);
 }
 
 // The game writes the bottom line first, and a colour as three characters. Empty lines are left out.

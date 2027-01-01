@@ -217,8 +217,8 @@ std::string PanelSummaryLine(const std::string& sRealm, const std::string& sAcco
 RW::Rect ComputeBoxRect(int nScreenW, int nScreenH) {
     const int nW = nScreenW > 0 ? nScreenW : 800;
     const int nH = nScreenH > 0 ? nScreenH : 600;
-    const int nBoxW = std::min(520, std::max(240, nW - 40));
-    const int nBoxH = std::min(260, std::max(180, nH - 40));
+    const int nBoxW = (std::min)(520, (std::max)(240, nW - 40));
+    const int nBoxH = (std::min)(260, (std::max)(180, nH - 40));
     return {(nW - nBoxW) / 2, (nH - nBoxH) / 2, nBoxW, nBoxH};
 }
 

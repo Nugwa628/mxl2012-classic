@@ -70,7 +70,7 @@ std::string RedactForLog(const std::string& sMaybeSecret) {
     return sMaybeSecret.empty() ? "" : "<redacted>";
 }
 
-SecretInput::SecretInput(int nMaxLen) : m_nMaxLen(std::max(0, nMaxLen)) {
+SecretInput::SecretInput(int nMaxLen) : m_nMaxLen((std::max)(0, nMaxLen)) {
     m_sValue.reserve(static_cast<size_t>(m_nMaxLen));
 }
 

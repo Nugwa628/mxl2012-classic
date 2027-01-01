@@ -540,7 +540,7 @@ bool FormatAdvancedLootLabel(D2UnitStrc* pItem, const uint16_t* wszCurrentLabel,
         }
     }
     if (tOut.sName.has_value() && wszOut && nMaxChars > 1) {
-        const int nLimit = std::min(nMaxChars, 124);
+        const int nLimit = (std::min)(nMaxChars, 124);
         Utf8ToD2Wide(*tOut.sName, wszOut, static_cast<size_t>(nLimit));
         return wszOut[0] != 0;
     }

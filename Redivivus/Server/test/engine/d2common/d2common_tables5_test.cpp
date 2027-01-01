@@ -75,12 +75,12 @@ D2AnimDataRecordStrc * FindAnimRecord(const char * sz) {
 
 }  // namespace
 
-// plrtype.txt (7 rows once the Expansion marker is dropped) and plrmode.txt (20 rows) share one
-// allocation: mode index 0 reads it from the start (the types), 1 from the modes. The bound is the
-// two counts together, 27.
+// plrtype.txt (8 rows once Warlock is synthesized and the Expansion marker is dropped) and
+// plrmode.txt (20 rows) share one allocation: mode index 0 reads it from the start (the types),
+// 1 from the modes. The bound is the two counts together, 28.
 TEST_CASE("d2common: player type and mode token rows") {
     ENGINE_TEST_REQUIRE_DATA();
-    CHECK(SizeAt(IT::GetPlrTypeModeDataTables()) == 27u);
+    CHECK(SizeAt(IT::GetPlrTypeModeDataTables()) == 28u);
     D2PlrTypeModeTxt * p = Tok::TxtGetPlrTypeModeLine(0, 0);
     REQUIRE(p != nullptr);
     CHECK(strcmp(p->szName, "Amazon") == 0);
@@ -101,7 +101,7 @@ TEST_CASE("d2common: player type and mode token rows") {
     CHECK(strcmp(p->szName, "Walk") == 0);
     CHECK(TokenIs(p->szToken, "WL"));
     // Past the bound, or another mode index: none.
-    CHECK(Tok::TxtGetPlrTypeModeLine(27, 0) == nullptr);
+    CHECK(Tok::TxtGetPlrTypeModeLine(28, 0) == nullptr);
     CHECK(Tok::TxtGetPlrTypeModeLine(0xffffffffu, 1) == nullptr);
     CHECK(Tok::TxtGetPlrTypeModeLine(0, 2) == nullptr);
 }

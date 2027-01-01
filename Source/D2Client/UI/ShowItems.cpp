@@ -230,8 +230,8 @@ static void DrawLabelBorder(D2GroundItemLabelStrc& tLabel, uint8_t nColor) {
     int nScreenWidth;
     int nScreenHeight;
     D2gfx::D2GFX::GetScreenSize(&nScreenWidth, &nScreenHeight);
-    const int nLeft = std::min(std::max(tLabel.nLeft, 0), nScreenWidth - nWidth);
-    const int nBottom = std::min(std::max(tLabel.nBottom + 2, nHeight), nScreenHeight - 0x1f);
+    const int nLeft = (std::min)((std::max)(tLabel.nLeft, 0), nScreenWidth - nWidth);
+    const int nBottom = (std::min)((std::max)(tLabel.nBottom + 2, nHeight), nScreenHeight - 0x1f);
     const int nRight = nLeft + nWidth;
     const int nTop = nBottom - nHeight;
     D2gfx::D2GFX::DrawSolidRectEx(nLeft - kFrame, nTop - kFrame, nRight + kFrame, nTop, nColor, 5);
@@ -485,7 +485,7 @@ bool IsPointerOnLabel(const D2UnitStrc* pItem) {
 }
 
 int ListLabels(::Win32Posix::Pad::SnapItem* pItems, int nMax) {
-    const int nCount = std::min(gItemDrawFlags, nMax);
+    const int nCount = (std::min)(gItemDrawFlags, nMax);
     for (int i = 0; i < nCount; i++) {
       const D2GroundItemLabelStrc& tLabel = gaGroundItemLabels[i];
       pItems[i] = {{tLabel.nLeft, tLabel.nTop, tLabel.nRight, tLabel.nBottom}, ::Win32Posix::Pad::kSnapOther, s_anLabelGUIDs[i]};

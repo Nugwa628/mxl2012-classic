@@ -224,8 +224,8 @@ Pad::PadRect TransmuteRect() {
     EnsureImages();
     int nWidth = kButtonSize, nHeight = kButtonSize;
     if (s_pTransmute && s_pTransmute->nFrames > 0 && s_pTransmute->pBlocks[0]) {
-        nWidth = std::max(nWidth, static_cast<int>(s_pTransmute->pBlocks[0]->nWidth));
-        nHeight = std::max(nHeight, static_cast<int>(s_pTransmute->pBlocks[0]->nHeight));
+        nWidth = (std::max)(nWidth, static_cast<int>(s_pTransmute->pBlocks[0]->nWidth));
+        nHeight = (std::max)(nHeight, static_cast<int>(s_pTransmute->pBlocks[0]->nHeight));
     }
     return ScreenRect(kTransmuteX, kTransmuteY, nWidth, nHeight);
 }

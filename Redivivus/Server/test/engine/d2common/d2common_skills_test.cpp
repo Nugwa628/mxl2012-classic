@@ -375,16 +375,16 @@ TEST_CASE("d2common: to-hit, required level and class of a skill") {
     CHECK(SK::GetReqLevel(SKILL_Teleport) == 18);
     CHECK(SK::GetReqLevel(SKILL_FireMastery) == 30);
     CHECK(SK::GetReqLevel((eD2Skills)100000) == 0x7fffffff);
-    // charclass: sorceress skills are class 1; Attack has none, which reads as 7.
+    // charclass: sorceress skills are class 1; Attack has none, which reads as CLASS_NONE.
     CHECK(SK::GetCharClassFromSkillId(SKILL_FireBolt) == kSorceress);
     CHECK(SK::GetCharClassFromSkillId(SKILL_Jab) == 0);
-    CHECK(SK::GetCharClassFromSkillId(SKILL_Attack) == 7);
-    CHECK(SK::GetCharClassFromSkillId(-5) == 7);
+    CHECK(SK::GetCharClassFromSkillId(SKILL_Attack) == CLASS_NONE);
+    CHECK(SK::GetCharClassFromSkillId(-5) == CLASS_NONE);
     int nClass = -1;
     CHECK(SK::GetCharClassFromSkillIdValidated(SKILL_Teleport, &nClass) == 1);
     CHECK(nClass == kSorceress);
     CHECK(SK::GetCharClassFromSkillIdValidated(SKILL_Attack, &nClass) == 0);
-    CHECK(nClass == 7);
+    CHECK(nClass == CLASS_NONE);
     // passivestate: Fire Mastery sets state 71 (firemastery); Fire Bolt has none.
     CHECK(SK::GetPassiveState(SKILL_FireMastery) == 71);
     CHECK(SK::GetPassiveState(SKILL_FireBolt) == 0);

@@ -566,7 +566,7 @@ TEST_CASE("d2common: itemtypes.txt column getters by item and by type") {
     D2UnitStrc * pKatar = D2cNewItemOfCode("ktr");
     CHECK(CItems::GetTxtItemTypesStaffmods(pWand) == 2);    // nec
     CHECK(CItems::ItemTypesCheckClass(pWand) == 0);
-    CHECK(CItems::ItemTypesGetClass(pWand) == CLASS_COUNT);
+    CHECK(CItems::ItemTypesGetClass(pWand) == CLASS_NONE);
     CHECK(CItems::ItemTypesCheckClass(pKatar) == 1);
     CHECK(CItems::ItemTypesGetClass(pKatar) == 6);          // ass
     CHECK(CItems::CheckIfHasClass(D2cItemClassOf("ktr")) == 1);
@@ -588,9 +588,9 @@ TEST_CASE("d2common: itemtypes.txt column getters by item and by type") {
     CHECK(CItems::GetTxtItemTypesRare(pMon) == 0u);
     CHECK(CItems::GetTxtItemTypesMagic(pMon) == 0u);
     CHECK(CItems::GetTxtItemTypesNormal(pMon) == 1u);
-    CHECK(CItems::GetTxtItemTypesStaffmods(pMon) == CLASS_COUNT);
+    CHECK(CItems::GetTxtItemTypesStaffmods(pMon) == CLASS_NONE);
     CHECK(CItems::ItemTypesCheckClass(pMon) == 0);
-    CHECK(CItems::ItemTypesGetClass(pMon) == CLASS_COUNT);
+    CHECK(CItems::ItemTypesGetClass(pMon) == CLASS_NONE);
     free(D2cTestUnitOf(pMon));
 
     D2cFreeItem(pKatar);

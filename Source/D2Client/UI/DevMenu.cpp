@@ -269,7 +269,7 @@ std::string Fit(std::string sText, int nMaxW) {
 
 // One line in a box, at its left edge plus nPad, or centred when nPad is negative.
 void DrawLine(const Rect& rc, const std::string& sText, int nColor, int nPad = -1) {
-    const std::string s = Fit(sText, rc.Width() - 2 * std::max(nPad, 2));
+    const std::string s = Fit(sText, rc.Width() - 2 * (std::max)(nPad, 2));
     std::vector<uint16_t> aText = Wide(s);
     const int nH = D2Win::Src::D2WinFont::GetCurrentFontHeight();
     const int nX = nPad < 0 ? rc.nLeft + (rc.Width() - D2Win::Src::D2WinFont::DrawText0(aText.data())) / 2 : rc.nLeft + nPad;
