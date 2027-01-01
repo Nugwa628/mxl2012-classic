@@ -250,6 +250,7 @@ eD2ClientAppMode __stdcall QServerStartServer() {
         D2Launch::Launcher::ReleaseSaves();
         char szSavePath[1024] = {};
         Fog::Source::SFile::GetAndCreateSavePath(szSavePath, sizeof(szSavePath));
+        const std::string sSaveDir = Win32Posix::Path_ToPosix(szSavePath);
         const std::string sDataDir = Win32Posix::MpqDir();
         const std::string sModMpqDir = Win32Posix::ModMpqDir();
         xp_local_game_params tParams = {};
@@ -258,7 +259,7 @@ eD2ClientAppMode __stdcall QServerStartServer() {
         tParams.data_dir = sDataDir.c_str();
         tParams.mod_mpq_dir = sModMpqDir.empty() ? nullptr : sModMpqDir.c_str();
         tParams.mods_dir = nullptr;
-        tParams.save_dir = szSavePath;
+        tParams.save_dir = sSaveDir.c_str();
         tParams.character = D2IniData_client->szNAME;
         tParams.char_class = (uint8_t)D2IniData_client->eCTEMP_eD2PlayerClassID;
         tParams.difficulty = D2IniData_client->nDifficulty;

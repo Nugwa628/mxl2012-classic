@@ -413,10 +413,15 @@ pub unsafe extern "C" fn xp_open_local_game(params: *const LocalGameParams) -> i
             if p.reserved != 0 || p.char_class > 7 || p.difficulty > 2 {
                 return Err(CallError::Argument);
             }
-            let data_dir = PathBuf::from(text::text(p.data_dir, 1..=4096)?);
+            let data_dir_str = text::text(p.data_dir, 1..=4096)?;
+            let save_dir_str = text::text(p.save_dir, 1..=4096)?;
+            if !local_sp::is_valid_host_dir(&data_dir_str) || !local_sp::is_valid_host_dir(&save_dir_str) {
+                return Err(CallError::Argument);
+            }
+            let data_dir = PathBuf::from(data_dir_str);
             let mod_mpq_dir = text::optional(p.mod_mpq_dir, 0..=4096)?.filter(|s| !s.is_empty()).map(PathBuf::from);
             let mods_dir = text::optional(p.mods_dir, 0..=4096)?.filter(|s| !s.is_empty()).map(PathBuf::from);
-            let save_dir = PathBuf::from(text::text(p.save_dir, 1..=4096)?);
+            let save_dir = PathBuf::from(save_dir_str);
             let character = text::text(p.character, 1..=15)?;
             local_sp::LocalGameSpec {
                 data_dir,

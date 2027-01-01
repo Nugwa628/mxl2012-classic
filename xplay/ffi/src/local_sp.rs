@@ -61,6 +61,18 @@ pub fn server_available() -> bool {
     discover_server_bin().is_some()
 }
 
+/// Rejects virtual Win32 drive paths (`C:\...`) on Unix hosts while keeping native Windows paths intact.
+pub fn is_valid_host_dir(path: &str) -> bool {
+    #[cfg(unix)]
+    {
+        let bytes = path.as_bytes();
+        if bytes.len() >= 2 && bytes.first().is_some_and(u8::is_ascii_alphabetic) && bytes.get(1) == Some(&b':') {
+            return false;
+        }
+    }
+    !path.is_empty()
+}
+
 #[cfg(not(target_os = "android"))]
 fn discover_mods_dir(explicit: Option<&Path>, mod_mpq_dir: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = explicit
@@ -653,5 +665,13 @@ mod tests {
         let err = r#"{"event":"error","message":"missing \"mpq\""}"#;
         assert_eq!(extract_json_string(err, "event").as_deref(), Some("error"));
         assert_eq!(extract_json_string(err, "message").as_deref(), Some("missing \"mpq\""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_virtual_win32_drive_paths_on_unix() {
+        assert!(!is_valid_host_dir(r"C:\d2work\Save\"));
+        assert!(!is_valid_host_dir("c:/d2work/Save/"));
+        assert!(is_valid_host_dir("/d2work/Save/"));
     }
 }
