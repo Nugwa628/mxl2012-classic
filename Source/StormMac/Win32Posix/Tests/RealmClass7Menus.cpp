@@ -168,7 +168,7 @@ void class_7_locks_expansion() {
     Check(pSlot != nullptr, "the unlocked realm screen has the slot");
     if (!pSlot) return;
     const FORMS_PredefinedFormStrc& tForm = ((FakeControl*)pSlot)->tForm;
-    Check(tForm.aParams[0] == 0xa6 && (void*)tForm.pTypeArg1 == (void*)gaCharSelectAnimFramesWarlock, "it is the Warlock form");
+    Check(tForm.aParams[0] == 0x28f && (void*)tForm.pTypeArg1 == (void*)gaCharSelectAnimFramesWarlock, "it is the Warlock form");
 
     s_tIni.bAMAZON = s_tIni.bNECROMANCER = s_tIni.bASSASSIN = true;
     s_nAnimState = 1;
@@ -184,6 +184,76 @@ void class_7_locks_expansion() {
     s_nAnimState = 1;
     Click(1);
     Check(s_tActive[pCheckbox] == 1, "another class unlocks it");
+    MM::ImageFreePredefinedImages();
+}
+
+void campfire_spacing_preserves_7hero_and_respaces_8hero() {
+    auto SlotXY = [](int nSlot, int32_t& nX, int32_t& nY) {
+        const FORMS_PredefinedFormStrc& tForm = ((FakeControl*)gaAnimImgCharCreateByClass[nSlot])->tForm;
+        nX = tForm.aParams[0];
+        nY = tForm.aParams[1];
+    };
+    auto CheckVanilla7 = [&]() {
+        const int32_t aExpected[7][3] = {
+            { 2, 100, 337 }, { 6, 232, 364 }, { 1, 301, 333 }, { 0, 400, 330 },
+            { 4, 521, 339 }, { 3, 626, 353 }, { 5, 720, 370 },
+        };
+        for (const auto& r : aExpected) {
+            int32_t nX = -1, nY = -1;
+            SlotXY(r[0], nX, nY);
+            Check(nX == r[1] && nY == r[2], "vanilla 7-hero coordinate preserved");
+        }
+        Check(!gaAnimImgCharCreateByClass[7], "no Warlock slot in 7-hero mode");
+    };
+
+    Reset(true);
+    MM::UIMenuCreateHeroSinglePlayer();
+    CheckVanilla7();
+
+    Reset(true);
+    WarlockUnlocked() = true;
+    MM::OogCurrentCharSelectionMode = (decltype(MM::OogCurrentCharSelectionMode))0;
+    MM::UIMenuCreateHeroSinglePlayer();
+    CheckVanilla7();
+
+    Reset(true);
+    MM::ImageFreePredefinedImages();
+    s_szMissingArt = nullptr;
+    MM::ImageLoadPredefinedImagesEx();
+    WarlockUnlocked() = true;
+    MM::UIMenuCreateHeroSinglePlayer();
+    const struct { int nSlot; int32_t nX; int32_t nY; int32_t nOx; int32_t nW; } aEight[8] = {
+        { 2,  78, 338, -75, 118 },
+        { 6, 201, 354, -56,  51 },
+        { 1, 259, 331, -31,  58 },
+        { 0, 352, 332, -39,  86 },
+        { 4, 458, 335, -35,  82 },
+        { 3, 574, 345, -61,  89 },
+        { 7, 655, 317, -48,  82 },
+        { 5, 746, 370, -40,  87 },
+    };
+    int32_t nPrevRight = 0;
+    for (const auto& h : aEight) {
+        int32_t nX = -1, nY = -1;
+        SlotXY(h.nSlot, nX, nY);
+        Check(nX == h.nX && nY == h.nY, "8-hero coordinate matches arc");
+        const int32_t nLeft = nX + h.nOx;
+        const int32_t nRight = nLeft + h.nW;
+        Check(nLeft >= 0 && nRight <= 800, "idle hitbox inside 800px screen");
+        Check(nLeft > nPrevRight, "idle hitboxes strictly disjoint");
+        nPrevRight = nRight;
+    }
+    Check(gaPredefinedForms[0xbc].aParams[0] == 100 && gaPredefinedForms[0xb6].aParams[0] == 400, "predefined table stays immutable");
+
+    Reset(true);
+    MM::ImageFreePredefinedImages();
+    s_szMissingArt = "warlock\\wkfw";
+    MM::ImageLoadPredefinedImagesEx();
+    WarlockUnlocked() = true;
+    MM::UIMenuCreateHeroSinglePlayer();
+    int32_t nWlkX = -1, nWlkY = -1;
+    SlotXY(7, nWlkX, nWlkY);
+    Check(nWlkX == 655 && nWlkY == 347, "fallback Warlock aligns feet with Necromancer oy");
     MM::ImageFreePredefinedImages();
 }
 
@@ -213,6 +283,7 @@ const Case kCases[] = {
     CASE(locked_slot_click_does_not_crash),
     CASE(missing_wk_images_use_ne_and_free_once),
     CASE(class_7_locks_expansion),
+    CASE(campfire_spacing_preserves_7hero_and_respaces_8hero),
     CASE(refused_0x7a_shows_edition_text),
 };
 
