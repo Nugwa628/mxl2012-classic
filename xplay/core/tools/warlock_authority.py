@@ -127,7 +127,7 @@ class Strings:
                 source.setdefault(key, entry)
         return cls({**config, "source_prefix": source_prefix}, classic, patch_count, source)
 
-    def resolve(self, key, is_format, reverse_lines=False):
+    def resolve(self, key, is_format, reverse_lines=False, strip_leading_format=False):
         """The key the classic tables use for Median's `key`, adding the text to `new` when classic lacks it."""
         prefix = self.config["source_prefix"]
         plain = key[len(prefix):] if key.startswith(prefix) else key
@@ -146,13 +146,16 @@ class Strings:
             out = self.config["new_key_prefix"] + plain
             require(out not in self.classic["eng"], f"strings: new key {out!r} is already in classic")
         for folder, text in wanted.items():
-            self.new[folder][out] = self.rewrite(plain, text, reverse_lines=reverse_lines)
+            self.new[folder][out] = self.rewrite(plain, text, reverse_lines=reverse_lines,
+                                                 strip_leading_format=strip_leading_format)
         return out
 
-    def rewrite(self, key, text, reverse_lines=False):
+    def rewrite(self, key, text, reverse_lines=False, strip_leading_format=False):
         if key in self.config["negative_values"]:
             text = re.sub(r"%\+([di])", r"%\1", text)
         text = emitter.rewrite_format(text)
+        if strip_leading_format:
+            text = re.sub(r"^\+?%[di]\s+", "", text)
         if reverse_lines and "\n" in text:
             text = "\n".join(line.strip() for line in reversed(text.split("\n")))
         return text
@@ -257,7 +260,9 @@ def derive(native, classic, strings, plan):
             for name in native[table].header:
                 value = native[table].get(row, name)
                 if value and re.fullmatch(column, name):
-                    resolved = strings.resolve(value, False)
+                    # Classic DescFunc 13 prepends "+<val> " before StrAllSkills without printf formatting.
+                    resolved = strings.resolve(value, False,
+                                               strip_leading_format=(table == "charstats" and name == "StrAllSkills"))
                     if resolved != value:
                         pet_strings.setdefault(table, {}).setdefault(key, {})[name] = resolved
     native_overrides.update(pet_strings)
@@ -759,6 +764,11 @@ def check_strings(ctx):
         for key in config["negative_values"]:
             text = new.get(key)
             require(text is None or ("%d" in text and "+%d" not in text), f"strings: {folder} {key} keeps a plus sign")
+        for row in ctx.out["charstats"].records():
+            all_skills = ctx.out["charstats"].get(row, "StrAllSkills")
+            if all_skills:
+                text = new.get(all_skills, classic.get(all_skills, ""))
+                require("%" not in text, f"strings: {folder} StrAllSkills {all_skills!r} keeps format specifier: {text!r}")
         last = config["patch_first_id"] + strings.patch_count[folder] + len(new) - 1
         require(last <= config["patch_last_id"], f"strings: {folder} patchstring.tbl would reach id {last}")
 
