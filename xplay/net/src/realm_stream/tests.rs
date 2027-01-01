@@ -9,7 +9,7 @@ use d2_bnet::frame::mcp_frame;
 use d2_bnet::wire::Ipv4;
 
 use super::*;
-use crate::testing::{Gate, Lobby, choose_on_gateway, heroes, limit, signed_in};
+use crate::testing::{Gate, Lobby, choose_on_gateway, heroes, limit, signed_in, signed_in_to};
 
 struct Client {
     reader: RealmReader,
@@ -45,7 +45,14 @@ fn frame(id: u8, body: &impl Body) -> Vec<u8> {
 
 /// A client with an open realm stream, and a gateway that runs `play` on it.
 fn in_lobby<T: Send + 'static>(play: impl FnOnce(&mut Lobby) -> T + Send + 'static) -> (Client, thread::JoinHandle<T>) {
-    let (gateway, gate) = signed_in(|gate| {
+    in_lobby_of(false, play)
+}
+
+fn in_lobby_of<T: Send + 'static>(
+    class7: bool,
+    play: impl FnOnce(&mut Lobby) -> T + Send + 'static,
+) -> (Client, thread::JoinHandle<T>) {
+    let (gateway, gate) = signed_in_to(class7, |gate| {
         let mut lobby = Lobby::accept(&gate);
         let seen = play(&mut lobby);
         while lobby.read().is_some() {}
@@ -171,6 +178,27 @@ fn a_warlock_is_refused_here() {
     assert_eq!(client.send(0x07, &logon("Hero")), None);
     assert_eq!(client.read(), [7, 0, 0, 0, 0]);
     assert_eq!(gate_end(client, gate), logon("Hero"));
+}
+
+#[test]
+fn a_warlock_logs_on_with_class7() {
+    let (mut client, gate) = in_lobby_of(true, |lobby| {
+        lobby.send(0x19, &heroes(&[("Other", 7)]));
+        let chosen = lobby.take::<client::CharLogon>(0x07);
+        lobby.send(0x07, &server::CharLogon { result: 0 });
+        lobby.take::<client::JoinGame>(0x04);
+        lobby.send(0xe4, &endpoint(1, b"ticket"));
+        lobby.send(0x04, &answer(1, 0));
+        chosen
+    });
+    client.read();
+    assert_eq!(client.send(0x07, &logon("Other")), None);
+    assert_eq!(client.read(), [7, 0, 0, 0, 0]);
+    assert_eq!(client.send(0x04, &join(1)), None);
+    client.read();
+    let hero = client.gateway.player.take_endpoint().map(|endpoint| endpoint.hero);
+    assert_eq!(hero, Some(Hero { name: "Other".into(), class: 7 }));
+    assert_eq!(gate_end(client, gate), logon("Other"));
 }
 
 fn gate_end<T>(client: Client, gate: thread::JoinHandle<T>) -> T {

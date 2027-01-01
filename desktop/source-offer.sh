@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Writes SOURCE_OFFER.txt for a desktop zip with the source address its program was built with, and says "release" or "test".
+# Writes SOURCE_OFFER.txt for a desktop zip with the source address and commit its program was built with, and says "release" or "test".
 #   source-offer.sh BUILD_DIR PROGRAM OUT_FILE ALLOW_TEST(0|1)
 set -euo pipefail
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -12,7 +12,15 @@ kind=test
 if grep -Eq '^D2_RELEASE_BUILD:[A-Z]+=(ON|1|TRUE|YES)$' "$cache"; then kind=release; fi
 [[ $kind == release || $allow_test -eq 1 ]] ||
     die "not a release build (-DD2_RELEASE_BUILD=ON with D2_REALM_HOST, D2_REALM_TRUST and D2_SOURCE_URL; --allow-stub for a test zip)"
+commit="test build (not for release)"
 if [[ $kind == release ]]; then
+    repo="$(dirname -- "${BASH_SOURCE[0]}")/.."
+    commit="$(sed -n 's/^D2_SOURCE_COMMIT:[A-Z]*=//p' "$cache")"
+    head="$(git --no-optional-locks -C "$repo" rev-parse HEAD)" || die "cannot read HEAD of the source tree"
+    [[ "$commit" =~ ^[0-9a-f]{40}$ && "$commit" == "$head" ]] ||
+        die "release build requires D2_SOURCE_COMMIT=$head (HEAD), not '$commit'"
+    changes="$(git --no-optional-locks -C "$repo" status --porcelain)" || die "cannot read the state of the source tree"
+    [[ -z "$changes" ]] || die "release build refused: the source tree has uncommitted changes"
     host="$(sed -n 's/^D2_REALM_HOST:[A-Z]*=//p' "$cache")"
     trust="$(sed -n 's/^D2_REALM_TRUST:[A-Z]*=//p' "$cache")"
     gradle="$(dirname -- "${BASH_SOURCE[0]}")/../android/app/build.gradle"
@@ -34,6 +42,8 @@ else
 fi
 text="$(cat "$template")"
 [[ "$text" == *@D2_SOURCE_URL@* ]] || die "no @D2_SOURCE_URL@ in $template"
+[[ "$text" == *@D2_SOURCE_COMMIT@* ]] || die "no @D2_SOURCE_COMMIT@ in $template"
+text="${text//@D2_SOURCE_COMMIT@/"$commit"}"
 text="${text//@D2_SOURCE_URL@/"$url"}"
 printf '%s\n' "${text//LICENSE-AGPL-3.0.txt/LICENSE}" > "$out"
 echo "$kind"

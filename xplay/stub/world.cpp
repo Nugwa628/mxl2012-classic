@@ -144,7 +144,7 @@ void CopySafeName(char (&aDst)[16], const char* pSrc, uint32_t nMaxLen) {
 
 World::World(const WorldPlan& tPlan, Emit fnEmit)
     : m_tPlan(tPlan), m_fnEmit(std::move(fnEmit)) {
-    m_nClass = (m_tPlan.nClass < 7u) ? m_tPlan.nClass : 0u;
+    m_nClass = (m_tPlan.nClass <= 7u) ? m_tPlan.nClass : 0u;
     if (m_tPlan.szName[0] != '\0') {
         CopySafeName(m_szName, m_tPlan.szName, sizeof(m_tPlan.szName));
     }

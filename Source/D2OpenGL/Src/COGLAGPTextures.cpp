@@ -92,9 +92,8 @@ void COGLAGPTEXTURES_Construct(::COGLAGPTextures * pThis) {
     pThis->hBoundTexture = 0;
     GLubyte* pString = glGetString(0x1f01);
     char* pRage128 = strstr((char*)pString, "Rage 128");
-    pString = glGetString(0x1f03);
-    char* pPackedPixel = strstr((char*)pString, "GL_APPLE_packed_pixel");
-    pThis->bPackedPixels = pPackedPixel != 0;
+    // Force 32-bit RGBA8 instead of 16-bit GL_APPLE_packed_pixel (RGB5_A1).
+    pThis->bPackedPixels = false;
     BOOL_005c8a64 = 1;
     if (!pRage128) {
       BOOL_005c8a68 = 1;
@@ -153,7 +152,7 @@ void COGLAGPTEXTURES_Construct(::COGLAGPTextures * pThis) {
     pThis->apSlots[3] = pThis->aSlots128x128;
     pThis->apSlots[4] = pThis->aSlots160x80;
     pThis->apSlots[5] = pThis->aSlots256x256;
-    GLuint* pTextures = (GLuint*)D2_ALLOC_AT(0x5100, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/COGLAGPTextures.cpp", 0xe3);
+    GLuint* pTextures = (GLuint*)D2_ALLOC_AT(0x5100, __FILE__, 0xe3);
     glGenTextures(0x1440, pTextures);
     nValue = 0;
     nIndex = 0;
@@ -185,7 +184,7 @@ void COGLAGPTEXTURES_Construct(::COGLAGPTextures * pThis) {
         glTexParameteri(0x84f5, 0x2802, 0x812f);
         glTexParameteri(0x84f5, 0x2803, 0x812f);
         if (!pThis->bPackedPixels) {
-          glTexImage2D(pThis->eTarget, 0, 0x8057, width, height, 0, 0x1908, 0x1401, pPixels);
+          glTexImage2D(pThis->eTarget, 0, 0x8058, width, height, 0, 0x1908, 0x1401, pPixels);
         } else {
           glTexImage2D(pThis->eTarget, 0, 0x8057, width, height, 0, 0x80e1, 0x8366, pPixels);
         }
@@ -199,11 +198,11 @@ void COGLAGPTEXTURES_Construct(::COGLAGPTextures * pThis) {
       nValue++;
     } while (nValue < 6);
 
-    D2_FREE_AT(pTextures, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/COGLAGPTextures.cpp", 0x13a);
+    D2_FREE_AT(pTextures, __FILE__, 0x13a);
     pThis->pPageBufferAlloc = 0;
     pThis->pPageBuffer = 0;
     if (0 < pThis->nPageCount) {
-      pTextures = (GLuint*)D2_ALLOC_AT(pThis->nPageCount << 2, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/COGLAGPTextures.cpp", 0x142);
+      pTextures = (GLuint*)D2_ALLOC_AT(pThis->nPageCount << 2, __FILE__, 0x142);
       glGenTextures(pThis->nPageCount, pTextures);
       nPageBufferSize = 0x20020;
       if (pThis->bPackedPixels) {
@@ -228,7 +227,7 @@ void COGLAGPTEXTURES_Construct(::COGLAGPTextures * pThis) {
           glTexParameteri(0xde1, 0x2802, 0x812f);
           glTexParameteri(0xde1, 0x2803, 0x812f);
           if (!pThis->bPackedPixels) {
-            glTexImage2D(0xde1, 0, 0x8057, 0x100, 0x80, 0, 0x1908, 0x1401, pThis->pPageBuffer);
+            glTexImage2D(0xde1, 0, 0x8058, 0x100, 0x80, 0, 0x1908, 0x1401, pThis->pPageBuffer);
           } else {
             glTexImage2D(0xde1, 0, 0x8057, 0x100, 0x80, 0, 0x80e1, 0x8366, pThis->pPageBuffer);
           }
@@ -238,7 +237,7 @@ void COGLAGPTEXTURES_Construct(::COGLAGPTextures * pThis) {
         } while (nValue < pThis->nPageCount);
       }
 
-      D2_FREE_AT(pTextures, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/COGLAGPTextures.cpp", 0x17b);
+      D2_FREE_AT(pTextures, __FILE__, 0x17b);
     }
     if (*(int*)pStackGuard == nStackGuard) {
       return;
@@ -328,7 +327,7 @@ void EndFrame(::COGLAGPTextures * pThis) {
 // 1.14d mac: 002e67fe
 bool COGLAGPTEXTURES_AllocTextureEntry(::COGLAGPTextures * pThis, D2TextureNodeStrc * pNode, BYTE * pPixels) {
     D2AGPTextureRecordStrc* pRecord;
-    pRecord = D2_NEW_AT(D2AGPTextureRecordStrc, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/COGLAGPTextures.cpp", 0x278);
+    pRecord = D2_NEW_AT(D2AGPTextureRecordStrc, __FILE__, 0x278);
     pNode->uHandle.pAGPRecord = pRecord;
     int nBucket;
     nBucket = 0;
@@ -497,7 +496,7 @@ void ReleaseTexture(::COGLAGPTextures * pThis, D2TextureNodeStrc * pNode) {
       pMemoryToFree = pNode->uHandle.pAGPRecord;
     }
 
-    D2_FREE_AT(pMemoryToFree, "/Users/bclemetson/dev/diablo2/Diablo2/Source/DiabloAll/../D2OpenGL/Src/COGLAGPTextures.cpp", 0x311);
+    D2_FREE_AT(pMemoryToFree, __FILE__, 0x311);
     pNode->uHandle.hTexture = 0;
 }
 

@@ -20,7 +20,7 @@ use proptest::prelude::*;
 use xplay_core::login::Secret;
 use xplay_core::translate::Mods;
 use xplay_fakes::{
-    FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, PAGES_ID, PATIENCE, Relay, Seat, classic_grant, close, on_free_port,
+    FakeNode, GAME_ID, GAME_TOKEN, Link, Offer, PAGES_ID, PATIENCE, Relay, Seat, class7_grant, classic_grant, close, on_free_port,
 };
 
 use super::*;
@@ -225,6 +225,32 @@ fn a_ticket_for_another_is_never_shown() {
         assert_eq!(player.open(joined).err().map(|ended| ended.reason), Some(reason));
     }
     assert!(node.finish().is_empty());
+}
+
+#[test]
+fn a_class7_ticket_needs_the_cap() {
+    let (seen, classes) = mpsc::channel();
+    let node = FakeNode::start(move |seat| {
+        let join = seat.join(&Offer::default())?;
+        seen.send(join.class_id).unwrap();
+        Ok(())
+    });
+    let player = Player::new();
+    let of_class = |class, grant| {
+        let mut joined = endpoint(&node, &[node.addr()], node.ticket("Tester", grant));
+        joined.hero.class = class;
+        player.open(joined)
+    };
+    let capable = class7_grant(player.key.public());
+    for (class, grant) in [(7, player.grant), (8, capable)] {
+        assert_eq!(of_class(class, grant).err().map(|ended| ended.reason), Some(Reason::Warlock), "{class}");
+    }
+    let mut game = of_class(7, capable).unwrap();
+    assert_eq!(game.login.class, 7);
+    game.enter();
+    assert_eq!(classes.recv_timeout(PATIENCE), Ok(7));
+    drop(game);
+    assert_eq!(node.finish().len(), 1);
 }
 
 #[test]

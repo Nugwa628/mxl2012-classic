@@ -18,6 +18,7 @@
 #include "Source/D2Client/UI/Help.data.h"
 #include "Source/D2Client/UI/SkillDesc.data.h"
 #include "Source/D2Common/DataTbls/DataTbls.inline.h"
+#include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/D2Common/Units/Units.inline.h"
 #include "Source/D2Common/Skills/Skills.inline.h"
 #include "Source/D2Headers/D2UnitAccess.h"
@@ -3203,6 +3204,85 @@ static int __stdcall sDescLineCalcByIndex(uint16_t * wszText, int pSkillDescShor
     return nInitLoop;
 }
 
+// SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
+//
+// Portions adapted from Iblis-Engine
+//   https://github.com/CaptainLegbreak/Iblis-Engine
+//   Commit: 515014b13e92bceeda884da80eb01051983c8fb1
+//   Source: engine/patches/0020-d2r-strings.patch, 0022-skill-params.patch, 0159-passive-stats-14.patch
+//   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
+//   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
+//
+// MODIFIED for mxl2012-classic on 2026-12-31:
+//   Adapted to Redivivus types, WarlockTbls sidecar passive stats, and local %+d/%i formatting in divided lines.
+static int sWarlockPassiveStat(const D2SkillsTxt* pSkillsTxt, int nIndex) {
+    if (!pSkillsTxt || nIndex < 0 || nIndex >= 14) {
+      return -1;
+    }
+    if (nIndex < 5) {
+      return pSkillsTxt->passivestat[nIndex];
+    }
+    const auto* pX = D2Common::DATATBLS::WarlockTbls::Skill(pSkillsTxt->skill);
+    return pX ? pX->PassiveStat[nIndex - 5] : -1;
+}
+
+static int sWarlockPassiveCalc(const D2SkillsTxt* pSkillsTxt, int nIndex) {
+    if (!pSkillsTxt || nIndex < 0 || nIndex >= 14) {
+      return -1;
+    }
+    if (nIndex < 5) {
+      return pSkillsTxt->passivecalc[nIndex];
+    }
+    const auto* pX = D2Common::DATATBLS::WarlockTbls::Skill(pSkillsTxt->skill);
+    return pX ? pX->PassiveCalc[nIndex - 5] : -1;
+}
+
+static void sWarlockFillDivided(uint16_t* wszOut, const uint16_t* wszFormat, const uint16_t* wszName, int nA, int nB) {
+    uint16_t wszCopy[256];
+    bool bSign = false;
+    bool bDone = false;
+    int nOut = 0;
+    for (const uint16_t* p = wszFormat; p && *p && nOut < 250; ++p) {
+      if (!bDone && p[0] == '%' &&
+          (p[1] == 'd' || p[1] == 'i' || (p[1] == '+' && (p[2] == 'd' || p[2] == 'i')))) {
+        bSign = (p[1] == '+');
+        wszCopy[nOut++] = '%';
+        wszCopy[nOut++] = 's';
+        p += bSign ? 2 : 1;
+        bDone = true;
+        continue;
+      }
+      if (!bDone && p[0] == '%' && p[1]) {
+        wszCopy[nOut++] = *p++;
+      }
+      wszCopy[nOut++] = *p;
+    }
+    wszCopy[nOut] = 0;
+
+    char szNumber[32];
+    if (!nB || (nA % nB) == 0) {
+      const int nValue = nB ? nA / nB : nA;
+      if (bSign && nValue >= 0) {
+        wsprintfA(szNumber, "+%d", nValue);
+      } else {
+        wsprintfA(szNumber, "%d", nValue);
+      }
+    } else {
+      const int nTenths = nA * 10 / nB;
+      const int nAbs = nTenths < 0 ? -nTenths : nTenths;
+      wsprintfA(szNumber, "%s%d.%d", nTenths < 0 ? "-" : (bSign ? "+" : ""), nAbs / 10, nAbs % 10);
+    }
+
+    uint16_t wszNumber[32];
+    Fog::File::CONTAINER_InitializeBuffer(wszNumber, 2, _countof(wszNumber), D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
+    D2Lang::toUnicode(wszNumber, szNumber, _countof(wszNumber));
+    if (wszName) {
+      D2Lang::Unicode::UNISYS::sprintf(100, wszOut, wszCopy, wszName, wszNumber);
+    } else {
+      D2Lang::Unicode::UNISYS::sprintf(100, wszOut, wszCopy, wszNumber);
+    }
+}
+
 static BOOL __stdcall sDescLineSkillElemCalc(D2UnitStrc * pUnit, uint16_t * pOutText, eD2Skills eSkill, int32_t nCalcInputA, D2SkillsTxt * pSkillsTxt) {
     int nMonStatsId = (int)pSkillsTxt->summon;
     D2MonStatsTxt* pMonStatsTxt = nMonStatsId >= 0 && nMonStatsId < D2Common::ITEMS::Items::sgptDataTable->nTxtMonStatsSize ? D2Common::ITEMS::Items::sgptDataTable->pTxtMonStats + nMonStatsId : nullptr;
@@ -3222,9 +3302,9 @@ static BOOL __stdcall sDescLineSkillElemCalc(D2UnitStrc * pUnit, uint16_t * pOut
       }
     }
 
-    for (int i = 0; i < (int)_countof(pSkillsTxt->passivestat); i++) {
-      if (pSkillsTxt->passivestat[i] == 0x19) {
-        nPercent += D2Common::Skills::D2GetSkillCalc(pUnit, pSkillsTxt->passivecalc[i], eSkill, nCalcInputA);
+    for (int i = 0; i < 14; i++) {
+      if (sWarlockPassiveStat(pSkillsTxt, i) == 0x19) {
+        nPercent += D2Common::Skills::D2GetSkillCalc(pUnit, sWarlockPassiveCalc(pSkillsTxt, i), eSkill, nCalcInputA);
       }
     }
 
@@ -3305,12 +3385,13 @@ static BOOL __stdcall DescLineSkillSynergies(D2UnitStrc * pUnit, uint16_t * wszT
       }
     }
 
-    for (int i = 0; i < (int)_countof(pSkillsTxt->passivestat); i++) {
-      if (pSkillsTxt->passivestat[i] == 0x19) {
-        nPercent += D2Common::Skills::D2GetSkillCalc(pUnit, pSkillsTxt->passivecalc[i], eSkill, nSkillLevel);
+    for (int i = 0; i < 14; i++) {
+      const int nPassiveStat = sWarlockPassiveStat(pSkillsTxt, i);
+      if (nPassiveStat == 0x19) {
+        nPercent += D2Common::Skills::D2GetSkillCalc(pUnit, sWarlockPassiveCalc(pSkillsTxt, i), eSkill, nSkillLevel);
       }
-      if (pSkillsTxt->passivestat[i] == 0x6f) {
-        int nDamage = D2Common::Skills::D2GetSkillCalc(pUnit, pSkillsTxt->passivecalc[i], eSkill, nSkillLevel);
+      if (nPassiveStat == 0x6f) {
+        int nDamage = D2Common::Skills::D2GetSkillCalc(pUnit, sWarlockPassiveCalc(pSkillsTxt, i), eSkill, nSkillLevel);
         nMinDamage += nDamage;
         nMaxDamage += nDamage;
       }
@@ -4133,6 +4214,44 @@ BOOL __fastcall ProcessDescLine(D2UnitStrc * pUnit, uint16_t * pwszOutput, D2Ski
         D2Lang::Unicode::UNISYS::toUnicode(pwszOutput, wszMessage);
         D2Lang::Unicode::UNISYS::toUnicode(pwszOutput, D2Lang::StrTable::strtable::GetLocaleString(0xf9e));
         break;
+      case 76:
+      case 79: {
+        if ((uint16_t)nTextA == 0x1506) {
+          return 0;
+        }
+
+        Fog::File::CONTAINER_InitializeBuffer(wszMessage, 2, 100, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
+        sWarlockFillDivided(wszMessage, D2Lang::StrTable::strtable::GetLocaleString(nTextA),
+                            D2Lang::StrTable::strtable::GetLocaleString(nTextB), nCalcA,
+                            pSkillDesc->descline[nDescLineIndex] == 79 ? nCalcB : 0);
+        D2Lang::Unicode::UNISYS::toUnicode(pwszOutput, wszMessage);
+        D2Lang::Unicode::UNISYS::toUnicode(pwszOutput, D2Lang::StrTable::strtable::GetLocaleString(0xf9e));
+        break;
+      }
+      case 78:
+        if ((uint16_t)nTextA == 0x1506) {
+          return 0;
+        }
+
+        Fog::File::CONTAINER_InitializeBuffer(wszMessage, 2, 100, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
+        D2Lang::Unicode::UNISYS::sprintf(100, wszMessage, D2Lang::StrTable::strtable::GetLocaleString(nTextA),
+                                         D2Lang::StrTable::strtable::GetLocaleString(nTextB));
+        D2Lang::Unicode::UNISYS::toUnicode(pwszOutput, wszMessage);
+        D2Lang::Unicode::UNISYS::toUnicode(pwszOutput, D2Lang::StrTable::strtable::GetLocaleString(0xf9e));
+        break;
+      case 136: {
+        if ((uint16_t)nTextA == 0x1506 || !nCalcA) {
+          return 0;
+        }
+
+        const bool bOne = nCalcB ? (nCalcA == nCalcB) : (nCalcA == 1);
+        const uint16_t nString = (!bOne && (uint16_t)nTextB != 0x1506 && nTextB) ? (uint16_t)nTextB : (uint16_t)nTextA;
+        Fog::File::CONTAINER_InitializeBuffer(wszMessage, 2, 100, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
+        sWarlockFillDivided(wszMessage, D2Lang::StrTable::strtable::GetLocaleString(nString), nullptr, nCalcA, nCalcB);
+        D2Lang::Unicode::UNISYS::toUnicode(pwszOutput, wszMessage);
+        D2Lang::Unicode::UNISYS::toUnicode(pwszOutput, D2Lang::StrTable::strtable::GetLocaleString(0xf9e));
+        break;
+      }
       default:
         return 0;
     }

@@ -3,6 +3,7 @@
 #include "Source/D2Common/DataTbls/MissileTbls.h"
 #include "Source/D2Common/D2MissilesTxt.h"
 #include "Source/D2Common/DataTbls/DataTbls.h"
+#include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/D2Common/Skills/Skills.h"
 #include "Source/Fog/Fog.h"
 #include "Source/D2Common/D2Common.globals.h"
@@ -357,6 +358,7 @@ void __fastcall AllocTxtMissiles(D2PoolManagerStrc * pMemory) {
       sCheckAndClampField(1, 0, 8, 0x183, missiles, nMissileIdx);
     }
 
+    WarlockTbls::LoadMissiles(pMemory);
     DataTbls::SaveTableToBinFile(pMemory, "misscode", (D2ArchiveStrc**)&MonsterTbls::sgtDataTable.pMissCode, &MonsterTbls::sgtDataTable.nMissCodeSize, &MonsterTbls::sgtDataTable.nMissCodeCapacity);
 }
 

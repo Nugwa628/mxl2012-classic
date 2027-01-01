@@ -763,11 +763,15 @@ Note NoteOf(const Screen& tScreen) {
         static constexpr Note kKindNotes[kLootFilterCount] = {{"Off, all shown. To change these,", "set Loot filter to My own"},
                                                               {"Hide junk. To change these,", "set Loot filter to My own"},
                                                               {"Good stuff. To change these,", "set Loot filter to My own"},
+                                                              {"Median advanced rules. To change", "these, set Loot filter to My own"},
                                                               {"My own", nullptr}};
         return kKindNotes[eFilter];
     }
     if (nOption == kOptPlayers && !ArePlayersFixed()) {
         return {"Stronger monsters, more loot", "in places not yet entered"};
+    }
+    if (nOption == kOptLootFilter && eFilter == kFilterMedianAdvanced) {
+        return {"234 Median rules (or user", "loot-filters/advanced.json)"};
     }
     if (nOption == kOptLootFilter && eFilter != kFilterOff) {
         return {"Kinds shown and hidden:", "next pages"};

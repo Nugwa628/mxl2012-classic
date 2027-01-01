@@ -634,7 +634,7 @@ BOOL __fastcall InitGameChecks(int32_t nClientID2, D2GSMsg67GameLogonSPStrc * pM
       return 0;
     }
 
-    return ePlayerClass < CLASS_COUNT;
+    return ePlayerClass < CLASS_WARLOCK;
 }
 
 void __stdcall QServerInitMemoryCounters(uint32_t nInitialValue) {

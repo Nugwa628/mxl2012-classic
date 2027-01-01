@@ -2322,7 +2322,7 @@ int gaUnitSoundIdsDruid[11] = {
     0xd65,
     0xaa0
 }; D2_GLOBAL_GUARD(gaUnitSoundIdsDruid, "gaUnitSoundIdsDruid");
-static int * gaUnitSoundTableByClassId[7] = { (int*)&D2Client::UNIT::UnitSnd::gaUnitSoundIdsAmazon, gaUnitSoundIdsSorceress, gaUnitSoundIdsNecromancer, gaUnitSoundIdsPaladin, gaUnitSoundIdsBarbarian, gaUnitSoundIdsDruid, gaUnitSoundIdsAssassin }; D2_STATIC_GUARD(gaUnitSoundTableByClassId, "gaUnitSoundTableByClassId");
+static int * gaUnitSoundTableByClassId[PLAYER_CLASS_COUNT] = { (int*)&D2Client::UNIT::UnitSnd::gaUnitSoundIdsAmazon, gaUnitSoundIdsSorceress, gaUnitSoundIdsNecromancer, gaUnitSoundIdsPaladin, gaUnitSoundIdsBarbarian, gaUnitSoundIdsDruid, gaUnitSoundIdsAssassin, gaUnitSoundIdsNecromancer }; D2_STATIC_GUARD(gaUnitSoundTableByClassId, "gaUnitSoundTableByClassId");
 int gaAmbientMusicLevelSetTable[168] = {
     0x11,
     0x0,
@@ -2554,7 +2554,7 @@ static int32_t sGetSndUnitMode(D2UnitStrc * pUnit) {
 
 // 1.14d mac: 00129248
 static int * sGetBaseSoundId(uint32_t nUnitClassId) {
-    if (nUnitClassId >= 7) {
+    if (nUnitClassId >= PLAYER_CLASS_COUNT) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0xb22);
       exit(-1);
     }
@@ -3131,7 +3131,7 @@ int32_t __fastcall GetFootstepSound(D2UnitStrc * pUnit, int32_t bIsRunning) {
     if (eUnitType == UNIT_PLAYER) {
       DWORD nClassId;
       nClassId = sGetSndUnitClassId(pUnit);
-      if (nClassId >= 7) {
+      if (nClassId >= PLAYER_CLASS_COUNT) {
         Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0xb22);
         exit(-1);
       }
@@ -3785,7 +3785,7 @@ static void sPlayFleeSound(D2UnitStrc * pUnit) {
     gdwSoundChannelIndex = GAME::Game::GnRecordingIndex();
 }
 
-// Plays the appropriate player/character sound effect for a given animation-mode/event code (nAnimModeParam, low 16 bits). Looks up the per-class sound table (gaUnitSoundTableByClassId indexed by nClassId 0-6); aborts loudly for invalid units. Maps the code into one of three ranges: anim modes 0x19-0x20 (footstep/run sounds gated by channel availability), special scheduled sequences 0x21-0x53 (ScheduleSoundSequence for timed multi-part sounds), and small codes 1-0x18 (cursor/UI/item sounds and the class voice/attack sounds from the table, with duplicate-suppression within ~75ms via gnSoundLastPlayerAnimModeTime). Plays via SoundPlaySound and routes the result to overhead-text display. Skips if the local player is dead.
+// Plays the appropriate player/character sound effect for a given animation-mode/event code (nAnimModeParam, low 16 bits). Looks up the per-class sound table (gaUnitSoundTableByClassId indexed by nClassId 0-7); aborts loudly for invalid units. Maps the code into one of three ranges: anim modes 0x19-0x20 (footstep/run sounds gated by channel availability), special scheduled sequences 0x21-0x53 (ScheduleSoundSequence for timed multi-part sounds), and small codes 1-0x18 (cursor/UI/item sounds and the class voice/attack sounds from the table, with duplicate-suppression within ~75ms via gnSoundLastPlayerAnimModeTime). Plays via SoundPlaySound and routes the result to overhead-text display. Skips if the local player is dead.
 // 1.14d mac: 0012a5cd
 void __fastcall PlayPlayerSound(D2UnitStrc * pUnit, uint16_t nAnimModeParam) {
     int* pSoundTable = sGetBaseSoundId(D2Common::Units::GetClassIdInline(pUnit));

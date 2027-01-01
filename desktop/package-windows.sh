@@ -33,8 +33,11 @@ else
     cp "$build/d2_xplay_client.dll" "$stage/"
 fi
 kind="$("$repo/desktop/source-offer.sh" "$build" "$stage/$exe" "$stage/SOURCE_OFFER.txt" $allow_stub)"
+if [[ "$kind" == release ]]; then
+    "$repo/tools/check-no-dev-overlay.sh" "${programs[@]}" || die "refusing to pack release binary with the development overlay"
+fi
 [[ $kind == release || -n "$suffix" ]] || suffix=-test
-cp "$repo/LICENSE" "$repo/NOTICE" "$repo/THIRD_PARTY_LICENSES.txt" "$stage/"
+cp "$repo/LICENSE" "$repo/LICENSE-GPL-3.0.txt" "$repo/NOTICE" "$repo/THIRD_PARTY_LICENSES.txt" "$stage/"
 sed "s/@NAME@/$name/g" "$repo/desktop/README-windows.txt" > "$stage/README-windows.txt"
 sed -i 's/\r*$/\r/' "$stage"/*.txt "$stage/LICENSE" "$stage/NOTICE"
 
@@ -90,4 +93,5 @@ PY
 zip="$out/$name$suffix-windows-x86_64.zip"
 rm -f "$zip"
 (cd "$stage" && zip -q -9 -X "$zip" ./*)
+python3 -B "$repo/tools/check-quarantine.py" "$zip" || { rm -f "$zip"; exit 1; }
 echo "Packed $zip ($(stat -c %s "$zip") bytes)"

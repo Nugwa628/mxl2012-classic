@@ -469,10 +469,12 @@ static bool sShowNameOnRealm(D2ChannelUserStrc * pUser) {
     return true;
 }
 
+static constexpr uint8_t kPortraitCloaked = 24;
+
 // Parses BNet channel user data blob into D2ChannelUserStrc. Reads product tag (D2DV/D2XP/STAR/etc.) from pbRawData, extracts char class, experience, quest flags, merc data. Returns nCharClassId for the character portrait.
 // 1.14d mac: 002d6e7c
 static uint8_t sCreateChannelUser(uint8_t * pbRawData, uint32_t nStatusFlags, D2ChannelUserStrc * pUser) {
-    uint8_t byPortraitId = 7;
+    uint8_t byPortraitId = kPortraitCloaked;
     BOOL bIsCharacter = FALSE;
     int nLength = (int)strlen((char*)pbRawData);
     pUser->nFlags = 0;
@@ -496,7 +498,7 @@ static uint8_t sCreateChannelUser(uint8_t * pbRawData, uint32_t nStatusFlags, D2
         goto reset_char_data;
       }
       if (nLength < 4) {
-        byPortraitId = 7;
+        byPortraitId = kPortraitCloaked;
         goto reset_char_data;
       }
 
@@ -514,10 +516,6 @@ static uint8_t sCreateChannelUser(uint8_t * pbRawData, uint32_t nStatusFlags, D2
         case 0x44325354: // 'D2ST'
         {
           if (!*pbRawData) {
-            if (byPortraitId == 7) {
-              byPortraitId = 0x18;
-            }
-
             pUser->nSortRank = 0x554e4b4e; // 'UNKN'
             if (sShowNameOnRealm(pUser)) {
               break;
@@ -643,7 +641,7 @@ static uint8_t sCreateChannelUser(uint8_t * pbRawData, uint32_t nStatusFlags, D2
         unknown_product:
           if (bIsCharacter) {
             pUser->nSortRank = 0x554e4b4e; // 'UNKN'
-            byPortraitId = 7;
+            byPortraitId = kPortraitCloaked;
             if (sShowNameOnRealm(pUser)) {
               break;
             }
@@ -1888,7 +1886,7 @@ D2ChannelUserStrc * __stdcall CreateChannelUserEntry(char * szUsername, uint32_t
 
     pUser->pComposite = D2Win::Src::D2Comp::AllocCharSelectComponent(nCharClassId, nMode, pUser->pbCharData, pUser->szCharItems);
     if (!pUser->pComposite) {
-      pUser->nCharClassId = 7;
+      pUser->nCharClassId = kPortraitCloaked;
       for (int i = 0; i < (int)_countof(pUser->pbCharData); i++) {
         if (i == 1) {
           pUser->pbCharData[i] = 1;

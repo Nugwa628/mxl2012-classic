@@ -10,7 +10,7 @@ use common::*;
 use d2_items::layout::item as oracle;
 use d2_tables::{BaseColumns, SaveTables, StatColumns};
 use proptest::prelude::*;
-use xplay_core::maps::{MapBundle, Table};
+use xplay_core::maps::{Edition, MapBundle, Table};
 use xplay_items::codec::{Body, Form, Item, Lists, Stat, flag, read_save, read_wire, write_save, write_wire};
 use xplay_items::tables::{View, item_flag};
 use xplay_items::{Error, Event, LegacyTables, Side, TableError, TableSizes, convert, maps};
@@ -312,7 +312,7 @@ fn a_value_above_the_native_range_is_an_error() {
 
 #[test]
 fn native_only_stats_are_left_out_and_named() {
-    for &(id, bits, _) in maps::native_only_stats() {
+    for &(id, bits, _) in maps::native_only_stats(Edition::V005) {
         let raw = u32::from(bits > 0);
         let (item, events) = shown(&with_stats(SWORD, &[st(31, 0, 5), st(id.into(), 0, raw), st(21, 0, 9)]));
         assert_eq!(lists(&item).unwrap().own, [st(31, 0, 5), st(21, 0, 9)]);
@@ -320,10 +320,31 @@ fn native_only_stats_are_left_out_and_named() {
     }
 }
 
+/// 203, 361 and 362 are rows of the Warlock's tables, the other native-only stats are still left out.
+#[test]
+fn the_warlock_tables_have_three_more_stats() {
+    let t = warlock_tables();
+    assert_eq!(t.check_realm(), Ok(()));
+    for (native, legacy) in [(203, 508), (361, 509), (362, 510)] {
+        assert_eq!(t.exact(Table::ItemStatCost, Side::Legacy, native), Some(legacy));
+        assert_eq!(t.view(Side::Legacy).stat(legacy), t.view(Side::Native).stat(native));
+        assert_eq!(tables().exact(Table::ItemStatCost, Side::Legacy, native), None);
+    }
+    for &(id, bits, _) in maps::native_only_stats(Edition::Warlock) {
+        assert_eq!(t.exact(Table::ItemStatCost, Side::Legacy, id.into()), None);
+        assert_eq!(t.view(Side::Native).stat(id.into()).map(|s| s.save_bits), Some(bits.into()));
+    }
+}
+
+fn warlock_tables() -> LegacyTables {
+    let maps = Arc::new(MapBundle::median_warlock().unwrap());
+    LegacyTables::from_rows(maps, &stat_rows_for(Edition::Warlock), &item_rows(), &[], SIZES).unwrap()
+}
+
 #[test]
 fn parameters_without_a_legacy_number_are_left_out_and_named() {
-    // Skill 357, monster 742 and class 7 are native only; 1110 is too large for skill and level.
-    let bad = [st(107, 357, 3), st(155, 742, 9), st(83, 7, 2), st(195, 357 << 6 | 5, 7), st(188, 7 << 3, 1)];
+    // Skill 357 and monster 742 are native only, class 8 does not exist; 1110 is too large for skill and level.
+    let bad = [st(107, 357, 3), st(155, 742, 9), st(83, 8, 2), st(195, 357 << 6 | 5, 7), st(188, 8 << 3, 1)];
     let (item, events) = shown(&with_stats(SWORD, &bad));
     assert_eq!(lists(&item).unwrap().own, []);
     assert_eq!(events.len(), bad.len());
@@ -392,7 +413,7 @@ fn a_body_part_shows_its_monster() {
 }
 
 #[test]
-fn an_ear_of_a_native_class_shows_the_stand_in() {
+fn a_class_7_ear_is_kept() {
     let mut item = plain(COINS);
     item.flags |= flag::EAR;
     if let Body::Compact(c) = &mut item.body {
@@ -401,9 +422,9 @@ fn an_ear_of_a_native_class_shows_the_stand_in() {
     }
     let (out, events) = shown(&item);
     let Body::Compact(c) = &out.body else { panic!() };
-    assert_eq!(c.ear.as_ref().unwrap().class, 2);
-    assert_eq!(events, [Event::ClassReplaced { class: 7, shown: 2 }]);
-    assert_eq!(convert::to_native(&item, &tables()), Err(Error::Class(7)));
+    assert_eq!(c.ear.as_ref().unwrap().class, 7);
+    assert_eq!(events, []);
+    assert_eq!(convert::to_native(&item, &tables()), Ok(item));
 }
 
 #[test]
@@ -525,14 +546,23 @@ fn an_unidentified_item_keeps_its_hidden_socket_count() {
 /// The map says that native stat 183 is legacy 182; as many rows as before, but 183 is one of the native-only stats here.
 #[test]
 fn another_id_map_with_as_many_rows_is_refused() {
-    let mut text = include_str!("../../core/maps/median.map").to_owned();
+    assert_another_map_is_refused(include_str!("../../core/maps/median.map"), Edition::V005);
+}
+
+#[test]
+fn another_warlock_id_map_with_as_many_rows_is_refused() {
+    assert_another_map_is_refused(include_str!("../../core/maps/median-warlock.map"), Edition::Warlock);
+}
+
+fn assert_another_map_is_refused(map: &str, edition: Edition) {
+    let mut text = map.to_owned();
     for (from, to) in [("= 0 0 183\n", "= 0 0 182\n= 183 182 1\n"), ("! 183 5\n", "! 182 1\n! 184 4\n")] {
         let at = text.find("table itemstatcost").unwrap();
         let at = at + text[at..].find(from).unwrap();
         text.replace_range(at..at + from.len(), to);
     }
     let maps = Arc::new(MapBundle::parse(&text).unwrap());
-    let tables = LegacyTables::from_rows(maps, &stat_rows(), &item_rows(), &[], SIZES).unwrap();
+    let tables = LegacyTables::from_rows(maps, &stat_rows_for(edition), &item_rows(), &[], SIZES).unwrap();
     assert_eq!(tables.check_realm(), Err(TableError::NotTheRealmsTables("the id maps")));
 }
 
@@ -582,7 +612,7 @@ fn a_skill_tab_that_no_class_has_is_dropped() {
         let item = with_stats(SWORD, &[Stat { id: 188, param, raw: 1, ..Stat::default() }]);
         let mut events = Vec::new();
         let shown = convert::to_legacy(&item, &t, None, &mut events).unwrap();
-        let good = param / 8 < 7 && param % 8 < 3;
+        let good = param / 8 < 8 && param % 8 < 3;
         assert_eq!(shown.full().unwrap().lists.as_ref().unwrap().own.len(), usize::from(good), "{param}");
         assert_eq!(events, if good { vec![] } else { vec![Event::ParameterDropped { stat: 188, param, raw: 1 }] });
         assert_eq!(convert::to_native(&item, &t).is_ok(), good, "{param}");

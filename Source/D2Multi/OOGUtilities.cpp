@@ -450,6 +450,10 @@ void __fastcall DisplayGameDetails(D2McpGameInfoStrc * pGameInfo) {
             sprintf(szLine, "Level %d Assassin", pGameInfo->awPlayerLevel[i]);
             D2Win::Src::D2WinTextBox::SetTextFromAnsi(gpOogGameListDetailsPanelControl, szLine, 5);
             break;
+          case CLASS_WARLOCK:
+            sprintf(szLine, "Level %d Warlock", pGameInfo->awPlayerLevel[i]);
+            D2Win::Src::D2WinTextBox::SetTextFromAnsi(gpOogGameListDetailsPanelControl, szLine, 5);
+            break;
           default:
             sprintf(szLine, "Level %d", pGameInfo->awPlayerLevel[i]);
             D2Win::Src::D2WinTextBox::SetTextFromAnsi(gpOogGameListDetailsPanelControl, szLine, 5);

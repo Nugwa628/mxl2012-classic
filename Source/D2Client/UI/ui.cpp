@@ -54,6 +54,7 @@
 #include "Source/D2Client/UI/Waypoint.h"
 #include "Source/D2Client/UI/WideLayout.h"
 #if D2_BACKEND_POSIX
+#include "Source/D2Client/Input/PadGame.h"
 #include "Source/D2Client/UI/ExtraPages.h"
 #include "Source/D2Client/UI/StashTabs.h"
 #include "Source/StormMac/Win32Posix/StashFile.h"
@@ -3328,47 +3329,83 @@ void __fastcall FormatItemNameWithQuality(D2UnitStrc * pUnit, uint16_t * wszText
       nColor = 8;
     }
 
-    UiWideChar aName[0x80] = {0};
-    uint16_t* wszName = &aName[0].wChar;
+    auto sCopyBoundedWithColor = [&](const uint16_t* wszRaw) {
+      if (!wszText) {
+        uint16_t wszTip[0x100] = {};
+        size_t nTipLen = 0;
+        while (wszRaw[nTipLen] && nTipLen < 0xff) {
+          wszTip[nTipLen] = wszRaw[nTipLen];
+          ++nTipLen;
+        }
+        wszTip[nTipLen] = 0;
+        D2Win::Src::D2WinFont::TextTooltipSetAttributes(wszTip, nHealthBarScreenX, gnMercenaryHealthBarScreenY, nColor, 1);
+        return;
+      }
+
+      // Ground item labels (D2GroundItemLabelStrc::wszName) hold 128 wide chars including the
+      // 3-char "ÿc<digit>" prefix and NUL terminator. Bound text before prepending color.
+      int nOutCap = nMaxLength;
+      if (nOutCap <= 0) {
+        return;
+      }
+      if (nOutCap > 128) {
+        nOutCap = 128;
+      }
+      const int nMaxBody = nOutCap > 4 ? (nOutCap - 4) : 0;
+      uint16_t wszBounded[0x100] = {};
+      int nLen = 0;
+      while (wszRaw[nLen] && nLen < nMaxBody) {
+        wszBounded[nLen] = wszRaw[nLen];
+        ++nLen;
+      }
+      wszBounded[nLen] = 0;
+      if (nOutCap >= 4) {
+        AppendAsWideChar(wszBounded, nColor);
+      }
+      if (D2Lang::Unicode::UNISYS::strlen(wszBounded) >= nOutCap) {
+        wszBounded[nOutCap - 1] = 0;
+      }
+      D2Lang::Unicode::UNISYS::strcpy(wszText, wszBounded);
+    };
+
     if (D2Common::ITEMS::Items::GetItemDataType(pUnit) == ITEMTYPE_Gold) {
-      char szGold[12];
+      uint16_t wszName[0x100] = {};
+      char szGold[16];
       int nGold = D2Common::Stats::StatsEx::StatsGetCurrentStat(pUnit, UNITSTAT_gold, 0);
-      UiWideChar aGold[10];
+      UiWideChar aGold[16];
       uint16_t* wszGold = &aGold[0].wChar;
       wsprintfA(szGold, "%i", nGold);
-      D2Lang::Unicode::UNISYS::win2Unicode(wszGold, szGold, 9);
+      D2Lang::Unicode::UNISYS::win2Unicode(wszGold, szGold, 15);
       D2Lang::Unicode::UNISYS::strcpy(wszName, wszGold);
       D2Lang::Unicode::UNISYS::toUnicode(wszName, D2Lang::StrTable::strtable::GetLocaleString(0xf9b));
       D2Lang::Unicode::UNISYS::toUnicode(wszName, wszBaseName);
-      if (!wszText) {
-        D2Win::Src::D2WinFont::TextTooltipSetAttributes(wszName, nHealthBarScreenX, gnMercenaryHealthBarScreenY, nColor, 1);
-        return;
+#if D2_BACKEND_POSIX
+      uint16_t wszFiltered[0x100] = {};
+      int nFilterColor = -1;
+      if (Input::FormatAdvancedLootLabel(pUnit, wszName, wszFiltered, 120, &nFilterColor)) {
+        D2Lang::Unicode::UNISYS::strcpy(wszName, wszFiltered);
       }
-
-      AppendAsWideChar(wszName, nColor);
-      if (!(D2Lang::Unicode::UNISYS::strlen(wszName) < nMaxLength)) {
-        Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x5e0);
-        exit(-1);
+      if (nFilterColor >= 0) {
+        nColor = nFilterColor;
       }
-
-      D2Lang::Unicode::UNISYS::strcpy(wszText, wszName);
+#endif
+      sCopyBoundedWithColor(wszName);
     } else if (pUnit) {
-      uint16_t wszItemName[0x80];
+      uint16_t wszItemName[0x100];
       wszItemName[0] = 0;
       Fog::File::CONTAINER_InitializeBuffer(&wszItemName[1], sizeof(wszItemName[0]), _countof(wszItemName) - 1, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
-      Inv::GetItemName(pUnit, wszItemName, 0x100);
-      if (!wszText) {
-        D2Win::Src::D2WinFont::TextTooltipSetAttributes(wszItemName, nHealthBarScreenX, gnMercenaryHealthBarScreenY, nColor, 1);
-        return;
+      Inv::GetItemName(pUnit, wszItemName, _countof(wszItemName));
+#if D2_BACKEND_POSIX
+      uint16_t wszFiltered[0x100] = {};
+      int nFilterColor = -1;
+      if (Input::FormatAdvancedLootLabel(pUnit, wszItemName, wszFiltered, 120, &nFilterColor)) {
+        D2Lang::Unicode::UNISYS::strcpy(wszItemName, wszFiltered);
       }
-
-      AppendAsWideChar(wszItemName, nColor);
-      if (!(D2Lang::Unicode::UNISYS::strlen(wszItemName) < nMaxLength)) {
-        Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x5eb);
-        exit(-1);
+      if (nFilterColor >= 0) {
+        nColor = nFilterColor;
       }
-
-      D2Lang::Unicode::UNISYS::strcpy(wszText, wszItemName);
+#endif
+      sCopyBoundedWithColor(wszItemName);
     }
 }
 
@@ -4502,6 +4539,10 @@ void __fastcall ShowGoldTransactionDialog(int32_t nTransactionType) {
       pnCurrentGold = sSharedGoldRoom(nTransactionType);
     }
 #endif
+    if (nTransactionType == 4 && pnCurrentGold <= 0) {
+      CloseCurrentDialog();
+      return;
+    }
     gnGoldDialogTransactionType = nTransactionType;
     Dialog::gpDialog = Dialog::AllocDialogStrcWithBackground(215 + WideArtOffsetX(), 140, DialogCloseCallback, nullptr, 0, 1);
     Dialog::SetHighlightStyle(Dialog::gpDialog, 1);

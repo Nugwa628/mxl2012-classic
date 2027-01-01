@@ -14,12 +14,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class PatchJob {
     private static PatchJob sCurrent;
     private static PatchSetup sSetup;
+    private static volatile PatchSetup.PendingOverlay sPendingOverlay;
     private static final Object FOLDER_LOCK = new Object();  // a cancelled worker ends before the next one starts
 
     private final AtomicBoolean mCancelled = new AtomicBoolean();
     private volatile boolean mRunning = true;
     private volatile long mBytes = -1;  // -1: nothing is coming yet
+    private volatile long mTotalBytes = PatchDownloader.DEFAULT_PATCH_SIZE;
+    private volatile String mCurrentFile = PatchDownloader.DEFAULT_PATCH_FILENAME;
     private volatile File mFile;
+    private volatile File mOverlayFile;
+    private volatile ClassicFeed.Overlay mOverlaySpec;
     private volatile PatchDownloader.Failure.Kind mFailure;
 
     private PatchJob() {
@@ -27,6 +32,49 @@ final class PatchJob {
 
     static PatchJob current() {
         return sCurrent;
+    }
+
+    private static File pendingOverlayRecord(Context context) {
+        return new File(context.getApplicationContext().getNoBackupFilesDir(), "patch-pending-overlay");
+    }
+
+    static PatchSetup.PendingOverlay pendingOverlay(Context context) {
+        PatchSetup.PendingOverlay mem = sPendingOverlay;
+        if (mem != null) {
+            return mem;
+        }
+        PatchSetup.PendingOverlay disk = PatchSetup.PendingOverlay.load(pendingOverlayRecord(context));
+        sPendingOverlay = disk;
+        return disk;
+    }
+
+    static void clearPendingOverlay(Context context) {
+        sPendingOverlay = null;
+        try {
+            PatchSetup.PendingOverlay.save(pendingOverlayRecord(context), null);
+        } catch (IOException e) {
+            Log.w("PatchJob", "could not clear pending overlay record", e);
+        }
+    }
+
+    private static String readText(File file) {
+        try {
+            return file.exists() ? new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim() : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static void writeText(File file, String value) {
+        try {
+            if (value == null || value.isEmpty()) {
+                Files.deleteIfExists(file.toPath());
+            } else {
+                Files.write(file.toPath(), value.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException e) {
+            Log.w("PatchJob", "could not save " + file.getName(), e);
+        }
     }
 
     /** The process's one, over the download here. */
@@ -37,6 +85,8 @@ final class PatchJob {
             File held = new File(dir, "patch-held");
             File due = new File(dir, "patch-due");
             File record = new File(dir, "patch-import");
+            File verifiedOverlay = new File(dir, "patch-overlay-sha");
+            File heldOverlay = new File(dir, "patch-overlay-held");
             sSetup = new PatchSetup(new PatchSetup.Phone() {
                 @Override
                 public boolean held() {
@@ -85,8 +135,33 @@ final class PatchJob {
                 }
 
                 @Override
+                public String verifiedOverlaySha() {
+                    return readText(verifiedOverlay);
+                }
+
+                @Override
+                public void setVerifiedOverlaySha(String sha) {
+                    writeText(verifiedOverlay, sha);
+                }
+
+                @Override
+                public String heldOverlaySha() {
+                    return readText(heldOverlay);
+                }
+
+                @Override
+                public void setHeldOverlaySha(String sha) {
+                    writeText(heldOverlay, sha);
+                }
+
+                @Override
                 public void startDownload() {
-                    start(app);
+                    ClassicFeed.Overlay known = sSetup != null ? sSetup.targetOverlay() : null;
+                    if (known == null) {
+                        ClassicFeed feed = UpdateNotice.feed();
+                        known = feed != null ? feed.warlockOverlay : null;
+                    }
+                    start(app, known);
                 }
 
                 @Override
@@ -99,14 +174,26 @@ final class PatchJob {
     }
 
     static void start(Context context) {
+        ClassicFeed.Overlay known = sSetup != null ? sSetup.targetOverlay() : null;
+        if (known == null) {
+            ClassicFeed feed = UpdateNotice.feed();
+            known = feed != null ? feed.warlockOverlay : null;
+        }
+        start(context, known);
+    }
+
+    static void start(Context context, ClassicFeed.Overlay fallbackOverlay) {
         if (sCurrent != null && sCurrent.mRunning) {
             return;
         }
-        File cache = context.getExternalCacheDir();
-        File dir = new File(cache != null ? cache : context.getCacheDir(), "median-patch");
+        Context app = context.getApplicationContext();
+        File cache = app.getExternalCacheDir();
+        File dir = new File(cache != null ? cache : app.getCacheDir(), "median-patch");
+        File pendingRecord = pendingOverlayRecord(app);
         PatchJob job = new PatchJob();
         sCurrent = job;
-        Thread thread = new Thread(() -> job.run(dir), "patch");
+        clearPendingOverlay(app);
+        Thread thread = new Thread(() -> job.run(dir, pendingRecord, fallbackOverlay), "patch");
         thread.setDaemon(true);
         thread.start();
     }
@@ -130,11 +217,11 @@ final class PatchJob {
         }
     }
 
-    private void run(File dir) {
+    private void run(File dir, File pendingRecord, ClassicFeed.Overlay fallbackOverlay) {
         try {
             synchronized (FOLDER_LOCK) {
                 if (!mCancelled.get()) {
-                    fetch(dir);
+                    fetch(dir, pendingRecord, fallbackOverlay);
                 }
             }
         } finally {
@@ -142,26 +229,57 @@ final class PatchJob {
         }
     }
 
-    private void fetch(File dir) {
+    private void fetch(File dir, File pendingRecord, ClassicFeed.Overlay fallbackOverlay) {
         try {
+            ClassicFeed feed = null;
+            try {
+                feed = ClassicFeed.fetch(ClassicFeed.SITE_ROOTS);
+            } catch (IOException e) {
+                // Retain the previously accepted overlay spec across transient feed fetch failures.
+            }
+            ClassicFeed.Overlay overlay = PatchSetup.resolveOverlay(feed, fallbackOverlay);
+            long patchSize = PatchDownloader.DEFAULT_PATCH_SIZE;
+            long totalSize = patchSize + (overlay != null ? overlay.size : 0);
+            mTotalBytes = totalSize;
+
             File file = new File(dir, PatchDownloader.DEFAULT_PATCH_FILENAME);
+            mCurrentFile = PatchDownloader.DEFAULT_PATCH_FILENAME;
             // One that came in before and was not added yet.
-            if (!PatchDownloader.verifyInstalledPatch(file, PatchDownloader.DEFAULT_PATCH_SIZE,
+            if (!PatchDownloader.verifyInstalledPatch(file, patchSize,
                     PatchDownloader.DEFAULT_PATCH_SHA256, mCancelled)) {
                 if (mCancelled.get()) {
                     return;
                 }
-                ClassicFeed feed = null;
-                try {
-                    feed = ClassicFeed.fetch(ClassicFeed.SITE_ROOTS);
-                } catch (IOException e) {
-                    // The pinned path does without the feed.
-                }
                 file = PatchDownloader.download(ClassicFeed.SITE_ROOTS, PatchDownloader.pathFor(feed), dir,
-                        PatchDownloader.DEFAULT_PATCH_FILENAME, PatchDownloader.DEFAULT_PATCH_SIZE,
+                        PatchDownloader.DEFAULT_PATCH_FILENAME, patchSize,
                         PatchDownloader.DEFAULT_PATCH_SHA256, (done, total) -> mBytes = done, mCancelled);
+            } else {
+                mBytes = patchSize;
+            }
+            File overlayFile = null;
+            if (overlay != null && !mCancelled.get()) {
+                mCurrentFile = overlay.filename;
+                try {
+                    overlayFile = PatchDownloader.ensureOverlay(ClassicFeed.SITE_ROOTS, overlay, dir,
+                            (done, total) -> mBytes = patchSize + done, mCancelled);
+                } catch (PatchDownloader.Failure e) {
+                    if (overlay.required || e.kind == PatchDownloader.Failure.Kind.CANCELLED) {
+                        throw e;
+                    }
+                    Log.w("PatchJob", "optional overlay download failed: " + e.getMessage());
+                }
             }
             if (!mCancelled.get()) {
+                mOverlaySpec = overlay;
+                mOverlayFile = overlayFile;
+                PatchSetup.PendingOverlay pending = overlay != null && overlayFile != null
+                        ? new PatchSetup.PendingOverlay(overlayFile, overlay) : null;
+                sPendingOverlay = pending;
+                try {
+                    PatchSetup.PendingOverlay.save(pendingRecord, pending);
+                } catch (IOException e) {
+                    Log.w("PatchJob", "could not persist pending overlay", e);
+                }
                 mFile = file;
             }
         } catch (PatchDownloader.Failure e) {
@@ -177,9 +295,25 @@ final class PatchJob {
         return mBytes;
     }
 
+    long totalBytes() {
+        return mTotalBytes;
+    }
+
+    String currentFile() {
+        return mCurrentFile;
+    }
+
     /** The verified file once it is over; null when it failed. */
     File file() {
         return mFile;
+    }
+
+    File overlayFile() {
+        return mOverlayFile;
+    }
+
+    ClassicFeed.Overlay overlaySpec() {
+        return mOverlaySpec;
     }
 
     PatchDownloader.Failure.Kind failure() {

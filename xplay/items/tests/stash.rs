@@ -311,6 +311,126 @@ fn stacks_are_gems_runes_and_the_listed_codes() {
     }
 }
 
+#[test]
+fn all_323_median_stackables_round_trip_between_d2r_stash_and_xplay_including_caret_codes() {
+    use d2_save::stash::{MATERIAL_LIMIT, item_code, stack_count};
+    use xplay_items::ItemRow;
+
+    const GEMS: [&str; 60] = [
+        "gcv", "gfv", "gsv", "gzv", "gpv", "gcy", "gfy", "gsy", "gly", "gpy", "gcb", "gfb", "gsb", "glb", "gpb",
+        "gcg", "gfg", "gsg", "glg", "gpg", "gcr", "gfr", "gsr", "glr", "gpr", "gcw", "gfw", "gsw", "glw", "gpw",
+        "skc", "skf", "sku", "skl", "skz", "yo1", "yo2", "yo3", "yo4", "yo5", "g$a", "g$b", "g$c", "g$d", "g$e",
+        "9$a", "9$b", "9$c", "9$d", "9$e", "7$a", "7$b", "7$c", "7$d", "7$e", "5$a", "5$b", "5$c", "5$d", "5$e",
+    ];
+    const RUNES: [&str; 56] = [
+        "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10", "r11", "r12", "r13", "r14", "r15",
+        "r16", "r17", "r18", "r19", "r20", "r21", "r22", "r23", "r24", "r25", "r26", "r27", "r28", "r29", "r30",
+        "r31", "r32", "r33", "r34", "r35", "r36", "r37", "r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45",
+        "r46", "r47", "r48", "r49", "r50", "r51", "r52", "r53", "r54", "r55", "r56",
+    ];
+    const OTHERS: [&str; 207] = [
+        "rvs", "rvl", "eo7", "eo8", "eo9", "ey1", "ey2", "ey3", "ey4", "ey5", "ey6", "ey7", "ey8", "ey9", "et1",
+        "0g7", "0g8", "0g0", "0g1", "0g2", "0g3", "0g4", "0g5", "0g6", "vic", "mec", "2x5", "2x6", "2x7", "2x8",
+        "2x9", "qus", "qut", "qux", "quy", "A0+", "B0+", "C0+", "D0+", "E0+", "F0+", "G0+", "H0+", "I0+", "J0+",
+        "K0+", "L0+", "M0+", "N0+", "O0+", "P0+", "Q0+", "R0+", "S0+", "T0+", "&01", "&02", "&03", "&04", "&45",
+        "&11", "&17", "&18", "&19", "&20", "&05", "&06", "&07", "&08", "&09", "&10", "&12", "&13", "&14", "&15",
+        "&16", "&41", "&42", "&43", "&44", "&21", "&22", "&23", "&24", "&25", "&26", "&27", "&28", "&29", "&30",
+        "&46", "&47", "&48", "&49", "&50", "&51", "&52", "&53", "&54", "&55", "&31", "&32", "&33", "&34", "&35",
+        "&36", "&37", "&38", "&39", "&40", "&56", "&57", "&58", "&59", "&60", "&61", "&62", "&63", "&64", "&65",
+        "zkw", "zku", "zkq", "zkx", "zky", "zkr", "zka", "zkb", "zkc", "zkd", "zke", "zkf", "qul", "quz", "&66",
+        "&67", "&68", "&69", "&70", "&71", "&72", "&73", "&74", "&75", "&76", "&77", "&78", "&79", "&80", "&81",
+        "&82", "&83", "&84", "&85", "&a1", "&a2", "&a3", "&a4", "&a5", "qum", "l@l", "m@m", "o@o", "p@p", "q@q",
+        "u@v", "b@b", "^01", "^02", "^03", "^04", "^05", "^06", "^07", "^08", "^09", "^10", "^11", "^12", "^13",
+        "^14", "zog", "zoh", "c@c", "toa", "!@B", "6o^", "2o^", "4o^", "5o^", "1o^", "7o^", "8o^", "0o^", "3o^",
+        "9o^", "dog", "&86", "&87", "&88", "&89", "&90", "&91", "&92", "&93", "&94", "&95",
+    ];
+    let four = |s: &str| -> [u8; 4] {
+        let b = s.as_bytes();
+        [b[0], b[1], b[2], b' ']
+    };
+
+    // Build synthetic LegacyTables with all 323 Median stackables (gems=20, runes=74, toa=non-compact, 24 ^<->0xB5).
+    let mut rows = vec![
+        ItemRow { class_id: 0, code: SWORD, component: 5, flags: f::WEAPON | f::HAS_INVENTORY, types: vec![TYPE_SWORD, TYPE_WEAPON], size: (1, 3) },
+        ItemRow { class_id: 1, code: QUEST, component: 5, flags: f::QUEST_DIFFICULTY | f::COMPACT, types: vec![39], size: (1, 1) },
+    ];
+    let mut all_native = Vec::with_capacity(323);
+    for (s, flags, types, size) in GEMS
+        .into_iter()
+        .map(|s| (s, f::COMPACT, vec![20u16], (1u8, 1u8)))
+        .chain(RUNES.into_iter().map(|s| (s, f::COMPACT, vec![74u16], (1u8, 1u8))))
+        .chain(OTHERS.into_iter().map(|s| {
+            let flags = if s == "toa" { 0 } else { f::COMPACT };
+            let size = if s.ends_with("0+") { (1u8, 2u8) } else { (1u8, 1u8) };
+            (s, flags, vec![9u16], size)
+        }))
+    {
+        let native = four(s);
+        let legacy = maps::code_to_legacy(native);
+        assert_eq!(maps::code_to_native(legacy), native, "{s}");
+        let class_id = rows.len() as u16;
+        rows.push(ItemRow { class_id, code: legacy, component: 5, flags, types, size });
+        all_native.push((native, legacy, class_id));
+    }
+    assert_eq!(all_native.len(), 323);
+    assert_eq!(all_native.iter().filter(|(n, l, _)| n != l).count(), 24);
+
+    let t = LegacyTables::from_rows(bundle(), &stat_rows(), &rows, &rune_rows(), SIZES).unwrap();
+    let mut items = Items::new(t.clone());
+    assert!(!items.stacks(SWORD) && !items.stacks(QUEST));
+
+    // Encode all 323 codes into D2R native Stash (TAB_KIND_ADVANCED) with counts 1..=99, then read in Classic xplay.
+    let mut materials = Vec::with_capacity(323);
+    for (i, &(native, legacy, class_id)) in all_native.iter().enumerate() {
+        assert!(items.stacks(legacy), "legacy code {legacy:?} must stack");
+        let row = t.view(Side::Native).item(native).unwrap();
+        assert_eq!(row.class_id, class_id);
+        let count = ((i % usize::from(MATERIAL_LIMIT)) + 1) as u8;
+        let item = base_item(native, row);
+        materials.push(record(&t, &item, Some(count), Vec::new()));
+    }
+    let bytes = image(&t, &[], materials);
+    let view = items.read(&bytes).unwrap();
+    let read_materials = view.materials.as_ref().unwrap();
+    assert_eq!(read_materials.len(), 323);
+    for (i, (mat, &(native, _, class_id))) in read_materials.iter().zip(&all_native).enumerate() {
+        let want_count = ((i % usize::from(MATERIAL_LIMIT)) + 1) as u8;
+        assert_eq!((mat.class, mat.number, mat.count), (class_id, Some(class_id), want_count), "{native:?}");
+    }
+
+    // Round-trip back through D2R Stash::parse_native to verify zero loss or code corruption.
+    let parsed_d2r = Stash::parse_native(&bytes, &Save(t.view(Side::Native))).unwrap();
+    assert_eq!(parsed_d2r.materials.items.len(), 323);
+    for (i, (rec, &(native, _, _))) in parsed_d2r.materials.items.iter().zip(&all_native).enumerate() {
+        let want_count = ((i % usize::from(MATERIAL_LIMIT)) + 1) as u8;
+        assert_eq!(item_code(&rec.item).unwrap(), native);
+        assert_eq!(stack_count(&rec.item).unwrap(), Some(want_count));
+    }
+
+    // All 24 ^ <-> 0xB5 codes also show cleanly on a regular shared tab as 1.14d frames with 0xB5 code.
+    let caret_only: Vec<_> = all_native.iter().copied().filter(|(n, l, _)| n != l).collect();
+    assert_eq!(caret_only.len(), 24);
+    let regular_records: Vec<_> = caret_only
+        .iter()
+        .enumerate()
+        .map(|(i, &(native, _, _))| {
+            let row = t.view(Side::Native).item(native).unwrap();
+            let mut item = base_item(native, row);
+            item.place = Place::Stored { body_loc: 0, x: (i % 10) as u32, y: (i / 10) as u32, page: 0 };
+            record(&t, &item, None, Vec::new())
+        })
+        .collect();
+    let reg_view = items.read(&image(&t, &[(0, regular_records)], Vec::new())).unwrap();
+    assert_eq!(page(&reg_view, 0).len(), 24);
+    for (stash_item, &(_, legacy, _)) in page(&reg_view, 0).iter().zip(&caret_only) {
+        let guid = synthetic_guid(0, stash_item.x, stash_item.y);
+        let frames = shown(&t, &mut items, stash_item, guid, Show::Page);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].item.code(), legacy);
+    }
+    assert!(items.skipped().is_empty(), "{:?}", items.skipped());
+}
+
 fn message(items: &mut Items, packet: &[u8]) -> Result<usize, ()> {
     let mut out = Out::default();
     items.item_message(packet, &mut out).map_err(drop)?;

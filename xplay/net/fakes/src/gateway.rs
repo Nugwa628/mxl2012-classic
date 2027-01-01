@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use d2_bnet::device_auth::{DeviceRefusal, DeviceReply, DeviceRequest};
+use d2_bnet::device_auth::{DeviceRefusal, DeviceReply, DeviceRequest, FORM_CLASS7, FORM_SEAT_TICKETS_V2};
 use d2_bnet::frame::{PROTOCOL_BNCS, bncs_frame, mcp_frame};
 use d2_bnet::hash::{CLASSIC_VERSION, modern_check_revision, password_hash, password_proof};
 use d2_bnet::wire::{Body, CBytes};
@@ -68,6 +68,8 @@ pub struct Gate {
     pub client_token: u32,
     /// The client's, once it is bound.
     pub session_key: [u8; 32],
+    /// The announcement's echo grants class 7; an old gateway's does not.
+    pub class7: bool,
     nonces: u8,
 }
 
@@ -82,7 +84,7 @@ impl Gate {
         let mut first = [0];
         stream.read_exact(&mut first).unwrap();
         assert_eq!(first, [PROTOCOL_BNCS]);
-        Self { conn, stream, client_token: 0, session_key: [0; 32], nonces: 0 }
+        Self { conn, stream, client_token: 0, session_key: [0; 32], class7: false, nonces: 0 }
     }
 
     /// The next frame's id and body; `None` when the client is gone.
@@ -129,9 +131,11 @@ impl Gate {
     }
 
     pub fn announced(&mut self) {
-        assert_eq!(self.take::<DeviceRequest>(0xe8), DeviceRequest::Announce { forms: 1, mod_channels: 0xBF });
+        let forms = FORM_SEAT_TICKETS_V2 | FORM_CLASS7;
+        assert_eq!(self.take::<DeviceRequest>(0xe8), DeviceRequest::Announce { forms, mod_channels: 0xBF });
         let nonce = self.nonce();
-        self.send(0xe8, &DeviceReply::Announced { forms: 1, mod_channels: 0xBF, nonce });
+        let forms = if self.class7 { forms } else { FORM_SEAT_TICKETS_V2 };
+        self.send(0xe8, &DeviceReply::Announced { forms, mod_channels: 0xBF, nonce });
     }
 
     /// The request that binds a session key. Its signature is good for this connection and the last nonce.

@@ -184,7 +184,7 @@ struct FakeTables {
     std::vector<D2MonStats2Txt> aLooks;
     std::vector<D2ObjectsTxt> aObjects;
     std::vector<D2StatesTxt> aStates;
-    int nCharStats = 7;
+    int nCharStats = 8;
     uint8_t aCharStatsBacking[64] = {};
     std::vector<D2ExperienceTxt> aExperience;
     std::vector<D2ItemsTxt> aItems;
@@ -351,8 +351,8 @@ FakeTables MakeTestTables() {
     f.aStates[5].remfunc = 6;
     f.aStates[5].aFlagBytes[0] = 8;  // 0
 
-    // 7. Classes: 7 classes exercising <0, 0, normal, 255, >255.
-    f.nCharStats = 7;
+    // 7. Classes: 8 classes exercising <0, 0, normal, 255, >255; class 7 reads class 0's column.
+    f.nCharStats = 8;
     f.aExperience.resize(2);
     memset(f.aExperience.data(), 0, f.aExperience.size() * sizeof(D2ExperienceTxt));
     f.aExperience[0].Class[0] = -5;
@@ -508,9 +508,9 @@ void TestA_HandWorkedBytes() {
     const std::vector<uint8_t> aExpStates = {1, 1, 0, 0, 0, 0};
     CheckBytes("kind 6 states", FindKind(XP_TABLE_STATES), XP_ROW_STATES, 6, aExpStates);
 
-    // Kind 7: classes (7 rows * 1 byte).
-    const std::vector<uint8_t> aExpClasses = {0, 0, 99, 120, 255, 255, 42};
-    CheckBytes("kind 7 classes", FindKind(XP_TABLE_CLASSES), XP_ROW_CLASSES, 7, aExpClasses);
+    // Kind 7: classes (8 rows * 1 byte).
+    const std::vector<uint8_t> aExpClasses = {0, 0, 99, 120, 255, 255, 42, 0};
+    CheckBytes("kind 7 classes", FindKind(XP_TABLE_CLASSES), XP_ROW_CLASSES, 8, aExpClasses);
 
     // Kind 8: items (4 rows * 40 bytes).
     std::vector<uint8_t> aExpItems(4 * 40, 0);

@@ -1,0 +1,104 @@
+{
+ "ignored": {
+  "missiles": {
+   "CollisionOverlap": "D2R collision option; classic has none",
+   "NoUniqueMod": "D2R only; empty",
+   "MissileWeaponVFX": "D2R weapon effects"
+  },
+  "skills": {
+   "srvstopfunc": "server only; empty in the Warlock rows",
+   "useServerMissilesOnRemoteClients": "D2R netcode; empty",
+   "auraevent4": "classic has three aura events; the server runs Sigil Death's fourth",
+   "auraeventfunc4": "classic has three aura events; the server runs Sigil Death's fourth",
+   "cltstopfunc": "D2R only; empty",
+   "KeepCursorStateOnKill": "D2R cursor behaviour",
+   "ContinueCastUnselected": "D2R input behaviour; empty",
+   "ClearSelectedOnHold": "D2R input behaviour; empty",
+   "ItemUseRestrict": "D2R only; empty",
+   "rightskill": "D2R input behaviour; classic decides by leftskill",
+   "alwayshit": "D2R only; empty",
+   "periodicClearAura": "server only (Consume)",
+   "prgchargestocast": "D2R only; empty",
+   "prgchargesconsumed": "D2R only; empty"
+  },
+  "skilldesc": {
+   "HireableIconCel": "D2R mercenary panel; empty",
+   "dsc2line5": "classic has four dsc2 slots; the derived plan moves the line",
+   "dsc2texta5": "moved with dsc2line5",
+   "dsc2textb5": "moved with dsc2line5",
+   "dsc2calca5": "moved with dsc2line5",
+   "dsc2calcb5": "moved with dsc2line5",
+   "item proc text": "D2R item proc tooltip; empty",
+   "item proc descline count": "D2R item proc tooltip; empty"
+  },
+  "states": {
+   "hidedead": "D2R only; the state of that name is kept",
+   "canstack": "D2R only; empty",
+   "sunderfull": "D2R sunder rules; empty",
+   "sunder-res-reduce": "D2R sunder rules; empty",
+   "vfxweaponstate": "goes to skillsx through the derived plan"
+  },
+  "itemstatcost": {
+   "advdisplay": "D2R advanced stats panel"
+  },
+  "overlay": {
+   "WeaponStateFlags": "D2R weapon effect states; classic has none",
+   "WeaponStateGroup": "D2R weapon effect states; classic has none",
+   "StartSound": "sounds are stand-ins until M4"
+  },
+  "monstats": {
+   "nopreventmonsterheal": "D2R only; empty",
+   "CannotDesecrate": "D2R terror zones",
+   "CannotHerald": "D2R heralds",
+   "rightArmItemType": "D2R only; empty",
+   "leftArmItemType": "D2R only; empty",
+   "canNotUseTwoHandedItems": "D2R only; empty",
+   "ShieldBlockOverride": "D2R only; empty",
+   "TreasureClassDesecrated": "D2R terror zones; empty",
+   "TreasureClassDesecratedChamp": "D2R terror zones; empty",
+   "TreasureClassDesecratedUnique": "D2R terror zones; empty",
+   "TreasureClassHerald": "D2R heralds; empty",
+   "TreasureClassDesecrated(N)": "D2R terror zones; empty",
+   "TreasureClassDesecratedChamp(N)": "D2R terror zones; empty",
+   "TreasureClassDesecratedUnique(N)": "D2R terror zones; empty",
+   "TreasureClassHerald(N)": "D2R heralds; empty",
+   "TreasureClassDesecrated(H)": "D2R terror zones; empty",
+   "TreasureClassDesecratedChamp(H)": "D2R terror zones; empty",
+   "TreasureClassDesecratedUnique(H)": "D2R terror zones; empty",
+   "TreasureClassHerald(H)": "D2R heralds; empty"
+  },
+  "monstats2": {
+   "limitCorpses": "D2R only",
+   "Utrans": "D2R tint; classic monsters have no such column",
+   "Utrans(N)": "D2R tint; classic monsters have no such column",
+   "Utrans(H)": "D2R tint; classic monsters have no such column",
+   "SpawnUniqueMod": "D2R only; empty"
+  },
+  "pettype": {
+   "pool": "D2R pet pooling",
+   "overridename1": "classic names a pet by its monster",
+   "overridename2": "classic names a pet by its monster",
+   "overridename3": "classic names a pet by its monster",
+   "overridename4": "classic names a pet by its monster"
+  },
+  "charstats": {
+   "SkillsPerLevel": "classic gives one skill point per level in code",
+   "LightRadius": "classic has no per-class light radius",
+   "MinimumCastingDelay": "D2R only",
+   "HealthPotionPercent": "the server applies potions",
+   "ManaPotionPercent": "the server applies potions",
+   "item1quality": "start items stay empty",
+   "item2quality": "start items stay empty",
+   "item3quality": "start items stay empty",
+   "item4quality": "start items stay empty",
+   "item5quality": "start items stay empty",
+   "item6quality": "start items stay empty",
+   "item7quality": "start items stay empty",
+   "item8quality": "start items stay empty",
+   "item9quality": "start items stay empty",
+   "item10quality": "start items stay empty",
+   "TwoHandedOffHandRestrictItemType": "grim and warl item types are untouched",
+   "TwoHandedDamageAsOneHanded": "D2R only; empty"
+  }
+ }
+}

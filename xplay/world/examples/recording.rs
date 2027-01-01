@@ -52,7 +52,7 @@ const MISSILE_A: Pair = (686, 620);
 const MISSILE_B: Pair = (693, 464);
 const PET_A: Pair = (20, 20);
 const PET_B: Pair = (21, 6);
-const CLASS: Pair = (7, 2);
+const CLASS: Pair = (7, 7);
 /// Rows that only the realm has, without anything to show for them.
 const NO_STAT: u16 = 185;
 const NO_STATE: u16 = 200;
@@ -1156,9 +1156,11 @@ fn states(rec: &mut Recorder) -> Res<()> {
     ];
     let shown = [
         (CLASS_STAT, 2, 4),
+        (CLASS_STAT, CLASS.1 | 0xFFF8, 5),
         (STATE_STAT, NARROW_STATE.1 | 0xFF00, 1),
         (MONSTER_STAT, MONSTER.1, 9),
         (TAB_STAT, tab(2), 2),
+        (TAB_STAT, tab(CLASS.1) | 0xFFC0, 3),
         (LEVEL_STAT, level(SKILL.1), -6),
         (TYPE_STAT, ITEM_TYPE.1, 30),
     ];

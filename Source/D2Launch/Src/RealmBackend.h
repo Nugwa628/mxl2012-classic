@@ -12,7 +12,7 @@ namespace D2Launch::Src::RealmBackend {
 
 struct RealmCharacter {
     std::string sName;
-    int nClassId = 0;  // 0..6 classic/expansion, 7 = Warlock (unplayable on 1.14d)
+    int nClassId = 0;  // 0..6 classic/expansion, 7 = Warlock
     int nLevel = 1;
     bool bHardcore = false;
     bool bExpansion = true;

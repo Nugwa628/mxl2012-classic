@@ -3,7 +3,7 @@
 
 use std::ffi::c_char;
 
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 
 pub const MAX_BNET_FRAME: usize = 8192;
 pub const MAX_REALM_FRAME: usize = 1024;
@@ -12,6 +12,9 @@ pub const MAX_GAME_FRAME: usize = 512;
 
 pub const TRUST_FINGERPRINT: u32 = 1;
 pub const TRUST_CA: u32 = 2;
+
+/// A bit of [`LoginInfo`]'s `reserved`: this session may create and play class 7.
+pub const LOGIN_CLASS7: u32 = 1;
 
 pub const EVENT_BACKGROUND: i32 = 1;
 pub const EVENT_FOREGROUND: i32 = 2;
@@ -25,6 +28,10 @@ pub const DEVMENU_CHANNEL: u16 = 8;
 pub const VENDOR_REFRESH_CHANNEL: u16 = 9;
 pub const BELT_REFILL_CHANNEL: u16 = 10;
 pub const STASHSEND_CHANNEL: u16 = 11;
+/// Library to engine only: wide states and the Warlock's events.
+pub const WARLOCK_CHANNEL: u16 = 12;
+/// A wide state with the longest stat stream; the other channels keep [`PAGES_MAX_PAYLOAD`].
+pub const WARLOCK_MAX_PAYLOAD: usize = 255;
 
 pub const MAX_TABLE_ROWS: u32 = 65536;
 

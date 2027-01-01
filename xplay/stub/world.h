@@ -10,7 +10,7 @@
 namespace xpstub {
 
 struct WorldPlan {
-    uint8_t nClass = 0;            // 0..6
+    uint8_t nClass = 0;            // 0..7
     char szName[16] = {};
     uint32_t nSeconds = 60;        // how long the world goes on by itself; then the server ends the game
     bool bCharmPage = true;        // Welcome, Layout and the answers to Move

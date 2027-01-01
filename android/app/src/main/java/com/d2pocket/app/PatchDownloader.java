@@ -21,6 +21,7 @@ final class PatchDownloader {
     static final String DEFAULT_PATCH_PATH = "classic/patches/median-v005/Patch_D2.mpq";
     static final long DEFAULT_PATCH_SIZE = 168375551L;
     static final String DEFAULT_PATCH_SHA256 = "5a9da6ea9aa0cf229a011407a1ece89f56652fb7079c4328ffb4e6b7696b1f9b";
+    static final String DEFAULT_OVERLAY_FILENAME = "warlock_overlay.mpq";
 
     static final String TEMP_SUFFIX = ".download.tmp";
     private static final int READ_MS = 30000;
@@ -151,6 +152,89 @@ final class PatchDownloader {
                 connection.disconnect();
             }
             temp.delete();  // gone already when it was moved
+        }
+    }
+
+    /** Downloads overlay into destDir unless an already-verified copy is present; null when feed omits it. */
+    static File ensureOverlay(List<String> roots, ClassicFeed.Overlay overlay, File destDir,
+            ProgressListener progress, AtomicBoolean cancelled) throws Failure {
+        if (overlay == null) {
+            return null;
+        }
+        check(cancelled);
+        File target = new File(destDir, overlay.filename);
+        if (verifyInstalledPatch(target, overlay.size, overlay.sha256, cancelled)) {
+            progress.onProgress(overlay.size, overlay.size);
+            return target;
+        }
+        check(cancelled);
+        return download(roots, overlay.path, destDir, overlay.filename, overlay.size, overlay.sha256,
+                progress, cancelled);
+    }
+
+    /** Copies a verified file into destDir/filename via temp + SHA-256 verify + atomic rename. */
+    static File installVerified(File source, File destDir, String filename, long expectedSize, String expectedSha256,
+            AtomicBoolean cancelled) throws Failure {
+        if (source == null || !isFileName(filename) || expectedSize <= 0 || !isSha256(expectedSha256)) {
+            throw new Failure(Failure.Kind.INVALID, "bad overlay description");
+        }
+        check(cancelled);
+        File target = new File(destDir, filename);
+        if (verifyInstalledPatch(target, expectedSize, expectedSha256, cancelled)) {
+            return target;
+        }
+        check(cancelled);
+        if (!destDir.isDirectory() && !destDir.mkdirs()) {
+            throw new Failure(Failure.Kind.STORAGE, "no target folder");
+        }
+        long free = destDir.getUsableSpace();
+        if (free > 0 && free < expectedSize) {
+            throw new Failure(Failure.Kind.NO_SPACE, "not enough room");
+        }
+        File temp;
+        try {
+            temp = File.createTempFile(filename + ".", TEMP_SUFFIX, destDir);
+        } catch (IOException e) {
+            throw new Failure(Failure.Kind.STORAGE, e.getMessage());
+        }
+        try {
+            MessageDigest digest = sha();
+            long got = 0;
+            try (InputStream in = new FileInputStream(source); FileOutputStream out = new FileOutputStream(temp)) {
+                byte[] part = new byte[PART];
+                for (int count; (count = in.read(part)) >= 0; ) {
+                    check(cancelled);
+                    got += count;
+                    if (got > expectedSize) {
+                        throw new Failure(Failure.Kind.MISMATCH, "longer than expected");
+                    }
+                    digest.update(part, 0, count);
+                    try {
+                        out.write(part, 0, count);
+                    } catch (IOException e) {
+                        throw writeFailure(destDir, e);
+                    }
+                }
+                try {
+                    out.getFD().sync();
+                } catch (IOException e) {
+                    throw writeFailure(destDir, e);
+                }
+            }
+            check(cancelled);
+            if (got != expectedSize || !hex(digest.digest()).equalsIgnoreCase(expectedSha256)) {
+                throw new Failure(Failure.Kind.MISMATCH, "wrong SHA-256");
+            }
+            check(cancelled);
+            move(temp, target);
+            return target;
+        } catch (Failure e) {
+            throw e;
+        } catch (IOException e) {
+            check(cancelled);
+            throw new Failure(Failure.Kind.STORAGE, e.getMessage());
+        } finally {
+            temp.delete();
         }
     }
 

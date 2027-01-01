@@ -805,7 +805,14 @@ int ReadSettingsFile(const char* szIniFile, Settings* pSettings, const char* szM
     pSettings->fTouchOpacity = fmaxf(pSettings->fTouchOpacity, 0.2f);  // a fainter one could not be found again
 
     uint8_t nFilter = pSettings->eLootFilter;
-    ReadWordKey(szIniFile, "Items", "Filter", Loot::kLootFilters, Loot::kLootFilterCount, &nFilter, &nErrors);
+    char szFilterVal[128];
+    if (ReadIniKey(szIniFile, "Items", "Filter", szFilterVal, sizeof(szFilterVal))) {
+        if (strcasecmp(szFilterVal, "MedianAdvanced") == 0) {
+            nFilter = Loot::kFilterMedianAdvanced;
+        } else {
+            ReadWordKey(szIniFile, "Items", "Filter", Loot::kLootFilters, Loot::kLootFilterCount, &nFilter, &nErrors);
+        }
+    }
     pSettings->eLootFilter = static_cast<Loot::LootFilter>(nFilter);
     ReadBoolKey(szIniFile, "Items", "StickPicks", &pSettings->bStickPicks, &nErrors);
     ReadBoolKey(szIniFile, "Items", "RefillScrolls", &pSettings->bRefillScrolls, &nErrors);

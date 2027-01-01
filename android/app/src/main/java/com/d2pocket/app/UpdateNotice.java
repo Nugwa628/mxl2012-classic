@@ -66,6 +66,11 @@ final class UpdateNotice {
         thread.start();
     }
 
+    /** The last fetched channel feed; null when none has been fetched yet. */
+    static ClassicFeed feed() {
+        return sFeed;
+    }
+
     /** The feed with a newer app; null when there is none. */
     static ClassicFeed update() {
         return ClassicFeed.isUpdateAvailable(sFeed, BuildConfig.VERSION_CODE) ? sFeed : null;

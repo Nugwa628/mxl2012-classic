@@ -3,7 +3,7 @@
 
 use d2_bnet::bncs_client::{AuthCheck, AuthInfo, CreateAccount2, LogonResponse2};
 use d2_bnet::bncs_server as server;
-use d2_bnet::device_auth::{DEVICE_AUTH_ID, DeviceRefusal, DeviceReply, DeviceRequest, FORM_SEAT_TICKETS_V2};
+use d2_bnet::device_auth::{DEVICE_AUTH_ID, DeviceRefusal, DeviceReply, DeviceRequest, FORM_CLASS7, FORM_SEAT_TICKETS_V2};
 use d2_bnet::frame::{PROTOCOL_BNCS, bncs_frame};
 use d2_bnet::hash::{CLASSIC_VERSION, modern_check_revision, password_proof, xsha1};
 use d2_bnet::wire::Body;
@@ -136,13 +136,15 @@ impl Session {
     }
 
     /// Tells the gateway that this is a 1.14d client and gives the nonce for its key. A gateway that takes none closes, as at any
-    /// message it doesn't know.
-    fn announce(&mut self, call: Call<'_>) -> Result<[u8; 32], Ended> {
+    /// message it doesn't know. Gives the nonce, and whether the gateway lets this client play class 7.
+    fn announce(&mut self, call: Call<'_>) -> Result<([u8; 32], bool), Ended> {
         const WHAT: &str = "the answer to the announcement";
-        let announce = DeviceRequest::Announce { forms: FORM_SEAT_TICKETS_V2, mod_channels: MOD_CHANNELS };
+        const FORMS: u32 = FORM_SEAT_TICKETS_V2 | FORM_CLASS7;
+        let announce = DeviceRequest::Announce { forms: FORMS, mod_channels: MOD_CHANNELS };
         let answer = self.send(DEVICE_AUTH_ID, &announce, call).and_then(|()| self.receive(DEVICE_AUTH_ID, WHAT, call));
         match answer {
-            Ok(DeviceReply::Announced { nonce, .. }) => Ok(nonce),
+            Ok(DeviceReply::Announced { forms, .. }) if forms & !FORMS != 0 => Err(garbled(WHAT)),
+            Ok(DeviceReply::Announced { forms, nonce, .. }) => Ok((nonce, forms & FORM_CLASS7 != 0)),
             Ok(DeviceReply::Refused { reason, .. }) => Err(refused(reason)),
             Ok(DeviceReply::Bound) => Err(garbled(WHAT)),
             // Any other code, or an answer cut short, says something else.
@@ -153,17 +155,17 @@ impl Session {
         }
     }
 
-    /// Announces a 1.14d client and binds `key` to this connection: the tickets of its games name it.
-    pub fn bind(&mut self, key: &SessionKey, call: Call<'_>) -> Result<(), Ended> {
+    /// Announces a 1.14d client and binds `key` to this connection: the tickets of its games name it. True: class 7 is unlocked.
+    pub fn bind(&mut self, key: &SessionKey, call: Call<'_>) -> Result<bool, Ended> {
         const WHAT: &str = "the answer to the session key";
-        let nonce = self.announce(call)?;
+        let (nonce, class7) = self.announce(call)?;
         let exporter = self.conn.channel_binding();
         let exporter = exporter.map_err(|_| Ended::new(Reason::Internal, "binding to the connection"))?;
         let bind = DeviceRequest::ClassicBind { session_key: key.public(), signature: [0; 64] };
         let bind = bind.signed(|part| key.sign_classic_bind(&ProofBinding { exporter, nonce }, part));
         self.send(DEVICE_AUTH_ID, &bind.map_err(|_| Ended::new(Reason::Internal, "signing for the session"))?, call)?;
         match self.receive(DEVICE_AUTH_ID, WHAT, call)? {
-            DeviceReply::Bound => Ok(()),
+            DeviceReply::Bound => Ok(class7),
             DeviceReply::Refused { reason, .. } => Err(refused(reason)),
             DeviceReply::Announced { .. } => Err(garbled(WHAT)),
         }

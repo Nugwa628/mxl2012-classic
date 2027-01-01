@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use xplay_core::maps::{MapBundle, Table};
+use xplay_core::maps::{Edition, MapBundle, Table};
 use xplay_items::codec::{Body, Compact, Details, EAR_CODE, Ear, Form, Full, Gold, Item, Lists, Place, Stat, flag};
 use xplay_items::packet::Frame;
 use xplay_items::tables::item_flag as f;
@@ -59,12 +59,22 @@ fn stat_row(id: u16) -> (u8, i32, u8, u8) {
         195..=201 | 260 | 266 | 277 | 282 | 283 | 284 | 292 | 371 => (7, 0, 17, 2),
         204 => (16, 0, 16, 3),
         500 => (32, 0, 0, 0),
+        // The Warlock's three stats are never saved.
+        508..=510 => (0, 0, 0, 0),
         _ => ((id % 12) as u8, i32::from(id % 5) * 7, 0, 0),
     }
 }
 
 pub fn stat_rows() -> Vec<StatRow> {
-    (0..508)
+    stat_rows_for(Edition::V005)
+}
+
+pub fn stat_rows_for(edition: Edition) -> Vec<StatRow> {
+    let count = match edition {
+        Edition::V005 => 508,
+        Edition::Warlock => 511,
+    };
+    (0..count)
         .map(|id| {
             let (save_bits, save_add, save_param_bits, encode) = stat_row(id);
             StatRow { id, save_bits, save_add, save_param_bits, val_shift: 0, encode }

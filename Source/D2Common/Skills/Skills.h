@@ -724,6 +724,7 @@ struct D2SkillsPerClassCounter {
     /* 0x10 */ int Barbarian;
     /* 0x14 */ int Druid;
     /* 0x18 */ int Assassin;
+    /* 0x1C */ int32_t Warlock;
 };
 
 #endif // D2_DEFINED_D2SkillsPerClassCounter

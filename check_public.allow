@@ -1,0 +1,5 @@
+# Third-party notices that must stay verbatim carry their authors' published contact addresses.
+NOTICE :: ^Copyright \(C\) 1997-2026 Sam Lantinga <slouken@libsdl\.org>$
+NOTICE :: ^  jloup@gzip\.org          madler@alumni\.caltech\.edu$
+3rdparty/iblis-engine/NOTICE-SDL.txt :: ^Copyright \(C\) 1997-2026 Sam Lantinga <slouken@libsdl\.org>$
+3rdparty/iblis-engine/NOTICE-ZLIB.txt :: ^  jloup@gzip\.org          madler@alumni\.caltech\.edu$

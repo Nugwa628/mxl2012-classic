@@ -1,0 +1,7 @@
+{
+ "names": {
+  "skills": {"Ring of Fire": "Warlock Ring of Fire", "Apocalypse": "Warlock Apocalypse", "Abyss": "Warlock Abyss"},
+  "skilldesc": {"apocalypse": "warlock apocalypse", "abyss": "warlock abyss"},
+  "missiles": {"apocalypse": "warlockapocalypse"}
+ }
+}

@@ -12,7 +12,7 @@ mod relay;
 mod tests;
 
 pub use gateway::{Gate, Lobby, PASSWORD, SERVER_TOKEN, Server, choose_on_gateway, heroes};
-pub use node::{FakeNode, GAME_ID, GAME_TOKEN, Offer, PAGES_ID, Seat, classic_grant, close};
+pub use node::{FakeNode, GAME_ID, GAME_TOKEN, Offer, PAGES_ID, Seat, class7_grant, classic_grant, close};
 pub use pages::CharmPages;
 pub use relay::{Link, Relay};
 

@@ -221,7 +221,7 @@ static D2_FORCEINLINE uint32_t FlagBit_D2UnitStrc_eUnitFlagsEx_7(D2UnitStrc * p)
 
 #if D2_BACKEND_POSIX
 // A gold frame around the plate, where DrawTextWithBackgroundRect puts it.
-static void DrawPickedFrame(D2GroundItemLabelStrc& tLabel) {
+static void DrawLabelBorder(D2GroundItemLabelStrc& tLabel, uint8_t nColor) {
     constexpr int kFrame = 2;
     int nWidth;
     int nHeight;
@@ -234,11 +234,18 @@ static void DrawPickedFrame(D2GroundItemLabelStrc& tLabel) {
     const int nBottom = std::min(std::max(tLabel.nBottom + 2, nHeight), nScreenHeight - 0x1f);
     const int nRight = nLeft + nWidth;
     const int nTop = nBottom - nHeight;
-    const uint8_t nGold = D2Win::Src::D2WinPalette::GetColorFromCurrentPallete(201, 171, 112);
-    D2gfx::D2GFX::DrawSolidRectEx(nLeft - kFrame, nTop - kFrame, nRight + kFrame, nTop, nGold, 5);
-    D2gfx::D2GFX::DrawSolidRectEx(nLeft - kFrame, nBottom, nRight + kFrame, nBottom + kFrame, nGold, 5);
-    D2gfx::D2GFX::DrawSolidRectEx(nLeft - kFrame, nTop, nLeft, nBottom, nGold, 5);
-    D2gfx::D2GFX::DrawSolidRectEx(nRight, nTop, nRight + kFrame, nBottom, nGold, 5);
+    D2gfx::D2GFX::DrawSolidRectEx(nLeft - kFrame, nTop - kFrame, nRight + kFrame, nTop, nColor, 5);
+    D2gfx::D2GFX::DrawSolidRectEx(nLeft - kFrame, nBottom, nRight + kFrame, nBottom + kFrame, nColor, 5);
+    D2gfx::D2GFX::DrawSolidRectEx(nLeft - kFrame, nTop, nLeft, nBottom, nColor, 5);
+    D2gfx::D2GFX::DrawSolidRectEx(nRight, nTop, nRight + kFrame, nBottom, nColor, 5);
+}
+
+static void DrawPickedFrame(D2GroundItemLabelStrc& tLabel) {
+    DrawLabelBorder(tLabel, D2Win::Src::D2WinPalette::GetColorFromCurrentPallete(201, 171, 112));
+}
+
+static void DrawGlowFrame(D2GroundItemLabelStrc& tLabel) {
+    DrawLabelBorder(tLabel, D2Win::Src::D2WinPalette::GetColorFromCurrentPallete(255, 224, 96));
 }
 #endif
 
@@ -425,6 +432,8 @@ void __stdcall DrawAltItems() {
     for (int i = 0; i < gItemDrawFlags; i++) {
       if (Input::IsStickPicked(gaGroundItemLabels[i].pItem)) {
         DrawPickedFrame(gaGroundItemLabels[i]);
+      } else if (Input::ShouldGlowGroundItem(gaGroundItemLabels[i].pItem)) {
+        DrawGlowFrame(gaGroundItemLabels[i]);
       }
     }
 #endif

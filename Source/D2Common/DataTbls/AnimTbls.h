@@ -15,6 +15,7 @@
 #include "Source/D2Headers/d2_platform.h"
 
 // Forward declarations
+struct D2AnimDataBucketStrc;
 struct D2AnimDataStrc;
 struct D2InventoryStrc;
 struct D2PoolManagerStrc;
@@ -38,6 +39,7 @@ namespace D2Common::DATATBLS::AnimTbls {
 #if !defined(D2_MODULE_LIBRARIES) || defined(D2_MODULE_D2Common)
 // @sourcefile .\DATATBLS\AnimTbls.cpp
 struct D2AnimDataStrc * __fastcall AllocTxtAnimTbls(struct D2PoolManagerStrc * pMemory);
+struct D2AnimDataBucketStrc * MergeWkAnimDataTxt(struct D2PoolManagerStrc * pMemory, struct D2AnimDataBucketStrc * pBaseArchive, uint32_t nBaseSize);
 // Frees an AnimData record: releases both the client memory (hash table data)
 // and server memory (record struct itself).
 // Source: .\\DATATBLS\\AnimTbls.cpp

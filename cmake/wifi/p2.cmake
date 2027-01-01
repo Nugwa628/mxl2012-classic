@@ -52,4 +52,6 @@ if(COMMAND d2_modern_game_setup AND TARGET d2_win32posix_kernel)
     target_compile_options(d2_realm_hooks_net_test PRIVATE -ffunction-sections -fdata-sections)
     target_link_libraries(d2_realm_hooks_net_test PRIVATE ${_p2_gc_link} Threads::Threads ${CMAKE_DL_LIBS})
     d2_add_test(d2_realm_hooks_net_test d2_realm_hooks_net_test ARGS 60)
+    # ARGS 60 runs a 60s random-frame soak plus ~3s deterministic setup/teardown.
+    set_tests_properties(d2_realm_hooks_net_test PROPERTIES TIMEOUT 180)
 endif()

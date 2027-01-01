@@ -27,7 +27,7 @@ const HEROES: u8 = 0x17;
 const HEROES_WITH_TIME: u8 = 0x19;
 const ENDPOINT: u8 = 0xe4;
 
-/// The class that 1.14d does not have.
+/// The class that 1.14d does not have without the gateway's grant.
 const WARLOCK: u8 = 7;
 /// The engine counts the heroes of a list in a byte.
 const MAX_HEROES: usize = 255;
@@ -124,6 +124,8 @@ struct Shared {
     book: Mutex<Book>,
     classes: Classes,
     joined: Joined,
+    /// A hero of class 7 may be chosen.
+    class7: bool,
 }
 
 /// Never locked while something goes over the network.
@@ -162,6 +164,7 @@ pub(crate) fn open(
     dialer: &Dialer,
     classes: &Classes,
     joined: &Joined,
+    class7: bool,
     call: Call<'_>,
 ) -> Result<(RealmReader, RealmWriter), Ended> {
     let (frames, writer) = connect(conn, dialer, call)?;
@@ -172,6 +175,7 @@ pub(crate) fn open(
         book: Mutex::default(),
         classes: classes.clone(),
         joined: joined.clone(),
+        class7,
     });
     Ok((RealmReader { frames, shared: Arc::clone(&shared), busy: 0, again: None, limit: None }, RealmWriter(shared)))
 }
@@ -346,7 +350,7 @@ impl Shared {
 
 impl RealmWriter {
     /// One whole frame, `id body`, which `engine_frame` must have let through. Gives the answer for the engine when the frame may
-    /// not go out: a hero of a class that 1.14d can't play, or a game without a known hero.
+    /// not go out: a hero of a class that this player can't play, or a game without a known hero.
     pub fn send(&self, frame: &[u8], stop: &Stop, until: Instant) -> Result<Option<Vec<u8>>, Ended> {
         let internal = |what| Ended::new(Reason::Internal, what);
         engine_frame(Channel::Realm, frame).map_err(|_| internal("a realm message that may not go out"))?;
@@ -394,7 +398,7 @@ impl RealmWriter {
             LOGON => {
                 (book.hero, book.chooses) = (None, None);
                 let chosen = client::CharLogon::from_body(body).ok().and_then(|asked| self.0.classes.known(asked.name));
-                if chosen.as_ref().is_some_and(|hero| hero.class == WARLOCK) {
+                if !self.0.class7 && chosen.as_ref().is_some_and(|hero| hero.class == WARLOCK) {
                     return refusal(LOGON, &server::CharLogon { result }).map(Some);
                 }
                 book.chooses = chosen;

@@ -34,6 +34,13 @@ EMAIL_RE = re.compile(r"\s*(?:<[^>]*@[^>]*>|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})")
 THIRDPARTY_SPECS = [
     ("blast (zlib contrib/blast 1.2)", "3rdparty/blast/LICENSE", "zlib"),
     ("doctest", "3rdparty/doctest/LICENSE.txt", "MIT"),
+    ("Iblis-Engine (adapted portions)", "LICENSE-GPL-3.0.txt", "GPL-3.0-only"),
+    ("Iblis-Engine notice: D2MOO", "3rdparty/iblis-engine/NOTICE-D2MOO.txt", "MIT"),
+    ("Iblis-Engine notice: Iblis-Codex", "3rdparty/iblis-engine/NOTICE-IBLIS-CODEX.txt", "MIT"),
+    ("Iblis-Engine notice: SDL", "3rdparty/iblis-engine/NOTICE-SDL.txt", "Zlib"),
+    ("Iblis-Engine notice: zlib", "3rdparty/iblis-engine/NOTICE-ZLIB.txt", "Zlib"),
+    ("Iblis-2R-Debug (adapted portions)", "3rdparty/iblis-2r-debug/LICENSE", "MIT"),
+    ("Iblis-2R-Debug notice: D2MOO", "3rdparty/iblis-2r-debug/NOTICE-D2MOO.txt", "MIT"),
     ("libbacktrace", "3rdparty/libbacktrace/LICENSE", "BSD-3-Clause"),
     ("MoreFiles", "3rdparty/MoreFiles/LICENSE", "Apple-MoreFiles"),
     ("stb_image_write", "3rdparty/stb/stb_image_write.h", "MIT OR Unlicense"),
@@ -142,16 +149,18 @@ def generate_bundle(manifest_path: Path, cargo: str, toolchain: str, offline: bo
     out.append("")
     out.append(
         "This file collects the full copyright notices and licence texts of the vendored "
-        "C/C++ libraries under 3rdparty/ and the third-party Rust crates linked into "
+        "C/C++ libraries under 3rdparty/, of the sources that portions are adapted from, "
+        "and of the third-party Rust crates linked into "
         "mxl2012-pocket (xplay-ffi across Android, Linux, and Windows targets). "
-        "See LICENSE-AGPL-3.0.txt for the project licence and NOTICE.txt for D2Pocket, "
+        "See LICENSE-AGPL-3.0.txt for the project licence, LICENSE-GPL-3.0.txt for the "
+        "GPL-3.0-only portions, and NOTICE.txt for D2Pocket, "
         "Redivivus, SDL3, Mbed TLS, and the complete Cargo.lock crate inventory."
     )
     out.append("")
 
     # Section 1: Vendored 3rdparty/ C/C++ libraries
     out.append("========================================================================")
-    out.append(f"PART 1: VENDORED C/C++ LIBRARIES IN 3rdparty/ ({len(THIRDPARTY_SPECS)} libraries)")
+    out.append(f"PART 1: VENDORED LIBRARIES AND ADAPTED SOURCES ({len(THIRDPARTY_SPECS)} texts)")
     out.append("========================================================================")
     out.append("")
     for name, rel_path, spdx in THIRDPARTY_SPECS:
@@ -247,14 +256,14 @@ def main():
             act_h = hashlib.sha256(actual.encode("utf-8")).hexdigest()[:12]
             sys.exit(
                 f"FAIL: {out_path} ({act_h}) is out of date with 3rdparty/ and xplay/Cargo.lock "
-                f"(expected {exp_h}: {n_3p} 3rdparty + {n_crates} linked crates). "
+                f"(expected {exp_h}: {n_3p} vendored/adapted texts + {n_crates} linked crates). "
                 "Run: python3 android/gen-third-party-licenses.py --offline"
             )
-        print(f"OK: {out_path} matches {n_3p} 3rdparty/ libraries + {n_crates} linked crates.")
+        print(f"OK: {out_path} matches {n_3p} vendored/adapted texts + {n_crates} linked crates.")
         return
 
     out_path.write_text(expected, encoding="utf-8")
-    print(f"Wrote {out_path}: {n_3p} 3rdparty/ libraries + {n_crates} linked crates ({len(expected)} bytes).")
+    print(f"Wrote {out_path}: {n_3p} vendored/adapted texts + {n_crates} linked crates ({len(expected)} bytes).")
 
 
 if __name__ == "__main__":

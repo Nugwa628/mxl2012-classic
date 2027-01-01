@@ -20,6 +20,10 @@
 #include "Source/D2Client/Unit/Path.h"
 #include "Source/D2Client/Unit/Player.h"
 #include "Source/D2Client/Unit/UnitSnd.h"
+#include "Source/D2Client/Unit/WarlockChains.h"
+#include "Source/D2Client/Unit/WarlockWave.h"
+#include "Source/D2Client/Engine/WarlockGfx.h"
+#include "Source/D2Common/DataTbls/WarlockTbls.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/Collision.h"
 #include "Source/D2Common/D2CharStatsTxt.h"
@@ -725,6 +729,8 @@ void __fastcall InitMissileUnit(D2UnitStrc * pUnit, D2RoomStrc * pRoom, int32_t 
 
 // 1.14d mac: 0011187b
 void __fastcall FreeClientMissile(D2UnitStrc * pUnit) {
+    WarlockChains::OnMissileFree(pUnit);
+    WarlockWave::OnMissileFree(pUnit);
     D2Common::Units::MissileStream::FreeMissileStream(pUnit);
     D2Common::Units::Missile::FreeMissileData(pUnit);
     Engine::Particle::FreeParticle(pUnit);
@@ -1068,6 +1074,13 @@ D2UnitStrc * __fastcall CreateMissile(D2SkillArgStrc * pSkillArg) {
       nRange = pSkillArg->nTotalFrames;
     } else {
       nRange = pMissileTxt->Range + pSkillArg->nSkillLevel * pMissileTxt->LevRange;
+      if (nRange <= 0) {
+        if (const auto* pMissileX = D2Common::DATATBLS::WarlockTbls::Missile(nMissileId)) {
+          if (pMissileX->RangeCalc >= 0) {
+            nRange = D2Common::Units::Missile::EvalMissileCalc(pMissile, pSkillArg->pOwner, (uint32_t)pMissileX->RangeCalc, nMissileId, pSkillArg->nSkillLevel);
+          }
+        }
+      }
       if (pSkillArg->nFlags & 8 && pMissileTxt->SubLoop) {
         nRange += pSkillArg->nSubLoopMult * (pMissileTxt->SubStop - pMissileTxt->SubStart);
       }
@@ -1173,6 +1186,7 @@ D2UnitStrc * __fastcall CreateMissile(D2SkillArgStrc * pSkillArg) {
     if (pSkillArg->pOwner) {
       Monster::MonUniqueDispatchModAttack(pSkillArg->pOwner, pMissile);
     }
+    ENGINE::WarlockGfx::InitMissileRadius(pMissile);
 
     return pMissile;
 }
@@ -4590,12 +4604,21 @@ void __fastcall ClientFrameUpdate(D2UnitStrc * pUnit) {
     &D2Client::UNIT::Missile::CltDoFuncSucFireball,
     nullptr,
     nullptr,
+#if D2_HOST_CHECKS
+    &D2Client::UNIT::WarlockWave::CltDo71_FlameWave,
+    nullptr,
+    &D2Client::UNIT::WarlockWave::CltDo73_FlameWaveUnveiling,
+    &D2Client::UNIT::WarlockChains::CltDo74_FollowHome,
+    &D2Client::UNIT::WarlockChains::CltDo75_EchoingStrike,
+    &D2Client::UNIT::WarlockChains::CltDo76_MiasmaChains,
+#else
     nullptr,
     nullptr,
     nullptr,
     nullptr,
     nullptr,
     nullptr,
+#endif
     nullptr,
     nullptr,
     nullptr,
@@ -4657,7 +4680,7 @@ void __fastcall ClientFrameUpdate(D2UnitStrc * pUnit) {
     }
 
     short int nCltDoFuncIdx = pMissileTxt->nCltDoFunc;
-    if (!(nCltDoFuncIdx > 0 && nCltDoFuncIdx < MISSILESCLTDOFUNCS_SIZE)) {
+    if (!(nCltDoFuncIdx > 0 && nCltDoFuncIdx < MISSILESCLTDOFUNCS_SIZE && MISSILESCLTDOFUNCS[nCltDoFuncIdx])) {
       return;
     }
 
@@ -4675,7 +4698,11 @@ D2UnitStrc * __fastcall ClientHitExplode(D2UnitStrc * pUnit, D2UnitStrc * pTarge
     &D2Client::UNIT::Missile::CltHitFuncGasCloud,
     &D2Client::UNIT::Missile::CltHitFuncPotionExplode,
     &D2Client::UNIT::Missile::CltHitFuncSubMissileBurst,
+#if D2_HOST_CHECKS
+    &D2Client::UNIT::WarlockChains::CltHit05_EchoingStrike,
+#else
     nullptr,
+#endif
     nullptr,
     nullptr,
     nullptr,
@@ -4735,7 +4762,11 @@ D2UnitStrc * __fastcall ClientHitExplode(D2UnitStrc * pUnit, D2UnitStrc * pTarge
     &D2Client::UNIT::Missile::CltHitFuncBaalTauntLightning,
     &D2Client::UNIT::Missile::CltHitFuncBaalTauntPoison,
     &D2Client::UNIT::Missile::CltHitFuncSubMissileFan,
+#if D2_HOST_CHECKS
+    &D2Client::UNIT::WarlockChains::CltHit65_MiasmaChains,
+#else
     nullptr,
+#endif
     nullptr,
     nullptr,
     nullptr,
@@ -4842,6 +4873,7 @@ D2UnitStrc * __fastcall ClientHitExplode(D2UnitStrc * pUnit, D2UnitStrc * pTarge
       }
 
       if (nPierceResult & 1) {
+        ENGINE::WarlockGfx::OnMissileExpired(pUnit);
         const uint32_t bClientOnly = FlagBit_D2UnitStrc_eUnitFlags_21(pUnit); // steer-ok: the original reads the flag before the type and GUID
         const eD2UnitType eUnitType = UnitGetType(pUnit);
         const uint32_t nUnitGUID = UnitGetId(pUnit);

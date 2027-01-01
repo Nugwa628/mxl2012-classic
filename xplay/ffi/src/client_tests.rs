@@ -52,6 +52,8 @@ struct Fake {
     /// Each connecting thread starts another one that runs for this long after the stop.
     beside: Mutex<Option<Duration>>,
     beside_gone: AtomicBool,
+    /// The gateway grants class 7.
+    class7: AtomicBool,
 }
 
 impl Fake {
@@ -226,7 +228,7 @@ impl FakeRealm {
 }
 
 impl Realm for FakeRealm {
-    fn sign_in(&self, how: SignIn) -> Dial<(String, Line)> {
+    fn sign_in(&self, how: SignIn) -> Dial<(Account, Line)> {
         let fake = Arc::clone(&self.0);
         let hold = lock(&fake.hold).take();
         if let Some(hold) = hold {
@@ -236,7 +238,8 @@ impl Realm for FakeRealm {
         Box::new(move |stop, _| {
             fake.reach(Channel::Bnet, Phase::Dial, stop)?;
             let (SignIn::Existing(login) | SignIn::New(login)) = how;
-            Ok((login.account, Self::line(fake, Channel::Bnet)))
+            let who = Account { name: login.account, class7: fake.class7.load(Ordering::SeqCst) };
+            Ok((who, Self::line(fake, Channel::Bnet)))
         })
     }
 
@@ -355,7 +358,7 @@ fn from_the_sign_in_to_the_characters() {
     assert_eq!(test.client.open_channel(Channel::Realm), Err(CallError::State));
     assert_eq!(test.client.open_channel(Channel::Bnet), Err(CallError::Argument));
     test.open(Channel::Bnet);
-    assert_eq!(test.client.signed_in(), Some("Guest".into()));
+    assert_eq!(test.client.signed_in().map(|who| who.name), Some("Guest".into()));
     assert_eq!(test.client.sign_in(guest()), Err(CallError::State));
     test.client.open_channel(Channel::Realm).unwrap();
     test.wait("realm", || test.state(Channel::Realm) == State::Open);
@@ -479,8 +482,22 @@ fn signing_out_ends_all_and_lets_the_next_one_in() {
     }
     assert_eq!(test.client.signed_in(), None);
     test.open(Channel::Bnet);
-    assert_eq!(test.client.signed_in(), Some("Guest".into()));
+    assert_eq!(test.client.signed_in().map(|who| who.name), Some("Guest".into()));
     test.close();
+}
+
+#[test]
+fn login_info_carries_class7() {
+    assert_eq!(size_of::<LoginInfo>(), 40);
+    for (class7, bits) in [(false, 0), (true, LOGIN_CLASS7)] {
+        let test = Test::new(&[]);
+        test.fake.class7.store(class7, Ordering::SeqCst);
+        test.open(Channel::Bnet);
+        let info = login_info(&test.client.signed_in().unwrap());
+        assert_eq!((info.struct_size, info.reserved), (40, bits));
+        assert_eq!(info.account[..6], *b"Guest\0");
+        test.close();
+    }
 }
 
 #[test]

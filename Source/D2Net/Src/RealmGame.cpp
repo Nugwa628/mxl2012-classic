@@ -10,6 +10,7 @@
 #include <mutex>
 #include <thread>
 
+#include "Source/D2Client/Game/ModChannels.h"
 #include "Source/D2Net/Src/Client.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Net/Src/RealmLog.h"
@@ -148,12 +149,16 @@ const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted) {
         return "realm.no_start";
     }
     if (nId == kModMessage) {
-        if (nBytes < XP_PAGES_HEADER || U16(pBytes + 3) > XP_PAGES_MAX_PAYLOAD || nBytes != XP_PAGES_HEADER + U16(pBytes + 3)) {
+        if (nBytes < XP_PAGES_HEADER) {
             return "realm.mod";
         }
-        const uint32_t nChannel = U16(pBytes + 1);
+        const uint16_t nChannel = (uint16_t)U16(pBytes + 1);
+        const uint32_t nPayload = U16(pBytes + 3);
+        if (nPayload > D2Client::GAME::ModChannels::MaxPayload(nChannel) || nBytes != XP_PAGES_HEADER + nPayload) {
+            return "realm.mod";
+        }
         const bool bOptional = nChannel == XP_DEVMENU_CHANNEL || nChannel == XP_VENDOR_REFRESH_CHANNEL || nChannel == XP_BELT_REFILL_CHANNEL ||
-                               nChannel == XP_STASHSEND_CHANNEL;
+                               nChannel == XP_STASHSEND_CHANNEL || nChannel == XP_WARLOCK_CHANNEL;
         return nChannel == XP_PAGES_CHANNEL || (bOptional && nBytes > XP_PAGES_HEADER) ? nullptr : "realm.mod";
     }
     if (nId == kStart) {

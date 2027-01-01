@@ -230,6 +230,7 @@ import sys, zipfile
 apk_path = sys.argv[1]
 ALLOWED_ASSETS = {
     "assets/LICENSE-AGPL-3.0.txt",
+    "assets/LICENSE-GPL-3.0.txt",
     "assets/NOTICE.txt",
     "assets/SOURCE_OFFER.txt",
     "assets/THIRD_PARTY_LICENSES.txt",
@@ -302,6 +303,7 @@ fi
 
 # Check bundled legal assets exist and match repo files.
 for pair in "assets/LICENSE-AGPL-3.0.txt:${REPO_ROOT}/LICENSE" \
+            "assets/LICENSE-GPL-3.0.txt:${REPO_ROOT}/LICENSE-GPL-3.0.txt" \
             "assets/NOTICE.txt:${REPO_ROOT}/NOTICE" \
             "assets/THIRD_PARTY_LICENSES.txt:${REPO_ROOT}/THIRD_PARTY_LICENSES.txt"; do
     asset="${pair%%:*}"
@@ -340,7 +342,15 @@ if grep -qx "assets/SOURCE_OFFER.txt" <<< "${LISTING}"; then
     unzip -p "${APK}" "assets/SOURCE_OFFER.txt" > "${TMPDIR}/source_offer.tmp"
     if grep -q "@D2_SOURCE_URL@" "${TMPDIR}/source_offer.tmp"; then
         bad "bundled assets/SOURCE_OFFER.txt still contains unexpanded @D2_SOURCE_URL@ token"
+    elif grep -q "@D2_SOURCE_COMMIT@" "${TMPDIR}/source_offer.tmp"; then
+        bad "bundled assets/SOURCE_OFFER.txt still contains unexpanded @D2_SOURCE_COMMIT@ token"
     elif [[ "${RELEASE_MODE}" -eq 1 ]]; then
+        HEAD_SHA="$(git --no-optional-locks -C "${REPO_ROOT}" rev-parse HEAD)"
+        if grep -qx "    Source commit: ${HEAD_SHA}" "${TMPDIR}/source_offer.tmp"; then
+            ok "release assets/SOURCE_OFFER.txt names source commit ${HEAD_SHA}"
+        else
+            bad "release assets/SOURCE_OFFER.txt does not name source commit ${HEAD_SHA} (HEAD)"
+        fi
         if grep -qiE "UNCONFIGURED-SOURCE-URL|localhost|127\.0\.0\.1|TODO|PLACEHOLDER" "${TMPDIR}/source_offer.tmp"; then
             bad "release assets/SOURCE_OFFER.txt contains placeholder/loopback source URL"
         elif grep -qE "https?://[^[:space:]]+" "${TMPDIR}/source_offer.tmp"; then
@@ -349,7 +359,7 @@ if grep -qx "assets/SOURCE_OFFER.txt" <<< "${LISTING}"; then
             bad "release assets/SOURCE_OFFER.txt missing http(s) Corresponding Source URL"
         fi
     else
-        ok "bundled assets/SOURCE_OFFER.txt present with @D2_SOURCE_URL@ expanded"
+        ok "bundled assets/SOURCE_OFFER.txt present with @D2_SOURCE_URL@ and @D2_SOURCE_COMMIT@ expanded"
     fi
 else
     bad "missing bundled legal asset assets/SOURCE_OFFER.txt"

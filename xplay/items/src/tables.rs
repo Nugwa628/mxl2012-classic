@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use d2_tables::DataProfile;
-use xplay_core::maps::{MapBundle, Table};
+use xplay_core::maps::{Edition, MapBundle, Table};
 
 use crate::error::TableError;
 use crate::maps;
@@ -139,6 +139,7 @@ pub(crate) fn followers(stat: u32) -> u32 {
 #[derive(Clone, Debug)]
 pub struct LegacyTables {
     maps: Arc<MapBundle>,
+    edition: Edition,
     legacy_stats: Vec<Option<StatLayout>>,
     native_stats: Vec<Option<StatLayout>>,
     items: Vec<ItemRow>,
@@ -167,8 +168,10 @@ impl LegacyTables {
         runes: &[RuneRow],
         sizes: TableSizes,
     ) -> Result<Self, TableError> {
+        let edition = maps::edition(&maps).ok_or(TableError::NotTheRealmsTables("the id maps"))?;
         let mut t = Self {
             maps,
+            edition,
             legacy_stats: Vec::new(),
             native_stats: Vec::new(),
             items: Vec::new(),
@@ -201,7 +204,7 @@ impl LegacyTables {
                 put(&mut t.native_stats, native, StatLayout { save_add: add, ..layout });
             }
         }
-        for &(id, bits, param_bits) in maps::native_only_stats() {
+        for &(id, bits, param_bits) in maps::native_only_stats(edition) {
             let layout = StatLayout { save_bits: bits.into(), save_param_bits: param_bits.into(), ..StatLayout::default() };
             put(&mut t.native_stats, id.into(), layout);
         }
@@ -225,12 +228,12 @@ impl LegacyTables {
     pub fn check_realm(&self) -> Result<(), TableError> {
         let wrong = |what| Err(TableError::NotTheRealmsTables(what));
         let stats = (self.maps.classic_rows(Table::ItemStatCost), self.maps.native_rows(Table::ItemStatCost));
-        if stats.1 != stats.0 + maps::native_only_stats().len() {
+        let native_only = maps::native_only_stats(self.edition);
+        if stats.1 != stats.0 + native_only.len() {
             return wrong("the id maps");
         }
         // Neither may a map give a native-only stat a legacy row, nor leave a native stat without a layout.
-        let mapped =
-            maps::native_only_stats().iter().any(|s| self.exact(Table::ItemStatCost, Side::Legacy, s.0.into()).is_some());
+        let mapped = native_only.iter().any(|s| self.exact(Table::ItemStatCost, Side::Legacy, s.0.into()).is_some());
         if mapped || self.native_stats.len() != stats.1 || self.native_stats.iter().any(Option::is_none) {
             return wrong("the id maps");
         }

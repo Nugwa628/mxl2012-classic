@@ -131,7 +131,8 @@ fn wait_for(channel: i32, state: State) {
 #[test]
 fn before_and_after_a_client() {
     let turn = Turn::new();
-    assert_eq!(xp_abi_version(), 3);
+    assert_eq!(xp_abi_version(), 4);
+    assert_eq!((WARLOCK_CHANNEL, WARLOCK_MAX_PAYLOAD), (12, 255));
     assert!(!unsafe { CStr::from_ptr(xp_build_info()) }.to_str().unwrap().starts_with("stub"));
     for _ in 0..2 {
         assert_eq!((xp_close(), xp_close()), (OK, OK));

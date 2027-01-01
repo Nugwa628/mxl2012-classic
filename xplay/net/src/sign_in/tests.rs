@@ -89,6 +89,44 @@ fn every_connection_has_a_key_of_its_own() {
 }
 
 #[test]
+fn the_old_gateways_answer_locks_class7() {
+    for class7 in [false, true] {
+        let server = Server::start();
+        let gate = server.serve(move |next| {
+            let mut gate = next();
+            gate.class7 = class7;
+            gate.greet();
+            gate.let_in();
+            gate.gone();
+        });
+        let gateway = sign_in(&server, existing()).unwrap();
+        assert_eq!(gateway.player.class7, class7);
+        drop(gateway);
+        gate.join().unwrap();
+    }
+}
+
+#[test]
+fn an_echo_of_an_unasked_form_is_garbled() {
+    let announced = DeviceReply::Announced { forms: 1, mod_channels: 0xBF, nonce: [1; 32] };
+    let mut body = announced.to_body().unwrap();
+    // After the version and the kind.
+    body[2] |= 1 << 2;
+    let answer = d2_bnet::frame::bncs_frame(0xe8, &body).unwrap();
+    let server = Server::start();
+    let gate = server.serve(move |next| {
+        let mut gate = next();
+        gate.info();
+        gate.check();
+        gate.read();
+        std::io::Write::write_all(&mut gate.stream, &answer).unwrap();
+        gate.gone();
+    });
+    assert_eq!(failed(&server, existing()).reason, Reason::Protocol);
+    gate.join().unwrap();
+}
+
+#[test]
 fn what_is_secret_is_not_printed() {
     for how in [existing(), new()] {
         let text = format!("{how:?}");

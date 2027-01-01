@@ -235,7 +235,7 @@ final class ModPages {
             go(Page.PATCH);
             return;
         }
-        setup.tap();
+        setup.tap(SetupActivity.requiredOverlaySha(UpdateNotice.feed()));
         mScreen.lookForPatch(true);
     }
 
@@ -796,20 +796,39 @@ final class ModPages {
         Context app = mScreen.getApplicationContext();
         CharacterMove.Info info = new CharacterMove.Info();
         boolean[] patch = new boolean[1];
+        String[] overlaySha = new String[1];
         mScreen.work(() -> {
             PhoneSetup.Added added = PhoneSetup.modAdd(dataDir, sharedDir, name);
-            patch[0] = added.ok && PatchDownloader.verifyInstalledPatch(
+            boolean patchOk = added.ok && PatchDownloader.verifyInstalledPatch(
                     new File(dataDir, "Mods/" + added.id + "/" + PatchDownloader.DEFAULT_PATCH_FILENAME),
                     PatchDownloader.DEFAULT_PATCH_SIZE, PatchDownloader.DEFAULT_PATCH_SHA256);
+            if (patchOk) {
+                PatchSetup.PendingOverlay pending = PatchJob.pendingOverlay(app);
+                if (pending != null) {
+                    try {
+                        PatchDownloader.installVerified(pending.file, new File(dataDir, "Mods/" + added.id),
+                                pending.spec.filename, pending.spec.size, pending.spec.sha256,
+                                new java.util.concurrent.atomic.AtomicBoolean());
+                        pending.file.delete();
+                        PatchJob.clearPendingOverlay(app);
+                        overlaySha[0] = pending.spec.sha256;
+                    } catch (PatchDownloader.Failure e) {
+                        if (pending.spec.required) {
+                            patchOk = false;
+                        }
+                    }
+                }
+            }
+            patch[0] = patchOk;
             info.take(CharacterMove.look(app, dataDir, sharedDir));
             return added;
-        }, (screen, added) -> screen.mods().added(added, info, patch[0]));
+        }, (screen, added) -> screen.mods().added(added, info, patch[0], overlaySha[0]));
     }
 
-    private void added(PhoneSetup.Added added, CharacterMove.Info info, boolean patch) {
+    private void added(PhoneSetup.Added added, CharacterMove.Info info, boolean patch, String overlaySha) {
         PatchSetup setup = PatchJob.setup(mScreen);
         if (patch) {
-            setup.installed(added.id);
+            setup.installed(added.id, overlaySha);
         } else if (setup.state() == PatchSetup.State.IMPORTING) {
             setup.failedImport(added.ok ? mScreen.getString(R.string.patch_failed_mismatch) : added.text);
             showPatchEnd();
@@ -874,15 +893,13 @@ final class ModPages {
             }
             File file = job.file();
             if (file != null) {
-                // The server's page may have taken another mod meanwhile, which the import would delete.
-                if (hasIncoming() || (incomingState().equals(PhoneSetup.Incoming.COMING)
-                        && !setup.isOwnSource(new File(dataDir())))) {
-                    setup.putOff();
-                    showOtherMod();
+                File overlayFile = job.overlayFile();
+                ClassicFeed.Overlay overlaySpec = job.overlaySpec();
+                if (overlayFile != null && overlaySpec != null) {
+                    finishDownloadedWithOverlay(file, overlayFile, overlaySpec);
                     return;
                 }
-                setup.downloaded(file);
-                mScreen.importPatch(file);
+                importDownloadedPatch(file);
                 return;
             }
             setup.failed(job.failure());
@@ -912,15 +929,73 @@ final class ModPages {
         mScreen.end();
     }
 
+    private static final class OverlayInstallOutcome {
+        final boolean hadInstalledPatch;
+        final PatchDownloader.Failure.Kind failure;
+
+        OverlayInstallOutcome(boolean hadInstalledPatch, PatchDownloader.Failure.Kind failure) {
+            this.hadInstalledPatch = hadInstalledPatch;
+            this.failure = failure;
+        }
+    }
+
+    private void importDownloadedPatch(File file) {
+        PatchSetup setup = PatchJob.setup(mScreen);
+        // The server's page may have taken another mod meanwhile, which the import would delete.
+        if (hasIncoming() || (incomingState().equals(PhoneSetup.Incoming.COMING)
+                && !setup.isOwnSource(new File(dataDir())))) {
+            setup.putOff();
+            showOtherMod();
+            return;
+        }
+        setup.downloaded(file);
+        mScreen.importPatch(file);
+    }
+
+    private void finishDownloadedWithOverlay(File file, File cachedOverlay, ClassicFeed.Overlay spec) {
+        File baseDir = new File(dataDir());
+        List<String> mods = installedMods();
+        Context app = mScreen.getApplicationContext();
+        mScreen.work(() -> {
+            File installedDir = PatchSetup.findInstalledPatchDir(baseDir, mods,
+                    PatchDownloader.DEFAULT_PATCH_SIZE, PatchDownloader.DEFAULT_PATCH_SHA256);
+            if (installedDir == null) {
+                return new OverlayInstallOutcome(false, null);
+            }
+            try {
+                PatchDownloader.installVerified(cachedOverlay, installedDir, spec.filename, spec.size, spec.sha256,
+                        new java.util.concurrent.atomic.AtomicBoolean());
+                cachedOverlay.delete();
+                PatchJob.clearPendingOverlay(app);
+                return new OverlayInstallOutcome(true, null);
+            } catch (PatchDownloader.Failure e) {
+                return new OverlayInstallOutcome(true, e.kind);
+            }
+        }, (screen, outcome) -> {
+            if (!outcome.hadInstalledPatch) {
+                screen.mods().importDownloadedPatch(file);
+                return;
+            }
+            PatchSetup setup = PatchJob.setup(screen);
+            if (outcome.failure == null) {
+                setup.installed(null, spec.sha256);
+                screen.mods().go(Page.CHOOSE);
+            } else {
+                setup.failed(outcome.failure);
+                screen.mods().showPatchEnd();
+            }
+        });
+    }
+
     private void showDownloading(PatchJob job) {
         long bytes = Math.max(0, job.bytes());
-        long total = PatchDownloader.DEFAULT_PATCH_SIZE;
+        long total = Math.max(1, job.totalBytes());
         PhoneSetup.Status status = new PhoneSetup.Status();
         status.title = mScreen.getString(job.bytes() < 0 ? R.string.patch_preparing_title : R.string.patch_title);
         status.note = mScreen.getString(R.string.patch_note);
-        status.current = PatchDownloader.DEFAULT_PATCH_FILENAME;
+        status.current = job.currentFile();
         status.progress = mScreen.getString(R.string.patch_progress, bytes / 1000000, total / 1000000,
-                (int) (bytes * 100 / total));
+                (int) Math.min(100, bytes * 100 / total));
         status.bytes = bytes;
         status.totalBytes = total;
         mScreen.showCopying(status, this::goBack);

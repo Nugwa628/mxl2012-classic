@@ -24,6 +24,10 @@
 #include "Source/D2Client/D2ClientRoot.h"
 #include "Source/D2Client/UI/Chat.data.h"
 #include "Source/D2Client/UI/Help.data.h"
+#if D2_BACKEND_POSIX
+#include "Source/D2Client/Input/AdvancedLootFilter.h"
+#include "Source/D2Client/Input/PadGame.h"
+#endif
 
 // The clamps use the Windows SDK min/max macros, as windef.h defines them for VC8.
 #ifndef min
@@ -1254,6 +1258,37 @@ static void __stdcall sExtractCommandParameter(int32_t nMaxLength, char * szInpu
     *szOutParam = '\0';
 }
 
+#if D2_BACKEND_POSIX
+// SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
+//
+// Portions adapted from Iblis-Engine
+//   https://github.com/CaptainLegbreak/Iblis-Engine
+//   Commit: 515014b13e92bceeda884da80eb01051983c8fb1
+//   Source: engine/patches/0214-loot-filter.patch
+//   Licensed under the GNU General Public License, version 3 (LICENSE-GPL-3.0.txt).
+//   See NOTICE for the D2MOO, Iblis-Codex, SDL and zlib notices.
+//
+static void sPrintLootFilterLines(const char* szText, uint8_t nColor) {
+    if (!szText) {
+      return;
+    }
+    const char* pLine = szText;
+    while (*pLine) {
+      const char* pEnd = pLine;
+      while (*pEnd && *pEnd != '\n') {
+        ++pEnd;
+      }
+      uint16_t wszLine[0x101];
+      Input::Utf8ToD2Wide(std::string(pLine, static_cast<size_t>(pEnd - pLine)), wszLine, 0x100);
+      Text::PrintGameString(wszLine, nColor);
+      if (!*pEnd) {
+        break;
+      }
+      pLine = pEnd + 1;
+    }
+}
+#endif
+
 // Process chat commands (/fps, /framerate, /players, /nopickup, /ignore, /unignore, /filtermsg, /msg, /help, etc.). Parses command, checks game state, executes handler or sends message via D2GSSendChat.
 // Stack[0x8] nInputOffset is reused as the parse cursor: it is overwritten with pszInputBase + nInputOffset (asm 0047c44c..45b); the caller passes the count of leading spaces it skipped.
 static void __thiscall ChatCommandProcessor(uint16_t * pwInputMessage, char * pszInputBase, int32_t nInputOffset) {
@@ -1262,6 +1297,31 @@ static void __thiscall ChatCommandProcessor(uint16_t * pwInputMessage, char * ps
     sChatPacket.nIMEMode = (uint8_t)gnLanguageCode;
     char* pszInput = pszInputBase + nInputOffset;
     char* pszCursor = pszInput;
+#if D2_BACKEND_POSIX
+    if (!_strnicmp(pszInput, "/lootfilter", 11) && (!pszInput[11] || pszInput[11] == ' ')) {
+      char szAnswer[1024] = {};
+      Input::HandleLootFilterChatCommand(pszInput + 11, szAnswer, sizeof(szAnswer));
+      sPrintLootFilterLines(szAnswer, 4);
+      ui::SetUIFlag(UI_CHATBOX, UI_RESET, 0);
+      return;
+    }
+    if (!_strnicmp(pszInput, "/hoverlock", 10) && (!pszInput[10] || pszInput[10] == ' ')) {
+      const char* pArg = pszInput + 10;
+      while (*pArg == ' ' || *pArg == '\t') {
+        ++pArg;
+      }
+      if (!_stricmp(pArg, "on") || !_stricmp(pArg, "1")) {
+        Input::SetHoverLocked(true);
+      } else if (!_stricmp(pArg, "off") || !_stricmp(pArg, "0")) {
+        Input::SetHoverLocked(false);
+      } else {
+        Input::ToggleHoverLock();
+      }
+      sPrintLootFilterLines(Input::IsHoverLocked() ? "Hover lock: ON" : "Hover lock: OFF", 4);
+      ui::SetUIFlag(UI_CHATBOX, UI_RESET, 0);
+      return;
+    }
+#endif
     if (!_stricmp(pszInput, "/fps")) {
       GAME::Rendering::StatListResetIfNotUpdating();
       ui::SetUIFlag(UI_CHATBOX, UI_RESET, 0);

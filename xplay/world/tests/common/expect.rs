@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use d2_gs::d2gs_messages::{CLIENT_WIDTHS, FrameLen, SERVER_WIDTHS, c2s_frame_len, s2c_frame_len};
+use d2_gs::d2r::{Event as D2rEvent, WarlockMinion, WarlockState};
 use d2_gs::item_commands::{ItemGuid, encode_item_stat_for_profile, parse_item_stat_for_profile};
 use d2_gs::monsters::{
     AssignBits, AssignStop, AssignTables, MonsterClassId, SentStat, ServerUnitId, SuperUniqueId, UniqueInfo, decode_assign_bits,
@@ -13,6 +14,7 @@ use d2_gs::monsters::{
 };
 use d2_gs::unit_states::{SendWidth, StateMessage, StateStat, decode_state_message_for_profile};
 use d2_tables::DataProfile;
+use xplay_core::abi::{WARLOCK_CHANNEL, WARLOCK_MAX_PAYLOAD};
 use xplay_core::maps::{Classic, Table};
 use xplay_core::translate::{ModChannel, Output, ServerMessage, Translator};
 use xplay_world::rules::{Rule, client_rule, server_rule};
@@ -484,6 +486,7 @@ fn want(t: &Tables, known: &Known, p: &[u8]) -> Want {
         0x98 => shown(Table::MonStats, number(p, 5, 2)).map_or_else(nothing, |monster| whole(with(p, 5, 2, monster))),
         0xAF if known.connected => nothing(),
         0xAF => whole(vec![0xAF, 0]),
+        0xE1 | 0xE2 if t.maps().classic_rows(Table::States) <= 255 => nothing(),
         _ => {
             let mut new = p.to_vec();
             for &(_, at, bytes, table, how) in PLACES.iter().filter(|place| place.0 == id && place.4 != How::Special) {
@@ -722,6 +725,15 @@ pub fn shape(id: u8, payload: &[u8]) -> Vec<u8> {
         0xAE => with(&fill(3 + most), 1, 2, most as u32),
         0xAF => with(&fill(if first == 0 { 2 } else { 1 + first.min(64) }), 1, 1, first.min(64) as u32),
         0xB3 => with(&fill(8 + most), 1, 1, 1 + most as u32),
+        0xE1 => {
+            let count = first % 5;
+            let mut p = with(&fill(6 + 10 * count), 5, 1, count as u32);
+            for i in 0..count {
+                p[15 + 10 * i] &= 1;
+            }
+            p
+        }
+        0xE2 => fill(15),
         _ if width > 0 => fill(width as usize),
         _ => fill(1 + most.min(32)),
     }
@@ -741,6 +753,25 @@ pub fn valid(t: &Tables, id: u8, dice: &mut Dice<'_>) -> Vec<u8> {
             let (item, value) = (dice.word() >> dice.of(&[0, 8, 16, 24]), dice.word() >> dice.of(&[0, 8, 16, 24]));
             let worn = dice.byte() & 1 == 1;
             return encode_item_stat_for_profile(ItemGuid(item), worn, stat, value, param, DataProfile::D2r34Extended).unwrap();
+        }
+        0xE1 => {
+            let count = dice.below(5);
+            let minions = (0..count)
+                .map(|_| WarlockMinion {
+                    unit_id: dice.word(),
+                    class_id: dice.below(t.maps().native_rows(Table::MonStats)) as u16,
+                    skill_id: dice.below(t.maps().native_rows(Table::Skills)) as u16,
+                    skill_level: dice.byte(),
+                    bound: dice.byte() & 1 == 1,
+                })
+                .collect();
+            return D2rEvent::WarlockState(WarlockState { owner_id: dice.word(), minions }).encode().unwrap();
+        }
+        0xE2 => {
+            let skill_id = dice.of(&[379, 380, 381, 382]);
+            let serial = dice.word().max(1);
+            let target_id = if dice.byte() & 1 == 1 { u32::MAX } else { dice.word() };
+            return D2rEvent::WarlockSkillSuccess { owner_id: dice.word(), skill_id, serial, target_id }.encode().unwrap();
         }
         _ => {}
     }
@@ -1070,6 +1101,13 @@ impl Judge {
 
 /// The 1.14d stream has to know the length and the id.
 pub fn engine_takes(p: &[u8]) {
+    if let [0xEC, lo, hi, len_lo, len_hi, ..] = *p
+        && u16::from_le_bytes([lo, hi]) == WARLOCK_CHANNEL
+    {
+        let size = usize::from(u16::from_le_bytes([len_lo, len_hi]));
+        assert!((1..=WARLOCK_MAX_PAYLOAD).contains(&size) && p.len() == 5 + size, "{p:02X?}");
+        return;
+    }
     assert_eq!(s2c_frame_len(p), FrameLen::Complete(p.len()), "{p:02X?}");
     assert!(p.len() <= 512, "{p:02X?}");
     assert!(p[0] < 0xB5 && matches!(server_rule(p[0]), Rule::Pass | Rule::Convert(_)), "{p:02X?}");

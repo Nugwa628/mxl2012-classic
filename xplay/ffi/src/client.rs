@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use xplay_core::abi::{CallError, Channel, LoginInfo, State, TableKind};
+use xplay_core::abi::{CallError, Channel, LOGIN_CLASS7, LoginInfo, State, TableKind};
 use xplay_core::rows::RowTables;
 use xplay_core::translate::{ModChannel, Mods};
 use xplay_net::SignIn;
@@ -27,10 +27,17 @@ pub struct Features {
     pub mods: Mods,
 }
 
+/// Who signed in, and what the gateway grants them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Account {
+    pub name: String,
+    pub class7: bool,
+}
+
 /// The realm. Each function returns at once; the connection is made by the thread that calls the [`Dial`].
 pub trait Realm: Send + Sync {
-    /// Gives the name of the account too.
-    fn sign_in(&self, how: SignIn) -> Dial<(String, Line)>;
+    /// Gives the account too.
+    fn sign_in(&self, how: SignIn) -> Dial<(Account, Line)>;
     /// The stream for characters and games, beside the chat server's.
     fn characters(&self) -> Dial<Line>;
     /// Takes the last good join.
@@ -58,7 +65,7 @@ pub struct Client {
     realm: Box<dyn Realm>,
     tables: Mutex<Arc<RowTables>>,
     /// The account that signed in.
-    login: Arc<Mutex<Option<Of<String>>>>,
+    login: Arc<Mutex<Option<Of<Account>>>>,
     /// Held from an opening until its thread is counted, so that an end misses none. True: this client has ended.
     starting: Mutex<bool>,
     features: Arc<Mutex<Option<Of<Features>>>>,
@@ -68,11 +75,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn login_info(name: &str) -> LoginInfo {
+pub fn login_info(who: &Account) -> LoginInfo {
     let mut account = [0; 32];
     // The last byte stays zero.
-    account.iter_mut().zip(name.bytes().take(31)).for_each(|(to, from)| *to = from);
-    LoginInfo { struct_size: size_of::<LoginInfo>() as u32, reserved: 0, account }
+    account.iter_mut().zip(who.name.bytes().take(31)).for_each(|(to, from)| *to = from);
+    let reserved = if who.class7 { LOGIN_CLASS7 } else { 0 };
+    LoginInfo { struct_size: size_of::<LoginInfo>() as u32, reserved, account }
 }
 
 impl Client {
@@ -113,7 +121,7 @@ impl Client {
         Ok(())
     }
 
-    pub fn signed_in(&self) -> Option<String> {
+    pub fn signed_in(&self) -> Option<Account> {
         let info = self.channels.info(Channel::Bnet);
         let login = lock(&self.login);
         let (_, login) = login.as_ref().filter(|(opened, _)| info.state == State::Open && info.opened == *opened)?;

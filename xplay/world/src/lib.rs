@@ -24,6 +24,7 @@ mod states;
 mod stats;
 pub mod tables;
 mod units;
+mod warlock;
 mod wire;
 mod world;
 

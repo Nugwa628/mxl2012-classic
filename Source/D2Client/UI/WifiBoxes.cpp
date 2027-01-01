@@ -690,6 +690,12 @@ Wide ClassAndLevel(const Seat& t) {
             aw.push_back(*p);
         }
         aw.push_back(0);
+    } else if (t.nClass == CLASS_WARLOCK) {
+        aw.pop_back();
+        for (const char* p = "Warlock"; *p; p++) {
+            aw.push_back((uint16_t)(unsigned char)*p);
+        }
+        aw.push_back(0);
     }
     return aw;
 }

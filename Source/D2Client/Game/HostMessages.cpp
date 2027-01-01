@@ -758,9 +758,10 @@ int HandleModMessage(const uint8_t* pBytes, int nBytes) {
     if (s_szFault) {
         return 0;
     }
+    const uint16_t nChannel = nBytes >= XP_PAGES_HEADER ? (uint16_t)U16(pBytes + 1) : 0;
     int nSize = nBytes >= XP_PAGES_HEADER ? XP_PAGES_HEADER + U16(pBytes + 3) : 0;
-    const bool bOptional = nBytes >= XP_PAGES_HEADER && ModChannels::IsOptional((uint16_t)U16(pBytes + 1));
-    if (nSize < XP_PAGES_HEADER + (bOptional ? 1 : 2) || nSize > nBytes || nSize > XP_PAGES_HEADER + XP_PAGES_MAX_PAYLOAD) {
+    const bool bOptional = nBytes >= XP_PAGES_HEADER && ModChannels::IsOptional(nChannel);
+    if (nSize < XP_PAGES_HEADER + (bOptional ? 1 : 2) || nSize > nBytes || nSize > XP_PAGES_HEADER + (int)ModChannels::MaxPayload(nChannel)) {
         Fault("scmd.mod_size");
         return 0;
     }

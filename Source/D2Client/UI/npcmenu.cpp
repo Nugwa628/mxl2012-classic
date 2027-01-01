@@ -3671,7 +3671,7 @@ void __stdcall SelectRandomDialogOption(D2NPCSpeechStrc * pSpeech) {
       --nRetryCount;
       *pnGossip = D2_SeedRollLimited(&pPlayerUnit->sSeed, pSpeech->nCount);
       if (*pnGossip >= 2) {
-        if (pSpeech->pBank[*pnGossip].nPlayerClass == nPlayerClassId || pSpeech->pBank[*pnGossip].nPlayerClass == 7) {
+        if (pSpeech->pBank[*pnGossip].nPlayerClass == nPlayerClassId || pSpeech->pBank[*pnGossip].nPlayerClass == NPC_SPEECH_ANY_CLASS) {
           if (!pSpeech->pBank[*pnGossip].bQuestCondition) {
             return;
           }
@@ -5402,7 +5402,7 @@ int __stdcall CainIdentifyCallback() {
         }
       }
     }
-    if (nPlayerClass == gNpcMenuState.pCurrentSpeech->pBank[1].nPlayerClass) {
+    if (nPlayerClass != NPC_SPEECH_ANY_CLASS && nPlayerClass == gNpcMenuState.pCurrentSpeech->pBank[1].nPlayerClass) {
       sSendCainIdentifyItems('\0', 1);
       return 1;
     }

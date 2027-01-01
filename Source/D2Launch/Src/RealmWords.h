@@ -92,8 +92,10 @@ std::string CreateAccountPrivacyNotice(Platform ePlatform);
 
 constexpr int kWarlockClassId = 7;
 constexpr uint16_t kWarlockLocaleStringId = 0x3395;
+constexpr int kCloakedFigureId = 24;  // D2Comp index of the cloaked "RO  " figure
 
 bool IsWarlockClass(int nClassId);
+bool IsLockedWarlock(int nClassId);
 void SanitizeWarlockAppearance(uint8_t (&abEquip1)[16], uint8_t (&abEquip2)[16]);
 const char* WarlockClassNameFallback();
 const char* WarlockSlotSubtitle();

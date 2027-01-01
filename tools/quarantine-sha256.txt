@@ -1,0 +1,4 @@
+# Excluded Blizzard-93847 asset SHA-256 blocklist (hashes only, no filenames or content)
+# Covers the 3 duplicate Blizzard-93847 files (2 unique SHA-256 hashes): coldenchant.dcc, lightningenchant.dcc, MiniConvert.dc6
+8dd978d28ab149ca86953dd9e479ba0f83ba8dd08833b0f59c3e4eb9e11bde9d
+c2ee8558719e81ffa9500925720f60431fa78191ae54010a3c3dbb667acdb162

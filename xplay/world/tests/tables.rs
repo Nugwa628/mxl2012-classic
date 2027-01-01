@@ -46,6 +46,8 @@ fn what_a_parameter_names_moves_with_it() {
         (155, monster, 1700),
         (83, 6, 6),
         (188, 6 << 3 | 2, 6 << 3 | 2),
+        (83, 7, 7),
+        (188, 7 << 3 | 2, 7 << 3 | 2),
         (345, native(&t, Table::ItemTypes, 110), 110),
         (180, 1234, 1234),
     ] {
@@ -66,8 +68,6 @@ fn a_stat_about_something_that_only_d2r_has_is_left_out() {
     assert_eq!(t.stat(20, only_native(&t, Table::Skills)), gone);
     assert_eq!(t.stat(98, only_native(&t, Table::States)), gone);
     assert_eq!(t.stat(155, 742), gone, "a stand-in is only for the eyes");
-    assert_eq!(t.stat(83, 7), gone, "nobody is a Warlock here");
-    assert_eq!(t.stat(188, 7 << 3), gone);
     assert_eq!(t.stat(188, 3), gone, "a class has three tabs");
     assert_eq!(t.stat(20, 5000), gone);
     assert_eq!(t.stat(5, 0x1_0000), Err("a stat's parameter out of range"));

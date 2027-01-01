@@ -20,6 +20,8 @@
  *   strict=1                   as the real library: GAME ends with INTERNAL unless xp_set_tables brought every kind, and
  *                              xp_open refuses a fingerprint of zeros with NO_REALM; else each is only a line in the log
  *
+ * D2_XPLAY_STUB_CLASS7=1 in the environment at a sign-in: xp_signed_in has XP_LOGIN_CLASS7, and class 7 can be played.
+ *
  * REASON is a name from the header without XP_REASON_, or its number. For trying the menus by hand: an account name that is
  * such a name without underscores (NOACCOUNT, RATELIMITED) ends xp_sign_in and xp_create_account with it. Any other one is
  * good, with any password. */

@@ -194,7 +194,7 @@ void MakeItemTables(D2DataTableTxtStrc& t) {
     const auto Is = [pEquals](int nType, int nParent) { pEquals[nType * kTypes / 32 + nParent / 32] |= 1u << nParent % 32; };
     for (int i = 0; i < kTypes; i++) {
         Is(i, i);
-        t.pTxtItemTypes[i]._class = 7;
+        t.pTxtItemTypes[i]._class = CLASS_NONE;
     }
     Is(kSwordType, ITEMTYPE_Weapon);
     Is(kMailType, ITEMTYPE_AnyArmor);

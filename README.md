@@ -143,6 +143,7 @@ cmake -S . -B build-linux -G Ninja \
   -DD2_CLANG_SUFFIX=-19 -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DD2_XPLAY=rust -DD2_RELEASE_BUILD=ON \
   -DD2_SOURCE_URL=https://github.com/Nugwa628/mxl2012-classic \
+  -DD2_SOURCE_COMMIT="$(git rev-parse HEAD)" \
   -DD2_REALM_HOST=<realm-host:port> \
   -DD2_REALM_TRUST=<realm-leaf-cert-sha256>
 cmake --build build-linux --target d2_modern
@@ -168,7 +169,7 @@ export D2_MBEDTLS_DIR="$ANDROID_SDK_ROOT/mbedtls-4.1.2"
 android/build-apk.sh --xplay=rust
 ```
 
-Debug builds use the Android debug key only. Release builds (`android/build-apk.sh --release --xplay=rust`) refuse stubs and placeholders, produce a non-debuggable APK, and require `D2_SOURCE_URL`, `D2_REALM_HOST`, `D2_REALM_TRUST`, and a dedicated signing keystore (`D2_RELEASE_KEYSTORE`, `D2_RELEASE_KEY_ALIAS`, and password files — never `debug.keystore` and never D2Pocket's key). App identity is configured in [`android/app-identity.properties`](android/app-identity.properties).
+Debug builds use the Android debug key only. Release builds (`android/build-apk.sh --release --xplay=rust`) refuse stubs and placeholders, produce a non-debuggable APK, and require `D2_SOURCE_URL`, `D2_SOURCE_COMMIT` (`git rev-parse HEAD` of a tree without uncommitted changes), `D2_REALM_HOST`, `D2_REALM_TRUST`, and a dedicated signing keystore (`D2_RELEASE_KEYSTORE`, `D2_RELEASE_KEY_ALIAS`, and password files — never `debug.keystore` and never D2Pocket's key). App identity is configured in [`android/app-identity.properties`](android/app-identity.properties).
 
 </details>
 
@@ -187,7 +188,7 @@ cargo deny --manifest-path xplay/Cargo.toml --locked --offline --config android/
 
 ## License, Credits & Corresponding Source
 
-This project is free software licensed as a whole under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)**; see [`LICENSE`](LICENSE).
+This project is free software licensed as a whole under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)**; see [`LICENSE`](LICENSE). Identified portions are licensed under **GPL-3.0 only** and are combined with it under Section 13 of both licences; see [`LICENSE-GPL-3.0.txt`](LICENSE-GPL-3.0.txt).
 
 - Built upon the MIT-licensed work of **D2Pocket** and **Redivivus**, plus third-party C/C++ libraries, SDL3, Mbed TLS, and Rust crates. All upstream attributions and notices are preserved in [`NOTICE`](NOTICE), with full third-party licence texts in [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt) (verified via `android/gen-third-party-licenses.py`).
 - **Corresponding Source:** Complete matching source code and build scripts for every release are publicly available here at no charge under AGPLv3 Sections 6 and 13 (`D2_SOURCE_URL` populates [`android/SOURCE_OFFER.txt`](android/SOURCE_OFFER.txt), the Android **About** screen, and desktop menus).
@@ -195,6 +196,13 @@ This project is free software licensed as a whole under the **GNU Affero General
 
 ### Classic Warlock
 
-Special thanks to **Legbreak** ([CaptainLegbreak](https://github.com/CaptainLegbreak)) for the Warlock / Reign of the Warlock backport reference work ([Iblis-2R](https://github.com/CaptainLegbreak/Iblis-2R) / [Iblis-2R-Debug](https://github.com/CaptainLegbreak/Iblis-2R-Debug)) that the classic Warlock work builds on. `Iblis-2R` and `Iblis-2R-Debug` are used strictly as a read-only reference for Reign of the Warlock rules, formulas, timing, and UI behavior; no Iblis-2R code is included.
+Special thanks to **Legbreak** ([CaptainLegbreak](https://github.com/CaptainLegbreak)). Parts of the Classic Warlock and Reign of the Warlock client code — as well as the separately distributed open-source Classic Warlock art pack (excluding Blizzard-owned assets) — are adapted from his work and modified for this project:
+
+- [Iblis-Engine](https://github.com/CaptainLegbreak/Iblis-Engine) (commit `515014b13e92bceeda884da80eb01051983c8fb1`), GNU General Public License v3.0
+- [Iblis-2R-Debug](https://github.com/CaptainLegbreak/Iblis-2R-Debug) (commit `7b4dc083eff8a1782cb1411d35b40dcb6b419faf`), MIT
+
+The GPL-3.0 parts remain under GPL-3.0 and are combined with this AGPL-3.0-or-later project under Section 13 of both licences; see [`LICENSE-GPL-3.0.txt`](LICENSE-GPL-3.0.txt) and [`NOTICE`](NOTICE).
+
+Iblis-Engine builds on **D2MOO** by The Phrozen Keep community (MIT), **Iblis-Codex** by Legbreak (MIT), **SDL** by Sam Lantinga (zlib) and **zlib** by Jean-loup Gailly and Mark Adler (zlib).
 
 <sub>Diablo, Diablo II, Lord of Destruction, Diablo II: Resurrected, and Blizzard Entertainment are trademarks of Blizzard Entertainment, Inc. This project is not affiliated with or endorsed by Blizzard Entertainment.</sub>

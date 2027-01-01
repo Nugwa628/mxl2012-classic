@@ -26,6 +26,7 @@ Options:
   --release     Build a guarded, non-debuggable release APK. Requires:
                   - --xplay=rust (never stub)
                   - D2_SOURCE_URL (public https:// AGPL Corresponding Source URL)
+                  - D2_SOURCE_COMMIT (git rev-parse HEAD; no uncommitted changes)
                   - D2_REALM_HOST (non-loopback realm hostname)
                   - D2_REALM_TRUST (non-zero 64-hex SHA-256 fingerprint)
                   - D2_RELEASE_KEYSTORE, D2_RELEASE_KEY_ALIAS, and
@@ -108,6 +109,16 @@ if [[ "${RELEASE}" -eq 1 ]]; then
         echo "Error: --release refused placeholder/loopback D2_SOURCE_URL: ${D2_SOURCE_URL}" >&2
         exit 1
     fi
+    HEAD_SHA="$(git --no-optional-locks -C "${REPO_ROOT}" rev-parse HEAD)"
+    if [[ "${D2_SOURCE_COMMIT:-}" != "${HEAD_SHA}" ]]; then
+        echo "Error: --release requires D2_SOURCE_COMMIT=${HEAD_SHA} (HEAD), got '${D2_SOURCE_COMMIT:-}'" >&2
+        exit 1
+    fi
+    TREE_CHANGES="$(git --no-optional-locks -C "${REPO_ROOT}" status --porcelain)"
+    if [[ -n "${TREE_CHANGES}" ]]; then
+        echo "Error: --release refuses a tree with uncommitted changes" >&2
+        exit 1
+    fi
     if [[ -z "${D2_REALM_HOST:-}" ]] || [[ "${D2_REALM_HOST}" =~ [[:space:]\;] ]] || \
        grep -qiE '^(localhost|127\.0\.0\.1|::1|\[::1\]|0\.0\.0\.0)(:[0-9]+)?$|unconfigured|todo|placeholder' <<< "${D2_REALM_HOST}"; then
         echo "Error: --release requires a non-loopback, non-placeholder D2_REALM_HOST" >&2
@@ -150,6 +161,10 @@ if [[ "${RELEASE}" -eq 1 ]]; then
         echo "Error: --release requires D2_RELEASE_KEY_PASSWORD or D2_RELEASE_KEY_PASSWORD_FILE" >&2
         exit 1
     fi
+fi
+
+if [[ "${RELEASE}" -eq 0 ]]; then
+    unset D2_SOURCE_COMMIT
 fi
 
 LOCAL_PROPERTIES="${SCRIPT_DIR}/local.properties"
@@ -211,6 +226,7 @@ if [[ "${APK_ONLY}" -eq 0 ]]; then
             -DSDL3_DIR="${SDL3_DIR}" \
             -DD2_MBEDTLS_DIR="${D2_MBEDTLS_DIR:-}" \
             -DD2_SOURCE_URL="${D2_SOURCE_URL:-}" \
+            -DD2_SOURCE_COMMIT="${D2_SOURCE_COMMIT:-}" \
             -DD2_RELEASE_BUILD="$([[ "${RELEASE}" -eq 1 ]] && echo ON || echo OFF)" \
             -DD2_REALM_HOST="${D2_REALM_HOST:-}" \
             -DD2_REALM_TRUST="${D2_REALM_TRUST:-}" \
@@ -239,6 +255,7 @@ if [[ "${RELEASE}" -eq 1 ]]; then
     GRADLE_TASK="assembleRelease"
     GRADLE_ARGS+=(
         -P "D2_RELEASE_BUILD=1"
+        -P "D2_SOURCE_COMMIT=${D2_SOURCE_COMMIT}"
         -P "D2_REALM_HOST=${D2_REALM_HOST}"
         -P "D2_REALM_TRUST=${D2_REALM_TRUST}"
         -P "D2_RELEASE_KEYSTORE=${D2_RELEASE_KEYSTORE}"

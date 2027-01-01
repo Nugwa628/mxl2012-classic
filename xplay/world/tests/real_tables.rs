@@ -106,8 +106,6 @@ fn link_monsters(monstats: &Tsv, monstats2: &Tsv) -> Vec<u16> {
 
 /// What is shown for something that only D2R has: native row, 1.14d row, count of native rows from there on.
 const STAND_INS: &[(Table, u16, u16, u16)] = &[
-    // A Necromancer.
-    (Table::CharStats, 7, 2, 1),
     (Table::Missiles, 686, 620, 3),
     (Table::Missiles, 693, 464, 1),
     (Table::Missiles, 699, 620, 6),
@@ -279,8 +277,10 @@ impl RealTables {
 
         let exp_row0 = c_exp.rows.first().expect("experience MaxLvl row");
         let class_col = c_chars.col("class");
-        let max_levels: Vec<u8> =
+        let mut max_levels: Vec<u8> =
             c_chars.rows.iter().map(|r| c_exp.int(exp_row0, c_exp.col(c_chars.cell(r, class_col))) as u8).collect();
+        // The client makes the class 7 row at load; it levels like the first class.
+        max_levels.extend(max_levels.first().copied());
 
         let engine = EngineTables { stats, monsters, looks, skills, objects, item_states, max_levels };
         let maps = Arc::new(MapBundle::median().expect("load median.map"));
@@ -326,6 +326,7 @@ impl RealTables {
             native_keys.insert(table, Tsv::load(&native_dir, stem).keys(col));
             classic_keys.insert(table, Tsv::load(&classic_dir, stem).keys(col));
         }
+        classic_keys.entry(Table::CharStats).or_default().push("Warlock".into());
 
         Self { tables, native_stats, native_monsters, native_looks, native_keys, classic_keys }
     }

@@ -643,3 +643,9 @@ BOOL __stdcall Unknown5(struct D2UnitStrc * pUnit, struct D2UnitStrc * pItem);
 // 15 internal functions (defined in .cpp)
 
 } // namespace D2Common::ITEMS::Items
+
+namespace D2Common::ITEMS {
+
+int32_t __stdcall ITEMSGetEffectiveReqPercent(struct D2UnitStrc * pCharUnit, struct D2UnitStrc * pItemUnit);
+
+} // namespace D2Common::ITEMS

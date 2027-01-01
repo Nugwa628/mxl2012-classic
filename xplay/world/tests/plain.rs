@@ -424,10 +424,9 @@ fn portal_to_area_137_is_shown_as_closed_and_clicking_sends_system_notice() {
 }
 
 #[test]
-fn warlock_class_7_is_mapped_in_0x59_and_0x5b_and_0x5b_validates_two_texts_and_guild_tag() {
+fn a_class_7_player_keeps_its_class() {
     let mut game = Game::new();
 
-    // 0x59 class 7 -> 2 (F7).
     let p59_warlock = ServerMessage::CreatePlayer(s2c::CreatePlayer {
         unit_id: 50,
         class_id: 7,
@@ -436,15 +435,7 @@ fn warlock_class_7_is_mapped_in_0x59_and_0x5b_and_0x5b_validates_two_texts_and_g
         y: 20,
     })
     .encode();
-    let p59_necro = ServerMessage::CreatePlayer(s2c::CreatePlayer {
-        unit_id: 50,
-        class_id: 2,
-        name: b"Warlock\0\0\0\0\0\0\0\0\0".to_vec(),
-        x: 10,
-        y: 20,
-    })
-    .encode();
-    assert_eq!(game.server(&p59_warlock), vec![p59_necro]);
+    assert_eq!(game.server(&p59_warlock), vec![p59_warlock.clone()]);
 
     // Unknown class 8 is dropped.
     let p59_unk = ServerMessage::CreatePlayer(s2c::CreatePlayer {
@@ -458,7 +449,7 @@ fn warlock_class_7_is_mapped_in_0x59_and_0x5b_and_0x5b_validates_two_texts_and_g
     assert!(game.server(&p59_unk).is_empty());
     assert_eq!(game.skipped(true, 0x59), 1);
 
-    // 0x5B class 7 -> 2 with two texts (guild_tag <= 3, guild_name <= 27, total >= 36).
+    // 0x5B with two texts (guild_tag <= 3, guild_name <= 27, total >= 36).
     let make_5b = |class_id: u8, tag: &[u8], guild: &[u8]| {
         let mut p = Vec::new();
         p.push(0x5B);
@@ -479,8 +470,7 @@ fn warlock_class_7_is_mapped_in_0x59_and_0x5b_and_0x5b_validates_two_texts_and_g
     };
 
     let p5b_warlock = make_5b(7, b"ABC\0", b"Guild\0");
-    let p5b_necro = make_5b(2, b"ABC\0", b"Guild\0");
-    assert_eq!(game.server(&p5b_warlock), vec![p5b_necro]);
+    assert_eq!(game.server(&p5b_warlock), vec![p5b_warlock.clone()]);
 
     // 0x5B with guild tag of 4 characters is dropped.
     assert!(game.server(&make_5b(2, b"ABCD\0", b"Guild\0")).is_empty());

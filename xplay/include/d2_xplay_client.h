@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Raised by any change that an older caller or library can't take. New reasons and log lines don't raise it. */
-#define XP_ABI_VERSION 3u
+#define XP_ABI_VERSION 4u
 
 /* ---- results: 0 or more is good, below 0 is one of these ---- */
 #define XP_OK          0
@@ -135,9 +135,11 @@ typedef struct xp_credentials {
     const char* password;        /* 1..64 bytes */
 } xp_credentials;
 
+#define XP_LOGIN_CLASS7 1u  /* this session may create and play class 7 */
+
 typedef struct xp_login_info {
     uint32_t struct_size;
-    uint32_t reserved;
+    uint32_t reserved;           /* feature bits, XP_LOGIN_*; 0 when the server grants none */
     char     account[32];        /* ends with a zero byte */
 } xp_login_info;
 
@@ -279,6 +281,11 @@ XP_API int32_t XP_CALL xp_has_belt_refill(void) XP_NOEXCEPT;
 XP_API int32_t XP_CALL xp_has_stash_send(void) XP_NOEXCEPT;
 /* 1: the game that is OPEN has the shared stash and its first snapshot has come. Else 0. */
 XP_API int32_t XP_CALL xp_has_shared_stash(void) XP_NOEXCEPT;
+
+/* ---- wide states and the Warlock's events on XP_CHANNEL_GAME, framed as above, from the library only: the engine sends
+ *      nothing on it. A payload is an op byte and what belongs to it, at most 255 bytes. ---- */
+#define XP_WARLOCK_CHANNEL      12
+#define XP_WARLOCK_MAX_PAYLOAD  255
 
 #ifdef __cplusplus
 }

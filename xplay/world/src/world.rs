@@ -6,14 +6,14 @@ use std::sync::Arc;
 
 use d2_gs::d2gs_messages::{FrameLen, c2s_frame_len, s2c_frame_len_for_profile};
 use d2_tables::DataProfile;
-use xplay_core::abi::Reason;
+use xplay_core::abi::{PAGES_HEADER, Reason, WARLOCK_CHANNEL};
 use xplay_core::stash::{Purse, StashItems, is_synthetic};
 use xplay_core::translate::{Fault, ItemTranslator, ModChannel, Output, ServerMessage, Skipped, Translator};
 
 use crate::rules::{Family, Rule, client_rule, server_rule};
 use crate::tables::Tables;
 use crate::units::Units;
-use crate::{check, engine, monsters, plain, skills, states, stats, wire};
+use crate::{check, engine, monsters, plain, skills, states, stats, warlock, wire};
 
 /// What the join ticket says; the engine's own 0x68 is made anew from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +56,23 @@ impl Cx<'_> {
             Some(why) => self.skip(message.first().copied().unwrap_or(0), why),
             None => self.out.to_engine.push(message)?,
         }
+        Ok(())
+    }
+
+    /// Hands a local Warlock channel message (`op`, then `payload`) to the engine after [`check::wrong_mod`].
+    pub fn to_engine_mod(&mut self, op: u8, payload: &[u8]) -> Result<(), Fault> {
+        if let Some(why) = check::wrong_mod(op, payload, self.tables) {
+            self.skip(op, why);
+            return Ok(());
+        }
+        let size = 1 + payload.len();
+        let mut frame = Vec::with_capacity(PAGES_HEADER + size);
+        frame.push(0xEC);
+        frame.extend_from_slice(&WARLOCK_CHANNEL.to_le_bytes());
+        frame.extend_from_slice(&(size as u16).to_le_bytes());
+        frame.push(op);
+        frame.extend_from_slice(payload);
+        self.out.to_engine.push(&frame)?;
         Ok(())
     }
 
@@ -143,7 +160,9 @@ impl<I: ItemTranslator> World<I> {
             Rule::Convert(Family::Monsters) => monsters::server(&mut cx, p)?,
             Rule::Convert(Family::Skills) => skills::server(&mut cx, p)?,
             Rule::Convert(Family::Stats) => stats::server(&mut cx, p)?,
+            Rule::Convert(Family::Warlock) => warlock::server(&mut cx, p)?,
             Rule::Convert(Family::Plain | Family::Items) | Rule::Pass => plain::server(&mut cx, p)?,
+            Rule::Drop if id >= 0xE0 => cx.skip(id, "no 1.14d form"),
             Rule::Drop => cx.skip(id, "nothing for 1.14d"),
             Rule::Refuse => cx.skip(id, "not allowed from a realm"),
             Rule::Stop => return Err(Fault::protocol("a server message without a length")),

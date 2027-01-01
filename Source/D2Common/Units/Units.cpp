@@ -1121,7 +1121,7 @@ void __stdcall RefreshInventory(D2UnitStrc * pUnit, BOOL bHasInventory) {
 // 1.14d mac: 001901f8
 int32_t __stdcall GetInventoryRecordId(D2UnitStrc * pUnit, uint8_t nInvPage, BOOL bLoD) {
     // Static local variables (originally global data)
-    static int aPlayerInventoryPage[14] = {
+    static int aPlayerInventoryPage[16] = {
     0x0,
     0x0,
     0x1,
@@ -1135,9 +1135,11 @@ int32_t __stdcall GetInventoryRecordId(D2UnitStrc * pUnit, uint8_t nInvPage, BOO
     0x5,
     0xe,
     0x6,
-    0xf
+    0xf,
+    CLASS_WARLOCK,
+    0x2
 }; D2_STATIC_GUARD(aPlayerInventoryPage, "D2Common::Units::GetInventoryRecordId::aPlayerInventoryPage");
-    static unsigned int nPlayerInventoryPageSize = 0x7; D2_STATIC_GUARD(nPlayerInventoryPageSize, "D2Common::Units::GetInventoryRecordId::nPlayerInventoryPageSize");
+    static unsigned int nPlayerInventoryPageSize = PLAYER_CLASS_COUNT; D2_STATIC_GUARD(nPlayerInventoryPageSize, "D2Common::Units::GetInventoryRecordId::nPlayerInventoryPageSize");
 
     if (!pUnit) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", (void*)Fog::Src::ErrorManager::GetInstructionPointer(), 0xa2f);
@@ -1327,6 +1329,11 @@ static int32_t sGetAnimFrameTime(eD2UnitType eUnitType, int32_t nClassId, int32_
     switch (eUnitType) {
       case UNIT_PLAYER:
         {
+          // MODIFIED for classic on 2027-01-01: slow Warlock (class 7) Walk/TownWalk base anim speed
+          // from 213 (0xd5) to 110 to match its 8-frame D2R-derived full-stride walk cycle.
+          if (nClassId == 7 && (nAnimMode == eD2PlayerAnimMode_ns::Walk || nAnimMode == eD2PlayerAnimMode_ns::TownWalk)) {
+            return 110;
+          }
           return nAnimMode != 3 ? 0xd5 : 0x65;
         }
       case UNIT_MONSTER:
@@ -3305,111 +3312,28 @@ D2UnitStrc * __stdcall GetWeaponBySkill(D2UnitStrc * pUnit, int32_t nParam) {
     return pEquippedWeapon;
 }
 
-// Returns the weapon animation-class field used to drive a player unit's attack/cast animation selection. Resolves the unit's effective type/class/anim-mode through GetStateTransformGfx (handling shape-shift transforms). Only meaningful for players in Attack1/Attack2 or (when dual-wield capable) Skill3/Skill4 modes: fetches the relevant weapon via GetWeaponBySkill, reads its weapon anim class (GetWeaponAnimClass), and indexes gdwUnitStrucFieldMask by (transformed-class * 7 + animclass) to return the field mask/value. Returns 0 for non-players or other modes. pUnit = the unit being animated.
+// Frame bonus by weapon anim class (row) and player class (column).
+uint32_t gaClassWeaponFrameBonus[14 * PLAYER_CLASS_COUNT] = {
+    1, 1, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    2, 2, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0
+}; D2_GLOBAL_GUARD(gaClassWeaponFrameBonus, "D2Common::Units::gaClassWeaponFrameBonus");
+
+// Returns the weapon animation-class field used to drive a player unit's attack/cast animation selection. Resolves the unit's effective type/class/anim-mode through GetStateTransformGfx (handling shape-shift transforms). Only meaningful for players in Attack1/Attack2 or (when dual-wield capable) Skill3/Skill4 modes: fetches the relevant weapon via GetWeaponBySkill, reads its weapon anim class (GetWeaponAnimClass), and indexes gdwUnitStrucFieldMask by (animclass * 8 + transformed-class) to return the field mask/value. Returns 0 for non-players or other modes. pUnit = the unit being animated.
 // @sourcefile .\UNITS\Units.cpp
 // 1.14d mac: 0018f770
 uint32_t __stdcall GetFrameBonus(D2UnitStrc * pUnit) {
-    // Static local variables (originally global data)
-    static uint32_t gaClassWeaponFrameBonus[98] = {
-    0x1,
-    0x1,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x2,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x0
-}; D2_STATIC_GUARD(gaClassWeaponFrameBonus, "D2Common::Units::GetFrameBonus::gaClassWeaponFrameBonus");
     eD2UnitType eUnitType = GetTypeInline(pUnit);
     int nClassId = GetClassIdInline(pUnit);
     int nAnimMode = GetAnimModeInline(pUnit);
@@ -3426,7 +3350,7 @@ uint32_t __stdcall GetFrameBonus(D2UnitStrc * pUnit) {
         if (pWeapon) {
           wAnimClass = ITEMS::Items::GetWeaponAnimClass(pWeapon);
         }
-        return gaClassWeaponFrameBonus[wAnimClass * CLASS_COUNT + nClassId];
+        return gaClassWeaponFrameBonus[wAnimClass * PLAYER_CLASS_COUNT + nClassId];
       }
       case eD2PlayerAnimMode_ns::Skill3:
       case eD2PlayerAnimMode_ns::Skill4:
@@ -3436,7 +3360,7 @@ uint32_t __stdcall GetFrameBonus(D2UnitStrc * pUnit) {
           if (pWeapon) {
             wAnimClass = ITEMS::Items::GetWeaponAnimClass(pWeapon);
           }
-          return gaClassWeaponFrameBonus[wAnimClass * CLASS_COUNT + nClassId];
+          return gaClassWeaponFrameBonus[wAnimClass * PLAYER_CLASS_COUNT + nClassId];
         }
     }
 

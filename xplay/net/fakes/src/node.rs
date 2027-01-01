@@ -17,9 +17,9 @@ use d2_gs::d2r::{
 };
 use d2_gs::seat_proof::SeatChallenge;
 use d2_tickets::{
-    AnyTicket, KeyState, Principal, ProofBinding, SEAT_CHANNELS_KNOWN, SeatCapabilities, SeatGrant, SeatProofKind,
-    SeatTicketBody, SigningKeyPair, TICKET_TTL_MS, TicketBody, VerifierKeys, VerifyContext, encode_character_name,
-    encode_node_id, verify_any_ticket, verify_seat_proof,
+    AnyTicket, KeyState, Principal, ProofBinding, SEAT_CAP_CLASS7, SEAT_CAP_EDITION3_WITHOUT_DLC, SEAT_CHANNELS_KNOWN,
+    SeatCapabilities, SeatGrant, SeatProofKind, SeatTicketBody, SigningKeyPair, TICKET_TTL_MS, TicketBody, VerifierKeys,
+    VerifyContext, encode_character_name, encode_node_id, verify_any_ticket, verify_seat_proof,
 };
 use d2_transport::PeerStream;
 use d2_transport::preface::GsPreface;
@@ -189,6 +189,13 @@ pub fn classic_grant(session_key: [u8; 32]) -> SeatGrant {
     }
 }
 
+/// [`classic_grant`] of a node and gateway that let this player play class 7.
+pub fn class7_grant(session_key: [u8; 32]) -> SeatGrant {
+    let mut grant = classic_grant(session_key);
+    grant.capabilities.flags |= SEAT_CAP_EDITION3_WITHOUT_DLC | SEAT_CAP_CLASS7;
+    grant
+}
+
 /// What the node offers and how it judges the proof.
 #[derive(Clone, Debug)]
 pub struct Offer {
@@ -303,7 +310,8 @@ impl Seat {
         let good = join.token == GAME_TOKEN
             && join.game_id == GAME_ID
             && (join.version, join.product_constant, join.join_constant) == (14, 0xED5F_CC50, 0x91A5_19B6)
-            && join.class_id < 7
+            && (join.class_id < 7
+                || join.class_id == 7 && ticket.grant().is_some_and(|grant| grant.capabilities.flags & SEAT_CAP_CLASS7 != 0))
             && join.client_name == ticket.body().character;
         if good { Ok(join) } else { Err(self.refuse(close::TICKET, "a login that does not fit the ticket")) }
     }

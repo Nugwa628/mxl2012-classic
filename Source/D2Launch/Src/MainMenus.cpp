@@ -22,6 +22,7 @@
 #include "Source/D2Launch/D2LaunchRoot.h"
 #include "Source/D2Launch/Launcher.data.h"
 #include "Source/D2Launch/Src/MainMenus.data.h"
+#include "Source/D2Launch/Src/WarlockUnlock.h"
 #include "Source/D2Win/D2WinEditBox.h"
 #include "Source/D2Win/D2WinImageEx.h"
 #include "Source/D2Win/D2WinScrollbar.h"
@@ -324,6 +325,41 @@ FORMS_AnimFrameStrc gaCharSelectAnimFramesPaladin[5] = {
         /* .nFrameDelay = */ 0x1
     }
 }; D2_GLOBAL_GUARD(gaCharSelectAnimFramesPaladin, "gaCharSelectAnimFramesPaladin");
+FORMS_AnimFrameStrc gaCharSelectAnimFramesWarlock[5] = {
+    {
+        /* .ppBaseImage = */ gaDC6CharCreateWarlock,
+        /* .ppOverlayImage = */ nullptr,
+        /* .nDrawMode = */ 0x5,
+        /* .nFrameDelay = */ 0x3
+    },
+    {
+        /* .ppBaseImage = */ (DC6**)&gaDC6CharCreateWarlock[1],
+        /* .ppOverlayImage = */ nullptr,
+        /* .nDrawMode = */ 0x5,
+        /* .nFrameDelay = */ 0x3
+    },
+    {
+        /* .ppBaseImage = */ (DC6**)&gaDC6CharCreateWarlock[2],
+        /* .ppOverlayImage = */ gaDC6CharCreateWarlockSel,
+        /* .nDrawMode = */ 0x3,
+        /* .nFrameDelay = */ 0x1
+    },
+    {
+        /* .ppBaseImage = */ (DC6**)&gaDC6CharCreateWarlock[3],
+        /* .ppOverlayImage = */ (DC6**)&gaDC6CharCreateWarlockSel[1],
+        /* .nDrawMode = */ 0x3,
+        /* .nFrameDelay = */ 0x2
+    },
+    {
+        /* .ppBaseImage = */ (DC6**)&gaDC6CharCreateWarlock[4],
+        /* .ppOverlayImage = */ (DC6**)&gaDC6CharCreateWarlockSel[2],
+        /* .nDrawMode = */ 0x3,
+        /* .nFrameDelay = */ 0x1
+    }
+}; D2_GLOBAL_GUARD(gaCharSelectAnimFramesWarlock, "gaCharSelectAnimFramesWarlock");
+namespace D2Launch::MainMenus {
+BOOL __stdcall SetWarlockDescription(D2WinAnimImageNotifyStrc * pNotify);
+} // namespace D2Launch::MainMenus
 FORMS_AnimFrameStrc gaMainMenuLogoLeftAnimFrames[5] = {
     {
         /* .ppBaseImage = */ &DC6_FrontEnd_D2logoBlackLeft,
@@ -395,7 +431,7 @@ int32_t gaMenuTextBoxScrollbarGeom4[3] = { 0x1b7, 0x187, 0x9a }; D2_GLOBAL_GUARD
 int32_t gaMenuTextBoxScrollbarGeom5[3] = { 0x249, 0x1c9, 0x16b }; D2_GLOBAL_GUARD(gaMenuTextBoxScrollbarGeom5, "gaMenuTextBoxScrollbarGeom5");
 // also labelled: gnClassDescriptionTooltipUnitId
 static uint32_t gnClassDescriptionTooltipClassId = -0x1; D2_STATIC_GUARD(gnClassDescriptionTooltipClassId, "gnClassDescriptionTooltipClassId");
-static FORMS_PredefinedFormStrc gaPredefinedForms[333] = {
+static FORMS_PredefinedFormStrc gaPredefinedForms[334] = {
     {
         /* .neD2FormType = */ FORM_Image,
         /* .aParams = */ { 0x0, 0x1df, 0x280, 0x1e0 },
@@ -4058,6 +4094,17 @@ static FORMS_PredefinedFormStrc gaPredefinedForms[333] = {
         /* .pTypeArg1 = */ nullptr,
         /* .pTypeArg2 = */ nullptr,
         /* .nFlagsOrType = */ 0x0
+    },
+    {
+        /* .neD2FormType = */ FORM_AnimImage,
+        /* .aParams = */ { 0xa6, 0x15c, 0x58, 0xb8 },
+        /* .nExtraParam = */ 0x0,
+        /* .nLabelAsLocaleStringId = */ 0x0,
+        /* .pDC6 = */ nullptr,
+        /* .fpOnPressCallback = */ (OnPress)&D2Launch::MainMenus::ClickOnClassCreate,
+        /* .pTypeArg1 = */ (void*)gaCharSelectAnimFramesWarlock,
+        /* .pTypeArg2 = */ (void*)&D2Launch::MainMenus::SetWarlockDescription,
+        /* .nFlagsOrType = */ 0x0
     }
 }; D2_STATIC_GUARD(gaPredefinedForms, "gaPredefinedForms");
 static unsigned int gnClassDescriptionTooltipState = 0xffffffff; D2_STATIC_GUARD(gnClassDescriptionTooltipState, "gnClassDescriptionTooltipState");
@@ -4076,7 +4123,7 @@ static D2ControlStrc * FORMS_pListExEx[64] = {}; D2_STATIC_GUARD(FORMS_pListExEx
 static D2ControlStrc * FORMS_pList[64] = {}; D2_STATIC_GUARD(FORMS_pList, "FORMS_pList");
 char gszPasswordChangeNewPasswordMB[24] = {}; D2_GLOBAL_GUARD(gszPasswordChangeNewPasswordMB, "gszPasswordChangeNewPasswordMB");
 static ::D2WinTextBox * gpCtlCreateCharExpClassPanel = 0; D2_STATIC_GUARD(gpCtlCreateCharExpClassPanel, "gpCtlCreateCharExpClassPanel");
-static D2ControlStrc * gaAnimImgCharCreateByClass[7] = {}; D2_STATIC_GUARD(gaAnimImgCharCreateByClass, "gaAnimImgCharCreateByClass");
+static D2ControlStrc * gaAnimImgCharCreateByClass[PLAYER_CLASS_COUNT] = {}; D2_STATIC_GUARD(gaAnimImgCharCreateByClass, "gaAnimImgCharCreateByClass");
 static ::D2WinTextBox * gpCtlTcpIpLocalIpTextBox = 0; D2_STATIC_GUARD(gpCtlTcpIpLocalIpTextBox, "gpCtlTcpIpLocalIpTextBox");
 // also labelled: LastKnownIp
 static ::D2WinEditBox * gpBnetAccountEditBox = 0; D2_STATIC_GUARD(gpBnetAccountEditBox, "gpBnetAccountEditBox");
@@ -4181,6 +4228,14 @@ DC6 * gaDC6CharCreateSorceress[5] = {}; D2_GLOBAL_GUARD(gaDC6CharCreateSorceress
 DC6 * gaDC6CharCreatePaladin[5] = {}; D2_GLOBAL_GUARD(gaDC6CharCreatePaladin, "gaDC6CharCreatePaladin");
 DC6 * gaDC6CharCreateNecromancerSel[3] = {}; D2_GLOBAL_GUARD(gaDC6CharCreateNecromancerSel, "gaDC6CharCreateNecromancerSel");
 DC6 * gaDC6CharCreateSorceressSel[3] = {}; D2_GLOBAL_GUARD(gaDC6CharCreateSorceressSel, "gaDC6CharCreateSorceressSel");
+DC6 * gaDC6CharCreateWarlock[5] = {}; D2_GLOBAL_GUARD(gaDC6CharCreateWarlock, "gaDC6CharCreateWarlock");
+DC6 * gaDC6CharCreateWarlockSel[3] = {}; D2_GLOBAL_GUARD(gaDC6CharCreateWarlockSel, "gaDC6CharCreateWarlockSel");
+// False when the eight Warlock pointers borrow the Necromancer's images, which must not be freed twice.
+static bool gbWarlockCreateImgsOwned = false;
+static DC6 ** const gapWarlockCreateImgs[8] = {
+    &gaDC6CharCreateWarlock[0], &gaDC6CharCreateWarlock[1], &gaDC6CharCreateWarlock[2], &gaDC6CharCreateWarlock[3],
+    &gaDC6CharCreateWarlock[4], &gaDC6CharCreateWarlockSel[0], &gaDC6CharCreateWarlockSel[1], &gaDC6CharCreateWarlockSel[2]
+};
 DC6 * DC6_FrontEnd_barbarian_bafws = 0; D2_GLOBAL_GUARD(DC6_FrontEnd_barbarian_bafws, "DC6_FrontEnd_barbarian_bafws");
 DC6 * DC6_FrontEnd_paladin_pafws = 0; D2_GLOBAL_GUARD(DC6_FrontEnd_paladin_pafws, "DC6_FrontEnd_paladin_pafws");
 #if !D2_PLAIN_WIN32 && D2_OS_MAC
@@ -4473,6 +4528,45 @@ void __stdcall ImageLoadPredefinedImages() {
     DC6_FrontEnd_EditTextBoxWide = D2Win::Src::D2WinArchive::ImageLoadDC6(szPathBuffer, 0);
 }
 
+// All eight or none: a partial set borrows the Necromancer's images, which must already be loaded.
+static void sLoadWarlockCreateImages() {
+    static const char * const aszNames[8] = { "wknu1", "wknu2", "wkfw", "wknu3", "wkbw", "wkfws", "wknu3s", "wkbws" };
+    DC6 * const apFallback[8] = {
+        gaDC6CharCreateNecromancer[0], gaDC6CharCreateNecromancer[1], gaDC6CharCreateNecromancer[2], gaDC6CharCreateNecromancer[3],
+        gaDC6CharCreateNecromancer[4], gaDC6CharCreateNecromancerSel[0], gaDC6CharCreateNecromancerSel[1], gaDC6CharCreateNecromancerSel[2]
+    };
+    char szPathBuffer[260];
+    bool bMissing = false;
+    for (int i = 0; i < 8; i++) {
+      wsprintfA(szPathBuffer, "%s\\ui\\FrontEnd\\warlock\\%s", "DATA\\GLOBAL", aszNames[i]);
+      *gapWarlockCreateImgs[i] = D2Win::Src::D2WinArchive::ImageLoadDC6(szPathBuffer, 0);
+      bMissing = bMissing || !*gapWarlockCreateImgs[i];
+    }
+
+    gbWarlockCreateImgsOwned = !bMissing;
+    if (!bMissing) {
+      return;
+    }
+
+    for (int i = 0; i < 8; i++) {
+      if (*gapWarlockCreateImgs[i]) {
+        D2Win::Src::D2WinArchive::ImageFreeImage(*gapWarlockCreateImgs[i]);
+      }
+      *gapWarlockCreateImgs[i] = apFallback[i];
+    }
+}
+
+static void sFreeWarlockCreateImages() {
+    for (DC6 ** ppImage : gapWarlockCreateImgs) {
+      if (gbWarlockCreateImgsOwned) {
+        D2Win::Src::D2WinArchive::ImageFreeImage(*ppImage);
+      }
+      *ppImage = nullptr;
+    }
+
+    gbWarlockCreateImgsOwned = false;
+}
+
 void __stdcall ImageFreePredefinedImages() {
     // Static local variables (originally global data)
     static DC6 * gpDC6FrontEndTitle; D2_STATIC_GUARD_BSS(gpDC6FrontEndTitle, "D2Launch::MainMenus::ImageFreePredefinedImages::gpDC6FrontEndTitle");
@@ -4579,6 +4673,7 @@ void __stdcall ImageFreePredefinedImages() {
 
       D2Win::Src::D2WinArchive::ImageFreeImage(DC6_FrontEnd_barbarian_bafws);
       D2Win::Src::D2WinArchive::ImageFreeImage(DC6_FrontEnd_paladin_pafws);
+      sFreeWarlockCreateImages();
       bIsExpansion = Fog::D2CheckExpansionGame();
       if (bIsExpansion) {
         ppImageExp = gaDC6CharCreateAssassin;
@@ -4925,7 +5020,7 @@ BOOL __stdcall GetPatchDownloadFlag() {
     return gbTermsOfServiceCancelled;
 }
 
-// Reads "Aux Battle.net" registry key from "Diablo II" hive. If key exists, returns 1. Otherwise, formats default IP "216.148.246.34" into buffer with embedded color codes, writes it to registry via REGISTRY_SaveStringKey, and returns 0. Ensures Battle.net IP is always present in registry.
+// Reads "Aux Battle.net" registry key from "Diablo II" hive. If key exists, returns 1. Otherwise, formats default legacy Battle.net IP into buffer with embedded color codes, writes it to registry via REGISTRY_SaveStringKey, and returns 0. Ensures Battle.net IP is always present in registry.
 BOOL __stdcall ReadBattleNetRegistry() {
     char szBuffer[100];
     int32_t nReadResult = Storm::Source::SReg::SRegLoadString("Diablo II", "Aux Battle.net", 0, szBuffer, sizeof(szBuffer));
@@ -5541,6 +5636,41 @@ BOOL __stdcall SetDruidDescription(D2WinAnimImageNotifyStrc * pNotify) {
 // 1.14d mac: 002c3672
 BOOL __stdcall SetNecromancerDescription(D2WinAnimImageNotifyStrc * pNotify) {
     SetClassDescriptionTooltip(pNotify->bStateIsOne, 2, 0xfa9, 0x1409);
+    return 1;
+}
+
+// SetClassDescriptionTooltip takes two string ids; the Warlock's blurb is our own plain text and the name may be missing.
+BOOL __stdcall SetWarlockDescription(D2WinAnimImageNotifyStrc * pNotify) {
+    if (!Fog::D2CheckExpansionGame()) {
+      return 0;
+    }
+    if (gnClassDescriptionTooltipState != -1) {
+      return 1;
+    }
+    if (!pNotify->bStateIsOne) {
+      if (gnClassDescriptionTooltipClassId == CLASS_WARLOCK) {
+        D2Win::Src::D2WinTextBox::ClearAllLines(gpCtlClassDescriptionTooltipPrimary);
+        D2Win::Src::D2WinTextBox::ClearAllLines(gpCtlClassDescriptionTooltipSecondary);
+      }
+      return 1;
+    }
+
+    uint16_t awFallback[32];
+    const uint16_t* pwszName = D2Lang::StrTable::strtable::GetLocaleString(Src::RealmWords::kWarlockLocaleStringId);
+    const uint16_t* pwszMissing = D2Lang::StrTable::strtable::GetLocaleString(0x1507);
+    uint16_t* pwszTitle = nullptr;
+    if (pwszName && pwszName[0] && (!pwszMissing || D2Lang::Unicode::UNISYS::StringCompareWideStrings((uint16_t*)pwszName, (uint16_t*)pwszMissing) != 0)) {
+      pwszTitle = const_cast<uint16_t*>(pwszName);
+    } else {
+      D2Lang::Unicode::UNISYS::win2Unicode(awFallback, (char*)Src::RealmWords::WarlockClassNameFallback(), _countof(awFallback));
+      pwszTitle = awFallback;
+    }
+
+    D2Win::Src::D2WinTextBox::ClearAllLines(gpCtlClassDescriptionTooltipPrimary);
+    D2Win::Src::D2WinTextBox::SetText(gpCtlClassDescriptionTooltipPrimary, pwszTitle, 0, false, 0);
+    D2Win::Src::D2WinTextBox::ClearAllLines(gpCtlClassDescriptionTooltipSecondary);
+    D2Win::Src::D2WinTextBox::SetTextFromAnsi(gpCtlClassDescriptionTooltipSecondary, (char*)"Commands demons, dark magic and chaos.", 0);
+    gnClassDescriptionTooltipClassId = CLASS_WARLOCK;
     return 1;
 }
 
@@ -6850,6 +6980,7 @@ void __stdcall ImageLoadPredefinedImagesEx() {
     DC6_FrontEnd_barbarian_bafws = D2Win::Src::D2WinArchive::ImageLoadDC6(szPathBuffer, 0);
     /* LPCSTR param_2 for wsprintfA */ /* LPSTR param_1 for wsprintfA */ wsprintfA(szPathBuffer, "%s\\ui\\FrontEnd\\paladin\\pafws", "DATA\\GLOBAL");
     DC6_FrontEnd_paladin_pafws = D2Win::Src::D2WinArchive::ImageLoadDC6(szPathBuffer, 0);
+    sLoadWarlockCreateImages();
 }
 
 // 1.14d mac: 002c2ac2
@@ -7555,27 +7686,12 @@ int __stdcall ClickOnClassCreate(D2ControlMsg * pControlMsg) {
     nAnimState = D2Win::GetCurrentState((::D2WinAnimImage*)pControlMsg->pControl);
     BOOL bIsExpansion;
     bIsExpansion = Fog::D2CheckExpansionGame();
-    D2ControlStrc** ppAnimIter;
-    if (bIsExpansion) {
-      ppAnimIter = gaAnimImgCharCreateByClass;
-      do {
-        bIsExpansion = D2Win::TryAdvanceToPlaying((::D2WinAnimImage*)*ppAnimIter);
-        if (!bIsExpansion) {
-          return 0;
-        }
-
-        ppAnimIter++;
-      } while ((intptr_t)ppAnimIter < (intptr_t)((char*)&gaAnimImgCharCreateByClass + sizeof(gaAnimImgCharCreateByClass)));
-    } else {
-      ppAnimIter = gaAnimImgCharCreateByClass;
-      do {
-        bIsExpansion = D2Win::TryAdvanceToPlaying((::D2WinAnimImage*)*ppAnimIter);
-        if (!bIsExpansion) {
-          return 0;
-        }
-
-        ppAnimIter++;
-      } while ((intptr_t)ppAnimIter < (intptr_t)(gaAnimImgCharCreateByClass + 5));
+    const int nSlots = bIsExpansion ? PLAYER_CLASS_COUNT : 5;
+    for (int i = 0; i < nSlots; i++) {
+      // The Warlock slot is empty while it is locked.
+      if (gaAnimImgCharCreateByClass[i] && !D2Win::TryAdvanceToPlaying((::D2WinAnimImage*)gaAnimImgCharCreateByClass[i])) {
+        return 0;
+      }
     }
 
     uint32_t nPrevClassId;
@@ -7597,6 +7713,9 @@ int __stdcall ClickOnClassCreate(D2ControlMsg * pControlMsg) {
           pszSoundFile = "data\\global\\sfx\\cursor\\intro\\paladin deselect.wav";
         break;
         case 2:
+          pszSoundFile = "data\\global\\sfx\\cursor\\intro\\necromancer deselect.wav";
+        break;
+        case CLASS_WARLOCK:
           pszSoundFile = "data\\global\\sfx\\cursor\\intro\\necromancer deselect.wav";
         break;
         case 1:
@@ -7638,6 +7757,9 @@ int __stdcall ClickOnClassCreate(D2ControlMsg * pControlMsg) {
     } else if (pClickedAnim == gaAnimImgCharCreateByClass[6]) {
       nNewClassId = 6;
       SetAssassinDescription((D2WinAnimImageNotifyStrc*)pControlMsg);
+    } else if (pClickedAnim == gaAnimImgCharCreateByClass[7]) {
+      nNewClassId = CLASS_WARLOCK;
+      SetWarlockDescription((D2WinAnimImageNotifyStrc*)pControlMsg);
     }
     if (nNewClassId == nPrevClassId || nAnimState != 1) {
       if (nAnimState != 2 && nAnimState != 3 && nAnimState != 4) {
@@ -7655,6 +7777,7 @@ int __stdcall ClickOnClassCreate(D2ControlMsg * pControlMsg) {
           D2Sound::Src::D2SoundFast::PlaySoundEffect((uint8_t*)"data\\global\\sfx\\cursor\\intro\\paladin select.wav");
         break;
         case 2:
+        case CLASS_WARLOCK:
           D2Sound::Src::D2SoundFast::PlaySoundEffect((uint8_t*)"data\\global\\sfx\\cursor\\intro\\necromancer select.wav");
         break;
         case 1:
@@ -7719,7 +7842,7 @@ int __stdcall ClickOnClassCreate(D2ControlMsg * pControlMsg) {
 
     bIsExpansion = Fog::D2CheckExpansionGame();
     if (bIsExpansion) {
-      if (gnClassDescriptionTooltipState == 6 || gnClassDescriptionTooltipState == 5) {
+      if (gnClassDescriptionTooltipState == 6 || gnClassDescriptionTooltipState == 5 || gnClassDescriptionTooltipState == CLASS_WARLOCK) {
         D2Win::Src::D2WinMain::SetControlActive(&gpCtlCreateCharExpClassPanel->sControl, 1);
         D2Win::Src::D2WinMain::SetControlActive(&gpCtlCreateCharExpansionCheckbox->sControl, 0);
         D2Win::Src::D2WinMain::SetControlActive(gpCtlCreateCharExpansionCheckboxImage, 1);
@@ -8689,6 +8812,8 @@ void __stdcall UIMenuCreateHeroSinglePlayer() {
       gaAnimImgCharCreateByClass[6] = FormsCreateAnyFormFromListExEx(0xd1);
       gaAnimImgCharCreateByClass[2] = FormsCreateAnyFormFromListExEx(0xbc);
       gaAnimImgCharCreateByClass[5] = FormsCreateAnyFormFromListExEx(0xd2);
+      gaAnimImgCharCreateByClass[7] = OogCurrentCharSelectionMode == CHAR_SELECTION_BNET && WarlockUnlocked()
+          ? FormsCreateAnyFormFromListExEx(0x14d) : nullptr;
       FormsCreateAnyFormFromListExEx(0xb2);
       CheckCharacterNameCallback();
       return;
@@ -8698,6 +8823,7 @@ void __stdcall UIMenuCreateHeroSinglePlayer() {
     gaAnimImgCharCreateByClass[3] = FormsCreateAnyFormFromListExEx(0xb7);
     gaAnimImgCharCreateByClass[2] = FormsCreateAnyFormFromListExEx(0xb4);
     gaAnimImgCharCreateByClass[4] = FormsCreateAnyFormFromListExEx(0xb8);
+    gaAnimImgCharCreateByClass[7] = nullptr;
     FormsCreateAnyFormFromListExEx(0xb3);
     CheckCharacterNameCallback();
 }
@@ -8864,6 +8990,28 @@ uint32_t __stdcall UIMenuCreateHeroSinglePlayerThunk(D2ControlMsg * pControlMsg)
     return 1;
 }
 
+// The realm's refusals that concern Reign of the Warlock heroes; null for every other answer.
+static const char* sRotwRefusalText(int32_t nJoinResult, uint32_t nSentStatus) {
+    if (nJoinResult == 0x7a) {
+      return "This realm does not allow new Reign of the Warlock characters right now.";
+    }
+    // An older gateway answers with the invalid-name code.
+    if (nJoinResult == 0x15 && (nSentStatus & PLAYERSTATUS_Rotw)) {
+      return "The realm refused this character. The name may not be allowed, or the realm does not allow new Reign of the Warlock characters.";
+    }
+    return nullptr;
+}
+
+static void sShowCreateRefusal(const char* szText) {
+#if D2_BACKEND_POSIX
+    ShowTextBox(szText, UIMenuCreateHeroSinglePlayer);
+#else
+    uint16_t awText[256];
+    D2Lang::toUnicode(awText, (char*)szText, _countof(awText));
+    ShowPopupWithCancel(awText, UIMenuCreateHeroSinglePlayer);
+#endif
+}
+
 // 1.14d mac: 002c63eb
 void __stdcall MCPHandleCharCreation() {
     uint16_t* wszMessage;
@@ -8893,9 +9041,14 @@ void __stdcall MCPHandleCharCreation() {
           D2IniData_launcher->nSelCharLevel = 1;
           Storm::Source::SMem::SMemCopy(D2IniData_launcher->abSelCharEquip1, gaNewCharDefaultEquipTemplate, sizeof(D2IniData_launcher->abSelCharEquip1));
           Storm::Source::SMem::SMemZero(D2IniData_launcher->abSelCharEquip2, sizeof(D2IniData_launcher->abSelCharEquip2));
+          if (D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_WARLOCK) {
+            D2IniData_launcher->eCTEMP_eD2PlayerStatus |= PLAYERSTATUS_Expansion;
+          }
           D2IniData_launcher->isLadder = (bool)((uint8_t)(char)D2IniData_launcher->eCTEMP_eD2PlayerStatus >> 6 & 1);
           D2IniData_launcher->neD2PlayerStatus = D2IniData_launcher->eCTEMP_eD2PlayerStatus;
-          D2MCPClient::McpConnect::SendCharCreate(D2IniData_launcher->szNAME, (uint32_t)D2IniData_launcher->eCTEMP_eD2PlayerClassID, (uint32_t)D2IniData_launcher->eCTEMP_eD2PlayerStatus);
+          // Sent only: status bits 8-12 are title progression, so 0x2000 must never be stored.
+          const uint32_t nWireStatus = CreateWireStatus((uint32_t)D2IniData_launcher->eCTEMP_eD2PlayerStatus, D2Net::SRC::RealmLink::IsActive());
+          D2MCPClient::McpConnect::SendCharCreate(D2IniData_launcher->szNAME, (uint32_t)D2IniData_launcher->eCTEMP_eD2PlayerClassID, nWireStatus);
           UIMenuPleaseWaitWithCancelButton();
           D2Win::Src::D2WinMain::MessagePump(PollMCPConnectionPump);
           if (gnMainMenuConnectFlag) {
@@ -8909,6 +9062,11 @@ void __stdcall MCPHandleCharCreation() {
             return;
           }
           if (nJoinResult) {
+            if (const char* szRefused = sRotwRefusalText(nJoinResult, nWireStatus)) {
+              D2MCPClient::McpConnect::FreeMCP();
+              sShowCreateRefusal(szRefused);
+              return;
+            }
             if (nJoinResult != 0x14) {
               Fog::File::CONTAINER_InitializeBuffer(wszCharNameW, 2, 100, D2Lang::Unicode::UNISYS::StringZeroOneWCHAR);
               nJoinResult = D2MCPClient::McpConnect::GetD2GSJoinResult();
@@ -9086,7 +9244,7 @@ BOOL __stdcall OnPressCommitNewCharacterAndStartGame(D2ControlMsg * pControlMsg)
       return 1;
     }
 #endif
-    if (D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_ASSASSIN || D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_DRUID) {
+    if (D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_ASSASSIN || D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_DRUID || D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_WARLOCK) {
       D2IniData_launcher->eCTEMP_eD2PlayerStatus |= PLAYERSTATUS_Expansion;
     }
     if (OogCurrentCharSelectionMode == CHAR_SELECTION_BNET_OPEN_Unsure) {
@@ -9169,7 +9327,7 @@ void __stdcall UIMenuConfirmCreateCharacter() {
       UIMenuCreateSmallPopup(wszCharName, FormsFreeList);
       return;
     }
-    if (D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_ASSASSIN || D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_DRUID) {
+    if (D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_ASSASSIN || D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_DRUID || D2IniData_launcher->eCTEMP_eD2PlayerClassID == CLASS_WARLOCK) {
       D2IniData_launcher->eCTEMP_eD2PlayerStatus |= PLAYERSTATUS_Expansion;
     }
 

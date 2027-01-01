@@ -53,7 +53,7 @@ static_assert(sizeof(void*) != 4 || sizeof(::D2ChatPlayerNameNodeStrc) == 0x208,
 
 #ifndef RECON_FPTD_fnAppModeRun
 #define RECON_FPTD_fnAppModeRun
-typedef int32_t (__fastcall *fnAppModeRun)(D2IniConfigStrc * pD2IniConfig);
+typedef int32_t (__fastcall *fnAppModeRun)(D2IniConfigStrc * pIniCfg);
 #endif
 #ifndef RECON_FPTD_ChatDlgCallback
 #define RECON_FPTD_ChatDlgCallback
@@ -2340,6 +2340,17 @@ static void sLauncherGetDifficultyNameStringId(int32_t nDifficulty, uint16_t * w
         pwszLocaleStr = D2Lang::StrTable::strtable::GetLocaleString(0x2772);
       D2Lang::Unicode::UNISYS::strcpy(wszText, pwszLocaleStr);
       return;
+      case CLASS_WARLOCK: {
+        static const uint16_t kWarlockFallback[] = { 'W', 'a', 'r', 'l', 'o', 'c', 'k', 0 };
+        pwszLocaleStr = D2Lang::StrTable::strtable::GetLocaleString(0x3395);
+        uint16_t* pwszErr = D2Lang::StrTable::strtable::GetLocaleString(0x1507);
+        if (pwszLocaleStr && pwszLocaleStr[0] && (!pwszErr || D2Lang::Unicode::UNISYS::StringCompareWideStrings(pwszLocaleStr, pwszErr) != 0)) {
+          D2Lang::Unicode::UNISYS::strcpy(wszText, pwszLocaleStr);
+        } else {
+          D2Lang::Unicode::UNISYS::strcpy(wszText, (uint16_t*)kWarlockFallback);
+        }
+        return;
+      }
       default:
         pwszLocaleStr = D2Lang::StrTable::strtable::GetLocaleString(0x1507);
       D2Lang::Unicode::UNISYS::strcpy(wszText, pwszLocaleStr);
@@ -4901,7 +4912,7 @@ uint32_t __stdcall RestoreMCPConnection() {
 namespace D2Multi::ChatDlg {
 
 // 1.14d mac: 002d0e42
-int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pD2IniConfig) {
+int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pIniCfg) {
     // Static local variables (originally global data)
     static uint8_t gnOogReplyCommandIndex; D2_STATIC_GUARD_BSS(gnOogReplyCommandIndex, "D2Multi::ChatDlg::RunChatLobbyScreen::gnOogReplyCommandIndex");
     static uint8_t gnLobbyTabCompletionIndex; D2_STATIC_GUARD_BSS(gnLobbyTabCompletionIndex, "D2Multi::ChatDlg::RunChatLobbyScreen::gnLobbyTabCompletionIndex");
@@ -4925,7 +4936,7 @@ int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pD2IniConfig) {
     OOGUtilities::gbRealmEndShown = false;
 #endif
     gbLobbyInitialized = 1;
-    pNetworkUnknown = pD2IniConfig->pBNetClientCallbacks;
+    pNetworkUnknown = pIniCfg->pBNetClientCallbacks;
     if (!pNetworkUnknown) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0xce7);
       exit(-1);
@@ -4955,7 +4966,7 @@ int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pD2IniConfig) {
       BattleNetNews = (::D2WinTextBox*)D2Win::Src::D2WinMain::FormsCreateAnyForm(OOGUtilities::gaPredefinedForms_b + 0x17);
     } else {
       UIMenuCantTestItBeacuseItCrash();
-      sLauncherAllocCharSelectComponent(pD2IniConfig);
+      sLauncherAllocCharSelectComponent(pIniCfg);
     }
 
     gpChatMessagesTextBox = (::D2WinTextBox*)D2Win::Src::D2WinMain::FormsCreateAnyForm(OOGUtilities::gaPredefinedForms_b + 0x15);
@@ -5018,16 +5029,16 @@ int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pD2IniConfig) {
     gbIsChannelScreen = (uint32_t)(OOGUtilities::D2IniData_multiplayer->nScreenToShow == 4);
     D2Win::Src::D2WinMain::SetControlVisible(&gpLobbyForm0.pCtlLobbyLadderButton->sControl, (uint32_t)!gbIsChannelScreen);
     if (OOGUtilities::RestoreMCPConnection()) {
-      sprintf(szRealmAndName, "%s,%s", pD2IniConfig->szCharacterRealm, pD2IniConfig->szNAME);
+      sprintf(szRealmAndName, "%s,%s", pIniCfg->szCharacterRealm, pIniCfg->szNAME);
       dwFlags = 0;
-      if (pD2IniConfig->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Expansion) {
+      if (pIniCfg->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Expansion) {
         dwFlags = 1;
       }
       if (OOGUtilities::D2IniData_multiplayer->szChannel[0]) {
         dwFlags |= 2;
       }
 
-      pNetworkUnknown->pfnEnterChatAndJoinChannel(pD2IniConfig->szNAME, szRealmAndName, (char*)0x25, pD2IniConfig->szChannel, dwFlags);
+      pNetworkUnknown->pfnEnterChatAndJoinChannel(pIniCfg->szNAME, szRealmAndName, (char*)0x25, pIniCfg->szChannel, dwFlags);
     } else {
       Fog::Src::LogManager::LogFileWriteStringToFile("[D2MULTI]  Could not restore MCP connection.");
       pNetworkUnknown->pfnDisconnect();
@@ -5138,11 +5149,11 @@ int __fastcall RunChatLobbyScreen(D2IniConfigStrc * pD2IniConfig) {
 namespace D2Multi::OOGUtilities {
 
 // 1.14d mac: 002d21fe
-int32_t __fastcall AppModeMultiplayerReturnAppModeCaller(D2IniConfigStrc * pD2IniConfig) {
-    D2IniData_multiplayer = pD2IniConfig;
+int32_t __fastcall AppModeMultiplayerReturnAppModeCaller(D2IniConfigStrc * pIniCfg) {
+    D2IniData_multiplayer = pIniCfg;
     D2Win::D2GFX::UIInit();
     D2Win::D2GFX::SetVideoMode(1);
-    ChatDlg::RunChatLobbyScreen(pD2IniConfig);
+    ChatDlg::RunChatLobbyScreen(pIniCfg);
     D2Win::Src::D2WinMain::FreeInGameGFX();
     return gnOpenBNetMode;
 }

@@ -2,9 +2,8 @@
 # Made by tools/make_maps.py: row numbers only. The format is in contracts/ABI.md, section 10.
 schema 1
 source fcbf55cea9aad4bd827fe8ed85c880ed11238d5c3a46991df4df32e7189c82dd adf30aded756d82b203aa46bec94589a0e33a2cf5eb761110dc036fe867d5984
-table charstats 8 7
-= 0 0 7
-> 7 2 1
+table charstats 8 8
+= 0 0 8
 table itemstatcost 539 508
 = 0 0 183
 = 188 188 1

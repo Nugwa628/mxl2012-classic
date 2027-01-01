@@ -1,7 +1,12 @@
 # Notices
 
 mxl2012-pocket is licensed as a whole under the GNU Affero General Public License,
-version 3 or (at your option) any later version (`AGPL-3.0-or-later`; see `LICENSE`).
+version 3 or (at your option) any later version (`AGPL-3.0-or-later`; see `LICENSE`),
+except for identified portions that are licensed under the GNU General Public License,
+version 3 only (`GPL-3.0-only`; see `LICENSE-GPL-3.0.txt`). Those portions remain under
+GPL-3.0 and are combined with this work under section 13 of both licences. Their file
+headers identify them.
+
 It incorporates code from the projects below; their copyright and permission notices
 are preserved here as their licenses require.
 
@@ -42,6 +47,190 @@ D2Pocket and mxl2012-pocket build on Redivivus (https://github.com/jaenster/redi
 MIT License
 
 Copyright (c) 2026 the Redivivus contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Iblis-Engine (GNU General Public License v3.0)
+
+Portions adapted from Iblis-Engine by CaptainLegbreak
+(https://github.com/CaptainLegbreak/Iblis-Engine, commit
+`515014b13e92bceeda884da80eb01051983c8fb1`), licensed under `GPL-3.0-only`
+(`LICENSE-GPL-3.0.txt`) and combined with this AGPL-3.0-or-later work under section 13.
+Separately distributed open-source Classic Warlock art assets by CaptainLegbreak
+(excluding Blizzard-owned files) are also credited under his authorship.
+Iblis-Engine carries the four notices below, reproduced unchanged.
+
+### Iblis-Engine `NOTICE-D2MOO.txt`
+
+```text
+D2MOO (https://github.com/ThePhrozenKeep/D2MOO) license notice. Structure layouts, names and function shapes in this repository are adapted from D2MOO sources; the notice is reproduced as required.
+
+MIT License
+
+Copyright (c) 2020-2025 The Phrozen Keep community
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Iblis-Engine `NOTICE-IBLIS-CODEX.txt`
+
+```text
+MIT License
+
+Copyright (c) 2026 Legbreak
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Iblis-Engine `NOTICE-SDL.txt`
+
+```text
+Notice for SDL 3
+
+Iblis Engine's build fetches SDL 3 (release-3.4.22, https://github.com/libsdl-org/SDL) and links it into the game
+statically (engine/engine.cmake). Its source isn't kept in this repository. SDL's licence:
+
+Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+  
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+  
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required. 
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+```
+
+### Iblis-Engine `NOTICE-ZLIB.txt`
+
+```text
+Notice for zlib-derived code
+
+Some sources in this repository are altered versions of zlib 1.2.8 code (inflate.c, deflate.c, trees.c, adler32.c,
+crc32.c, zutil.c), which Game.exe 1.14d links in its Storm library: Source/Storm/00427160_deflateResetKeep.cpp, Source/Storm/00427200_deflateSetHeader.cpp, Source/Storm/00427220_deflatePending.cpp, Source/Storm/00427260_deflatePrime.cpp, Source/Storm/00427420_putShortMSB.cpp, Source/Storm/00427770_lm_init.cpp, Source/Storm/004294C0_deflateInit2.cpp, Source/Storm/004297F0_deflateInit.cpp, Source/Storm/00429810_inflateResetKeep.cpp, Source/Storm/00429810_inflateResetKeep_710.cpp, Source/Storm/00429880_inflateReset.cpp, Source/Storm/00429AC0_updatewindow.cpp, Source/Storm/00429BB0_inflate.cpp, Source/Storm/0042B300_syncsearch.cpp, Source/Storm/0042B8E0_adler32_combine.cpp, Source/Storm/0042B9E0_init_block.cpp, Source/Storm/0042D460_crc32_little.cpp, Source/Storm/0042D700_crc32_big.cpp, Source/Storm/0042D9F0_gf2_matrix_times.cpp, Source/Storm/0042DA10_gf2_matrix_square.cpp, Source/Storm/0042DC90_zcfree.cpp, Source/Storm/0042DCA0_inflate_fast.cpp.
+They were changed to reproduce the bytes of that build: each file listed here is an altered version and not the
+original zlib software. zlib is distributed under the following licence:
+
+  zlib.h -- interface of the 'zlib' general purpose compression library
+  version 1.2.8, April 28th, 2013
+
+  Copyright (C) 1995-2013 Jean-loup Gailly and Mark Adler
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the authors be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+  Jean-loup Gailly        Mark Adler
+  jloup@gzip.org          madler@alumni.caltech.edu
+```
+
+## Iblis-2R-Debug (MIT License)
+
+Portions adapted from Iblis-2R-Debug by CaptainLegbreak
+(https://github.com/CaptainLegbreak/Iblis-2R-Debug, commit
+`7b4dc083eff8a1782cb1411d35b40dcb6b419faf`), licensed under the MIT License.
+
+```text
+MIT License
+
+Copyright (c) 2026 CaptainLegbreak
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Iblis-2R-Debug `NOTICE-D2MOO.txt`
+
+```text
+This project uses names and struct definitions from D2MOO
+(https://github.com/ThePhrozenKeep/D2MOO), which is licensed under the MIT License.
+
+Copyright (c) ThePhrozenKeep contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

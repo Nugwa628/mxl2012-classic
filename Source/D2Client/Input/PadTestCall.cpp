@@ -692,11 +692,12 @@ Result StepObject(Run& r) {
     return StepInteract(r, IsObject, [](Run& rNow) {
         D2UnitStrc* pObject = UnitOf(rNow.tTarget);
         const bool bWaypoint = UI::ui::GetUIFlag(UI_WAYPOINT);
+        const bool bStash = UI::ui::GetUIFlag(UI_STASH);
         const bool bChanged = pObject && (int)UnitGetMode(pObject) != rNow.nMode;
-        if (bWaypoint || bChanged) {
-            Log("object mode %d -> %d, waypoint panel %d", rNow.nMode, pObject ? (int)UnitGetMode(pObject) : -1, bWaypoint);
+        if (bWaypoint || bStash || bChanged) {
+            Log("object mode %d -> %d, waypoint panel %d, stash panel %d", rNow.nMode, pObject ? (int)UnitGetMode(pObject) : -1, bWaypoint, bStash);
         }
-        return bWaypoint || bChanged;
+        return bWaypoint || bStash || bChanged;
     });
 }
 

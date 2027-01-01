@@ -7,11 +7,12 @@ mod common;
 use std::sync::Arc;
 
 use common::{Game, JOIN, NoItems, made_up_rows, tables};
-use d2_gs::unit_states::{SendWidth, StateMessage, StateStat, decode_state_message};
+use d2_gs::d2r::{MAX_MOD_MESSAGE_PAYLOAD, WIDE_STATES_CHANNEL};
+use d2_gs::unit_states::{SendWidth, StateMessage, StateStat, decode_state_message, decode_state_message_for_profile};
 use d2_tables::DataProfile;
-use xplay_core::abi::Reason;
+use xplay_core::abi::{Reason, WARLOCK_CHANNEL, WARLOCK_MAX_PAYLOAD};
 use xplay_core::maps::{Classic, MapBundle, Table};
-use xplay_core::translate::{ModChannel, ServerMessage};
+use xplay_core::translate::{Fault, ModChannel, ServerMessage};
 use xplay_world::tables::StatRow;
 use xplay_world::{Tables, World};
 
@@ -280,4 +281,200 @@ fn a_list_that_breaks_off_ends_the_game() {
         let message = ServerMessage::Mod { channel: ModChannel::WideStates, payload };
         assert_eq!(game.both(message).unwrap_err().reason, Reason::Protocol, "{payload:?}");
     }
+}
+
+fn warlock_game() -> (Arc<Tables>, Game) {
+    let maps = Arc::new(MapBundle::median_warlock().unwrap());
+    let rows = made_up_rows(&maps);
+    let t = Arc::new(Tables::new(maps, rows).unwrap());
+    (t.clone(), Game { world: World::new(t, NoItems::default(), JOIN) })
+}
+
+fn decode_engine_state(t: &Tables, frame: &[u8]) -> StateMessage {
+    if frame[0] == 0xEC {
+        let channel = u16::from_le_bytes([frame[1], frame[2]]);
+        let size = usize::from(u16::from_le_bytes([frame[3], frame[4]]));
+        assert_eq!(channel, WARLOCK_CHANNEL);
+        assert_eq!(frame.len(), MOD_HEAD + size);
+        assert!(size <= WARLOCK_MAX_PAYLOAD);
+        let mut wire = frame.to_vec();
+        wire[1..3].copy_from_slice(&WIDE_STATES_CHANNEL.to_le_bytes());
+        let (msg, len) = decode_state_message_for_profile(&wire, DataProfile::Legacy114d, |s| t.width(s)).unwrap();
+        assert_eq!(len, wire.len());
+        msg
+    } else {
+        let (msg, len) = decode_state_message_for_profile(frame, DataProfile::Legacy114d, |s| t.width(s)).unwrap();
+        assert_eq!(len, frame.len());
+        msg
+    }
+}
+
+fn encode_raw_wide_set(t: &Tables, unit_type: u8, unit_id: u32, state: u16, stats: &[StateStat]) -> Vec<u8> {
+    let mut bits = Vec::new();
+    let mut push_bits = |val: u32, width: u8| {
+        for bit in 0..width {
+            bits.push(((val >> bit) & 1) as u8);
+        }
+    };
+    for s in stats {
+        let w = t.native_width(s.stat).unwrap();
+        push_bits(u32::from(s.stat), 10);
+        if w.param_bits > 0 {
+            push_bits(s.param, w.param_bits);
+        }
+        push_bits(s.value as u32, w.bits);
+    }
+    push_bits(0x3FF, 10);
+    let mut payload = vec![0xA8, unit_type];
+    payload.extend_from_slice(&unit_id.to_le_bytes());
+    payload.extend_from_slice(&state.to_le_bytes());
+    payload.extend(bits.chunks(8).map(|chunk| chunk.iter().rev().fold(0u8, |acc, &b| (acc << 1) | b)));
+    payload
+}
+
+fn stats_for_classic_bytes(target_bytes: usize) -> Vec<StateStat> {
+    assert!(target_bytes >= 2);
+    let rem = target_bytes - 2;
+    let count_14 = rem % 2;
+    let count_6 = (rem - 3 * count_14) / 2;
+    let mut stats = Vec::with_capacity(count_6 + count_14);
+    for i in 0..count_6 {
+        let value = ((i as i32) % 63) - 31;
+        stats.push(stat(6, 0, value));
+    }
+    for i in 0..count_14 {
+        stats.push(stat(14, 0, 1000 + i as i32));
+    }
+    stats
+}
+
+#[test]
+fn warlock_every_state_0_to_313_reaches_engine_on_off_and_with_stats() {
+    let (t, mut game) = warlock_game();
+    let mut seen_classic = Vec::new();
+    for native_state in 0..314u16 {
+        let Classic::Same(classic_state) = t.maps().to_classic(Table::States, native_state.into()) else {
+            panic!("state {native_state}");
+        };
+        let is_wide = classic_state >= 255;
+
+        let sent_on = send(&mut game, &t, &on(0, native_state));
+        assert_eq!(sent_on.len(), 1);
+        assert_eq!(sent_on[0][0] == 0xEC, is_wide, "on state {native_state} -> {classic_state}");
+        assert_eq!(decode_engine_state(&t, &sent_on[0]), on(0, classic_state));
+
+        let sent_off = send(&mut game, &t, &off(1, native_state));
+        assert_eq!(sent_off.len(), 1);
+        assert_eq!(sent_off[0][0] == 0xEC, is_wide, "off state {native_state} -> {classic_state}");
+        assert_eq!(decode_engine_state(&t, &sent_off[0]), off(1, classic_state));
+
+        let given_stats = vec![stat(6, 0, -5), stat(378, 0, 500), stat(203, 0, 5), stat(361, 0, 100), stat(362, 0, 200)];
+        let want_stats = vec![stat(6, 0, -5), stat(200, 0, 500), stat(508, 0, 5), stat(509, 0, 100), stat(510, 0, 200)];
+        let sent_set = send(&mut game, &t, &set(0, native_state, given_stats));
+        assert_eq!(sent_set.len(), 1);
+        assert_eq!(sent_set[0][0] == 0xEC, is_wide, "set state {native_state} -> {classic_state}");
+        assert_eq!(decode_engine_state(&t, &sent_set[0]), set(0, classic_state, want_stats));
+
+        seen_classic.push(classic_state);
+    }
+    seen_classic.sort_unstable();
+    assert_eq!(seen_classic, (0..314u16).collect::<Vec<_>>());
+    assert!(game.world_is_quiet());
+
+    // Exact boundary: classic 254 (native 239) is narrow, classic 255 (native 185) is wide on channel 12.
+    assert_eq!(send(&mut game, &t, &on(0, 239)), [[0xA7, 0, 0x11, 0x22, 0x33, 0x44, 254]]);
+    assert_eq!(send(&mut game, &t, &on(0, 185)), [[0xEC, 12, 0, 8, 0, 0xA7, 0, 0x11, 0x22, 0x33, 0x44, 255, 0]]);
+    assert_eq!(send(&mut game, &t, &set(0, 185, vec![])), [[0xEC, 12, 0, 8, 0, 0xA7, 0, 0x11, 0x22, 0x33, 0x44, 255, 0]]);
+}
+
+#[test]
+fn warlock_mixed_all_splits_into_narrow_aa_and_wide_frames() {
+    let (t, mut game) = warlock_game();
+    let given = all(
+        1,
+        vec![
+            (3, None),
+            (185, None),
+            (239, Some(vec![stat(6, 0, 7)])),
+            (186, Some(vec![stat(6, 0, -3), stat(378, 0, 12)])),
+            (231, Some(vec![stat(185, 0, 1)])),
+        ],
+    );
+    let sent = send(&mut game, &t, &given);
+    assert_eq!(sent.len(), 4);
+    assert_eq!(sent[0][0], 0xAA);
+    assert_eq!(decode_engine_state(&t, &sent[0]), all(1, vec![(3, None), (254, Some(vec![stat(6, 0, 7)]))]));
+    assert_eq!(sent[1], [0xEC, 12, 0, 8, 0, 0xA7, 1, 0x11, 0x22, 0x33, 0x44, 255, 0]);
+    assert_eq!(sent[2][0], 0xEC);
+    assert_eq!(decode_engine_state(&t, &sent[2]), set(1, 256, vec![stat(6, 0, -3), stat(200, 0, 12)]));
+    assert_eq!(sent[3], [0xEC, 12, 0, 8, 0, 0xA7, 1, 0x11, 0x22, 0x33, 0x44, 45, 1]);
+    assert_eq!(game.skipped(true, 0xAA), 1);
+
+    // An All containing only wide states still sends an empty 0xAA first, then each wide frame.
+    let wide_only = send(&mut game, &t, &all(0, vec![(185, None), (200, Some(vec![stat(6, 0, 1)]))]));
+    assert_eq!(wide_only.len(), 3);
+    assert_eq!(wide_only[0], [0xAA, 0, 0x11, 0x22, 0x33, 0x44, 8, 0xFF]);
+    assert_eq!(decode_engine_state(&t, &wide_only[1]), on(0, 255));
+    assert_eq!(decode_engine_state(&t, &wide_only[2]), set(0, 270, vec![stat(6, 0, 1)]));
+}
+
+#[test]
+fn warlock_wide_item_states_are_refused_where_1_14d_has_none() {
+    let (t, mut game) = warlock_game();
+    // In made_up_rows, even classic states are allowed on items and odd ones are refused.
+    assert_eq!(send(&mut game, &t, &on(4, 186)), [[0xEC, 12, 0, 8, 0, 0xA7, 4, 0x11, 0x22, 0x33, 0x44, 0, 1]]);
+    assert_eq!(send(&mut game, &t, &off(4, 302)), [[0xEC, 12, 0, 8, 0, 0xA9, 4, 0x11, 0x22, 0x33, 0x44, 46, 1]]);
+    assert_eq!(send(&mut game, &t, &on(4, 185)), NONE);
+    assert_eq!(send(&mut game, &t, &off(4, 313)), NONE);
+    assert_eq!(send(&mut game, &t, &set(4, 185, vec![stat(6, 0, 1)])), NONE);
+    for unit_type in [2, 3, 5, 6, 255] {
+        assert_eq!(send(&mut game, &t, &on(unit_type, 313)), NONE);
+    }
+    assert_eq!([0xA7, 0xA8, 0xA9].map(|id| game.skipped(true, id)), [6, 1, 1]);
+}
+
+#[test]
+fn wide_stat_streams_of_215_216_217_and_247_bytes_pass_bit_for_bit() {
+    let (t, mut game) = warlock_game();
+    for stream_len in [215usize, 216, 217, 247] {
+        let stats = stats_for_classic_bytes(stream_len);
+        let reference = set(0, 0, stats.clone())
+            .to_server_message_for_profile(DataProfile::Legacy114d, |s| t.width(s))
+            .unwrap()
+            .encode();
+        let ref_stream = &reference[8..];
+        assert_eq!(ref_stream.len(), stream_len, "stream_len={stream_len}");
+
+        let raw = encode_raw_wide_set(&t, 0, UNIT, 313, &stats);
+        let msg = ServerMessage::Mod { channel: ModChannel::WideStates, payload: &raw };
+        let sent = game.both(msg).unwrap().0;
+        assert_eq!(sent.len(), 1, "stream_len={stream_len}");
+        let frame = &sent[0];
+        let payload_len = 8 + stream_len;
+        let [len_lo, len_hi] = (payload_len as u16).to_le_bytes();
+        assert_eq!(&frame[..13], [0xEC, 12, 0, len_lo, len_hi, 0xA8, 0, 0x11, 0x22, 0x33, 0x44, 57, 1]);
+        assert_eq!(&frame[13..], ref_stream, "bit-for-bit mismatch for stream_len={stream_len}");
+        assert_eq!(decode_engine_state(&t, frame), set(0, 313, stats));
+    }
+    assert!(game.world_is_quiet());
+}
+
+#[test]
+fn wide_stat_stream_of_248_or_16384_bytes_ends_the_game_with_named_reason() {
+    let (t, mut game) = warlock_game();
+    let expected = Fault::protocol("a wide state with too many stats");
+
+    // 248-byte classic stream (256-byte mod payload, 1 byte over WARLOCK_MAX_PAYLOAD).
+    let stats_248 = stats_for_classic_bytes(248);
+    let raw_248 = encode_raw_wide_set(&t, 0, UNIT, 313, &stats_248);
+    let msg_248 = ServerMessage::Mod { channel: ModChannel::WideStates, payload: &raw_248 };
+    assert_eq!(game.both(msg_248).unwrap_err(), expected);
+
+    // 16,384-byte native payload (max 0xEC payload size from a foreign server).
+    let mut raw_16k = encode_raw_wide_set(&t, 0, UNIT, 313, &vec![stat(6, 0, 1); 7705]);
+    assert!(raw_16k.len() <= MAX_MOD_MESSAGE_PAYLOAD);
+    raw_16k.resize(MAX_MOD_MESSAGE_PAYLOAD, 0);
+    assert_eq!(raw_16k.len(), 16_384);
+    let msg_16k = ServerMessage::Mod { channel: ModChannel::WideStates, payload: &raw_16k };
+    assert_eq!(game.both(msg_16k).unwrap_err(), expected);
 }

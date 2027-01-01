@@ -5,6 +5,11 @@ mxl2012-pocket is free software licensed under the GNU Affero General
 Public License, version 3 or (at your option) any later version
 (AGPL-3.0-or-later). See LICENSE-AGPL-3.0.txt for the full license text.
 
+Identified portions are licensed under the GNU General Public License,
+version 3 only (GPL-3.0-only), and are combined with the rest under Section 13
+of both licenses. See LICENSE-GPL-3.0.txt and the notices. The Corresponding
+Source offer below covers those portions too.
+
 Corresponding Source Offer (AGPLv3 Sections 6 & 13)
 ---------------------------------------------------
 The complete, matching Corresponding Source for this build — including
@@ -13,6 +18,7 @@ build scripts, and configuration files — is made available at no charge
 under the GNU AGPL-3.0-or-later at:
 
     @D2_SOURCE_URL@
+    Source commit: @D2_SOURCE_COMMIT@
 
 If you interact with a modified network server running this software or
 received a binary copy of this app, you are entitled to receive the
