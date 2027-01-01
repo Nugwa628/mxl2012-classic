@@ -27,6 +27,7 @@ D2UnitStrc * WearCap(D2UnitStrc * pUnit, eD2UnitStat eStat, int32_t nValue, int3
         d2game_items::FreeGround(pItem);
         return nullptr;
     }
+    D2Game::UNIT::ProcessInventoryUpdates(d2game_items::Town().pGame, pUnit);
     BOOL bBad = 0;
     if (!IMode::EquipItemToBodyLoc(d2game_items::Town().pGame, pUnit, UnitGetId(pItem), BODYLOC_HEAD, 1, &bBad)) {
         Inv::SetCursorItem(pUnit->pInventory, nullptr);

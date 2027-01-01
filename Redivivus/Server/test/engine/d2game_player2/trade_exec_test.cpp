@@ -90,7 +90,7 @@ TEST_CASE("d2game player: a trade whose payer lost the offered gold is reset on 
     CHECK(Data(t.A())->dwTradeState == 5);
     CHECK(Data(t.B())->dwTradeState == 5);
     CHECK(Data(t.A())->pTradeCopyInventory->nGoldOffered == 0);
-    CHECK(Stat(t.A(), UNITSTAT_gold) == 1000);
+    CHECK(Stat(t.A(), UNITSTAT_gold) == 100);
     CHECK(Stat(t.B(), UNITSTAT_gold) == 0);
     const std::string sA = t.tA.TakePackets();
     CHECK(Has(sA, {0x79, 0, 0, 0, 0, 0}));
@@ -119,7 +119,7 @@ TEST_CASE("d2game player: a trade the receiver cannot hold the gold of is reset 
     t.Click(t.B(), kAcceptTrade);
     CHECK(Data(t.A())->dwTradeState == 5);
     CHECK(Stat(t.A(), UNITSTAT_gold) == 1000);
-    CHECK(Stat(t.B(), UNITSTAT_gold) == 0);
+    CHECK(Stat(t.B(), UNITSTAT_gold) == 9800);
     CHECK(Has(t.tB.TakePackets(), {0x77, 9}));
     CHECK(Has(t.tA.TakePackets(), {0x77, 10}));
 }

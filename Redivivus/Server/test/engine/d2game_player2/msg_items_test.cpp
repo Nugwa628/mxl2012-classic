@@ -84,7 +84,8 @@ TEST_CASE("d2game player: 0x17 drops the cursor item and 0x16 or 0x13 picks it u
     CHECK(Send(tPlayer, Pkt(0x17).U32(nIsc)) == kOk);
     CHECK(UnitGetMode(pIsc) == eD2ItemAnimMode_ns::Ground);
     // 0x13 [op][unit type][guid] picks without the flag: straight into the inventory grid.
-    CHECK(Send(tPlayer, Pkt(0x13).U32(7).U32(nIsc)) == kBadData);
+    CHECK(Send(tPlayer, Pkt(0x13).U32(6).U32(nIsc)) == kBadData);
+    CHECK(Send(tPlayer, Pkt(0x13).U32(7).U32(nIsc)) == kBadParams);
     CHECK(Send(tPlayer, Pkt(0x13).U32(UNIT_ITEM).U32(nIsc)) == kOk);
     CHECK(HandItem(pUnit) == nullptr);
     CHECK(UnitGetMode(pIsc) == eD2ItemAnimMode_ns::Container);
@@ -203,6 +204,7 @@ TEST_CASE("d2game player: 0x29 puts a scroll into its tome and 0x21 merges two s
     // (A scroll of the other kind halts the 1.14d server, ItemMode 0x149c, so no case sends one.)
     D2UnitStrc * pTsc2 = d2game_items::GiveItem(pUnit, "tsc", 2, 0);
     REQUIRE(pTsc2 != nullptr);
+    D2Game::UNIT::ProcessInventoryUpdates(tPlayer.pGame, pUnit);
     CHECK(CItems::GetMaxStack(pTome) == 20);
     StatsEx::SetUnitStat(pTome, UNITSTAT_quantity, 20, 0);
     CHECK(Send(tPlayer, Pkt(0x19).U32(UnitGetId(pTsc2))) == kOk);

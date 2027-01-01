@@ -17,6 +17,12 @@
 #if D2_BACKEND_POSIX
 #include <cxxabi.h>
 #include <dlfcn.h>
+#if defined(__linux__)
+#include <elf.h>
+#include <link.h>
+#include <algorithm>
+#include <vector>
+#endif
 #include <string.h>
 
 #include <mutex>
@@ -105,18 +111,94 @@ bool StartsWith(const std::string & s, const char * szPrefix) {
     return s.compare(0, strlen(szPrefix), szPrefix) == 0;
 }
 
+#if defined(__linux__)
+struct ElfFuncSym {
+    uintptr_t nStart;
+    uintptr_t nEnd;
+    std::string sName;
+};
+
+// ELF .symtab lookup for static functions omitted from .dynsym (dladdr only sees .dynsym).
+const char * ElfSymtabNameAt(const void * p) {
+    static const std::vector<ElfFuncSym> aSyms = []() {
+        std::vector<ElfFuncSym> aOut;
+        uintptr_t nBias = 0;
+        dl_iterate_phdr(
+            [](struct dl_phdr_info * pInfo, size_t, void * pData) -> int {
+                if (!pInfo->dlpi_name || pInfo->dlpi_name[0] == '\0') {
+                    *(uintptr_t *)pData = (uintptr_t)pInfo->dlpi_addr;
+                    return 1;
+                }
+                return 0;
+            },
+            &nBias);
+        FILE * pFile = fopen("/proc/self/exe", "rb");
+        if (!pFile) {
+            return aOut;
+        }
+        Elf64_Ehdr tEhdr;
+        if (fread(&tEhdr, sizeof(tEhdr), 1, pFile) == 1 && memcmp(tEhdr.e_ident, ELFMAG, SELFMAG) == 0 &&
+            tEhdr.e_ident[EI_CLASS] == ELFCLASS64 && tEhdr.e_shoff && tEhdr.e_shnum && tEhdr.e_shentsize == sizeof(Elf64_Shdr)) {
+            std::vector<Elf64_Shdr> aShdrs(tEhdr.e_shnum);
+            if (fseek(pFile, (long)tEhdr.e_shoff, SEEK_SET) == 0 && fread(aShdrs.data(), sizeof(Elf64_Shdr), tEhdr.e_shnum, pFile) == tEhdr.e_shnum) {
+                for (const Elf64_Shdr & tSh : aShdrs) {
+                    if (tSh.sh_type != SHT_SYMTAB || tSh.sh_entsize != sizeof(Elf64_Sym) || tSh.sh_link >= aShdrs.size()) {
+                        continue;
+                    }
+                    const Elf64_Shdr & tStrSh = aShdrs[tSh.sh_link];
+                    std::vector<Elf64_Sym> aRaw(tSh.sh_size / sizeof(Elf64_Sym));
+                    std::vector<char> aStr(tStrSh.sh_size);
+                    if (aRaw.empty() || aStr.empty()) {
+                        continue;
+                    }
+                    if (fseek(pFile, (long)tSh.sh_offset, SEEK_SET) == 0 && fread(aRaw.data(), sizeof(Elf64_Sym), aRaw.size(), pFile) == aRaw.size() &&
+                        fseek(pFile, (long)tStrSh.sh_offset, SEEK_SET) == 0 && fread(aStr.data(), 1, aStr.size(), pFile) == aStr.size()) {
+                        aStr.back() = '\0';
+                        for (const Elf64_Sym & tSym : aRaw) {
+                            if (ELF64_ST_TYPE(tSym.st_info) == STT_FUNC && tSym.st_size > 0 && tSym.st_name < aStr.size() && aStr[tSym.st_name]) {
+                                aOut.push_back({nBias + (uintptr_t)tSym.st_value, nBias + (uintptr_t)tSym.st_value + (uintptr_t)tSym.st_size, &aStr[tSym.st_name]});
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        fclose(pFile);
+        std::sort(aOut.begin(), aOut.end(), [](const ElfFuncSym & a, const ElfFuncSym & b) { return a.nStart < b.nStart; });
+        return aOut;
+    }();
+    const uintptr_t nAddr = (uintptr_t)p;
+    auto it = std::upper_bound(aSyms.begin(), aSyms.end(), nAddr, [](uintptr_t n, const ElfFuncSym & s) { return n < s.nStart; });
+    if (it == aSyms.begin()) {
+        return nullptr;
+    }
+    --it;
+    return nAddr < it->nEnd ? it->sName.c_str() : nullptr;
+}
+#endif
+
 // The demangled name of the function p lies in ("" when none).
 std::string FunctionAt(const void * p) {
 #if REPLAY_CLOCK_WIN32
     return Win32::FunctionAt(p);
 #else
+    const char * szRaw = nullptr;
     Dl_info tInfo;
-    if (!p || !dladdr(p, &tInfo) || !tInfo.dli_sname) {
+    if (p && dladdr(p, &tInfo) && tInfo.dli_sname) {
+        szRaw = tInfo.dli_sname;
+    }
+#if defined(__linux__)
+    if (!szRaw && p) {
+        szRaw = ElfSymtabNameAt(p);
+    }
+#endif
+    if (!szRaw) {
         return std::string();
     }
     int nStatus = 0;
-    char * sz = abi::__cxa_demangle(tInfo.dli_sname, nullptr, nullptr, &nStatus);
-    const std::string s = sz ? sz : tInfo.dli_sname;
+    char * sz = abi::__cxa_demangle(szRaw, nullptr, nullptr, &nStatus);
+    const std::string s = sz ? sz : szRaw;
     free(sz);
     return s;
 #endif

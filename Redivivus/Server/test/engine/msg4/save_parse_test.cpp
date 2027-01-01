@@ -135,7 +135,8 @@ TEST_CASE("msg4: a compact ear record reads the class, the level and sixteen nam
     CHECK(RowCode(t.nItemClassid) == Code("ear "));
     CHECK(t.dwFileIndex == 4);
     CHECK(t.bGrade == 0x63);
-    CHECK(memcmp(t.szCustomName, kName, 16) == 0);
+    CHECK(memcmp(t.szCustomName, kName, 15) == 0);
+    CHECK(t.szCustomName[15] == '\0');
     CHECK(t.nPosX == 2);
     CHECK(t.nPosY == 1);
 }

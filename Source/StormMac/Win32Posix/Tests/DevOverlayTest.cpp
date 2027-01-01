@@ -2,6 +2,8 @@
 // d2_dev_overlay_test <release half's library>: the development overlay, its absence from a release, and absent DC6 files.
 
 #include "Source/D2Headers/d2_platform.h"
+#undef rename
+#undef remove
 
 #include <cctype>
 #include <cstdint>

@@ -24,6 +24,7 @@
 #include "Source/D2Game/Items/ItemMode.h"
 #include "Source/D2Game/Items/Items/Drop.h"
 #include "Source/D2Game/Player/Player.h"
+#include "Source/D2Game/Unit/Item.h"
 #include "Source/D2Game/Unit/SUnit.h"
 #include "Redivivus/Server/test/engine/engine_test.h"
 
@@ -254,6 +255,7 @@ inline D2UnitStrc * WearItem(D2UnitStrc * pPlayer, const char * szCode, eD2BodyL
         FreeGround(pItem);
         return nullptr;
     }
+    D2Game::UNIT::ProcessInventoryUpdates(Town().pGame, pPlayer);
     BOOL bBad = 0;
     if (!IMode::EquipItemToBodyLoc(Town().pGame, pPlayer, UnitGetId(pItem), eLoc, 1, &bBad) ||
         ModeOf(pItem) != eD2ItemAnimMode_ns::Equipment) {

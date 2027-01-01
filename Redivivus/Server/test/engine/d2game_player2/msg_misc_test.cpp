@@ -100,11 +100,16 @@ TEST_CASE("d2game player: 0x59 sends a town NPC walking to a point and refuses o
     // sets AI argument 1 to 0x28, the walk order, and arguments 2 and 3 to the packet's two coordinates.
     // Which coordinate field comes first in the packet is not settled (the struct's names and
     // docs/packets.md disagree), so the case checks the pair and not the order.
-    CHECK(Send(tPlayer, Pkt(0x59).U32(UNIT_MONSTER).U32(tKashya.Guid()).U32(0x1234).U32(0x2345)) == kOk);
+    CHECK(Send(tPlayer, Pkt(0x59).U32(UNIT_MONSTER).U32(tKashya.Guid()).U32(0x1234).U32(0x2345)) == kBadData);
+    POINT tNpcAt;
+    D2Common::Units::GetCoords(tKashya.pNpc, &tNpcAt);
+    const uint32_t nGoalX = (uint32_t)(tNpcAt.x + 3);
+    const uint32_t nGoalY = (uint32_t)(tNpcAt.y + 4);
+    CHECK(Send(tPlayer, Pkt(0x59).U32(UNIT_MONSTER).U32(tKashya.Guid()).U32(nGoalX).U32(nGoalY)) == kOk);
     CHECK(D2Game::Ai::AiGeneral::GetAiArgument(tKashya.pNpc, 1) == 0x28);
     const int nArg2 = D2Game::Ai::AiGeneral::GetAiArgument(tKashya.pNpc, 2);
     const int nArg3 = D2Game::Ai::AiGeneral::GetAiArgument(tKashya.pNpc, 3);
-    CHECK(((nArg2 == 0x1234 && nArg3 == 0x2345) || (nArg2 == 0x2345 && nArg3 == 0x1234)));
+    CHECK(((nArg2 == (int)nGoalX && nArg3 == (int)nGoalY) || (nArg2 == (int)nGoalY && nArg3 == (int)nGoalX)));
     // A player is no NPC: bad target.
     CHECK(Send(tPlayer, Pkt(0x59).U32(UNIT_PLAYER).U32(UnitGetId(tPlayer.pUnit)).U32(0).U32(0)) == kBadTarget);
 }

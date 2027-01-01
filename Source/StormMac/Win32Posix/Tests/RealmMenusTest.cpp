@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Source/D2Net/Src/RealmLink.h"
+#undef rename
+#undef remove
 
 #include <atomic>
 #include <chrono>

@@ -1,6 +1,8 @@
 // The dev menu (DevMenu.cpp) in the made-up world of RealmPage6World.h: tabs, catalog states, the quests' gate, what it sends.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Source/StormMac/Win32Posix/Tests/RealmPage6World.h"
+#undef rename
+#undef remove
 
 #include <stdlib.h>
 #include <sys/stat.h>

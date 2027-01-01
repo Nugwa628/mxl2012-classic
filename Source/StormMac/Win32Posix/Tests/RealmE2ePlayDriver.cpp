@@ -385,6 +385,8 @@ int main() {
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Net/Src/RealmLog.h"
 #include "xplay/include/d2_xplay_client.h"
+#undef rename
+#undef remove
 
 #include <sys/stat.h>
 #include <unistd.h>

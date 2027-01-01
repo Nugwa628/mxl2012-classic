@@ -568,8 +568,8 @@ TEST_CASE("quests: A4Q3 the forge takes the soulstone and breaks on the third ha
     Q::RemoveQuestItemFromPlayer(pGame, tPlayer.pUnit, kHammer);
     // Wielded: strikes 1 and 2 count, the third smashes.
     EmptyHands(pGame, tPlayer.pUnit);
-    REQUIRE(Wear(pGame, tPlayer.pUnit, "hfh", BODYLOC_R_ARM) != nullptr);
     REQUIRE(MakeParty(pGame, tPlayer.pUnit, tMate.pUnit));
+    REQUIRE(Wear(pGame, tPlayer.pUnit, "hfh", BODYLOC_R_ARM) != nullptr);
     pQuest->nStateFlag = 3;
     A4Q3::OperateFuncHellforgeSmash(&tOp);
     A4Q3::OperateFuncHellforgeSmash(&tOp);

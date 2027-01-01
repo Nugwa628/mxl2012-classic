@@ -109,5 +109,6 @@ TEST_CASE("d2game players: walking and running take a point within 0x32 tiles") 
     CHECK(SendItemMsg(tPlayer, At(0x03, nX, (uint16_t)(nY + 3))) == 0);
     // Walk/run to a unit: 9 bytes, a unit type below 6, a unit that exists.
     CHECK(SendItemMsg(tPlayer, {0x02, 0, 0, 0, 0}) == 3);
-    CHECK(SendItemMsg(tPlayer, {0x04, 7, 0, 0, 0, 0, 0, 0, 0}) == 2);
+    CHECK(SendItemMsg(tPlayer, {0x04, 6, 0, 0, 0, 0, 0, 0, 0}) == 2);
+    CHECK(SendItemMsg(tPlayer, {0x04, 7, 0, 0, 0, 0, 0, 0, 0}) == 3);
 }
