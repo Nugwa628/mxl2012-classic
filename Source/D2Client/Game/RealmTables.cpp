@@ -19,6 +19,7 @@
 #include "Source/D2Common/DataTbls/ItemTbls.h"
 #include "Source/D2Common/DataTbls/MonsterTbls.h"
 #include "Source/D2Common/DataTbls/ObjectTbls.h"
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/D2Net/Src/RealmGame.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Win/D2Win.globals.h"
@@ -461,7 +462,7 @@ int32_t SoundCount() {
 }
 
 bool Send() {
-    if (!D2Net::SRC::RealmLink::IsActive()) {
+    if (!D2Net::SRC::RealmLink::IsActive() && !D2Net::SRC::ClassicSp::IsActive()) {
         return false;
     }
     const D2DataTableTxtStrc* pData = D2Common::ITEMS::Items::sgptDataTable;

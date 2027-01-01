@@ -8,6 +8,7 @@ mod client;
 #[cfg(feature = "fuzz-hooks")]
 pub mod fuzz_hooks;
 mod line;
+mod local_sp;
 mod log;
 mod network;
 mod play;
@@ -17,6 +18,7 @@ mod translate;
 
 use std::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
@@ -258,7 +260,12 @@ pub extern "C" fn xp_open_channel(number: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn xp_close_channel(number: i32) -> i32 {
     call(|| {
-        CHANNELS.close(channel(number)?);
+        let ch = channel(number)?;
+        if let Some(c) = slot().clone() {
+            c.close_channel(ch);
+        } else {
+            CHANNELS.close(ch);
+        }
         Ok(())
     })
 }
@@ -377,4 +384,69 @@ pub extern "C" fn xp_has_stash_send() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn xp_has_shared_stash() -> i32 {
     i32::from(catch_unwind(|| client().is_ok_and(|client| client.has_shared_stash())).unwrap_or(false))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn xp_sp_server_available() -> bool {
+    catch_unwind(local_sp::server_available).unwrap_or(false)
+}
+
+/// # Safety
+/// `params` is null or as the header says.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xp_open_local_game(params: *const LocalGameParams) -> i32 {
+    call(|| {
+        let _life = only_one()?;
+        let numbers = params.cast::<u32>();
+        // SAFETY: not null, and the size is the first number in every version of the structure.
+        if numbers.is_null() || (unsafe { numbers.read() } as usize) < 2 * size_of::<u32>() {
+            return Err(CallError::Argument);
+        }
+        // SAFETY: the version is the second one, and there is room for both.
+        if unsafe { numbers.add(1).read() } != ABI_VERSION {
+            return Err(CallError::Abi);
+        }
+        // SAFETY: the caller's promise, here and for each pointer in it; the size says that the structure is whole.
+        let spec = unsafe {
+            has_size(params)?;
+            let p = &*params;
+            if p.reserved != 0 || p.char_class > 7 || p.difficulty > 2 {
+                return Err(CallError::Argument);
+            }
+            let data_dir_str = text::text(p.data_dir, 1..=4096)?;
+            let save_dir_str = text::text(p.save_dir, 1..=4096)?;
+            if !local_sp::is_valid_host_dir(&data_dir_str) || !local_sp::is_valid_host_dir(&save_dir_str) {
+                return Err(CallError::Argument);
+            }
+            let data_dir = PathBuf::from(data_dir_str);
+            let mod_mpq_dir = text::optional(p.mod_mpq_dir, 0..=4096)?.filter(|s| !s.is_empty()).map(PathBuf::from);
+            let mods_dir = text::optional(p.mods_dir, 0..=4096)?.filter(|s| !s.is_empty()).map(PathBuf::from);
+            let save_dir = PathBuf::from(save_dir_str);
+            let character = text::text(p.character, 1..=15)?;
+            local_sp::LocalGameSpec {
+                data_dir,
+                mod_mpq_dir,
+                mods_dir,
+                save_dir,
+                character,
+                char_class: p.char_class,
+                difficulty: p.difficulty,
+                expansion: p.expansion != 0,
+                hardcore: p.hardcore != 0,
+                ladder: p.ladder != 0,
+                seed: (p.has_seed != 0).then_some(p.seed),
+            }
+        };
+        if !local_sp::server_available() {
+            return Err(CallError::State);
+        }
+        if slot().is_some() {
+            return Err(CallError::State);
+        }
+        let realm = Box::new(local_sp::LocalSpRealm::new(spec, translate::world, Arc::clone(&LOG)));
+        CHANNELS.unshut();
+        *slot() = Some(Arc::new(Client::new(Arc::clone(&CHANNELS), Arc::clone(&LOG), realm)));
+        LOG.line("local single-player open");
+        Ok(())
+    })
 }

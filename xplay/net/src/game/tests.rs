@@ -1168,3 +1168,61 @@ fn the_stash_tabs_mod_is_taken_and_its_messages_go_nowhere() {
     assert_eq!(game.reader.left_out(), 1);
     good(node);
 }
+
+#[test]
+fn local_tcp_rejects_non_loopback() {
+    let login = Login { token: 1, game_id: 2, class: 7, name: *b"Warlock\0\0\0\0\0\0\0\0\0" };
+    let addr: SocketAddr = "192.0.2.1:4000".parse().unwrap();
+    let err = Game::open_local_tcp(addr, [0x42; 32], login, &Stop::new(), limit()).err().unwrap();
+    assert_eq!(err.reason, Reason::NotAllowed);
+}
+
+#[test]
+fn local_tcp_handshakes_d2sp_profile_mods_and_greeting() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let token = [0xAB; 32];
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut preface = [0u8; 38];
+        stream.read_exact(&mut preface).unwrap();
+        assert_eq!(&preface[..4], b"D2SP");
+        assert_eq!(&preface[4..6], &[0x01, 0x00]);
+        assert_eq!(&preface[6..38], &token);
+
+        let profile = Profile::new(95032, d2_gs::d2r::EXTENDED_STASH_CAPABILITIES);
+        let manifest = ModManifest {
+            mods: vec![
+                entry(1, WIDE_STATES, "1.0.0", true),
+                entry(2, "median-xl-2012-player-pages", "0.1.0", true),
+                entry(3, "median-xl-2012-vendor-refresh", "0.1.0", false),
+            ],
+        };
+        d2_gs::d2r::negotiate_server_with_mods(&mut stream, profile, &manifest).unwrap();
+        // 0xAF compression info (uncompressed)
+        stream.write_all(&[0xaf, 0x00]).unwrap();
+        stream.flush().unwrap();
+
+        let mut walk = [0u8; 5];
+        stream.read_exact(&mut walk).unwrap();
+        assert_eq!(walk, WALK);
+        let mut leave = [0u8; 1];
+        stream.read_exact(&mut leave).unwrap();
+        assert_eq!(leave, [0x69]);
+    });
+
+    let login = Login { token: 1, game_id: 2, class: 7, name: *b"Warlock\0\0\0\0\0\0\0\0\0" };
+    let mut game = Game::open_local_tcp(addr, token, login, &Stop::new(), limit()).unwrap();
+    assert!(game.has_shared_stash());
+    assert!(game.has_pages);
+    assert!(game.mods.vendor_refresh);
+    assert!(!game.mods.dev_menu);
+    assert_eq!(game.packet(), [0xaf, 0x00]);
+    game.send(&WALK);
+    game.send(&[0x69]);
+    game.writer.finish(&Stop::new(), limit()).unwrap();
+    server.join().unwrap();
+}

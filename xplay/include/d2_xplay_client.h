@@ -14,6 +14,7 @@
 #ifndef D2_XPLAY_CLIENT_H
 #define D2_XPLAY_CLIENT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #if defined(_WIN32)
@@ -286,6 +287,31 @@ XP_API int32_t XP_CALL xp_has_shared_stash(void) XP_NOEXCEPT;
  *      nothing on it. A payload is an op byte and what belongs to it, at most 255 bytes. ---- */
 #define XP_WARLOCK_CHANNEL      12
 #define XP_WARLOCK_MAX_PAYLOAD  255
+
+/* ---- local loopback single-player server (desktop only; false / XP_E_STATE on Android and stub) ---- */
+
+typedef struct xp_local_game_params {
+    uint32_t    struct_size;
+    uint32_t    abi_version;     /* XP_ABI_VERSION */
+    const char* data_dir;        /* D2 MPQ directory (required) */
+    const char* mod_mpq_dir;     /* optional, may be null or empty */
+    const char* mods_dir;        /* optional, may be null or empty */
+    const char* save_dir;        /* local Save directory (required) */
+    const char* character;       /* character name, 1..15 bytes (required) */
+    uint8_t     char_class;      /* 0..=7 */
+    uint8_t     difficulty;      /* 0..=2 */
+    uint8_t     expansion;       /* 0 or 1 */
+    uint8_t     hardcore;        /* 0 or 1 */
+    uint8_t     ladder;          /* 0 or 1 */
+    uint8_t     has_seed;        /* 0 or 1 */
+    uint16_t    reserved;        /* 0 */
+    uint32_t    seed;            /* map seed when has_seed != 0 */
+} xp_local_game_params;
+
+/* True when a local d2-server-classic binary is available (D2_SP_SERVER_BIN or sibling next to executable). */
+XP_API bool XP_CALL xp_sp_server_available(void) XP_NOEXCEPT;
+/* Prepares a local single-player client; caller then sends tables via xp_set_tables and opens XP_CHANNEL_GAME. */
+XP_API int32_t XP_CALL xp_open_local_game(const xp_local_game_params* params) XP_NOEXCEPT;
 
 #ifdef __cplusplus
 }

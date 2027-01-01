@@ -85,6 +85,11 @@ fn a_c_compiler_lays_it_out_the_same_way() {
     layout!(Credentials "xp_credentials" struct_size reserved account password);
     layout!(LoginInfo "xp_login_info" struct_size reserved account);
     layout!(ChannelInfo "xp_channel_info" struct_size state reason detail opened waiting);
+    layout!(
+        LocalGameParams "xp_local_game_params"
+        struct_size abi_version data_dir mod_mpq_dir mods_dir save_dir character
+        char_class difficulty expansion hardcore ladder has_seed reserved seed
+    );
     for (compiler, flags, define) in [
         ("cc", ["-xc", "-std=c11"], "#define CHECK(x) _Static_assert(x, #x)\n#define ALIGN(x) _Alignof(x)\n"),
         ("c++", ["-xc++", "-std=c++17"], "#define CHECK(x) static_assert(x, #x)\n#define ALIGN(x) alignof(x)\n"),

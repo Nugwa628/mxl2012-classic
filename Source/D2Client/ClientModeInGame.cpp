@@ -2,8 +2,16 @@
 
 #include "Source/D2Client/ClientModeInGame.h"
 #include "Source/D2Client/D2IniConfigStrc.h"
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/D2Net/Src/RealmGame.h"
 #include "Source/D2Client/Game/RealmTables.h"
+#if D2_HOST_CHECKS && !defined(__ANDROID__)
+#include <string>
+#include "Source/D2Launch/Launcher.h"
+#include "Source/Fog/Source/SFile.h"
+#include "Source/StormMac/Win32Posix/Win32PosixKernelPriv.h"
+#include "xplay/include/d2_xplay_client.h"
+#endif
 #include "Source/D2Client/Game/Game.h"
 #include "Source/D2Client/Game/Record.h"
 #include "Source/D2Client/Game/SCmd.h"
@@ -35,7 +43,7 @@
 
 #ifndef RECON_FPTD_fnAppModeRun
 #define RECON_FPTD_fnAppModeRun
-typedef int32_t (__fastcall *fnAppModeRun)(D2IniConfigStrc * pD2IniConfig);
+typedef int32_t (__fastcall *fnAppModeRun)(D2IniConfigStrc * pD2IniData);
 #endif
 #ifndef RECON_FPTD_pfnSCmdUnknownArgCallback
 #define RECON_FPTD_pfnSCmdUnknownArgCallback
@@ -90,8 +98,8 @@ void __stdcall AppModeClientShutdown() {
 }
 
 // 1.14d mac: 0005d107
-int32_t __fastcall AppModeClientReturnAppModeCaller(D2IniConfigStrc * pD2IniConfig) {
-    int32_t eAppMode = AppModeClientReturnAppMode(*(HMODULE*)((char*)&gMCPGameListBuffer + 28672), pD2IniConfig);
+int32_t __fastcall AppModeClientReturnAppModeCaller(D2IniConfigStrc * pD2IniData) {
+    int32_t eAppMode = AppModeClientReturnAppMode(*(HMODULE*)((char*)&gMCPGameListBuffer + 28672), pD2IniData);
     return eAppMode;
 }
 
@@ -142,7 +150,7 @@ void __fastcall SetScreenResolution(DWORD RequestedScreenModeMaybe) {
 uint32_t __stdcall WaitForQServerConnection(uint32_t dwUnused) {
     int32_t nState;
     uint8_t packetBuffer[512];
-    if (geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) {
+    if ((geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) && !D2Net::SRC::ClassicSp::IsActive()) {
       nState = D2gfx::D2GFX::EndCutSceneReturnSceneState();
       if (nState) {
         goto process_server_packets;
@@ -156,7 +164,7 @@ uint32_t __stdcall WaitForQServerConnection(uint32_t dwUnused) {
       D2GS_Connected = 0;
       return 1;
     }
-    if (dwNowTick - gdwQServerStartTime > 0x2710) {
+    if (dwNowTick - gdwQServerStartTime > (D2Net::SRC::ClassicSp::IsActive() ? 20000u : 0x2710u)) {
       GAME::Game::ConnectionRefused(6);
       gnClientModeInitValue = 1;
       D2GS_Connected = 0;
@@ -202,7 +210,7 @@ int __stdcall InitCallback() {
 
 // 1.14d mac: 00073a60
 BOOL __stdcall GameLoopFuncInitGame(uint32_t dwUnused) {
-    if ((geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED) || !D2gfx::D2GFX::EndCutSceneReturnSceneState()) {
+    if ((geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED) || D2Net::SRC::ClassicSp::IsActive() || !D2gfx::D2GFX::EndCutSceneReturnSceneState()) {
       int nInitResult = D2Net::Game::Server::CreateThreadClientSocketOrSingleplayer();
       if (!nInitResult) {
         GAME::Game::ConnectionRefused(6);
@@ -237,13 +245,50 @@ eD2ClientAppMode __stdcall QServerStartServer() {
 
     D2GS_Connected = 0;
     if (geGameType == GAMETYPE_SINGLEPLAYER) {
-      D2Net::Game::Server::QServerCreateAndInit(CONNECTIONTYPE_SINGLEPLAYER, GAMETYPE_SINGLEPLAYER_UNCAPPED);
-      D2Net::SRC::Client::ConnectToServer(CONNECTIONTYPE_SINGLEPLAYER, nullptr);
-      _Message::MessageGameLoop((::fpGameLoopFunction)GameLoopFuncInitGame);
-      D2Net::Game::Server::SetUseQServerHack(0);
-      D2Game::GAME::Server::QServerSetGlobalInstance(&gQServerGameState, &gInterfaceConfig1);
-      gbQServerRunning = 1;
-      D2Game::GAME::Server::QServerInitServerState();
+#if D2_HOST_CHECKS && !defined(__ANDROID__)
+      if (D2Net::SRC::ClassicSp::IsAvailable()) {
+        D2Launch::Launcher::ReleaseSaves();
+        char szSavePath[1024] = {};
+        Fog::Source::SFile::GetAndCreateSavePath(szSavePath, sizeof(szSavePath));
+        const std::string sSaveDir = Win32Posix::Path_ToPosix(szSavePath);
+        const std::string sDataDir = Win32Posix::MpqDir();
+        const std::string sModMpqDir = Win32Posix::ModMpqDir();
+        xp_local_game_params tParams = {};
+        tParams.struct_size = sizeof(tParams);
+        tParams.abi_version = XP_ABI_VERSION;
+        tParams.data_dir = sDataDir.c_str();
+        tParams.mod_mpq_dir = sModMpqDir.empty() ? nullptr : sModMpqDir.c_str();
+        tParams.mods_dir = nullptr;
+        tParams.save_dir = sSaveDir.c_str();
+        tParams.character = D2IniData_client->szNAME;
+        tParams.char_class = (uint8_t)D2IniData_client->eCTEMP_eD2PlayerClassID;
+        tParams.difficulty = D2IniData_client->nDifficulty;
+        tParams.expansion = (D2IniData_client->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Expansion) ? 1 : 0;
+        tParams.hardcore = (D2IniData_client->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Hardcore) ? 1 : 0;
+        tParams.ladder = (D2IniData_client->eCTEMP_eD2PlayerStatus & PLAYERSTATUS_Ladder) ? 1 : 0;
+        tParams.has_seed = D2IniData_client->nSEED != 0 ? 1 : 0;
+        tParams.seed = (uint32_t)D2IniData_client->nSEED;
+        if (xp_open_local_game(&tParams) == XP_OK) {
+          D2Net::SRC::ClassicSp::SetActive(true);
+          GAME::RealmTables::Send();
+          D2Net::SRC::Client::ConnectToServer(CONNECTIONTYPE_SERVER, nullptr);
+          _Message::MessageGameLoop((::fpGameLoopFunction)GameLoopFuncInitGame);
+        } else {
+          GAME::Game::ConnectionRefused(6);
+          gnClientModeInitValue = 1;
+          D2GS_Connected = 0;
+        }
+      } else
+#endif
+      {
+        D2Net::Game::Server::QServerCreateAndInit(CONNECTIONTYPE_SINGLEPLAYER, GAMETYPE_SINGLEPLAYER_UNCAPPED);
+        D2Net::SRC::Client::ConnectToServer(CONNECTIONTYPE_SINGLEPLAYER, nullptr);
+        _Message::MessageGameLoop((::fpGameLoopFunction)GameLoopFuncInitGame);
+        D2Net::Game::Server::SetUseQServerHack(0);
+        D2Game::GAME::Server::QServerSetGlobalInstance(&gQServerGameState, &gInterfaceConfig1);
+        gbQServerRunning = 1;
+        D2Game::GAME::Server::QServerInitServerState();
+      }
     } else if (geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) {
       D2Net::Game::Server::QServerCreateAndInit(CONNECTIONTYPE_SINGLEPLAYERUNCAPPED, GAMETYPE_SINGLEPLAYER_UNCAPPED);
       D2Net::SRC::Client::ConnectToServer(CONNECTIONTYPE_SINGLEPLAYERUNCAPPED, nullptr);
@@ -283,7 +328,7 @@ eD2ClientAppMode __stdcall QServerStartServer() {
 uint32_t __stdcall WaitForServerShutdown(uint32_t dwUnused) {
     uint8_t packetBuffer[512];
     D2gfx::D2GFX::EndCutSceneReturnSceneState();
-    if (geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) {
+    if ((geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) && !D2Net::SRC::ClassicSp::IsActive()) {
       D2Game::GAME::Server::HandleAnyIncomingPacket();
     }
 
@@ -305,6 +350,12 @@ eD2ClientAppMode __stdcall QServerShutdownServer() {
     gdwLastPacketActivityTick = GetTickCount();
     _Message::MessageGameLoop((::fpGameLoopFunction)WaitForServerShutdown);
     D2Net::SRC::Client::ShutdownConnection();
+#if D2_HOST_CHECKS && !defined(__ANDROID__)
+    if (D2Net::SRC::ClassicSp::IsActive()) {
+      xp_close();
+      D2Net::SRC::ClassicSp::SetActive(false);
+    } else
+#endif
     if (geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED || geGameType == GAMETYPE_OBNET_HOST || geGameType == GAMETYPE_LAN_HOST) {
       D2Net::Game::Server::QServerFreeAndSend0xB0ToEveryone();
     }

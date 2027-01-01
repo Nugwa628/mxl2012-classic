@@ -1532,6 +1532,8 @@ dependencies = [
  "d2-save",
  "d2-tables",
  "d2-transport",
+ "getrandom 0.2.17",
+ "libc",
  "xplay-core",
  "xplay-fakes",
  "xplay-items",

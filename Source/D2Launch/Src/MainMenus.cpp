@@ -33,6 +33,7 @@
 #include "Source/D2Launch/Src/RealmScreens.h"
 #include "Source/D2Launch/Src/RealmWords.h"
 #include "Source/D2MCPClient/Src/McpRealm.h"
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #if D2_BACKEND_POSIX
 #include "Source/StormMac/Win32Posix/Phone.h"
@@ -8859,10 +8860,12 @@ void __stdcall UIMenuCreateHeroSinglePlayer() {
     }
 
     bIsExpansion = Fog::D2CheckExpansionGame();
-    const bool bEightHeroes = bIsExpansion && OogCurrentCharSelectionMode == CHAR_SELECTION_BNET && WarlockUnlocked();
+    const bool bEightHeroes = bIsExpansion &&
+        ((OogCurrentCharSelectionMode == CHAR_SELECTION_BNET && WarlockUnlocked()) ||
+         (OogCurrentCharSelectionMode == CHAR_SELECTION_SP && D2Net::SRC::ClassicSp::IsAvailable()));
     gpCtlCharCreateAnchor = bEightHeroes ? bCharacterCreationInProgress : nullptr;
     gpCtlCharCreateFire = nullptr;
-    // Spread all 8 Expansion heroes in D2R campfire order (Ama, Asn, Nec, Bar, Pal, Sor, Wlk, Dru) only when Warlock is unlocked.
+    // Spread all 8 Expansion heroes in D2R campfire order (Ama, Asn, Nec, Bar, Pal, Sor, Wlk, Dru) when Warlock is available.
     gaAnimImgCharCreateByClass[0] = sCreateCharCreateHeroForm(0xb6, 0x160, 0x14c, bEightHeroes);
     if (bIsExpansion) {
       gaAnimImgCharCreateByClass[3] = sCreateCharCreateHeroForm(0xba, 0x23e, 0x159, bEightHeroes);

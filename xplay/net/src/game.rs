@@ -4,6 +4,7 @@
 mod open;
 
 use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpStream};
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -93,13 +94,22 @@ impl Channels {
     }
 }
 
+enum Transport {
+    Quic {
+        conn: QuicConn,
+        stream: QuicStream,
+        /// The socket stays open as long as the game.
+        dialer: Dialer,
+    },
+    Tcp {
+        stream: TcpStream,
+    },
+}
+
 struct Wire {
-    conn: QuicConn,
-    stream: QuicStream,
+    transport: Transport,
     /// The number of a refusal that came as a message.
     refused: Arc<OnceLock<u32>>,
-    /// The socket stays open as long as the game.
-    dialer: Dialer,
     /// Of the reads.
     until: Instant,
     looked: bool,
@@ -119,18 +129,98 @@ fn closed(code: u32) -> Ended {
 
 impl Wire {
     fn new(conn: QuicConn, stream: QuicStream, dialer: Dialer) -> Self {
-        Self { conn, stream, refused: Arc::default(), dialer, until: Instant::now(), looked: false }
+        Self {
+            transport: Transport::Quic { conn, stream, dialer },
+            refused: Arc::default(),
+            until: Instant::now(),
+            looked: false,
+        }
+    }
+
+    fn new_tcp(stream: TcpStream) -> Self {
+        Self { transport: Transport::Tcp { stream }, refused: Arc::default(), until: Instant::now(), looked: false }
     }
 
     fn twin(&self) -> Result<Self, Ended> {
-        let stream = self.stream.try_clone().map_err(|_| Ended::new(Reason::Internal, "sharing a stream"))?;
-        let refused = Arc::clone(&self.refused);
-        Ok(Self { refused, ..Self::new(self.conn.clone(), stream, self.dialer.clone()) })
+        let transport = match &self.transport {
+            Transport::Quic { conn, stream, dialer } => {
+                let stream = stream.try_clone().map_err(|_| Ended::new(Reason::Internal, "sharing a stream"))?;
+                Transport::Quic { conn: conn.clone(), stream, dialer: dialer.clone() }
+            }
+            Transport::Tcp { stream } => {
+                let stream = stream.try_clone().map_err(|_| Ended::new(Reason::Internal, "sharing a stream"))?;
+                Transport::Tcp { stream }
+            }
+        };
+        Ok(Self { transport, refused: Arc::clone(&self.refused), until: Instant::now(), looked: false })
+    }
+
+    fn close(&self) {
+        match &self.transport {
+            Transport::Quic { conn, .. } => conn.close(0, b""),
+            Transport::Tcp { stream } => {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+        }
     }
 
     fn end_on(&self, stop: &Stop) -> Result<OnStop, Ended> {
-        let conn = self.conn.clone();
-        stop.on_stop(move || conn.close(0, b"")).inspect_err(|_| self.conn.close(0, b""))
+        match &self.transport {
+            Transport::Quic { conn, .. } => {
+                let conn = conn.clone();
+                let fallback = conn.clone();
+                stop.on_stop(move || conn.close(0, b"")).inspect_err(|_| fallback.close(0, b""))
+            }
+            Transport::Tcp { stream } => {
+                let wake = stream.try_clone().map_err(|_| Ended::new(Reason::Internal, "sharing a stream"))?;
+                let fallback = stream.try_clone().map_err(|_| Ended::new(Reason::Internal, "sharing a stream"))?;
+                stop.on_stop(move || {
+                    let _ = wake.shutdown(Shutdown::Both);
+                })
+                .inspect_err(|_| {
+                    let _ = fallback.shutdown(Shutdown::Both);
+                })
+            }
+        }
+    }
+
+    fn channel_binding(&self) -> Result<[u8; 32], Ended> {
+        match &self.transport {
+            Transport::Quic { conn, .. } => {
+                conn.channel_binding().map_err(|_| Ended::new(Reason::Internal, "binding to the connection"))
+            }
+            Transport::Tcp { .. } => Err(Ended::new(Reason::Internal, "binding to the connection")),
+        }
+    }
+
+    fn finish_and_drain(&mut self, timeout: Duration) {
+        match &mut self.transport {
+            Transport::Quic { stream, .. } => {
+                let _ = stream.finish_and_drain(timeout);
+            }
+            Transport::Tcp { stream } => {
+                let _ = stream.flush();
+                let _ = stream.shutdown(Shutdown::Write);
+                let deadline = Instant::now() + timeout;
+                let mut drain = [0u8; 64];
+                loop {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    if stream.set_read_timeout(Some(left.max(LEAST_WAIT))).is_err() {
+                        break;
+                    }
+                    match stream.read(&mut drain) {
+                        Ok(0) => break,
+                        Ok(_) => {}
+                        Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+        }
     }
 
     /// Why nothing more comes or goes. `finished`: the server has said all it had to say.
@@ -141,12 +231,21 @@ impl Wire {
         if let Some(&code) = self.refused.get() {
             return Ended::new(Reason::NotAllowed, "the game server refused the login").with_detail(code);
         }
-        match self.conn.close_code() {
-            Some(code) => closed(code),
-            None if finished || self.stream.peer_error_code().is_some() => {
-                Ended::new(Reason::Closed, "the game server ended the game")
+        match &self.transport {
+            Transport::Quic { conn, stream, .. } => match conn.close_code() {
+                Some(code) => closed(code),
+                None if finished || stream.peer_error_code().is_some() => {
+                    Ended::new(Reason::Closed, "the game server ended the game")
+                }
+                None => Ended::new(Reason::Lost, "the connection to the game server is lost"),
+            },
+            Transport::Tcp { .. } => {
+                if finished {
+                    Ended::new(Reason::Closed, "the game server ended the game")
+                } else {
+                    Ended::new(Reason::Lost, "the connection to the game server is lost")
+                }
             }
-            None => Ended::new(Reason::Lost, "the connection to the game server is lost"),
         }
     }
 
@@ -164,7 +263,11 @@ impl Wire {
             let wrote = if tried && left.is_zero() {
                 Err(ErrorKind::TimedOut.into())
             } else {
-                self.stream.set_write_timeout(Some(left.max(LEAST_WAIT))).and_then(|()| self.stream.write(bytes))
+                let wait = Some(left.max(LEAST_WAIT));
+                match &mut self.transport {
+                    Transport::Quic { stream, .. } => stream.set_write_timeout(wait).and_then(|()| stream.write(bytes)),
+                    Transport::Tcp { stream } => stream.set_write_timeout(wait).and_then(|()| stream.write(bytes)),
+                }
             };
             tried = true;
             match wrote {
@@ -172,7 +275,7 @@ impl Wire {
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 Err(_) => {
                     let ended = self.over(call.stop, false);
-                    self.conn.close(0, b"");
+                    self.close();
                     return Err(ended);
                 }
             }
@@ -189,8 +292,17 @@ impl Read for Wire {
             return Err(ErrorKind::TimedOut.into());
         }
         self.looked = true;
-        self.stream.set_read_timeout(Some(left.max(LEAST_WAIT)))?;
-        self.stream.read(into)
+        let wait = Some(left.max(LEAST_WAIT));
+        match &mut self.transport {
+            Transport::Quic { stream, .. } => {
+                stream.set_read_timeout(wait)?;
+                stream.read(into)
+            }
+            Transport::Tcp { stream } => {
+                stream.set_read_timeout(wait)?;
+                stream.read(into)
+            }
+        }
     }
 }
 
@@ -420,7 +532,7 @@ impl GameWriter {
         let call = Call { stop, until };
         let _wake = self.wire.end_on(stop)?;
         // A server that has gone by now has nothing left to take.
-        let _ = self.wire.stream.finish_and_drain(call.left().min(PARTING));
+        self.wire.finish_and_drain(call.left().min(PARTING));
         stop.check()
     }
 }

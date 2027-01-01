@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "xplay/include/d2_xplay_client.h"
 
@@ -53,7 +54,7 @@ void Write() {
 }  // namespace
 
 void Step() {
-    if (!RealmLink::IsActive()) {
+    if (!RealmLink::IsActive() && !ClassicSp::IsActive()) {
         return;
     }
     const int64_t nNowMs = NowMs();

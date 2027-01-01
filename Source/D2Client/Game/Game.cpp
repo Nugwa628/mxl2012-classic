@@ -59,6 +59,7 @@
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2MCPClient/D2MCPClient.h"
 #include "Source/D2Net/D2Net.h"
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/D2Net/Src/RealmGame.h"
 #include "Source/D2Net/Src/RealmLog.h"
 #include "Source/D2Sound/D2Sound.h"
@@ -2766,7 +2767,7 @@ static void CheckRealmGame() {
 
 // Client network timeout checks; triggers ConnectionRefused on long waits or failed connects.
 void __stdcall CheckConnectionTimeouts() {
-    if (!(geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED)) {
+    if (!(geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED) && !D2Net::SRC::ClassicSp::IsActive()) {
       return;
     }
 
@@ -2849,7 +2850,7 @@ uint32_t __stdcall GameLoopFrame(uint32_t dwUnused) {
     int32_t didTick = 0;
     int32_t didClientLoop = 0;
     D2UnitStrc* pPlayer = UNIT::Player::GetPlayerUnitUI();
-    if (geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) {
+    if ((geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) && !D2Net::SRC::ClassicSp::IsActive()) {
       if (D2gfx::D2GFX::EndCutSceneReturnSceneState()) {
         gClientGameData.uGlobalElapsed = GetTickCount();
         return 0;
@@ -2922,13 +2923,13 @@ uint32_t __stdcall GameLoopFrame(uint32_t dwUnused) {
     // In single player (not TCP/IP) the game server runs as part of the drawing process, which is why
     // single player is capped hard at 25 frames: the server side has to run at 25 ticks per second.
     int32_t serverTickResult = 0;
-    if (geGameType == GAMETYPE_SINGLEPLAYER) {
+    if (geGameType == GAMETYPE_SINGLEPLAYER && !D2Net::SRC::ClassicSp::IsActive()) {
       D2Game::GAME::Server::HandleAnyIncomingPacket();
       serverTickResult = D2Game::GAME::Server::SrvProcessAllGames(1);
       if (serverTickResult) {
         D2Game::GAME::Server::QServerDispatchAndCleanup((uint32_t*)0x1, 0);
       }
-    } else if (geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) {
+    } else if (geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED && !D2Net::SRC::ClassicSp::IsActive()) {
       D2Game::GAME::Server::HandleAnyIncomingPacket();
       serverTickResult = D2Game::GAME::Server::SrvProcessAllGames(1);
       D2Game::GAME::Server::QServerDispatchAndCleanup(0, 0);
@@ -2943,7 +2944,7 @@ uint32_t __stdcall GameLoopFrame(uint32_t dwUnused) {
     D2MCPClient::McpConnect::ReadAndParsePacket();
     CheckConnectionTimeouts();
     if (ServerLoadingComplete) {
-      if (geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED) {
+      if ((geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED) || D2Net::SRC::ClassicSp::IsActive()) {
         if (didTick) {
           StepWorld();
           gClientGameData.uGlobalElapsed += uGlobalTickCountB - frameElapsed;
@@ -3010,7 +3011,7 @@ uint32_t __stdcall GameLoopFrame(uint32_t dwUnused) {
     Warden::Shutdown();
     D2Win::Src::D2WinPalette::LoadActPalette(0);
     UI::ui::CloseActivePanels(1, 0);
-    if (geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) {
+    if ((geGameType == GAMETYPE_SINGLEPLAYER || geGameType == GAMETYPE_SINGLEPLAYER_UNCAPPED) && !D2Net::SRC::ClassicSp::IsActive()) {
       D2Game::GAME::Server::QServerShutdownAllGames();
     }
 
@@ -3211,7 +3212,7 @@ static uint32_t gdwHostGameThreadId; D2_STATIC_GUARD_BSS(gdwHostGameThreadId, "D
 #if D2_BACKEND_POSIX
     Input::StartGame();
 #endif
-    if (geGameType == GAMETYPE_BNET || geGameType == GAMETYPE_OBNET_JOIN || geGameType == GAMETYPE_LAN_JOIN) {
+    if (geGameType == GAMETYPE_BNET || geGameType == GAMETYPE_OBNET_JOIN || geGameType == GAMETYPE_LAN_JOIN || D2Net::SRC::ClassicSp::IsActive()) {
       Msg::SendGameLogon((int16_t)gnTcpIpJoinId, gnTcpIpComInt);
       if (geGameType == GAMETYPE_BNET_BETA || geGameType == GAMETYPE_BNET) {
         Warden::Init(gnTcpIpComInt);
