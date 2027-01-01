@@ -8860,7 +8860,7 @@ void __stdcall UIMenuCreateHeroSinglePlayer() {
 
     bIsExpansion = Fog::D2CheckExpansionGame();
     const bool bEightHeroes = bIsExpansion && OogCurrentCharSelectionMode == CHAR_SELECTION_BNET && WarlockUnlocked();
-    gpCtlCharCreateAnchor = bCharacterCreationInProgress;
+    gpCtlCharCreateAnchor = bEightHeroes ? bCharacterCreationInProgress : nullptr;
     gpCtlCharCreateFire = nullptr;
     // Spread all 8 Expansion heroes in D2R campfire order (Ama, Asn, Nec, Bar, Pal, Sor, Wlk, Dru) only when Warlock is unlocked.
     gaAnimImgCharCreateByClass[0] = sCreateCharCreateHeroForm(0xb6, 0x160, 0x14c, bEightHeroes);
