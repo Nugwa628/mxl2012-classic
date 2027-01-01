@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <signal.h>
+#include <new>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,7 @@
 #include <signal.h>
 #include <spawn.h>
 #endif
+#include <new>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,9 +97,6 @@ struct CrashMetaSnapshot {
     char szModId[64];
 };
 
-constexpr uint32_t kCrashMetaPoolSize = 64;
-CrashMetaSnapshot g_aMetaPool[kCrashMetaPoolSize];
-std::atomic<uint32_t> g_nMetaPoolNext{0};
 std::atomic<const CrashMetaSnapshot*> g_pMetaSnapshot{nullptr};
 std::atomic<int> g_nHaltWritten{0};
 std::mutex g_tMetaWriteLock;
@@ -543,7 +542,7 @@ HANDLE OpenPinnedWinDirW(const std::wstring& sDirRaw, bool* pbWasReparse) {
     } else {
         return INVALID_HANDLE_VALUE;
     }
-    HANDLE hCur = CreateFileW(sRoot.c_str(), FILE_TRAVERSE | FILE_LIST_DIRECTORY | FILE_ADD_SUBDIRECTORY | FILE_ADD_FILE,
+    HANDLE hCur = CreateFileW(sRoot.c_str(), FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (hCur == INVALID_HANDLE_VALUE) {
@@ -586,7 +585,7 @@ HANDLE OpenPinnedWinDirW(const std::wstring& sDirRaw, bool* pbWasReparse) {
         tOa.Attributes = kObjCaseInsensitive;
         NtIoStatusBlock tIosb{};
         HANDLE hNext = INVALID_HANDLE_VALUE;
-        ACCESS_MASK nAccess = FILE_TRAVERSE | FILE_LIST_DIRECTORY | FILE_ADD_SUBDIRECTORY | FILE_ADD_FILE | SYNCHRONIZE;
+        ACCESS_MASK nAccess = FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
         ULONG nShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
         ULONG nOpts = kFileDirectory | kFileOpenReparse | kFileSyncNonAlert;
         LONG nStatus = pfnNtCreate(&hNext, nAccess, &tOa, &tIosb, nullptr, FILE_ATTRIBUTE_DIRECTORY, nShare,
@@ -795,16 +794,18 @@ int OpenCrashFdSafe(const CrashMetaSnapshot* pMeta, const char* szStamp,
 }
 #endif
 
-// Publishes an immutable snapshot if changed; wraps cleanly across the 64-slot ring so updates never stall.
+// Publishes a fresh immortal immutable snapshot if changed.
+// Published snapshots are never mutated or freed, so concurrent signal/SEH readers remain lock-free and race-free.
 void PublishSnapshotIfChangedLocked(const CrashMetaSnapshot& tCandidate) {
     const CrashMetaSnapshot* pPrev = g_pMetaSnapshot.load(std::memory_order_acquire);
     if (pPrev && memcmp(pPrev, &tCandidate, sizeof(tCandidate)) == 0) {
         return;
     }
-    uint32_t nIdx = g_nMetaPoolNext.fetch_add(1, std::memory_order_relaxed) % kCrashMetaPoolSize;
-    CrashMetaSnapshot* pSlot = &g_aMetaPool[nIdx];
-    *pSlot = tCandidate;
-    g_pMetaSnapshot.store(pSlot, std::memory_order_release);
+    CrashMetaSnapshot* pFresh = new (std::nothrow) CrashMetaSnapshot(tCandidate);
+    if (!pFresh) {
+        return;
+    }
+    g_pMetaSnapshot.store(pFresh, std::memory_order_release);
 }
 
 CrashMetaSnapshot CopyCurrentSnapshotLocked() {
