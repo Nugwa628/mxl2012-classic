@@ -45,29 +45,29 @@ void TestPlaces() {
     PAD_CHECK(SameRect(t640G.rcPageGrid, 230, 87, 254, 111));
     PAD_CHECK(SameRect(t640G.rcPageStats, 254, 87, 278, 111));
     PAD_CHECK(t640G.rcListMode.Empty() && t640G.rcBonusBox.Empty());
-    PAD_CHECK(SameRect(t640G.rcClose, 275, 302, 307, 334));
+    PAD_CHECK(SameRect(t640G.rcClose, 274, 386, 306, 418));
     PAD_CHECK(SameRect(t640G.rcInvButton, 374, 392, 398, 416));
     PAD_CHECK(t640G.nTitleX == 161 && t640G.nTitleBaseY == 64);
 
-    // 640x480 Bonuses: full 320x432, bonus box (20,115)-(302,366), list button (282,87), close (275,383).
+    // 640x480 Bonuses: full 320x432, bonus box (16,117)-(306,368), list button (282,87), close (274,386).
     const ViewLayout t640S = LayoutFor(640, 480, true);
     PAD_CHECK(t640S.bStatsPage && !t640S.bHasBorder && t640S.bSmallInvButton);
     PAD_CHECK(SameRect(t640S.rcPanel, 0, 0, 320, 432));
     PAD_CHECK(t640S.rcGrid.Empty());
-    PAD_CHECK(SameRect(t640S.rcBonusBox, 20, 115, 302, 366));
+    PAD_CHECK(SameRect(t640S.rcBonusBox, 16, 117, 306, 368));
     PAD_CHECK(SameRect(t640S.rcScrollTrack, 290, 120, 296, 360));
     PAD_CHECK(SameRect(t640S.rcListMode, 282, 87, 306, 111));
-    PAD_CHECK(SameRect(t640S.rcClose, 275, 383, 307, 415));
+    PAD_CHECK(SameRect(t640S.rcClose, 274, 386, 306, 418));
     PAD_CHECK(t640S.nBonusTextX == 27 && t640S.nBonusFirstBaseY == 131);
 
-    // 800x600 Grid: border frame at (80,60), full 320x432 (dark stone below 351), 32x32 inv button at (672,446).
+    // 800x600 Grid: border frame at (80,60), full 320x432, 32x32 inv button at (672,446).
     const ViewLayout t800G = LayoutFor(800, 600, false);
     PAD_CHECK(t800G.bHasBorder && !t800G.bSmallInvButton);
     PAD_CHECK(SameRect(t800G.rcPanel, 80, 60, 400, 492));
     PAD_CHECK(SameRect(t800G.rcGrid, 96, 177, 386, 351));
     PAD_CHECK(SameRect(t800G.rcPageGrid, 310, 147, 334, 171));
     PAD_CHECK(SameRect(t800G.rcPageStats, 334, 147, 358, 171));
-    PAD_CHECK(SameRect(t800G.rcClose, 355, 362, 387, 394));
+    PAD_CHECK(SameRect(t800G.rcClose, 354, 446, 386, 478));
     PAD_CHECK(SameRect(t800G.rcInvButton, 672, 446, 704, 478));
 
     // Wide 1068x600 Grid: offset +134 -> panel at (214,60), inv button at (534+272=806, 446).
@@ -80,7 +80,39 @@ void TestPlaces() {
     // Wide 1068x600 Bonuses: list mode at (214+282=496, 60+87=147).
     const ViewLayout tWideS = LayoutFor(1068, 600, true);
     PAD_CHECK(SameRect(tWideS.rcListMode, 496, 147, 520, 171));
-    PAD_CHECK(SameRect(tWideS.rcBonusBox, 234, 175, 516, 426));
+    PAD_CHECK(SameRect(tWideS.rcBonusBox, 230, 177, 520, 428));
+}
+
+void TestGridPixels() {
+    for (int w : {640, 800, 1068}) {
+        const int h = w == 640 ? 480 : 600;
+        const auto grid = LayoutFor(w, h, false);
+        const auto stats = LayoutFor(w, h, true);
+        PAD_CHECK(grid.rcPanel.nRight == w / 2);
+        const auto local = PanelAt(0, 0, false);
+        const auto rc = local.rcGrid.Offset(grid.nPanelX, grid.nPanelY);
+        PAD_CHECK(SameRect(grid.rcGrid, rc.nLeft, rc.nTop, rc.nRight, rc.nBottom));
+        PAD_CHECK(SameRect(stats.rcClose, grid.rcClose.nLeft, grid.rcClose.nTop, grid.rcClose.nRight, grid.rcClose.nBottom));
+        PAD_CHECK(grid.rcPageStats.nBottom <= grid.rcGrid.nTop);
+        PAD_CHECK(stats.rcListMode.nBottom <= stats.rcBonusBox.nTop);
+        int col = -1, row = -1;
+        for (int y = -1; y <= 6 * 29; ++y) {
+            for (int x = -1; x <= 10 * 29; ++x) {
+                const int px = grid.rcGrid.nLeft + x, py = grid.rcGrid.nTop + y;
+                const bool inside = x >= 0 && x < 290 && y >= 0 && y < 174;
+                PAD_CHECK(PointToSquare(grid, px, py, &col, &row) == inside);
+                PAD_CHECK(!PointToSquare(stats, px, py, &col, &row));
+                if (inside) {
+                    PAD_CHECK(col == x / 29 && row == y / 29);
+                    PAD_CHECK(SquareRect(grid, col, row).Contains(px, py));
+                }
+                PAD_CHECK(PointToPlacement(grid, px, py, 2, 3, &col, &row) == inside);
+                if (inside) {
+                    PAD_CHECK(SquareRect(grid, col, row, 2, 3).Contains(px, py));
+                }
+            }
+        }
+    }
 }
 
 void TestHitSquaresAndPlacement() {
@@ -208,6 +240,7 @@ void TestScrollLimits() {
 
 int main() {
     TestPlaces();
+    TestGridPixels();
     TestHitSquaresAndPlacement();
     TestWrapping();
     TestScrollLimits();

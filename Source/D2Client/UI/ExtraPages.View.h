@@ -9,15 +9,15 @@
 
 namespace D2Client::UI::ExtraPages {
 
-// Panel dimensions and local coordinates (matching approved v2 design).
+// Panel dimensions and local coordinates.
 constexpr int kViewPanelWidth = 320;
 constexpr int kViewPanelHeight = 432;
-constexpr int kViewGridPanelHeight = 351;  // 115 header + 177 grid + 59 bottom band
 constexpr int kViewCell = 29;
 constexpr int kViewCols = 10;
 constexpr int kViewRows = 6;
 constexpr int kViewGridX = 16;
 constexpr int kViewGridY = 117;
+constexpr int kViewGridWidth = kViewCols * kViewCell;
 constexpr int kViewTitleX = 161;
 constexpr int kViewTitleBaseY = 64;
 
@@ -27,10 +27,9 @@ constexpr int kViewPageStatsX = 254, kViewPageStatsY = 87;
 constexpr int kViewListModeX = 282, kViewListModeY = 87;
 
 constexpr int kViewCloseBtnSize = 32;
-constexpr int kViewGridCloseX = 275, kViewGridCloseY = 302;
-constexpr int kViewStatsCloseX = 275, kViewStatsCloseY = 383;
+constexpr int kViewCloseX = kViewGridX + kViewGridWidth - kViewCloseBtnSize, kViewCloseY = 386;
 
-constexpr int kViewBonusBoxX = 20, kViewBonusBoxY = 115, kViewBonusBoxW = 282, kViewBonusBoxH = 251;
+constexpr int kViewBonusBoxX = kViewGridX, kViewBonusBoxY = kViewGridY, kViewBonusBoxW = kViewGridWidth, kViewBonusBoxH = 251;
 constexpr int kViewBonusTextX = 27, kViewBonusFirstBaseY = 131, kViewBonusLineH = 12;
 constexpr int kViewBonusVisibleLines = 20;
 constexpr int kViewBonusTextMaxW = 259;  // 27..286, clear of the scrollbar track at x=290
@@ -71,17 +70,10 @@ struct ViewLayout {
     ViewRect rcInvButton;
 };
 
-inline ViewLayout LayoutFor(int nScreenW, int nScreenH, bool bStatsPage) {
+// Use the same geometry for the cached art (origin 0,0) and the live panel.
+inline ViewLayout PanelAt(int nPX, int nPY, bool bStatsPage) {
     ViewLayout t;
-    t.bHasBorder = nScreenW >= 800 && nScreenH >= 600;
     t.bStatsPage = bStatsPage;
-    t.bSmallInvButton = !t.bHasBorder;
-    const int nWideOffset = t.bHasBorder ? (nScreenW - 800) / 2 : 0;
-    const int nPX = t.bHasBorder ? 80 + nWideOffset : 0;
-    const int nPY = t.bHasBorder ? 60 : 0;
-    const int nInvX = nScreenW - nPX - kViewPanelWidth;
-    const int nInvY = nPY;
-
     t.nPanelX = nPX;
     t.nPanelY = nPY;
     t.nTitleX = nPX + kViewTitleX;
@@ -100,14 +92,22 @@ inline ViewLayout LayoutFor(int nScreenW, int nScreenH, bool bStatsPage) {
                            nPY + kViewScrollTrackY + kViewScrollTrackH};
         t.rcScrollHit = {t.rcScrollTrack.nLeft - kViewScrollHitPadX, t.rcScrollTrack.nTop - kViewScrollHitPadY,
                          t.rcScrollTrack.nRight + kViewScrollHitPadX, t.rcScrollTrack.nBottom + kViewScrollHitPadY};
-        t.rcClose = {nPX + kViewStatsCloseX, nPY + kViewStatsCloseY, nPX + kViewStatsCloseX + kViewCloseBtnSize,
-                     nPY + kViewStatsCloseY + kViewCloseBtnSize};
     } else {
-        t.rcGrid = {nPX + kViewGridX, nPY + kViewGridY, nPX + kViewGridX + kViewCols * kViewCell, nPY + kViewGridY + kViewRows * kViewCell};
-        t.rcClose = {nPX + kViewGridCloseX, nPY + kViewGridCloseY, nPX + kViewGridCloseX + kViewCloseBtnSize,
-                     nPY + kViewGridCloseY + kViewCloseBtnSize};
+        t.rcGrid = {nPX + kViewGridX, nPY + kViewGridY, nPX + kViewGridX + kViewGridWidth, nPY + kViewGridY + kViewRows * kViewCell};
     }
 
+    t.rcClose = {nPX + kViewCloseX, nPY + kViewCloseY, nPX + kViewCloseX + kViewCloseBtnSize, nPY + kViewCloseY + kViewCloseBtnSize};
+    return t;
+}
+
+inline ViewLayout LayoutFor(int nScreenW, int nScreenH, bool bStatsPage) {
+    const bool bBorder = nScreenW >= 800 && nScreenH >= 600;
+    // The two panels meet at the centre of the logical game surface, including wide mode.
+    const int nInvX = bBorder ? nScreenW / 2 : kViewPanelWidth;
+    const int nInvY = bBorder ? 60 : 0;
+    ViewLayout t = PanelAt(nInvX - kViewPanelWidth, nInvY, bStatsPage);
+    t.bHasBorder = bBorder;
+    t.bSmallInvButton = !bBorder;
     if (t.bSmallInvButton) {
         t.rcInvButton = {kViewSmallInvBtnX, kViewSmallInvBtnY, kViewSmallInvBtnX + kViewSmallInvBtnSize, kViewSmallInvBtnY + kViewSmallInvBtnSize};
     } else {

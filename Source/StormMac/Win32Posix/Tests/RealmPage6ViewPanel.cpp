@@ -230,6 +230,31 @@ int RunCases() {
         Check(Pages::IsButtonShown(), "button did not return with option on");
     });
 
+    Setup("edge pixels pick only visible charms at both game widths", true, [] {
+        Accept();
+        g_aThings[100] = {kSmall};
+        g_aThings[101] = {kTall};
+        Put(100, 6, 0, 0);
+        Put(101, 6, 9, 4);
+        for (int width : {800, 1068}) {
+            SetScreen(width, 600);
+            const auto t = Pages::LayoutFor(width, 600, false);
+            const auto& g = t.rcGrid;
+            Check(Pages::ItemAt(g.nLeft, g.nTop) == CUnit::UnitGetFromId(100, UNIT_ITEM), "missed first pixel");
+            Check(Pages::ItemAt(g.nRight - 1, g.nBottom - 1) == CUnit::UnitGetFromId(101, UNIT_ITEM), "missed last pixel");
+            Check(!Pages::ItemAt(g.nLeft - 1, g.nTop) && !Pages::ItemAt(g.nRight, g.nBottom - 1), "hover crossed frame");
+            Check(Pages::Click(g.nRight - 1, g.nBottom, Win32Posix::Pad::kPointerLeft, true) && g_aSent.empty(), "frame sent a move");
+            const auto& tab = t.rcPageStats;
+            for (bool down : {true, false}) {
+                Check(Pages::Click(tab.nLeft, tab.nTop, Win32Posix::Pad::kPointerLeft, down), "tab edge missed");
+            }
+            Check(Pages::CurrentPage() == Pages::kPageBonuses && !Pages::ItemAt(g.nLeft, g.nTop), "grid active behind bonuses");
+            Pages::SetPage(Pages::kPageGrid);
+        }
+        const auto g = Pages::LayoutFor(1068, 600, false).rcGrid;
+        Check(Pages::Click(g.nRight - 1, g.nBottom - 1, Win32Posix::Pad::kPointerLeft, true) && g_aSent.size() == 1, "edge pickup failed");
+    });
+
     Setup("items outside 10x6 are invisible to ItemAt and clicks", true, [] {
         Accept();
         g_aThings[100] = {kSmall};

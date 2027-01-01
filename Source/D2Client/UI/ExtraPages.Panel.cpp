@@ -164,14 +164,14 @@ void Paste(Picture& tTo, const Picture& tFrom, Rect rc, int nX, int nY, bool bFl
     }
 }
 
-void PasteScaled(Picture& tTo, const Picture& tFrom, Rect rcSrc, Rect rcDst, bool bFlipY = false) {
+void PasteScaled(Picture& tTo, const Picture& tFrom, Rect rcSrc, Rect rcDst) {
     const int nSW = rcSrc.x1 - rcSrc.x0, nSH = rcSrc.y1 - rcSrc.y0;
     const int nDW = rcDst.x1 - rcDst.x0, nDH = rcDst.y1 - rcDst.y0;
     if (nSW <= 0 || nSH <= 0 || nDW <= 0 || nDH <= 0) {
         return;
     }
     for (int dy = 0; dy < nDH; dy++) {
-        const int sy = rcSrc.y0 + (bFlipY ? (nSH - 1 - dy * nSH / nDH) : (dy * nSH / nDH));
+        const int sy = rcSrc.y0 + dy * nSH / nDH;
         const int ty = rcDst.y0 + dy;
         if (sy < 0 || sy >= tFrom.nHeight || ty < 0 || ty >= tTo.nHeight) {
             continue;
@@ -187,22 +187,6 @@ void PasteScaled(Picture& tTo, const Picture& tFrom, Rect rcSrc, Rect rcDst, boo
             }
         }
     }
-}
-
-// 9-slice stretch matching draw2.py nine(s, w, h, c=4).
-Picture NineSlice(const Picture& tSrc, Rect rcSrc, int nW, int nH, int nC = 4) {
-    Picture tOut(nW, nH);
-    const int axSrc[4] = {rcSrc.x0, rcSrc.x0 + nC, rcSrc.x1 - nC, rcSrc.x1};
-    const int aySrc[4] = {rcSrc.y0, rcSrc.y0 + nC, rcSrc.y1 - nC, rcSrc.y1};
-    const int axDst[4] = {0, nC, nW - nC, nW};
-    const int ayDst[4] = {0, nC, nH - nC, nH};
-    for (int iy = 0; iy < 3; iy++) {
-        for (int ix = 0; ix < 3; ix++) {
-            PasteScaled(tOut, tSrc, {axSrc[ix], aySrc[iy], axSrc[ix + 1], aySrc[iy + 1]},
-                        {axDst[ix], ayDst[iy], axDst[ix + 1], ayDst[iy + 1]});
-        }
-    }
-    return tOut;
 }
 
 Picture Decode(const DC6* pImage, int nFrame) {
@@ -512,32 +496,51 @@ bool EnsureArt() {
     if (s_tArt.bFailed) {
         return false;
     }
-    Picture tStash(kViewPanelWidth, kViewPanelHeight);
+    // TradeStash can be replaced by the mod (different row count, gold field and header).
+    // Compose both pages in panel coordinates from the quest log's stone and title strip.
     Picture tStone(kViewPanelWidth, kViewPanelHeight);
-    if (!LoadPanel4("ui\\panel\\tradestash", &tStash) || !LoadPanel4("ui\\menu\\questbackground", &tStone)) {
+    if (!LoadPanel4("ui\\menu\\questbackground", &tStone)) {
         s_tArt.bFailed = true;
         return false;
     }
-    const uint8_t nDark = Palette::GetColorFromCurrentPallete(10, 9, 8);
+    const auto nDark = Palette::GetColorFromCurrentPallete(10, 9, 8);
+    const auto nGold = Palette::GetColorFromCurrentPallete(164, 139, 90);
+    const auto nShadow = Palette::GetColorFromCurrentPallete(38, 34, 30);
+    const auto nLight = Palette::GetColorFromCurrentPallete(107, 100, 88);
+    Picture tBody(kViewPanelWidth, kViewPanelHeight);
+    FillRect(tBody, 0, 0, kViewPanelWidth, kViewPanelHeight, nDark);
+    Paste(tBody, tStone, {0, 30, 320, 230}, 0, 0);
+    Paste(tBody, tStone, {0, 30, 320, 230}, 0, 200, false, true);
+    // Keep the footer stone, covering the quest buttons with an unmarked section.
+    Paste(tBody, tStone, {0, 384, 320, 432}, 0, 384);
+    Paste(tBody, tStone, {80, 384, 190, 432}, 209, 384, true);
+    Paste(tBody, tStone, {0, 230, 320, 253}, 0, kViewTitleBaseY - 18);
+    DrawOutline(tBody, 0, 0, kViewPanelWidth - 1, kViewPanelHeight - 1, nGold);
 
-    // Base body: tradestash with middle area blackened and header coin erased.
-    Picture tBody = tStash;
-    FillRect(tBody, 17, 83, 305, 370, nDark);
-    Paste(tBody, tStash, {150, 18, 161, 45}, 90, 18);
+    const auto Inset = [&](Picture& t, const ViewRect& rc) {
+        DrawOutline(t, rc.nLeft - 2, rc.nTop - 2, rc.nRight + 1, rc.nBottom + 1, nShadow);
+        DrawOutline(t, rc.nLeft - 1, rc.nTop - 1, rc.nRight, rc.nBottom, nGold);
+        FillRect(t, rc.nLeft, rc.nTop, rc.nRight, rc.nBottom, nDark);
+    };
+    const auto grid = PanelAt(0, 0, false);
+    const auto stats = PanelAt(0, 0, true);
+    Inset(tBody, {grid.rcGrid.nLeft, grid.rcPageGrid.nTop, stats.rcListMode.nRight, grid.rcPageGrid.nBottom});
 
-    // Grid panel (320x432): with both sides covered the game draws no world, so an open strip would be black: tiled quest stone below y=351 (darkened at draw time).
-    Picture tGrid(kViewPanelWidth, kViewPanelHeight);
-    for (int k = 0; k < 3; k++) {
-        PasteScaled(tGrid, tStone, {4, 34, 316, 222}, {0, 188 * k, kViewPanelWidth, 188 * (k + 1)}, k % 2 != 0);
+    Picture tGrid = tBody;
+    Inset(tGrid, grid.rcGrid);
+    for (int y = 0; y < kViewRows; ++y) {
+        for (int x = 0; x < kViewCols; ++x) {
+            const ViewRect rc = SquareRect(grid, x, y);
+            // Sample the dark title texture inside the bevel. Never stretch a pre-drawn slot.
+            const int sx = rc.nLeft;
+            Paste(tGrid, tStone, {sx, 1, sx + kViewCell, kViewCell - 1}, rc.nLeft, rc.nTop + 1, false, y % 2 != 0);
+            DrawOutline(tGrid, rc.nLeft, rc.nTop, rc.nRight - 1, rc.nBottom - 1, nShadow);
+            DrawHLine(tGrid, rc.nLeft + 1, rc.nRight - 2, rc.nBottom - 1, nLight);
+            DrawVLine(tGrid, rc.nRight - 1, rc.nTop + 1, rc.nBottom - 2, nLight);
+        }
     }
-    Paste(tGrid, tBody, {0, 0, kViewPanelWidth, 115}, 0, 0);
-    Paste(tGrid, tStash, {0, 196, kViewPanelWidth, 373}, 0, 115);
-    Paste(tGrid, tStash, {0, 373, kViewPanelWidth, kViewPanelHeight}, 0, 292);
-
-    // Stats panel (320x432): body + 9-sliced bonus box at (20,115) size 282x251.
     Picture tStats = tBody;
-    const Picture tBox = NineSlice(tStash, {72, 46, 250, 69}, kViewBonusBoxW, kViewBonusBoxH, 4);
-    Paste(tStats, tBox, {0, 0, kViewBonusBoxW, kViewBonusBoxH}, kViewBonusBoxX, kViewBonusBoxY);
+    Inset(tStats, stats.rcBonusBox);
 
     std::vector<std::vector<uint8_t>> aGridBlocks, aStatsBlocks;
     for (int i = 0; i < 4; i++) {
@@ -626,6 +629,11 @@ void UpdateExclusion(bool bActive, const ViewRect& rcPanel) {
     }
 }
 
+// In the POSIX renderer table slot 5 is OpenGL. It draws a DC6 up to (but
+// excluding) the supplied bottom edge. D2Uni includes the supplied scanline.
+// Solid rectangles and pointer coordinates already use the same origin.
+int Dc6OffsetY() { return D2gfx::D2GFX::GetRendererMode() == RENDERED_Unused5 ? 1 : 0; }
+
 void DrawFrameAt(DC6* pImage, int nFrame, int nX, int nY, DRAWMODE eMode = DRAW_SOLID) {
     if (!pImage || nFrame < 0 || nFrame >= pImage->nFrames || !pImage->pBlocks[nFrame]) {
         return;
@@ -633,7 +641,7 @@ void DrawFrameAt(DC6* pImage, int nFrame, int nX, int nY, DRAWMODE eMode = DRAW_
     D2GfxDataStrc t = {};
     t.pDC6 = pImage;
     t.nFrameNumber = nFrame;
-    D2gfx::D2GFX::DrawImage(&t, nX, nY + pImage->pBlocks[nFrame]->nHeight - 1, -1, eMode, nullptr);
+    D2gfx::D2GFX::DrawImage(&t, nX, nY + pImage->pBlocks[nFrame]->nHeight - 1 + Dc6OffsetY(), -1, eMode, nullptr);
 }
 
 enum Align { kLeft, kCentre, kRight };
@@ -652,7 +660,7 @@ void DrawTextAt(const char* sz, int nX, int nBase, int nColor, int nFont, Align 
     Widen(sz, wsz, 256);
     const int nOld = Font::SetAndReturnLastFont(nFont);
     const int nWidth = eAlign == kLeft ? 0 : Font::DrawText0(wsz);
-    Font::D2WinFontDrawText(wsz, nX - (eAlign == kCentre ? nWidth / 2 : nWidth), nBase, nColor, 0);
+    Font::D2WinFontDrawText(wsz, nX - (eAlign == kCentre ? nWidth / 2 : nWidth), nBase + Dc6OffsetY(), nColor, 0);
     Font::SetAndReturnLastFont(nOld);
 }
 
@@ -784,10 +792,12 @@ void DrawItems(const ViewLayout& tLayout) {
         } else {
             Engine::Gfx::DrawSolidRectExBySize(rc.nLeft, rc.nTop, rc.Width(), rc.Height(), Inv::gaInvHighlightColors[2], DRAW_VERYTRANSPARENT);
         }
-        Engine::Gfx::DrawItemGfx(pItem, rc.nLeft, rc.nTop);
+        // DrawItemGfx adds the full sprite height to its Y argument.
+        const int nItemY = rc.nTop - 1 + Dc6OffsetY();
+        Engine::Gfx::DrawItemGfx(pItem, rc.nLeft, nItemY);
         if (pItem == pHovered && D2Common::ITEMS::Items::GetItemsTxtHasInv(pItem) && D2Common::ITEMS::Items::GetMaxSockCount(pItem) > 0 &&
             D2Common::ITEMS::Items::CheckItemFlag(pItem, ITEMFLAG_SOCKETED, 0, "")) {
-            Inv::DrawSocketedItems(pItem, &tCoords, rc.nLeft, rc.nTop);
+            Inv::DrawSocketedItems(pItem, &tCoords, rc.nLeft, nItemY);
         }
     }
 
@@ -829,7 +839,7 @@ void DrawBonuses(const ViewLayout& tLayout) {
     const int nShow = (std::min)(kViewBonusVisibleLines, (std::max)(0, nTotal - s_nBonusScroll));
     for (int i = 0; i < nShow; i++) {
         const WrappedBonusLine& tLine = s_aWrapped[static_cast<size_t>(s_nBonusScroll + i)];
-        Font::D2WinFontDrawText(const_cast<uint16_t*>(tLine.aText.data()), tLayout.nBonusTextX, tLayout.nBonusFirstBaseY + kViewBonusLineH * i,
+        Font::D2WinFontDrawText(const_cast<uint16_t*>(tLine.aText.data()), tLayout.nBonusTextX, tLayout.nBonusFirstBaseY + kViewBonusLineH * i + Dc6OffsetY(),
                                 ColorOfBonusKind(tLine.eKind), 0);
     }
     Font::SetAndReturnLastFont(nOldFont);
@@ -1027,11 +1037,11 @@ void Draw() {
         DrawPanel4(s_tArt.pStats, kFullFrames, tLayout.nPanelX, tLayout.nPanelY);
     } else {
         DrawPanel4(s_tArt.pGrid, kFullFrames, tLayout.nPanelX, tLayout.nPanelY);
-        Engine::Gfx::DrawSolidRectExBySize(tLayout.nPanelX, tLayout.nPanelY + kViewGridPanelHeight, kViewPanelWidth,
-                                           kViewPanelHeight - kViewGridPanelHeight, 0, DRAW_TRANSPARENT);
     }
 
     DrawTextAt("Charms", tLayout.nTitleX, tLayout.nTitleBaseY, kGold, kFont16, kCentre);
+    const char* szView = tLayout.bStatsPage ? (s_bByCharm ? "Bonuses by Charm" : "Total Bonuses") : "Inventory";
+    DrawTextAt(szView, tLayout.nPanelX + kViewBonusTextX, tLayout.rcPageGrid.nTop + 17, kGold, kFont16);
     DrawFrameAt(s_tArt.pSmallBtns, s_ePage == kPageGrid ? 1 : 0, tLayout.rcPageGrid.nLeft, tLayout.rcPageGrid.nTop);
     DrawFrameAt(s_tArt.pSmallBtns, s_ePage == kPageBonuses ? 3 : 2, tLayout.rcPageStats.nLeft, tLayout.rcPageStats.nTop);
     if (s_ePage == kPageBonuses) {
