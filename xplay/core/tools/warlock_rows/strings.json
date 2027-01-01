@@ -9,6 +9,7 @@
  "format_lines": {"136": ["texta", "textb"], "40": ["texta"], "74": ["texta"], "75": ["texta"], "76": ["texta"], "78": ["texta"], "79": ["texta"]},
  "negative_values": ["StrSkillRequirements", "StrSkillEnemyDefense", "StrSkillEnemyAttackRating"],
  "string_overrides": {
+  "ModStrge9": {"enUS": "to Warlock Skill Levels", "esES": "a los niveles de habilidad del brujo"},
   "StrSkillEffectLength": {"enUS": "Effect Length: %d seconds", "esES": "Duración del efecto: %d segundos"},
   "StrSkillEffectLengthSingular": {"enUS": "Effect Length: %d second", "esES": "Duración del efecto: %d segundo"},
   "StrSkillChainMaxCount": {"enUS": "Max Chains: %d", "esES": "Cadenas máximas: %d"}

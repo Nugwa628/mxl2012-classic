@@ -447,6 +447,51 @@ def check_player_cast_anims(
     return errors
 
 
+WK_S3_LIVING_MODES = ("A1", "A2", "BL", "GH", "KK", "NU", "RN", "S1", "SC", "TH", "TN", "TW", "WL")
+WK_S3_WCLASSES = ("HTH", "1HS", "1HT", "2HS", "2HT", "STF")
+WK_S3_TOKENS = ("wa1", "wa2", "wa3", "wa4", "wa5")
+
+
+def check_wk_s3_anims(stack: ArchiveStack) -> list[str]:
+    """Validate that every living grimoire-capable WK COF declares S3 and all 5 wa1..5 S3 DCCs match frames/dirs."""
+    errors = []
+    for mode in WK_S3_LIVING_MODES:
+        for wc in WK_S3_WCLASSES:
+            if mode == "TH" and wc in ("2HS", "2HT", "STF"):
+                continue
+            cof_path = rf"data\global\chars\WK\COF\WK{mode}{wc}.cof"
+            raw_cof = stack.read_file(cof_path)
+            if raw_cof is None:
+                errors.append(f"WK{mode}{wc}: missing COF {cof_path}")
+                continue
+            try:
+                frames, dirs, layers, _ = parse_cof(raw_cof, f"WK{mode}{wc}")
+            except AnimError as e:
+                errors.append(str(e))
+                continue
+            s3_layers = [lw for comp, lw in layers if comp == "S3"]
+            if not s3_layers:
+                errors.append(f"WK{mode}{wc}: COF missing S3 layer")
+                continue
+            lw = s3_layers[0]
+            for tok in WK_S3_TOKENS:
+                dpath = rf"data\global\chars\WK\S3\wks3{tok}{mode.lower()}{lw.lower()}.dcc"
+                raw_dcc = stack.read_file(dpath)
+                if raw_dcc is None:
+                    errors.append(f"WK{mode}{wc}: missing S3 DCC {dpath}")
+                    continue
+                try:
+                    d_dirs, d_fpd = parse_dcc_header(raw_dcc, dpath)
+                except AnimError as e:
+                    errors.append(str(e))
+                    continue
+                if d_fpd != frames:
+                    errors.append(f"WK{mode}{wc}: {dpath} has {d_fpd} frames, COF has {frames}")
+                if d_dirs != dirs:
+                    errors.append(f"WK{mode}{wc}: {dpath} has {d_dirs} dirs, COF has {dirs}")
+    return errors
+
+
 def _parse_tsv(data: bytes) -> tuple[list[str], list[list[str]]]:
     lines = data.decode("latin-1").splitlines()
     if not lines:
@@ -649,6 +694,8 @@ def main(argv: list[str] | None = None) -> int:
             full_stack = ArchiveStack([overlay, *game.readers])
             if not dev and overlay.has_file(r"data\global\chars\WK\COF\WKNUHTH.cof"):
                 errors.extend(check_player_cast_anims(full_stack, "WK", overlay.list_files()))
+                if overlay.has_file(r"data\global\chars\WK\S3\wks3wa1nuhth.dcc"):
+                    errors.extend(check_wk_s3_anims(full_stack))
             monstats2 = overlay.read_file(r"data\global\excel\monstats2.txt")
             missiles = overlay.read_file(r"data\global\excel\missiles.txt")
             missilesx = overlay.read_file(r"data\global\excel\missilesx.txt")

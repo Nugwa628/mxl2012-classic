@@ -900,6 +900,58 @@ BOOL __stdcall IsTwoHanded(D2UnitStrc * pUnit) {
     return 0;
 }
 
+// Adapted from Iblis-Engine (515014b1) engine/patches/0252-two-handed-offhand.patch (GPL-3.0).
+static int32_t sGetTwoHandedOffhandType(D2UnitStrc * pUnit) {
+    if (!pUnit || UnitGetType(pUnit) != UNIT_PLAYER || UnitGetClass(pUnit) != CLASS_WARLOCK) {
+      return -1;
+    }
+
+    if (!sgptDataTable || !sgptDataTable->pTxtItemTypes || sgptDataTable->nTxtItemTypesSize <= 0) {
+      return -1;
+    }
+
+    for (int32_t i = 0; i < sgptDataTable->nTxtItemTypesSize; ++i) {
+      const char* szCode = sgptDataTable->pTxtItemTypes[i].code;
+      if (szCode[0] == 'g' && szCode[1] == 'r' && szCode[2] == 'i' && szCode[3] == 'm') {
+        return i;
+      }
+    }
+
+    return -1;
+}
+
+BOOL __stdcall IsItemTwoHandedToEquip(D2UnitStrc * pUnit, D2UnitStrc * pItem) {
+    if (!IsTwoHanded(pItem) || BarbarianCheckItemDataB1or2HandedIsTrue(pUnit, pItem)) {
+      return 0;
+    }
+
+    return !(ITEMSIsA(pItem, ITEMTYPE_MeleeWeapon) && sGetTwoHandedOffhandType(pUnit) >= 0);
+}
+
+BOOL __stdcall IsTwoHandedOffhandAllowed(D2UnitStrc * pUnit, D2UnitStrc * pItem1, D2UnitStrc * pItem2) {
+    const int32_t nType = sGetTwoHandedOffhandType(pUnit);
+    if (nType < 0 || !pItem1 || !pItem2) {
+      return 1;
+    }
+
+    const BOOL bWeapon1 = ITEMSIsA(pItem1, ITEMTYPE_Weapon);
+    const BOOL bWeapon2 = ITEMSIsA(pItem2, ITEMTYPE_Weapon);
+    if (!bWeapon1 && !bWeapon2) {
+      return 1;
+    }
+    if (bWeapon1 && bWeapon2) {
+      return 0;
+    }
+
+    D2UnitStrc* pWeapon = bWeapon1 ? pItem1 : pItem2;
+    D2UnitStrc* pOther = bWeapon1 ? pItem2 : pItem1;
+    if (!IsTwoHanded(pWeapon) || BarbarianCheckItemDataB1or2HandedIsTrue(pUnit, pWeapon)) {
+      return 1;
+    }
+
+    return ITEMSIsA(pOther, nType) != 0;
+}
+
 // Returns bStackable from D2ItemsTxt for the given item unit. Halts if ItemsTxt lookup fails.
 // 1.14d mac: 0017173a
 BOOL __stdcall IsStackable(D2UnitStrc * pUnit) {

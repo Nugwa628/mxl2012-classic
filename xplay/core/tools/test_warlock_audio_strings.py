@@ -59,6 +59,24 @@ class WarlockAudioStringsUnitTest(unittest.TestCase):
         self.assertNotIn("[PH]", strings.new["eng"]["StrSkillEffectLength"])
         self.assertEqual(strings.new["esp"]["StrSkillEffectLength"], "Duración del efecto: %d segundos")
 
+    def test_str_all_skills_strips_leading_format_specifier(self):
+        source = {"ModStrge9": {"enUS": "+%d to Warlock Skills", "esES": "%+d a las habilidades de brujo"}}
+        config = {"languages": {"eng": "enUS", "esp": "esES"}, "source_prefix": "m:", "new_key_prefix": "wl",
+                  "negative_values": []}
+        strings = authority.Strings(config, {"eng": {}, "esp": {}}, {"eng": 0, "esp": 0}, source)
+        self.assertEqual(strings.resolve("ModStrge9", False, strip_leading_format=True), "ModStrge9")
+        self.assertEqual(strings.new["eng"]["ModStrge9"], "to Warlock Skills")
+        self.assertEqual(strings.new["esp"]["ModStrge9"], "a las habilidades de brujo")
+        for lang in ("eng", "esp"):
+            self.assertNotIn("%d", strings.new[lang]["ModStrge9"])
+
+    def test_modstrge9_override_has_no_format_specifier(self):
+        cfg = json.loads((PLAN_DIR / "strings.json").read_text(encoding="utf-8"))
+        override = cfg["string_overrides"]["ModStrge9"]
+        self.assertEqual(override["enUS"], "to Warlock Skill Levels")
+        for lang, text in override.items():
+            self.assertNotIn("%d", text, f"ModStrge9 override ({lang}) must not contain %d: {text!r}")
+
 
 @unittest.skipUnless(HAS_REAL_SOURCES, "no real game sources: set WARLOCK_* env vars")
 class WarlockAudioStringsRealSourceTest(unittest.TestCase):
@@ -179,6 +197,9 @@ class WarlockAudioStringsRealSourceTest(unittest.TestCase):
             for key, text in new_map.items():
                 self.assertTrue(text.strip(), f"empty new string ({lang}): {key}")
                 self.assertNotIn("[PH]", text, f"placeholder new string ({lang}): {key}={text!r}")
+            self.assertIn("ModStrge9", new_map)
+            self.assertNotIn("%d", new_map["ModStrge9"], f"ModStrge9 ({lang}) must not contain %d")
+        self.assertEqual(self.ctx.strings.new["eng"]["ModStrge9"], "to Warlock Skill Levels")
 
 
 if __name__ == "__main__":

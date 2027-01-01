@@ -24,7 +24,6 @@ namespace Tbls = D2Common::DATATBLS::ItemTbls;
 constexpr int kItemModes = 7;
 constexpr int kSharedStash = 5;  // a phone's own, or a realm's that shares it
 constexpr int kCharmPage = 6;    // a realm's own
-constexpr int kClasses = 7;
 constexpr int kSkillTabs = 3;
 constexpr int kLongestName = 100;  // letters; the description keeps 256 for both lines
 
@@ -238,7 +237,7 @@ private:
         }
         switch (nStat) {
             case UNITSTAT_item_addclassskills:
-                return n < kClasses;
+                return n < (uint32_t)Tables().nTxtCharStatsSize;
             case UNITSTAT_item_aura:
                 return n < (uint32_t)Tables().nTxtSkillsCount;
             case UNITSTAT_state:
@@ -249,7 +248,7 @@ private:
             case UNITSTAT_damage_vs_montype:
                 return n < (uint32_t)Tables().nTxtMonTypeSize;
             case UNITSTAT_item_addskill_tab:
-                return n >> 3 < kClasses && (n & 7) < kSkillTabs;
+                return (n >> 3) < (uint32_t)Tables().nTxtCharStatsSize && (n & 7) < kSkillTabs;
         }
         return true;
     }

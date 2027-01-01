@@ -244,6 +244,9 @@
   "pettype": [
    "demon",
    "binddemon"
+  ],
+  "properties": [
+   "war"
   ]
  }
 }

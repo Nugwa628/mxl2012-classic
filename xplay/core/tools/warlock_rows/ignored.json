@@ -97,8 +97,51 @@
    "item8quality": "start items stay empty",
    "item9quality": "start items stay empty",
    "item10quality": "start items stay empty",
-   "TwoHandedOffHandRestrictItemType": "grim and warl item types are untouched",
+   "TwoHandedOffHandRestrictItemType": "classic enforces Warlock 2H+grim in C++ (Items.cpp)",
    "TwoHandedDamageAsOneHanded": "D2R only; empty"
+  },
+  "properties": {
+   "uiRangeType": "D2R UI range display"
+  },
+  "itemtypes": {
+   "MaxSocketsLevelThreshold1": "classic uses fixed 1/25/40 thresholds",
+   "MaxSocketsLevelThreshold2": "classic uses fixed 1/25/40 thresholds",
+   "UICategory": "D2R UI category",
+   "RunewordCategory1": "D2R runeword category",
+   "RunewordCategory2": "D2R runeword category",
+   "Restricted": "D2R only"
+  },
+  "armor": {
+   "DropConditionCalc": "D2R only",
+   "ShowLevel": "D2R only",
+   "spawnstack": "D2R only",
+   "Transmogrify": "D2R only",
+   "TMogType": "D2R only",
+   "TMogMin": "D2R only",
+   "TMogMax": "D2R only",
+   "questdiffcheck": "D2R only",
+   "PermStoreItem": "D2R only",
+   "UICatOverride": "D2R only",
+   "diablocloneweight": "D2R only"
+  },
+  "uniqueitems": {
+   "disabled": "mapped to classic enabled column via tail_overrides",
+   "spawnable": "D2R only",
+   "disableChronicle": "D2R chronicle",
+   "DropConditionCalc": "D2R only",
+   "firstLadderSeason": "D2R ladder season",
+   "lastLadderSeason": "D2R ladder season",
+   "diablocloneweight": "D2R only"
+  },
+  "runes": {
+   "disallowCraftingInLadder": "D2R ladder rules",
+   "disallowCraftingInNonLadder": "D2R ladder rules",
+   "firstLadderSeason": "D2R ladder season",
+   "lastLadderSeason": "D2R ladder season"
+  },
+  "cubemain": {
+   "firstLadderSeason": "D2R ladder season",
+   "lastLadderSeason": "D2R ladder season"
   }
  }
 }

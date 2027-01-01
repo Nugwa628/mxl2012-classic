@@ -22,7 +22,9 @@ import warlock_tables as emitter
 PLAN_DIR = pathlib.Path(__file__).resolve().parent / "warlock_rows"
 PLAN_FILES = ("rows.json", "names.json", "ignored.json", "overrides.json", "aliases.json")
 NATIVE_TABLES = ("skills", "skilldesc", "missiles", "overlay", "states", "itemstatcost", "monstats", "monstats2",
-                 "pettype", "charstats", "playerclass", "experience")
+                 "pettype", "charstats", "playerclass", "experience",
+                 "itemtypes", "properties", "armor", "uniqueitems", "magicprefix", "magicsuffix", "runes", "gamble", "cubemain")
+M6_TAIL_TABLES = ("armor", "uniqueitems", "magicprefix", "magicsuffix", "runes", "gamble", "cubemain")
 CLASSIC_TABLES = NATIVE_TABLES
 EMITTED_TABLES = tuple(t for t in NATIVE_TABLES if t != "experience")
 DESC_SECTIONS = (("desc", 6), ("dsc2", 5), ("dsc3", 7))
@@ -125,7 +127,7 @@ class Strings:
                 source.setdefault(key, entry)
         return cls({**config, "source_prefix": source_prefix}, classic, patch_count, source)
 
-    def resolve(self, key, is_format, reverse_lines=False):
+    def resolve(self, key, is_format, reverse_lines=False, strip_leading_format=False):
         """The key the classic tables use for Median's `key`, adding the text to `new` when classic lacks it."""
         prefix = self.config["source_prefix"]
         plain = key[len(prefix):] if key.startswith(prefix) else key
@@ -144,13 +146,16 @@ class Strings:
             out = self.config["new_key_prefix"] + plain
             require(out not in self.classic["eng"], f"strings: new key {out!r} is already in classic")
         for folder, text in wanted.items():
-            self.new[folder][out] = self.rewrite(plain, text, reverse_lines=reverse_lines)
+            self.new[folder][out] = self.rewrite(plain, text, reverse_lines=reverse_lines,
+                                                 strip_leading_format=strip_leading_format)
         return out
 
-    def rewrite(self, key, text, reverse_lines=False):
+    def rewrite(self, key, text, reverse_lines=False, strip_leading_format=False):
         if key in self.config["negative_values"]:
             text = re.sub(r"%\+([di])", r"%\1", text)
         text = emitter.rewrite_format(text)
+        if strip_leading_format:
+            text = re.sub(r"^\+?%[di]\s+", "", text)
         if reverse_lines and "\n" in text:
             text = "\n".join(line.strip() for line in reversed(text.split("\n")))
         return text
@@ -255,7 +260,9 @@ def derive(native, classic, strings, plan):
             for name in native[table].header:
                 value = native[table].get(row, name)
                 if value and re.fullmatch(column, name):
-                    resolved = strings.resolve(value, False)
+                    # Classic DescFunc 13 prepends "+<val> " before StrAllSkills without printf formatting.
+                    resolved = strings.resolve(value, False,
+                                               strip_leading_format=(table == "charstats" and name == "StrAllSkills"))
                     if resolved != value:
                         pet_strings.setdefault(table, {}).setdefault(key, {})[name] = resolved
     native_overrides.update(pet_strings)
@@ -298,7 +305,49 @@ def derive(native, classic, strings, plan):
             if weapon:
                 skills[key] = {"vfxweaponstate": weapon}
     overrides["skills"] = skills
-    return {"rows": {"states": appended_states}, "native_overrides": native_overrides, "overrides": overrides}
+
+    appended_itemtypes = [k for k in ("Warlock Item", "Grimoire", "Grimoire (Sacred)")
+                          if k.lower() in native["itemtypes"].by_key() and k.lower() not in classic["itemtypes"].keys()]
+
+    tail_rows, tail_overrides = {}, {}
+    tail_string_col = {"armor": "namestr", "uniqueitems": "index", "magicprefix": "Name", "magicsuffix": "Name", "runes": "Name"}
+    for tname in M6_TAIL_TABLES:
+        n_recs = native[tname].records()
+        c_count = len(classic[tname].records())
+        if len(n_recs) <= c_count:
+            continue
+        tail_rows[tname] = c_count
+        t_over = {}
+        scol = tail_string_col.get(tname)
+        has_eol = classic[tname].column("eol") is not None
+        for idx in range(c_count, len(n_recs)):
+            row = n_recs[idx]
+            changes = {}
+            if scol:
+                val = native[tname].get(row, scol)
+                if val:
+                    resolved = strings.resolve(val, False)
+                    if resolved != val:
+                        changes[scol] = resolved
+                    if tname == "runes":
+                        changes["Rune Name"] = resolved
+            if tname == "uniqueitems":
+                changes["enabled"] = "0" if native[tname].get(row, "disabled") == "1" else "1"
+            if has_eol:
+                changes["eol"] = "0"
+            if changes:
+                t_over[str(idx)] = changes
+        if t_over:
+            tail_overrides[tname] = t_over
+
+    out_plan = {"rows": {"states": appended_states}, "native_overrides": native_overrides, "overrides": overrides}
+    if appended_itemtypes:
+        out_plan["rows"]["itemtypes"] = appended_itemtypes
+    if tail_rows:
+        out_plan["tail_rows"] = tail_rows
+    if tail_overrides:
+        out_plan["tail_overrides"] = tail_overrides
+    return out_plan
 
 
 # Formulas, for the values the checks need.
@@ -690,6 +739,17 @@ def used_string_keys(ctx):
                     yield f"{table}[{row[0]}].{column}", row[i]
 
 
+    for table, col in (("armor", "namestr"), ("uniqueitems", "index"), ("magicprefix", "Name"), ("magicsuffix", "Name"), ("runes", "Name")):
+        start = ctx.plan.get("tail_rows", {}).get(table)
+        if start is None:
+            continue
+        out = ctx.out[table]
+        for idx, row in enumerate(out.records()[start:], start=start):
+            val = out.get(row, col)
+            if val:
+                yield f"{table}[{idx}].{col}", val
+
+
 def check_strings(ctx):
     strings, config = ctx.strings, ctx.strings.config
     used = list(used_string_keys(ctx))
@@ -704,6 +764,11 @@ def check_strings(ctx):
         for key in config["negative_values"]:
             text = new.get(key)
             require(text is None or ("%d" in text and "+%d" not in text), f"strings: {folder} {key} keeps a plus sign")
+        for row in ctx.out["charstats"].records():
+            all_skills = ctx.out["charstats"].get(row, "StrAllSkills")
+            if all_skills:
+                text = new.get(all_skills, classic.get(all_skills, ""))
+                require("%" not in text, f"strings: {folder} StrAllSkills {all_skills!r} keeps format specifier: {text!r}")
         last = config["patch_first_id"] + strings.patch_count[folder] + len(new) - 1
         require(last <= config["patch_last_id"], f"strings: {folder} patchstring.tbl would reach id {last}")
 

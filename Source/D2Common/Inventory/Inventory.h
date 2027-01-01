@@ -275,6 +275,7 @@ void __stdcall UpdatePrimaryWeapon(struct D2InventoryStrc * pInventory, struct D
 void __stdcall SwapPrimaryWeaponOnRemoval(struct D2InventoryStrc * pInventory, struct D2UnitStrc * pUnit);
 // Determines the equipped-weapon handedness for a unit. Returns -1 (no weapon), 1 (dual-wield / Barbarian dual-handed), or 2 (two-handed weapon). Reads the left-arm (slot 5) and right-arm (slot 4) body-location cells from the equipment grid, checks IsTwoHanded and BARBARIAN_CheckItemData for each combination.
 int __stdcall GetWeaponHandedness(struct D2UnitStrc * pUnit, struct D2InventoryStrc * pInventory);
+int __stdcall GetWieldTypeToEquip(struct D2UnitStrc * pUnit, struct D2InventoryStrc * pInventory);
 void __stdcall SetOwnerGUID(struct D2InventoryStrc * pInventory, int32_t nUnitGUID);
 int32_t __stdcall GetOwnerGUID(struct D2InventoryStrc * pInventory);
 // @sourcefile .\INVENTORY\Inventory.cpp

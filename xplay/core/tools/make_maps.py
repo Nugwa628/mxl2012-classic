@@ -128,7 +128,7 @@ def table_records(folder, name):
     return [line.split("\t")[0] for line in lines[1:] if line and line.split("\t")[0].lower() != "expansion"]
 
 
-WARLOCK_EXTENDED = {"states", "itemstatcost", "skills", "missiles", "overlay", "monstats", "monstats2", "pettype"}
+WARLOCK_EXTENDED = {"states", "itemstatcost", "skills", "missiles", "overlay", "monstats", "monstats2", "pettype", "itemtypes", "properties"}
 
 
 def emit_warlock_map(base_map, native, emitted, names_json):
@@ -147,12 +147,14 @@ def emit_warlock_map(base_map, native, emitted, names_json):
         lt = list(t["lt"])
         gt = dict(t["gt"])
         bang = set(t["bang"])
+        native_rows = t["native_rows"]
         classic_rows = t["classic_rows"]
         if name in WARLOCK_EXTENDED:
             emitted_keys = table_records(emitted, name)
             if len(emitted_keys) <= classic_rows:
                 sys.exit(f"{name}: emitted has {len(emitted_keys)} rows, expected > {classic_rows}")
             native_keys = table_records(native, name)
+            native_rows = max(native_rows, len(native_keys))
             native_idx = {}
             for idx, key in enumerate(native_keys):
                 native_idx.setdefault(key.lower(), idx)
@@ -173,7 +175,7 @@ def emit_warlock_map(base_map, native, emitted, names_json):
                 gt.pop(n_row, None)
                 bang.discard(n_row)
             classic_rows = len(emitted_keys)
-        out = [f"table {name} {t['native_rows']} {classic_rows}"]
+        out = [f"table {name} {native_rows} {classic_rows}"]
         for n, c, count in runs(sorted(eq.items())):
             out.append(f"= {n} {c} {count}")
         for n, c, count in runs((n, c) for c, n in sorted(lt)):

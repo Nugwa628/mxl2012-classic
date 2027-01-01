@@ -464,6 +464,8 @@ BOOL __stdcall ItemTypesCheckIfTypeIsThrowable(int32_t nItemType);
 uint32_t __stdcall GetItemsTxtMissileType(struct D2UnitStrc * pUnit);
 // Returns a full 32-bit value: every return path writes all of EAX (MOV EAX,imm32 / XOR EAX,EAX / MOVZX EAX,<narrow>).
 BOOL __stdcall IsTwoHanded(struct D2UnitStrc * pUnit);
+BOOL __stdcall IsItemTwoHandedToEquip(struct D2UnitStrc * pUnit, struct D2UnitStrc * pItem);
+BOOL __stdcall IsTwoHandedOffhandAllowed(struct D2UnitStrc * pUnit, struct D2UnitStrc * pItem1, struct D2UnitStrc * pItem2);
 // Returns bStackable from D2ItemsTxt for the given item unit. Halts if ItemsTxt lookup fails.
 BOOL __stdcall IsStackable(struct D2UnitStrc * pUnit);
 BOOL __stdcall InventoryCheckIfItemCanBeAutoBelted(struct D2InventoryStrc * pInventory, struct D2UnitStrc * pUnit);
