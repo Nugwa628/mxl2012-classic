@@ -5,14 +5,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::io::{self, ErrorKind, Read};
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpStream};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use d2_gs::d2r::{
-    CAP_REALM_PROOF, CAP_SHARED_STASH, ClientModEntry, EXTENDED_CAPABILITIES, ModHandshake, ModManifest, ModReject, PROFILE_LEN,
-    Profile, ProofResult, ProofStatus, WIDE_STATES, WIDE_STATES_VERSION, version_satisfies_min,
+    ALL_CAPABILITIES, CAP_REALM_PROOF, CAP_SHARED_STASH, ClientModEntry, EXTENDED_CAPABILITIES, EXTENDED_STASH_CAPABILITIES,
+    ModHandshake, ModManifest, ModReject, PROFILE_LEN, Profile, ProofResult, ProofStatus, STASH_CAPABILITIES, WIDE_STATES,
+    WIDE_STATES_VERSION, version_satisfies_min,
 };
 use d2_gs::seat_proof::{SeatChallenge, SeatProof};
 use d2_tickets::{ProofBinding, SEAT_CAP_CLASS7, SeatTicketBody, SessionKey};
@@ -32,6 +33,14 @@ use crate::{Dialer, Ended, Endpoint, Stop};
 /// The realm's profile without the shared stash. Any profile but these two speaks another language about items and stats.
 pub(super) const PROFILE: Profile = Profile::new(95032, EXTENDED_CAPABILITIES | CAP_REALM_PROOF);
 const STASH_PROFILE: Profile = Profile::new(95032, EXTENDED_CAPABILITIES | CAP_REALM_PROOF | CAP_SHARED_STASH);
+const LOCAL_PROFILES: [Profile; 4] = [
+    Profile::new(95032, EXTENDED_STASH_CAPABILITIES),
+    Profile::new(95032, EXTENDED_CAPABILITIES),
+    Profile::new(95032, STASH_CAPABILITIES),
+    Profile::new(95032, ALL_CAPABILITIES),
+];
+const LOCAL_PREFACE_MAGIC: &[u8; 4] = b"D2SP";
+const LOCAL_PREFACE_VERSION: [u8; 2] = [0x01, 0x00];
 const HELLO: &[u8] = b"D2RX\x01\x00";
 
 /// The realm's data package; it has no messages of its own.
@@ -128,7 +137,7 @@ impl Way<'_> {
     }
 
     /// True when the server's profile has the shared stash.
-    fn agree_on_profile(&mut self) -> Result<bool, Ended> {
+    fn agree_on_profile(&mut self, candidates: &[Profile]) -> Result<bool, Ended> {
         let hello = self.block().map_err(|ended| match ended {
             // Without a word: so an older server refuses a ticket.
             Ended { reason: Reason::Closed, .. } => Ended { reason: Reason::Ticket, ..ended },
@@ -137,11 +146,10 @@ impl Way<'_> {
         if !hello.starts_with(HELLO) {
             return Err(protocol("the game server's profile makes no sense"));
         }
-        let other = |_| Ended::new(Reason::ClientTooOld, "the game server has another profile than this client");
-        let (profile, selection) = match PROFILE.select(&hello) {
-            Ok(selection) => (PROFILE, selection),
-            Err(_) => (STASH_PROFILE, STASH_PROFILE.select(&hello).map_err(other)?),
-        };
+        let (profile, selection) = candidates
+            .iter()
+            .find_map(|&candidate| candidate.select(&hello).ok().map(|selection| (candidate, selection)))
+            .ok_or_else(|| Ended::new(Reason::ClientTooOld, "the game server has another profile than this client"))?;
         self.send(&selection)?;
         let result = self.block()?;
         profile.accepted(&result).map_err(|error| match (error.kind(), result.get(5)) {
@@ -156,8 +164,7 @@ impl Way<'_> {
     /// The ticket names `key` and this server, or [`check`] would have ended it.
     fn prove(&mut self, key: &SessionKey, ticket: &Secret) -> Result<(), Ended> {
         const QUESTION: &str = "the game server asks for another proof";
-        let exporter = self.wire.conn.channel_binding();
-        let exporter = exporter.map_err(|_| Ended::new(Reason::Internal, "binding to the connection"))?;
+        let exporter = self.wire.channel_binding()?;
         let nonce = self.receive(QUESTION, |stream| SeatChallenge::read_from(stream))?.nonce;
         let signature = key.sign_seat(&ProofBinding { exporter, nonce }, ticket.expose());
         self.send(&SeatProof { signature }.encode())?;
@@ -173,7 +180,7 @@ impl Way<'_> {
         self.send(&answer.encode().map_err(|_| Ended::new(Reason::Internal, "writing the answer to the mods"))?)?;
         if refused {
             // So that the server's log has it too.
-            let _ = self.wire.stream.finish_and_drain(self.call.left().min(PARTING));
+            self.wire.finish_and_drain(self.call.left().min(PARTING));
             return Err(Ended::new(Reason::Mods, "the realm runs a mod that this client doesn't have, or a newer version"));
         }
         let verdict =
@@ -314,7 +321,7 @@ impl Game {
         let mut way = Way { wire: Wire::new(conn.clone(), stream, dialer.clone()), call };
         let opened = (|| {
             way.show_ticket(&endpoint.ticket)?;
-            let shared_stash = way.agree_on_profile()?;
+            let shared_stash = way.agree_on_profile(&[PROFILE, STASH_PROFILE])?;
             way.prove(key, &endpoint.ticket)?;
             let channels = way.agree_on_mods()?;
             let writer = GameWriter { wire: way.wire.twin()?, channels, shared_stash };
@@ -340,5 +347,53 @@ impl Game {
             })
         })();
         opened.inspect_err(|_| conn.close(0, b""))
+    }
+
+    /// Connects to a local loopback single-player `d2-server-classic` over TCP with the 38-byte `D2SP` preface.
+    pub fn open_local_tcp(
+        addr: SocketAddr,
+        token: [u8; 32],
+        login: Login,
+        stop: &Stop,
+        until: Instant,
+    ) -> Result<Self, Ended> {
+        if !addr.ip().is_loopback() {
+            return Err(Ended::new(Reason::NotAllowed, "local single-player server must be loopback"));
+        }
+        stop.check()?;
+        let call = Call { stop, until };
+        let timeout = call.left().min(STEP).max(crate::frames::LEAST_WAIT);
+        let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|_| match stop.check() {
+            Err(stopped) => stopped,
+            Ok(()) => Ended::new(Reason::NoAnswer, "the local game server didn't answer"),
+        })?;
+        let _ = stream.set_nodelay(true);
+        let mut way = Way { wire: Wire::new_tcp(stream), call };
+        let opened = (|| {
+            let mut preface = Vec::with_capacity(38);
+            preface.extend_from_slice(LOCAL_PREFACE_MAGIC);
+            preface.extend_from_slice(&LOCAL_PREFACE_VERSION);
+            preface.extend_from_slice(&token);
+            way.send(&preface)?;
+            let shared_stash = way.agree_on_profile(&LOCAL_PROFILES)?;
+            let channels = way.agree_on_mods()?;
+            let writer = GameWriter { wire: way.wire.twin()?, channels, shared_stash };
+            let call = way.call();
+            let mut reader = GameReader::new(way.wire.twin()?, channels, shared_stash);
+            reader.greeting(call)?;
+            Ok(Self {
+                reader,
+                writer,
+                login,
+                has_pages: channels.pages.is_some(),
+                mods: Mods {
+                    dev_menu: channels.dev_menu.is_some(),
+                    vendor_refresh: channels.vendor_refresh.is_some(),
+                    belt_refill: channels.belt_refill.is_some(),
+                    stash_send: channels.stash_send.is_some(),
+                },
+            })
+        })();
+        opened.inspect_err(|_| way.wire.close())
     }
 }

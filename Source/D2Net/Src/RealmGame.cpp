@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "Source/D2Net/Src/Client.h"
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/D2Net/Src/RealmLog.h"
 #include "Source/D2Net/Src/Server.h"
@@ -180,7 +181,7 @@ const char* WrongFrame(const uint8_t* pBytes, uint32_t nBytes, bool bStarted) {
 void NoteTables(bool bSent) { s_bNoTables = !bSent; }
 
 void Begin() {
-    bool bOurs = RealmLink::IsActive() && !Game::Server::CheckIfConnectionTypeIsSinglePlayer();
+    bool bOurs = (RealmLink::IsActive() || ClassicSp::IsActive()) && !Game::Server::CheckIfConnectionTypeIsSinglePlayer();
 #if D2_WIFI_PLAY
     bOurs = bOurs && Win32Posix::Wifi::Now() == Win32Posix::Wifi::Role::None;
 #endif

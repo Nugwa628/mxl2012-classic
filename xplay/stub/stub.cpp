@@ -615,4 +615,24 @@ int32_t XP_CALL xp_next_log(char* buffer, uint32_t capacity, uint32_t* size) noe
     });
 }
 
+bool XP_CALL xp_sp_server_available(void) noexcept {
+    return false;
+}
+
+int32_t XP_CALL xp_open_local_game(const xp_local_game_params* params) noexcept {
+    return Call([&](Lock&) -> int32_t {
+        if (!params) return XP_E_ARGUMENT;
+        if (params->abi_version != XP_ABI_VERSION) return XP_E_ABI;
+        if (params->struct_size != sizeof(*params) || params->reserved != 0 ||
+            !IsText(params->data_dir, 1, 4096) ||
+            (params->mod_mpq_dir && !IsText(params->mod_mpq_dir, 0, 4096)) ||
+            (params->mods_dir && !IsText(params->mods_dir, 0, 4096)) ||
+            !IsText(params->save_dir, 1, 4096) ||
+            !IsText(params->character, 1, 15) ||
+            params->char_class > 7 || params->difficulty > 2)
+            return XP_E_ARGUMENT;
+        return XP_E_STATE;
+    });
+}
+
 }  // extern "C"

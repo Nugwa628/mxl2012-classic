@@ -10,6 +10,7 @@
 #include "Source/D2Client/UI/Draw.h"
 #include "Source/D2Lang/D2Lang.h"
 #include "Source/D2Net/D2Net.h"
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/Fog/Fog.h"
 #include "Source/D2Client/D2Client.globals.h"
 #include "Source/D2Headers/d2_platform.h"
@@ -176,7 +177,7 @@ void __stdcall SendLeaveGame() {
     D2Net::SRC::Client::SendPacketAfterChecks(sizeof(nOpcode), 0, &nOpcode);
     gnD2GSBytesSentTotal++;
     gnD2GSPacketsSentTotal++;
-    if (geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED) {
+    if ((geGameType != GAMETYPE_SINGLEPLAYER && geGameType != GAMETYPE_SINGLEPLAYER_UNCAPPED) || D2Net::SRC::ClassicSp::IsActive()) {
       if (geGameType == GAMETYPE_OBNET_HOST) {
         goto send_keepalive;
       }
@@ -206,7 +207,7 @@ void __fastcall SendGameLogon(int16_t nGameToken, int32_t nGameHash) {
     packet.nGameHash = nGameHash;
     packet.nGameToken = nGameToken;
     D2BNetClientCallbacksStrc* pVersionInfo = Game::GetBNetClientCallbacks();
-    packet.nVerByte = pVersionInfo->pfnGetGameVersion();
+    packet.nVerByte = pVersionInfo ? pVersionInfo->pfnGetGameVersion() : 0x0e;
     BOOL bIsExpansion = Fog::D2CheckExpansionGame();
     packet.nVersionConstant = bIsExpansion ? 0xed5dcc50 : 0x2185edd6;
     packet.nConstant = -0x6e5ae64a;

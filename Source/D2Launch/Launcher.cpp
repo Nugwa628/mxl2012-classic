@@ -687,7 +687,7 @@ void __fastcall InitNewCharacterSaveFile(char * szCharacterName, BYTE nCharacter
     SAVEFILE.nFileSize = 0x14f;
     SAVEFILE.nConst16 = 0x10;
     SAVEFILE.nMaxSkillsCount = 0x1e;
-    if (nCharacterClass == '\x06' || nCharacterClass == '\x05') {
+    if (nCharacterClass == '\x06' || nCharacterClass == '\x05' || nCharacterClass == '\x07') {
       SAVEFILE.dwCharacterStatus |= 0x20;
     }
 
@@ -1037,6 +1037,7 @@ uint32_t __fastcall LoadCharacterAppearanceFromD2s(char * szCharacterName, uint8
       uint32_t nStatus;
       uint8_t nPlayerClass;
       uint8_t* pVisual;
+      const uint8_t* pRaw = reinterpret_cast<const uint8_t*>(&sSaveFile.sHeader);
       // codegen-chosen: an unreadable header leaves through a goto to the close, not through a null pEquipment
       if (nVersion <= 0x5b) {
         if (nBytesRead < 0x82 || nVersion < 0x47) {
@@ -1048,8 +1049,8 @@ uint32_t __fastcall LoadCharacterAppearanceFromD2s(char * szCharacterName, uint8
         nPlayerClass = pOldHeader->nPlayerClassId;
         nLevel = pOldHeader->nCharacterLevel;
         nStatus = pOldHeader->wCharacterStatus;
-      } else {
-        if (nBytesRead < sizeof(sSaveFile.sHeader) || nVersion > 0x60) {
+      } else if (nVersion <= 0x67) {
+        if (nBytesRead < sizeof(sSaveFile.sHeader)) {
           goto close_file;
         }
         pEquipment = (uint8_t*)sSaveFile.sHeader.pAppearance1;
@@ -1057,6 +1058,24 @@ uint32_t __fastcall LoadCharacterAppearanceFromD2s(char * szCharacterName, uint8
         nPlayerClass = sSaveFile.sHeader.nPlayerClassId;
         nLevel = sSaveFile.sHeader.bCharacterLevel;
         nStatus = (uint16_t)sSaveFile.sHeader.dwCharacterStatus;
+      } else if (nVersion == 0x68 || nVersion == 0x69 || nVersion == 0x58440069u) {
+        // D2R v104/v105 and D2r34Extended (403-byte header, no 16-byte name at 0x14, game_version at 0xF8).
+        if (nBytesRead < 0x193) {
+          goto close_file;
+        }
+        uint8_t nStatusByte = pRaw[0x14];
+        const uint8_t nProgression = pRaw[0x15];
+        const uint8_t nGameVersion = pRaw[0xF8];
+        if (nGameVersion > 1) {
+          nStatusByte |= 0x20;
+        }
+        pEquipment = const_cast<uint8_t*>(pRaw + 0x78);
+        pVisual = const_cast<uint8_t*>(pRaw + 0x88);
+        nPlayerClass = pRaw[0x18];
+        nLevel = pRaw[0x1B];
+        nStatus = (uint16_t)nStatusByte | ((uint16_t)nProgression << 8);
+      } else {
+        goto close_file;
       }
 
       Fog::Save::WriteEncodedInt14Bit(pOutputBuffer, 0xe);

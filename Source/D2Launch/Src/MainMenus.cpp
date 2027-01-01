@@ -33,6 +33,7 @@
 #include "Source/D2Launch/Src/RealmScreens.h"
 #include "Source/D2Launch/Src/RealmWords.h"
 #include "Source/D2MCPClient/Src/McpRealm.h"
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #if D2_BACKEND_POSIX
 #include "Source/StormMac/Win32Posix/Phone.h"
@@ -8812,7 +8813,9 @@ void __stdcall UIMenuCreateHeroSinglePlayer() {
       gaAnimImgCharCreateByClass[6] = FormsCreateAnyFormFromListExEx(0xd1);
       gaAnimImgCharCreateByClass[2] = FormsCreateAnyFormFromListExEx(0xbc);
       gaAnimImgCharCreateByClass[5] = FormsCreateAnyFormFromListExEx(0xd2);
-      gaAnimImgCharCreateByClass[7] = OogCurrentCharSelectionMode == CHAR_SELECTION_BNET && WarlockUnlocked()
+      const bool bCanCreateWarlock = (OogCurrentCharSelectionMode == CHAR_SELECTION_BNET && WarlockUnlocked()) ||
+          (OogCurrentCharSelectionMode == CHAR_SELECTION_SP && D2Net::SRC::ClassicSp::IsAvailable());
+      gaAnimImgCharCreateByClass[7] = bCanCreateWarlock
           ? FormsCreateAnyFormFromListExEx(0x14d) : nullptr;
       FormsCreateAnyFormFromListExEx(0xb2);
       CheckCharacterNameCallback();

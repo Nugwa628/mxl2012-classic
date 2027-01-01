@@ -45,6 +45,9 @@ pub trait Realm: Send + Sync {
     fn network_changed(&self);
     /// Lets go of the player and of a join that nobody played.
     fn forget(&self);
+    fn is_local_sp(&self) -> bool {
+        false
+    }
 }
 
 /// Something of one opening, with that opening's number.
@@ -187,6 +190,14 @@ impl Client {
         self.feature(|game| game.mods.has(channel))
     }
 
+    pub fn close_channel(&self, channel: Channel) {
+        self.channels.close(channel);
+        if channel == Channel::Game && self.realm.is_local_sp() {
+            let _ = self.threads.wait(Duration::from_secs(7));
+            self.realm.forget();
+        }
+    }
+
     pub fn network_changed(&self) {
         self.realm.network_changed();
     }
@@ -202,6 +213,13 @@ impl Client {
     }
 
     fn leave(&self) {
+        if self.realm.is_local_sp() {
+            if !self.threads.wait(Duration::from_secs(7)) {
+                self.log.line("a thread of the library is still busy and ends by itself");
+            }
+            self.realm.forget();
+            return;
+        }
         self.realm.forget();
         if !self.threads.wait(LEAVING) {
             self.log.line("a thread of the library is still busy and ends by itself");

@@ -35,6 +35,7 @@
 #include "Source/D2Common/Stats/StatsEx.h"
 #include "Source/D2Common/Units/Units.h"
 #include "Source/D2Net/Src/Client.h"
+#include "Source/D2Net/Src/ClassicSp.h"
 #include "Source/D2Net/Src/RealmLink.h"
 #include "Source/Fog/Src/ErrorManager.h"
 #include "Source/StormMac/Win32Posix/Win32PosixKernel.h"
@@ -703,7 +704,7 @@ void EndRealmConnection(const char* szRule) {
 
 }  // namespace
 
-bool IsRealm() { return D2Net::SRC::RealmLink::IsActive(); }
+bool IsRealm() { return D2Net::SRC::RealmLink::IsActive() || D2Net::SRC::ClassicSp::IsActive(); }
 
 bool HasForeignHost() {
 #if D2_WIFI_PLAY

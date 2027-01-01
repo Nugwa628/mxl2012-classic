@@ -219,3 +219,23 @@ pub struct ChannelInfo {
     pub opened: u32,
     pub waiting: u32,
 }
+
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct LocalGameParams {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub data_dir: *const c_char,
+    pub mod_mpq_dir: *const c_char,
+    pub mods_dir: *const c_char,
+    pub save_dir: *const c_char,
+    pub character: *const c_char,
+    pub char_class: u8,
+    pub difficulty: u8,
+    pub expansion: u8,
+    pub hardcore: u8,
+    pub ladder: u8,
+    pub has_seed: u8,
+    pub reserved: u16,
+    pub seed: u32,
+}
