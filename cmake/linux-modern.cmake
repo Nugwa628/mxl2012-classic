@@ -369,6 +369,17 @@ add_executable(d2_win32posix_crt_test EXCLUDE_FROM_ALL
 d2_win32posix_setup(d2_win32posix_crt_test)
 target_link_libraries(d2_win32posix_crt_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
+add_executable(d2_crash_report_test EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/CrashReportTest.cpp"
+    "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Shell.cpp"
+    "${CMAKE_SOURCE_DIR}/3rdparty/modernstubs/crashy_posix.cpp"
+    $<TARGET_OBJECTS:d2_win32posix_kernel>)
+d2_win32posix_setup(d2_crash_report_test)
+target_compile_definitions(d2_crash_report_test PRIVATE D2_WIN32POSIX_HEADLESS=1)
+target_include_directories(d2_crash_report_test PRIVATE ${D2_MODERN_INCLUDE_DIRS})
+set_target_properties(d2_crash_report_test PROPERTIES ENABLE_EXPORTS ON)
+target_link_libraries(d2_crash_report_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+
 # d2_safe_write_test  the writers of the .d2s, .key and .maN files, killed and on a full disk. The game's units are real; of
 # them only what the test reaches is linked, so the rest of the game is not needed.
 add_executable(d2_safe_write_test EXCLUDE_FROM_ALL
@@ -406,6 +417,7 @@ d2_add_layer_tests()
 if(TEST d2_user_test)
     set_property(TEST d2_user_test APPEND PROPERTY ENVIRONMENT "D2_TEST_TOUCH=1")
 endif()
+d2_add_test(d2_crash_report_test d2_crash_report_test)
 d2_add_test(d2_safe_write_test d2_safe_write_test)
 d2_add_test(d2_save_skills_test d2_save_skills_test)
 d2_add_test(d2_stack_test d2_stack_test DATA SKIP_REGULAR_EXPRESSION "SKIP: ")

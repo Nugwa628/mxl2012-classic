@@ -108,6 +108,27 @@ BOOL __stdcall MPQLoadAllDataMpqFiles() {
     }
 #endif
     D2WinArchive::MPQ_d2exp = D2Hell::ArchiveLoadMPQ("d2exp.mpq", 0, nullptr, 3000);
+#if D2_BACKEND_POSIX
+    {
+      int nDevOverlay = 0;
+#if !(defined(D2_RELEASE_BUILD) && D2_RELEASE_BUILD)
+      nDevOverlay = MPQ_dev_overlay ? 1 : 0;
+#endif
+      char szMpqSummary[256];
+      snprintf(szMpqSummary, sizeof(szMpqSummary),
+               "d2data=%d d2exp=%d d2sfx=%d d2speech=%d d2delta=%d d2kfixup=%d patch_d2=%d warlock_overlay=%d dev_overlay=%d",
+               D2WinArchive::MPQ_d2data ? 1 : 0,
+               D2WinArchive::MPQ_d2exp ? 1 : 0,
+               MPQ_d2sfx ? 1 : 0,
+               MPQ_d2speech ? 1 : 0,
+               MPQ_d2delta ? 1 : 0,
+               MPQ_d2kfixup ? 1 : 0,
+               D2WinArchive::MPQ_patch_d2 ? 1 : 0,
+               MPQ_warlock_overlay ? 1 : 0,
+               nDevOverlay);
+      POSIX_CrashSetMpqs(szMpqSummary, nullptr);
+    }
+#endif
     BOOL bDirectMode = Fog::Source::SFile::GetUseDirectCommand();
     if (!bDirectMode) {
       if (D2WinArchive::MPQ_d2data && MPQ_d2sfx && MPQ_d2speech) {

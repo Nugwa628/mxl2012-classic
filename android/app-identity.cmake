@@ -84,10 +84,31 @@ if(D2_RELEASE_BUILD)
     endif()
 endif()
 
+set(_d2_source_commit_def "${D2_SOURCE_COMMIT}")
+if(NOT _d2_source_commit_def)
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" --no-optional-locks -C "${CMAKE_SOURCE_DIR}" rev-parse --short=12 HEAD
+            OUTPUT_VARIABLE _d2_git_short OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE _d2_git_short_res)
+        if(_d2_git_short_res EQUAL 0 AND _d2_git_short)
+            set(_d2_source_commit_def "${_d2_git_short}")
+        endif()
+    endif()
+endif()
+if(NOT _d2_source_commit_def)
+    set(_d2_source_commit_def "unknown")
+else()
+    string(LENGTH "${_d2_source_commit_def}" _d2_commit_len)
+    if(_d2_commit_len GREATER 12)
+        string(SUBSTRING "${_d2_source_commit_def}" 0 12 _d2_source_commit_def)
+    endif()
+endif()
+
 add_compile_definitions(
     "D2_APP_NAME=\"${D2_APP_NAME}\""
     "D2_APP_ID=\"${D2_APP_ID}\""
     "D2_APP_VERSION=\"${D2_APP_VERSION}\""
+    "D2_SOURCE_COMMIT=\"${_d2_source_commit_def}\""
     "D2_SOURCE_URL=\"${D2_SOURCE_URL}\""
     "D2_HAS_VALID_SOURCE_URL=${_d2_has_valid_source_url}"
     "D2_REALM_HOST=\"${D2_REALM_HOST}\""
