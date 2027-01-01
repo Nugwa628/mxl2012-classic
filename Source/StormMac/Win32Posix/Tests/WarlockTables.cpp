@@ -14,12 +14,21 @@
 #include <string>
 #include <vector>
 
+#include "Source/D2Client/D2ClientStrc.h"
 #include "Source/D2Common/D2Common.globals.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Common/D2MissilesTxt.h"
+#include "Source/D2Common/D2StatListExStrc.h"
+#include "Source/D2Common/D2UnitStrc.h"
 #include "Source/D2Common/DataTbls/AnimTbls.h"
 #include "Source/D2Common/DataTbls/DataTbls.h"
+#include "Source/D2Common/DataTbls/ItemStats.h"
 #include "Source/D2Common/DataTbls/WarlockTbls.h"
+#include "Source/D2Game/Game/Clients.h"
+#include "Source/D2Game/Skills/SkillAss.h"
+#include "Source/D2Game/Unit/SUnitMsg.h"
+#include "Source/D2Net/Src/Server.h"
+#include "Source/Fog/BitBuffer.h"
 #include "Source/Fog/Fog.h"
 #include "Source/Fog/Src/ErrorManager.h"
 
@@ -584,6 +593,80 @@ void animdata_wk_merge_validates_bounds_and_tokens() {
     DeleteFileA(szAnimPath);
 }
 
+void sp_state_packets_and_chargeups_handle_314_and_512_states() {
+    for (int nRows : { 314, 512 }) {
+        LoadStates(nRows);
+        const int nWords = (nRows + 31) / 32;
+        std::vector<int> aStateBuf((size_t)(nWords * 2), 0);
+        auto setBit = [&](int nBase, int nState) {
+            aStateBuf[(size_t)(nBase + (nState >> 5))] |= (int)(1u << (nState & 31));
+        };
+        auto hasBit = [&](int nBase, int nState) {
+            return (aStateBuf[(size_t)(nBase + (nState >> 5))] & (int)(1u << (nState & 31))) != 0;
+        };
+
+        D2StatListExStrc tStats{};
+        tStats.sStatList.nFlags = 0x80000000u;
+        tStats.pStateFlags = aStateBuf.data();
+        D2UnitStrc tUnit{};
+        tUnit.eUnitType = UNIT_MONSTER;
+        tUnit.nUnitGUID = 0x12345678u;
+        tUnit.pStatsEx = &tStats;
+
+        setBit(0, 5);
+        setBit(0, 255);
+        setBit(0, 313);
+        setBit(nWords, 5);
+        setBit(nWords, 255);
+        setBit(nWords, 313);
+        if (nRows == 512) {
+            setBit(0, 511);
+            setBit(nWords, 511);
+        }
+
+        D2ClientStrc tClient{};
+        D2PacketListStrc tPacketList{};
+        tClient.pEmpty = &tPacketList;
+
+        D2Game::UNIT::SUnitMsg::PlayerSendStateListToClient(&tUnit, &tClient);
+        Check(tClient.pPacketList == &tPacketList, "0xAA packet queued");
+        Check(tPacketList.nSize >= 8, "0xAA size valid");
+        Check((uint8_t)tPacketList.pBytes[0] == 0xaa, "0xAA opcode preserved");
+        Check((uint8_t)tPacketList.pBytes[1] == UNIT_MONSTER, "0xAA unit type preserved");
+        uint32_t nGuid = 0;
+        memcpy(&nGuid, tPacketList.pBytes + 2, sizeof(nGuid));
+        Check(nGuid == 0x12345678u, "0xAA unit GUID preserved");
+        Check((uint8_t)tPacketList.pBytes[6] == (uint8_t)tPacketList.nSize, "0xAA length matches");
+        int nParsedSize = 0;
+        Check(D2Net::Game::Server::GetIncomingPacketSizeFromTableAndVariableSize(
+                  tPacketList.pBytes, (size_t)tPacketList.nSize, &nParsedSize) == 1 &&
+                  nParsedSize == tPacketList.nSize,
+              "0xAA parses cleanly in D2Net");
+        D2BitBufferStrc tBits{};
+        Fog::BitBuffer::InitBitBuffer(&tBits, (uint8_t*)tPacketList.pBytes + 7, tPacketList.nSize - 7);
+        Check(Fog::BitBuffer::ReadUnsigned(&tBits, 8) == 5, "0xAA carries state 5");
+        Check(Fog::BitBuffer::ReadUnsigned(&tBits, 1) == 0, "0xAA state 5 has no stats");
+        Check(Fog::BitBuffer::ReadUnsigned(&tBits, 8) == 0xff, "0xAA terminates after low states without wide truncation");
+
+        tPacketList.nSize = 0;
+        D2Game::UNIT::SUnitMsg::PlayerSendStateDeltaToClient(&tUnit, &tClient);
+        Check(tPacketList.nSize == 7, "0xA7 delta emits only low state 5");
+        Check((uint8_t)tPacketList.pBytes[0] == 0xa7 && (uint8_t)tPacketList.pBytes[6] == 5, "0xA7 header and state id");
+
+        // Mark wide states as remhit (flag bit 6) and verify ClearAllChargeUpStates clears them safely.
+        sgtDataTable.pSingleStateDataTbl[6]->nStateBitmask[313 >> 5] |= 1u << (313 & 31);
+        if (nRows == 512) {
+            sgtDataTable.pSingleStateDataTbl[6]->nStateBitmask[511 >> 5] |= 1u << (511 & 31);
+        }
+        D2Game::SKILLS::SkillAss::ClearAllChargeUpStates(&tUnit);
+        Check(!hasBit(0, 313), "ClearAllChargeUpStates clears state 313");
+        if (nRows == 512) {
+            Check(!hasBit(0, 511), "ClearAllChargeUpStates clears state 511");
+        }
+        Check(hasBit(0, 5), "ClearAllChargeUpStates preserves non-remhit state 5");
+    }
+}
+
 struct Case {
     const char* szName;
     void (*fnRun)();
@@ -592,6 +675,7 @@ struct Case {
 #define CASE(name) { #name, name }
 const Case kCases[] = {
     CASE(state_table_takes_314_and_512_rows_but_not_513),
+    CASE(sp_state_packets_and_chargeups_handle_314_and_512_states),
     CASE(warlock_tables_with_all_sidecars_are_present),
     CASE(warlock_counts_need_all_three_sidecars),
     CASE(damaged_sidecars_halt),
