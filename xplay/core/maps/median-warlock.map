@@ -270,10 +270,12 @@ table pettype 68 68
 = 0 0 20
 = 20 66 2
 = 22 20 46
-table properties 559 543
+table properties 559 544
 = 0 0 268
+= 276 543 1
 = 284 268 275
-! 268 16
+! 268 8
+! 277 7
 table skills 1111 1078
 = 0 0 357
 = 373 1038 33

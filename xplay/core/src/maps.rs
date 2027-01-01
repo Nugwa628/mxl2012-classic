@@ -418,6 +418,7 @@ mod tests {
             (MonStats2, 1213),
             (Overlay, 641),
             (PetType, 68),
+            (Properties, 544),
             (Skills, 1078),
             (States, 314),
         ];
@@ -434,6 +435,7 @@ mod tests {
         for (native, classic) in [(67, 227), (106, 228), (274, 229)] {
             same(Table::ItemTypes, native, classic);
         }
+        same(Table::Properties, 276, 543);
         (185..232).for_each(|state| same(Table::States, state, state as u16 + 70));
         (302..314).for_each(|state| same(Table::States, state, state as u16));
         same(Table::States, 232, 186);

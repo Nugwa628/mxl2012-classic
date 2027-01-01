@@ -128,7 +128,7 @@ def table_records(folder, name):
     return [line.split("\t")[0] for line in lines[1:] if line and line.split("\t")[0].lower() != "expansion"]
 
 
-WARLOCK_EXTENDED = {"states", "itemstatcost", "skills", "missiles", "overlay", "monstats", "monstats2", "pettype", "itemtypes"}
+WARLOCK_EXTENDED = {"states", "itemstatcost", "skills", "missiles", "overlay", "monstats", "monstats2", "pettype", "itemtypes", "properties"}
 
 
 def emit_warlock_map(base_map, native, emitted, names_json):
