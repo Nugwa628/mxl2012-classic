@@ -494,7 +494,7 @@ void Game() {
     SAME(Info(XP_CHANNEL_GAME).state, XP_STATE_OPEN);
 
     // The game goes on without the chat server.
-    Fresh("delay=1 drop_bnet=60:LOST");
+    Fresh("delay=1 drop_bnet=300:LOST");
     ToGame();
     SAME(Ended(XP_CHANNEL_BNET).reason, XP_REASON_LOST);
     SAME(Info(XP_CHANNEL_REALM).reason, XP_REASON_LOST);
