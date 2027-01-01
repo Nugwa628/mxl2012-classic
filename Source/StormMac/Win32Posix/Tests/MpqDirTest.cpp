@@ -375,8 +375,15 @@ void TestMods() {
         const std::string sPlain = "id=\nshared=" + sInstall + "\ninstall=" + sInstall + "\nmpq=" + sMpq + "\nmodmpq=\n" +
                                    sEnd + "module=" + sInstall + "/Game.exe\ndefaultkey=" + sPlainKeyDir + "/default.key\n";
         const bool bOne = sMpq == sInstall;
-        const std::string sPlainOpen = "D2DATA.MPQ=" + sMpq + "/d2data.mpq\npatch_d2.mpq=" + sMpq +
-                                       "/Patch_D2.mpq\nd2exp.mpq=" + sMpq + "/d2exp.mpq\nd2none.mpq=" + sMpq +
+#if defined(__APPLE__)
+        const std::string sPlainData = bOne ? "/D2DATA.MPQ" : "/d2data.mpq";
+        const std::string sPlainPatch = bOne ? "/patch_d2.mpq" : "/Patch_D2.mpq";
+#else
+        const std::string sPlainData = "/d2data.mpq";
+        const std::string sPlainPatch = "/Patch_D2.mpq";
+#endif
+        const std::string sPlainOpen = "D2DATA.MPQ=" + sMpq + sPlainData + "\npatch_d2.mpq=" + sMpq +
+                                       sPlainPatch + "\nd2exp.mpq=" + sMpq + "/d2exp.mpq\nd2none.mpq=" + sMpq +
                                        "/d2none.mpq\n";
         const std::string sLong(200, 'a');
         for (const char* sz : {static_cast<const char*>(nullptr), "", "..", "a/b", "../Mods/median", "MEDIAN", sLong.c_str()}) {
@@ -394,10 +401,15 @@ void TestMods() {
         }
         // The mod: its own folder, then its archives, then the originals; settings and originals are shared.
         const std::string sHome = sInstall + "/Mods/median";
+#if defined(__APPLE__)
+        const std::string sModPatch = bOne ? "/patch_d2.mpq" : "/PATCH_d2.MPQ";
+#else
+        const std::string sModPatch = "/PATCH_d2.MPQ";
+#endif
         const std::string sWith = "id=median\nshared=" + sInstall + "\ninstall=" + sHome + "\nmpq=" + sMpq +
                                   "\nmodmpq=" + sInMod + "\n" + sEnd + "module=" + sHome + "/Game.exe\ndefaultkey=" +
                                   sHome + "/default.key\nD2DATA.MPQ=" + sMpq + "/d2data.mpq\npatch_d2.mpq=" + sInMod +
-                                  "/PATCH_d2.MPQ\nd2exp.mpq=" + sMpq + "/d2exp.mpq\nd2none.mpq=" + sMpq + "/d2none.mpq\n";
+                                  sModPatch + "\nd2exp.mpq=" + sMpq + "/d2exp.mpq\nd2none.mpq=" + sMpq + "/d2none.mpq\n";
         // In the one folder the mod's patch is where the mod writes, and only that can be written.
         CheckText(Paths(sInstall, sEnv, "median"),
                   sWith + (bOne ? "created=patch_d2.mpq\nopened=patch_d2.mpq\n" : ""), __LINE__);

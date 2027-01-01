@@ -3,6 +3,9 @@
 
 #include <fcntl.h>
 #include <limits.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -170,6 +173,19 @@ int StoreChild() {
     return DumpPathsChild(false);
 }
 
+std::string AppSupportBase(const std::string& sHome, const std::string& sXdg) {
+#if defined(__APPLE__)
+    (void)sXdg;
+    return sHome + "/Library/Application Support";
+#else
+    return sXdg.empty() ? sHome + "/.local/share" : sXdg;
+#endif
+}
+
+std::string ExpectedSharedDir(const std::string& sHome, const std::string& sXdg) {
+    return AppSupportBase(sHome, sXdg) + "/" + std::string(D2_APP_NAME);
+}
+
 void TestSharedDirIdentity() {
     const std::string sHome = g_sRoot + "/home1";
     const std::string sXdg = g_sRoot + "/xdg1";
@@ -178,17 +194,21 @@ void TestSharedDirIdentity() {
     mkdir(sXdg.c_str(), 0755);
     mkdir(sExplicit.c_str(), 0755);
 
+    const std::string sShared1 = ExpectedSharedDir(sHome, sXdg);
     CHECK(SpawnChild("paths", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg}) == 10);
     const std::string sOut1 = ReadAll(g_sOut);
-    CHECK(FieldOf(sOut1, "shared") == sXdg + "/" + std::string(D2_APP_NAME));
-    CHECK(access((sXdg + "/" + std::string(D2_APP_NAME) + "/Registry.ini").c_str(), F_OK) == 0);
-    CHECK(access((sXdg + "/Diablo II").c_str(), F_OK) != 0);
+    CHECK(FieldOf(sOut1, "shared") == sShared1);
+    CHECK(access((sShared1 + "/Registry.ini").c_str(), F_OK) == 0);
+    CHECK(access((AppSupportBase(sHome, sXdg) + "/Diablo II").c_str(), F_OK) != 0);
 
-    CHECK(SpawnChild("paths", {"HOME=" + sHome}) == 10);
+    const std::string sHome2 = g_sRoot + "/home1_noxdg";
+    mkdir(sHome2.c_str(), 0755);
+    const std::string sShared2 = ExpectedSharedDir(sHome2, "");
+    CHECK(SpawnChild("paths", {"HOME=" + sHome2}) == 10);
     const std::string sOut2 = ReadAll(g_sOut);
-    CHECK(FieldOf(sOut2, "shared") == sHome + "/.local/share/" + std::string(D2_APP_NAME));
-    CHECK(access((sHome + "/.local/share/" + std::string(D2_APP_NAME) + "/Registry.ini").c_str(), F_OK) == 0);
-    CHECK(access((sHome + "/.local/share/Diablo II").c_str(), F_OK) != 0);
+    CHECK(FieldOf(sOut2, "shared") == sShared2);
+    CHECK(access((sShared2 + "/Registry.ini").c_str(), F_OK) == 0);
+    CHECK(access((AppSupportBase(sHome2, "") + "/Diablo II").c_str(), F_OK) != 0);
 
     const std::string sXdgExp = g_sRoot + "/xdg_explicit1";
     mkdir(sXdgExp.c_str(), 0755);
@@ -196,7 +216,7 @@ void TestSharedDirIdentity() {
     const std::string sOut3 = ReadAll(g_sOut);
     CHECK(FieldOf(sOut3, "shared") == sExplicit);
     CHECK(access((sExplicit + "/Registry.ini").c_str(), F_OK) == 0);
-    CHECK(access((sXdgExp + "/Diablo II").c_str(), F_OK) != 0);
+    CHECK(access((AppSupportBase(sHome, sXdgExp) + "/Diablo II").c_str(), F_OK) != 0);
 }
 
 void TestModDirPrecedenceAndReadOnly() {
@@ -225,7 +245,11 @@ void TestModDirPrecedenceAndReadOnly() {
     CHECK(SpawnChild("paths", {"HOME=" + sHome, "D2_INSTALL_DIR=" + sInst, "D2_MOD_DIR=" + sModEnv}) == 10);
     const std::string sOutEnv = ReadAll(g_sOut);
     CHECK(FieldOf(sOutEnv, "modmpq") == sModEnv);
+#if defined(__APPLE__)
+    CHECK(strcasecmp(FieldOf(sOutEnv, "read_patch").c_str(), (sModEnv + "/PATCH_D2.MPQ").c_str()) == 0);
+#else
     CHECK(FieldOf(sOutEnv, "read_patch") == sModEnv + "/PATCH_D2.MPQ");
+#endif
 
     CHECK(SpawnChild("paths", {"HOME=" + sHome, "D2_INSTALL_DIR=" + sInst, "D2_MOD=override-id"}) == 10);
     const std::string sOutMod = ReadAll(g_sOut);
@@ -287,7 +311,7 @@ void TestFirstStartPickAndRemember() {
     CHECK(FieldOf(sOut1, "mpq") == sGame);
     CHECK(FieldOf(sOut1, "modmpq") == sMod);
     CHECK(FieldOf(sOut1, "modid") == "medianxl");
-    CHECK(FieldOf(sOut1, "install") == sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/medianxl");
+    CHECK(FieldOf(sOut1, "install") == ExpectedSharedDir(sHome, sXdg) + "/Mods/medianxl");
     CHECK(FieldOf(sOut1, "read_patch") == sMod + "/Patch_D2.mpq");
     CHECK(sErr.find("d2data.mpq") != std::string::npos);
     CHECK(sErr.find(".zip") != std::string::npos);
@@ -369,13 +393,15 @@ void TestLongPathAndSymlinks() {
     }
     CHECK(sLongMod.size() > 270);
     WriteFileData(sLongMod + "/Patch_D2.mpq", TestArchive::Make(3300, 8));
+    const std::string sHomeLong = g_sRoot + "/home_long";
     const std::string sXdgLong = g_sRoot + "/xdg_long";
+    mkdir(sHomeLong.c_str(), 0755);
     mkdir(sXdgLong.c_str(), 0755);
     std::string sErr;
-    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgLong,
+    CHECK(SpawnChild("locate", {"HOME=" + sHomeLong, "XDG_DATA_HOME=" + sXdgLong,
                                 "D2_PICK_FOLDERS=" + sGame + "|" + sLongMod}, &sErr) == 10);
     // Second run with empty D2_PICK_FOLDERS fails if ModDir was truncated and re-prompts.
-    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgLong, "D2_PICK_FOLDERS="}, &sErr) == 10);
+    CHECK(SpawnChild("locate", {"HOME=" + sHomeLong, "XDG_DATA_HOME=" + sXdgLong, "D2_PICK_FOLDERS="}, &sErr) == 10);
     CHECK(FieldOf(ReadAll(g_sOut), "modmpq") == sLongMod);
 
     // Point 7: symlinked Patch_D2.mpq is accepted; symlinked dirs, dangling links and loops are ignored.
@@ -392,15 +418,19 @@ void TestLongPathAndSymlinks() {
     CHECK(symlink("self.mpq", (sSymMod + "/self.mpq").c_str()) == 0);
     CHECK(symlink(sSymTarget.c_str(), (sSymDirOnly + "/linked_sub").c_str()) == 0);
 
+    const std::string sHomeSym = g_sRoot + "/home_sym";
     const std::string sXdgSym = g_sRoot + "/xdg_sym";
+    mkdir(sHomeSym.c_str(), 0755);
     mkdir(sXdgSym.c_str(), 0755);
-    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgSym,
+    CHECK(SpawnChild("locate", {"HOME=" + sHomeSym, "XDG_DATA_HOME=" + sXdgSym,
                                 "D2_PICK_FOLDERS=" + sGame + "|" + sSymMod}, &sErr) == 10);
     CHECK(FieldOf(ReadAll(g_sOut), "modmpq") == sSymMod);
 
+    const std::string sHomeSymDir = g_sRoot + "/home_sym_dir";
     const std::string sXdgSymDir = g_sRoot + "/xdg_sym_dir";
+    mkdir(sHomeSymDir.c_str(), 0755);
     mkdir(sXdgSymDir.c_str(), 0755);
-    CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdgSymDir,
+    CHECK(SpawnChild("locate", {"HOME=" + sHomeSymDir, "XDG_DATA_HOME=" + sXdgSymDir,
                                 "D2_PICK_FOLDERS=" + sGame + "|" + sSymDirOnly + "|"}, &sErr) == 20);
 }
 
@@ -424,8 +454,9 @@ void TestRenamedModFolder() {
                                 "D2_PICK_FOLDERS=" + sGame + "|" + sV1}, &sErr) == 10);
     CHECK(FieldOf(ReadAll(g_sOut), "modid") == "median-1-0");
     // Put a character file inside Mods/median-1-0/Save so we confirm it stays untouched and is never moved.
-    const std::string sOldSaveDir = sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/median-1-0/Save";
-    mkdir((sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/median-1-0").c_str(), 0755);
+    const std::string sSharedRen = ExpectedSharedDir(sHome, sXdg);
+    const std::string sOldSaveDir = sSharedRen + "/Mods/median-1-0/Save";
+    mkdir((sSharedRen + "/Mods/median-1-0").c_str(), 0755);
     mkdir(sOldSaveDir.c_str(), 0755);
     WriteFileData(sOldSaveDir + "/Hero.d2s", "save-data-1");
 
@@ -436,9 +467,9 @@ void TestRenamedModFolder() {
     const std::string sSame = ReadAll(g_sOut);
     CHECK(FieldOf(sSame, "modid") == "median-1-0");
     CHECK(FieldOf(sSame, "modmpq") == sV2);
-    CHECK(FieldOf(sSame, "install") == sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/median-1-0");
+    CHECK(FieldOf(sSame, "install") == sSharedRen + "/Mods/median-1-0");
     CHECK(ReadAll(sOldSaveDir + "/Hero.d2s") == "save-data-1");
-    CHECK(access((sXdg + "/" + std::string(D2_APP_NAME) + "/Mods/median-1-1").c_str(), F_OK) != 0);
+    CHECK(access((sSharedRen + "/Mods/median-1-1").c_str(), F_OK) != 0);
 
     // Remove Median 1.1, pick "Other Mod" and answer "new" -> new id, old character folder untouched (never moved/renamed).
     unlink((sV2 + "/Patch_D2.mpq").c_str());
@@ -451,7 +482,7 @@ void TestRenamedModFolder() {
     CHECK(ReadAll(sOldSaveDir + "/Hero.d2s") == "save-data-1");
 
     // Other Mod is gone and the question about the next one is closed: nothing is stored, and the next start asks again.
-    const std::string sThird = g_sRoot + "/Third Mod", sIni = sXdg + "/" + std::string(D2_APP_NAME) + "/Win32Posix.ini";
+    const std::string sThird = g_sRoot + "/Third Mod", sIni = sSharedRen + "/Win32Posix.ini";
     mkdir(sThird.c_str(), 0755);
     WriteFileData(sThird + "/Patch_D2.mpq", TestArchive::Make(3700, 12));
     unlink((sOther + "/Patch_D2.mpq").c_str());
@@ -492,11 +523,12 @@ void TestModRequiredAndInstallPath() {
     // Only D2_MOD="" starts plain D2, and InstallPath in Registry.ini is InstallDir() (data folder), not MpqDir().
     CHECK(SpawnChild("locate", {"HOME=" + sHome, "XDG_DATA_HOME=" + sXdg, "D2_MPQ_DIR=" + sGame, "D2_MOD="}, &sErr) == 10);
     const std::string sOut = ReadAll(g_sOut);
+    const std::string sSharedP1 = ExpectedSharedDir(sHome, sXdg);
     CHECK(FieldOf(sOut, "mpq") == sGame);
-    CHECK(FieldOf(sOut, "install") == sXdg + "/" + std::string(D2_APP_NAME));
+    CHECK(FieldOf(sOut, "install") == sSharedP1);
     CHECK(FieldOf(sOut, "read_data") == sGame + "/d2data.mpq");
-    const std::string sReg = ReadAll(sXdg + "/" + std::string(D2_APP_NAME) + "/Registry.ini");
-    CHECK(sReg.find("InstallPath=sz:C:" + Win32Posix::Path_ToWindows(sXdg + "/" + std::string(D2_APP_NAME)).substr(2) + "\\") !=
+    const std::string sReg = ReadAll(sSharedP1 + "/Registry.ini");
+    CHECK(sReg.find("InstallPath=sz:C:" + Win32Posix::Path_ToWindows(sSharedP1).substr(2) + "\\") !=
           std::string::npos);
 }
 
@@ -516,12 +548,21 @@ int main(int argc, char** argv) {
         return StoreChild();
     }
     char szSelf[PATH_MAX];
+#if defined(__APPLE__)
+    uint32_t nSelfSize = sizeof(szSelf);
+    if (_NSGetExecutablePath(szSelf, &nSelfSize) != 0) {
+        return 2;
+    }
+    char szSelfReal[PATH_MAX];
+    g_sSelf = realpath(szSelf, szSelfReal) ? szSelfReal : szSelf;
+#else
     ssize_t nSelf = readlink("/proc/self/exe", szSelf, sizeof(szSelf) - 1);
     if (nSelf <= 0) {
         return 2;
     }
     szSelf[nSelf] = '\0';
     g_sSelf = szSelf;
+#endif
 
     char szTpl[] = "/tmp/d2-realm-desktop-paths-XXXXXX";
     char* szDir = mkdtemp(szTpl);

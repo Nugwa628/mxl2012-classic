@@ -871,7 +871,7 @@ void TestAdd() {
         Find(t);
         CHECK_FOR(AddMod(t.t, "SOME MOD!", &sId) == ModResult::Ok && sId == "some-mod" && IsInstalled(t.t, sId), sFor);
         CHECK_FOR(ReadModState(t.t, sId, &tState) && tState.sName == "SOME MOD!" && !tState.bHasLimits, sFor);
-#if defined(_WIN32)  // "PATCH_D2.MPQ" is the new one's name too
+#if defined(_WIN32) || defined(__APPLE__)  // "PATCH_D2.MPQ" is the new one's name too
         CHECK_FOR(std::none_of(fs::directory_iterator(GameDataDir(t.t, sId)), fs::directory_iterator(),
                                [](const auto& tEntry) { return tEntry.path().filename() == "PATCH_D2.MPQ"; }) &&
                       ReadFile(GameDataDir(t.t, sId) + "/PATCH_D2.MPQ") == kPatch && !fs::exists(GameDataDir(t.t, sId) + "/d2sfx.mpq"), sFor);

@@ -900,7 +900,15 @@ void TestCopy() {
             const Reply a = tClient.Read();
             const bool bDone = nAt == aData[static_cast<size_t>(i)].size();
             CHECK_IS(a.sBody, "{\"offset\":" + std::to_string(nAt) + ",\"done\":" + (bDone ? "true}" : "false}"));
+#if defined(__APPLE__)
+            if (i == 0) {
+                CHECK_IS(ReadFile(t.Data(kFiles[i].szFile)) == aData[static_cast<size_t>(i)], bDone);
+            } else {
+                CHECK_IS(Exists(t.Data(kFiles[i].szFile)), bDone);
+            }
+#else
             CHECK_IS(Exists(t.Data(kFiles[i].szFile)), bDone);
+#endif
         }
     }
     CHECK(t.Is(State::Ready));
@@ -916,7 +924,24 @@ void TestCopy() {
             CHECK(ReadFile(t.Data(kFiles[i].szFile)) == aData[static_cast<size_t>(i)]);
         }
     }
+#if defined(__APPLE__)
+    const auto LowerSet = [](const std::set<std::string>& aIn) {
+        std::set<std::string> aOut;
+        for (std::string sName : aIn) {
+            for (char& c : sName) {
+                if (c >= 'A' && c <= 'Z') {
+                    c = static_cast<char>(c - 'A' + 'a');
+                }
+            }
+            aOut.insert(std::move(sName));
+        }
+        return aOut;
+    };
+    const std::set<std::string> aHave = Names(t.tConfig.sDataDir);
+    CHECK(aHave.size() == aWant.size() && LowerSet(aHave) == LowerSet(aWant));
+#else
     CHECK(Names(t.tConfig.sDataDir) == aWant);
+#endif
     const Reply tJson = t.Get("/api/status");
     CHECK(Has(tJson.sBody,
               "{\"state\":\"ready\",\"title\":\"Ready\",\"text\":\"\",\"note\":\"\",\"task\":\"game\","
