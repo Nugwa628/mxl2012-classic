@@ -1579,7 +1579,7 @@ void __fastcall ClearAllChargeUpStates(D2UnitStrc * pUnit) {
     BOOL _bHasChargeUpState;
     bool bHasChargeUpState;
     D2StatListExStrc* pStatList;
-    uint32_t aStateBitWords[8];
+    uint32_t aStateBitWords[0x200 / 32];
     eD2States eState;
     _bHasChargeUpState = D2Common::DATATBLS::ItemStats::StatesHasRemHitFlagState(pUnit);
     if (!_bHasChargeUpState) {
@@ -1587,13 +1587,18 @@ void __fastcall ClearAllChargeUpStates(D2UnitStrc * pUnit) {
     }
 
     int* pStateFlags = D2Common::DATATBLS::ItemStats::UnitGetStateListStateFlagsThunk(pUnit);
-    int nStateWordCount = D2Common::ITEMS::Items::sgptDataTable->nTxtStatesSize + 0x1f;
-    nStateWordCount = nStateWordCount / 32;
-    memcpy(aStateBitWords, pStateFlags, nStateWordCount * sizeof(aStateBitWords[0]));
-    int nStateIdBitBase = 0;
+    if (!pStateFlags) {
+      return;
+    }
+    int nStateWordCount = (D2Common::ITEMS::Items::sgptDataTable->nTxtStatesSize + 0x1f) / 32;
     if (nStateWordCount <= 0) {
       return;
     }
+    if (nStateWordCount > (int)(sizeof(aStateBitWords) / sizeof(aStateBitWords[0]))) {
+      nStateWordCount = (int)(sizeof(aStateBitWords) / sizeof(aStateBitWords[0]));
+    }
+    memcpy(aStateBitWords, pStateFlags, nStateWordCount * sizeof(aStateBitWords[0]));
+    int nStateIdBitBase = 0;
 
     uint32_t* pStateWord = aStateBitWords;
     int nStateWordsLeft = nStateWordCount;
@@ -1604,7 +1609,7 @@ void __fastcall ClearAllChargeUpStates(D2UnitStrc * pUnit) {
       nBitIndex = Fog::SMem::GetLowestSetBitIndex(nStateBits);
       if (nBitIndex >= 0) {
         do {
-          nStateBits &= ~(1 << D2_SHIFT_COUNT(nBitIndex));
+          nStateBits &= ~(1u << D2_SHIFT_COUNT(nBitIndex));
           eState = nBitIndex + nStateIdBitBase;
           if (Fog::BitBuffer::gadwBitMasks[eState & STATE_venomclaws] & D2Common::ITEMS::Items::sgptDataTable->pSingleStateDataTbl[6]->nStateBitmask[(int)eState >> 5]) {
             pStatList = D2Common::Stats::StatsEx::GetStatsByState(pUnit, eState);

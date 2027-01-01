@@ -397,21 +397,27 @@ BOOL __fastcall PlayerAssignStatPoint(D2UnitStrc * pUnit, uint32_t eStatType) {
 }
 
 // The number of 32-bit words a unit's state flag array holds, one bit per States.txt row.
+static constexpr int kMaxStateFlagWords = 0x200 / 32;
+
 static inline int GetStateFlagWordCount() {
-    return (D2Common::ITEMS::Items::sgptDataTable->nTxtStatesSize + 0x1f) / 32;
+    const int nWords = (D2Common::ITEMS::Items::sgptDataTable->nTxtStatesSize + 0x1f) / 32;
+    return nWords < 0 ? 0 : (nWords > kMaxStateFlagWords ? kMaxStateFlagWords : nWords);
 }
 
 // Send all active buff/debuff states for unit to client. Iterates state flags, encodes state list via bit buffer with per-state stat lists using ItemStatCost config. Sends via 0xA8 opcode.
 // 1.14d mac: 0028440d
 void __fastcall PlayerSendStateListToClient(D2UnitStrc * pUnit, D2ClientStrc * pClient) {
     D2BitBufferStrc sBitBuffer;
-    uint32_t aStateFlags[8];
+    uint32_t aStateFlags[kMaxStateFlagWords];
     D2StatStrc aStats[16];
     if (!pUnit || !pClient) {
       return;
     }
 
     int* pStateFlags = D2Common::DATATBLS::ItemStats::UnitGetStateListStateFlagsThunk(pUnit);
+    if (!pStateFlags) {
+      return;
+    }
     const int nFlagWordCount = GetStateFlagWordCount();
     memcpy(aStateFlags, pStateFlags, nFlagWordCount * sizeof(aStateFlags[0]));
     D2SCmdUnitStateAllExStrc sPacket;
@@ -424,6 +430,10 @@ void __fastcall PlayerSendStateListToClient(D2UnitStrc * pUnit, D2ClientStrc * p
       while (nBit >= 0) {
         aStateFlags[i + (nBit >> 5)] &= Fog::BitBuffer::gadwInvBitMasks[nBit & 0x1f];
         const eD2States eState = nBit + nStateBase;
+        if ((int)eState >= 0xff) {
+          nBit = Fog::SMem::GetLowestSetBitIndex(aStateFlags[i]);
+          continue;
+        }
         D2StatesTxt* pStatesTxt = D2Common::DATATBLS::DataTbls::TXT_States_GetLineInline(eState);
         if (!pStatesTxt) {
           nBit = Fog::SMem::GetLowestSetBitIndex(aStateFlags[i]);
@@ -485,8 +495,11 @@ void __fastcall PlayerSendStateDeltaToClient(D2UnitStrc * pUnit, D2ClientStrc * 
       return;
     }
 
-    uint32_t aStateFlags[8];
+    uint32_t aStateFlags[kMaxStateFlagWords];
     int* pGfxFlags = D2Common::DATATBLS::ItemStats::StatesAssertGetGfxFlags(pUnit);
+    if (!pGfxFlags) {
+      return;
+    }
     const int nFlagWordCount = GetStateFlagWordCount();
     memcpy(aStateFlags, pGfxFlags, nFlagWordCount * sizeof(aStateFlags[0]));
     const eD2UnitType eUnitType = UnitGetType(pUnit);
@@ -496,6 +509,10 @@ void __fastcall PlayerSendStateDeltaToClient(D2UnitStrc * pUnit, D2ClientStrc * 
       while (nBit >= 0) {
         aStateFlags[i + (nBit >> 5)] &= Fog::BitBuffer::gadwInvBitMasks[nBit & 0x1f];
         const eD2States eState = nStateBase + nBit;
+        if ((int)eState >= 0xff) {
+          nBit = Fog::SMem::GetLowestSetBitIndex(aStateFlags[i]);
+          continue;
+        }
         D2StatesTxt* pStatesTxt = D2Common::DATATBLS::DataTbls::TXT_States_GetLineInline(eState);
         if (pStatesTxt) {
           if (pStatesTxt->aFlagBytes[0] & Fog::BitBuffer::gadwBitMasks[0]) {
