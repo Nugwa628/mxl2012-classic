@@ -4097,7 +4097,7 @@ static FORMS_PredefinedFormStrc gaPredefinedForms[334] = {
     },
     {
         /* .neD2FormType = */ FORM_AnimImage,
-        /* .aParams = */ { 0xa6, 0x15c, 0x58, 0xb8 },
+        /* .aParams = */ { 0x28f, 0x13d, 0x58, 0xb8 },
         /* .nExtraParam = */ 0x0,
         /* .nLabelAsLocaleStringId = */ 0x0,
         /* .pDC6 = */ nullptr,
@@ -4124,6 +4124,8 @@ static D2ControlStrc * FORMS_pList[64] = {}; D2_STATIC_GUARD(FORMS_pList, "FORMS
 char gszPasswordChangeNewPasswordMB[24] = {}; D2_GLOBAL_GUARD(gszPasswordChangeNewPasswordMB, "gszPasswordChangeNewPasswordMB");
 static ::D2WinTextBox * gpCtlCreateCharExpClassPanel = 0; D2_STATIC_GUARD(gpCtlCreateCharExpClassPanel, "gpCtlCreateCharExpClassPanel");
 static D2ControlStrc * gaAnimImgCharCreateByClass[PLAYER_CLASS_COUNT] = {}; D2_STATIC_GUARD(gaAnimImgCharCreateByClass, "gaAnimImgCharCreateByClass");
+static D2ControlStrc * gpCtlCharCreateAnchor = nullptr;
+static D2ControlStrc * gpCtlCharCreateFire = nullptr;
 static ::D2WinTextBox * gpCtlTcpIpLocalIpTextBox = 0; D2_STATIC_GUARD(gpCtlTcpIpLocalIpTextBox, "gpCtlTcpIpLocalIpTextBox");
 // also labelled: LastKnownIp
 static ::D2WinEditBox * gpBnetAccountEditBox = 0; D2_STATIC_GUARD(gpBnetAccountEditBox, "gpBnetAccountEditBox");
@@ -4769,6 +4771,56 @@ D2ControlStrc * __fastcall FormsCreateAnyFormFromListExEx(int32_t nFormIndex) {
     return pForm;
 }
 
+static D2ControlStrc * sCreateCharCreateHeroForm(int32_t nFormIndex, int32_t nPosX, int32_t nPosY, bool bOverridePos) {
+    if (FORMS_nListExExCount >= 0x40) {
+      Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x627);
+      exit(-1);
+    }
+
+    FORMS_PredefinedFormStrc tForm = gaPredefinedForms[nFormIndex];
+    if (bOverridePos) {
+      tForm.aParams[0] = nPosX;
+      tForm.aParams[1] = nPosY;
+    }
+
+    D2ControlStrc* pForm = D2Win::Src::D2WinMain::FormsCreateAnyForm(&tForm);
+    FORMS_pListExEx[FORMS_nListExExCount] = pForm;
+    FORMS_nListExExCount++;
+    return pForm;
+}
+
+static void sRaiseCharCreateHero(D2ControlStrc * pHero) {
+    if (!pHero || !gpCtlCharCreateAnchor || !gpCtlCharCreateFire
+        || pHero->neD2FormType != FORM_Image || gpCtlCharCreateFire->neD2FormType != FORM_Image) {
+      return;
+    }
+
+    D2ControlStrc* pTargetPrev = nullptr;
+    D2ControlStrc* pFirePrev = nullptr;
+    D2ControlStrc* pPrev = gpCtlCharCreateAnchor;
+    // Walk only the bounded hero span between the OK button and the campfire so fake test controls stay untouched.
+    for (int i = 0; i <= PLAYER_CLASS_COUNT && pPrev; i++) {
+      D2ControlStrc* pCur = pPrev->pNext;
+      if (!pCur) {
+        return;
+      }
+      if (pCur == pHero) {
+        pTargetPrev = pPrev;
+      }
+      if (pCur == gpCtlCharCreateFire) {
+        pFirePrev = pPrev;
+        break;
+      }
+      pPrev = pCur;
+    }
+
+    if (pTargetPrev && pFirePrev && pHero != pFirePrev) {
+      pTargetPrev->pNext = pHero->pNext;
+      pFirePrev->pNext = pHero;
+      pHero->pNext = gpCtlCharCreateFire;
+    }
+}
+
 // 1.14d mac: 002c43be
 void __stdcall FormsFreeLists() {
     // Static local variables (originally global data)
@@ -4800,6 +4852,8 @@ void __stdcall FormsFreeLists() {
     }
 
     FORMS_nListCount = 0;
+    gpCtlCharCreateAnchor = nullptr;
+    gpCtlCharCreateFire = nullptr;
     D2Win::Src::D2WinMain::SetBackgroundDC6(nullptr);
     if (gnPaletteLoadedFlag) {
       SetPaletteForDraw("palette\\fechar\\pal.dat", "palette\\fechar\\pal.pl2");
@@ -7792,6 +7846,7 @@ int __stdcall ClickOnClassCreate(D2ControlMsg * pControlMsg) {
       }
 
       gnClassDescriptionTooltipState = nNewClassId;
+      sRaiseCharCreateHero(pClickedAnim);
     }
 
     sSetSelectedClassInINI((eD2PlayerClassID)gnClassDescriptionTooltipState);
@@ -8803,18 +8858,22 @@ void __stdcall UIMenuCreateHeroSinglePlayer() {
       D2Win::Src::D2WinMain::SetControlActive(&gpCtlCreateCharLadderCheckbox->sControl, 0);
     }
 
-    gaAnimImgCharCreateByClass[0] = FormsCreateAnyFormFromListExEx(0xb6);
     bIsExpansion = Fog::D2CheckExpansionGame();
+    const bool bEightHeroes = bIsExpansion && OogCurrentCharSelectionMode == CHAR_SELECTION_BNET && WarlockUnlocked();
+    gpCtlCharCreateAnchor = bEightHeroes ? bCharacterCreationInProgress : nullptr;
+    gpCtlCharCreateFire = nullptr;
+    // Spread all 8 Expansion heroes in D2R campfire order (Ama, Asn, Nec, Bar, Pal, Sor, Wlk, Dru) only when Warlock is unlocked.
+    gaAnimImgCharCreateByClass[0] = sCreateCharCreateHeroForm(0xb6, 0x160, 0x14c, bEightHeroes);
     if (bIsExpansion) {
-      gaAnimImgCharCreateByClass[3] = FormsCreateAnyFormFromListExEx(0xba);
-      gaAnimImgCharCreateByClass[4] = FormsCreateAnyFormFromListExEx(0xbb);
-      gaAnimImgCharCreateByClass[1] = FormsCreateAnyFormFromListExEx(0xb5);
-      gaAnimImgCharCreateByClass[6] = FormsCreateAnyFormFromListExEx(0xd1);
-      gaAnimImgCharCreateByClass[2] = FormsCreateAnyFormFromListExEx(0xbc);
-      gaAnimImgCharCreateByClass[5] = FormsCreateAnyFormFromListExEx(0xd2);
-      gaAnimImgCharCreateByClass[7] = OogCurrentCharSelectionMode == CHAR_SELECTION_BNET && WarlockUnlocked()
-          ? FormsCreateAnyFormFromListExEx(0x14d) : nullptr;
-      FormsCreateAnyFormFromListExEx(0xb2);
+      gaAnimImgCharCreateByClass[3] = sCreateCharCreateHeroForm(0xba, 0x23e, 0x159, bEightHeroes);
+      gaAnimImgCharCreateByClass[4] = sCreateCharCreateHeroForm(0xbb, 0x1ca, 0x14f, bEightHeroes);
+      gaAnimImgCharCreateByClass[1] = sCreateCharCreateHeroForm(0xb5, 0x103, 0x14b, bEightHeroes);
+      gaAnimImgCharCreateByClass[6] = sCreateCharCreateHeroForm(0xd1, 0xc9, 0x162, bEightHeroes);
+      gaAnimImgCharCreateByClass[2] = sCreateCharCreateHeroForm(0xbc, 0x4e, 0x152, bEightHeroes);
+      gaAnimImgCharCreateByClass[5] = sCreateCharCreateHeroForm(0xd2, 0x2ea, 0x172, bEightHeroes);
+      gaAnimImgCharCreateByClass[7] = bEightHeroes
+          ? sCreateCharCreateHeroForm(0x14d, 0x28f, gbWarlockCreateImgsOwned ? 0x13d : 0x15b, true) : nullptr;
+      gpCtlCharCreateFire = FormsCreateAnyFormFromListExEx(0xb2);
       CheckCharacterNameCallback();
       return;
     }
