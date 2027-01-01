@@ -112,6 +112,9 @@ int SpawnChild(const char* szMode, std::vector<std::string> aEnv, std::string* p
 }
 
 // As Storm's SMemInitialize: before main, which has yet to name the folders.
+// Mach-O ignores __attribute__((constructor(priority))) ordering, so only ELF guarantees
+// constructor(200) runs ahead of KernelRegistry's default-priority Start().
+#if !defined(__APPLE__)
 LSTATUS g_nEarly = -1;
 __attribute__((constructor(200))) void AskEarly() {
     HKEY hKey = nullptr;
@@ -134,6 +137,7 @@ void TestNothingBeforeMain() {
     CHECK(access((sLate + "/Registry.ini").c_str(), F_OK) == 0);
     CHECK(rmdir(sXdg.c_str()) == 0 && rmdir(sHome.c_str()) == 0);  // nothing was put there
 }
+#endif
 
 int DumpPathsChild(bool bLocate) {
     using namespace Win32Posix;
@@ -541,9 +545,11 @@ int main(int argc, char** argv) {
     if (argc > 1 && strcmp(argv[1], "locate") == 0) {
         return DumpPathsChild(true);
     }
+#if !defined(__APPLE__)
     if (argc > 1 && strcmp(argv[1], "early") == 0) {
         return EarlyChild();
     }
+#endif
     if (argc > 1 && strcmp(argv[1], "store") == 0) {
         return StoreChild();
     }
@@ -575,7 +581,9 @@ int main(int argc, char** argv) {
     g_sErr = g_sRoot + "/err.txt";
 
     TestSharedDirIdentity();
+#if !defined(__APPLE__)
     TestNothingBeforeMain();
+#endif
     TestModDirPrecedenceAndReadOnly();
     TestFirstStartPickAndRemember();
     TestLongPathAndSymlinks();

@@ -2303,7 +2303,8 @@ void TestRestore() {
     WriteFile(sSave + " restore/D2Pocket restore", "");
     CHECK(t.Get("/api/backup").nCode == 200 && ReadFile(sSave + " set aside") == "Restore\n");
 
-    // Two of a name: no zip that could not be restored.
+#if !defined(_WIN32) && !defined(__APPLE__)
+    // Two of a name: no zip that could not be restored (requires a case-sensitive filesystem).
     WriteFile(sSave + "/BRAM.d2s", PlayedD2s("BRAM", 1));
     const Reply tTwice = t.Get("/api/backup");
     CHECK(tTwice.nCode == 409 && Has(tTwice.sBody, "\"error\":\"twice\"") && Has(tTwice.sBody, "BRAM and Bram"));
@@ -2324,6 +2325,7 @@ void TestRestore() {
         Check(r.nCode == 422 && Has(r.sBody, "Your phone has BRAM and Bram, ") && Has(r.sBody, "\"characters\":true"), __LINE__, r.sBody);
     }
     CHECK(ReadFile(sSave + "/BRAM.d2s") == PlayedD2s("BRAM", 1) && ReadFile(sSave + "/Bram.d2s") == PlayedD2s("Bram", 1));
+#endif
 }
 
 void InstallMod(ModPhone& t, const std::string& sId, const std::string& sName, const std::string& sSha) {

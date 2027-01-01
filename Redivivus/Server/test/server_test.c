@@ -2125,7 +2125,7 @@ static void RunScenarios(void) {
     /* The two long ones, a client each and nearly all of it waiting, run on ports of their own
      * beside the rest, which run one after another. */
     static const Scenario kRejoin = {"rejoin", 1, 1, 30, 4001, -1, 1, 0, .nRejoin = 1};
-    static const Scenario kRejoinRetail = {"rejoin-retail", 1, 1, 25, 4002, -1, 1, 0, .nRejoin = 2};
+    static const Scenario kRejoinRetail = {"rejoin-retail", 1, 1, 10, 4002, -1, 1, 0, .nRejoin = 2};
     ScenarioChild tRejoin;
     ScenarioChild tRejoinRetail;
     StartScenarioChild(&tRejoin, &kRejoin, 1);
