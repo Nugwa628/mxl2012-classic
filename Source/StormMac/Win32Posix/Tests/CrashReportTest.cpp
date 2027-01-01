@@ -372,6 +372,63 @@ void TestUnsetInstallDirFallback() {
     RemoveTree(sTmp);
 }
 
+void TestAncestorSymlinkAndRepeatedMetadataUpdates() {
+    std::string sTmp = MakeTempDir();
+
+    // 1. Ancestor symlink in D2_INSTALL_DIR must fail closed (never write through symlink).
+    std::string sRealTarget = sTmp + "/real_target";
+    std::string sSymParent = sTmp + "/sym_parent";
+    mkdir(sRealTarget.c_str(), 0755);
+    CHECK(symlink(sRealTarget.c_str(), sSymParent.c_str()) == 0);
+    std::string sNested = sSymParent + "/sub";
+
+    pid_t nPid1 = fork();
+    if (nPid1 == 0) {
+        setenv("D2_INSTALL_DIR", sNested.c_str(), 1);
+        POSIX_CrashInit();
+        Fog::_3rdparty::crashy::Report tReport;
+        if (tReport.open((char*)"Crash.txt")) {
+            _exit(2);
+        }
+        D2CRASH_ReportHalt(777, (void*)0x777);
+        _exit(0);
+    }
+    int nStatus1 = 0;
+    CHECK(waitpid(nPid1, &nStatus1, 0) == nPid1);
+    CHECK(WIFEXITED(nStatus1) && WEXITSTATUS(nStatus1) == 0);
+    CHECK(ListCrashLogs(sRealTarget + "/sub/logs").empty());
+
+    // 2. Over 80 metadata updates must continue publishing fresh values (no 32-slot stall).
+    std::string sInstall = sTmp + "/install_fresh";
+    mkdir(sInstall.c_str(), 0755);
+    pid_t nPid2 = fork();
+    if (nPid2 == 0) {
+        setenv("D2_INSTALL_DIR", sInstall.c_str(), 1);
+        POSIX_CrashInit();
+        for (int i = 0; i < 80; ++i) {
+            char szFlags[64];
+            snprintf(szFlags, sizeof(szFlags), "-opengl -iter=%d", i);
+            POSIX_CrashSetRenderer("D2OpenGL", szFlags, 800 + i, 600, "sharp");
+            POSIX_CrashSetRenderer("D2OpenGL", szFlags, 800 + i, 600, "sharp");  // unchanged
+        }
+        D2CRASH_ReportHalt(888, (void*)0x888);
+        _exit(0);
+    }
+    int nStatus2 = 0;
+    CHECK(waitpid(nPid2, &nStatus2, 0) == nPid2);
+    CHECK(WIFEXITED(nStatus2) && WEXITSTATUS(nStatus2) == 0);
+
+    std::vector<std::string> aLogs = ListCrashLogs(sInstall + "/logs");
+    CHECK(aLogs.size() == 1);
+    if (!aLogs.empty()) {
+        std::string sBody = ReadFileRaw(sInstall + "/logs/" + aLogs[0]);
+        CHECK(sBody.find("flags=-opengl -iter=79") != std::string::npos);
+        CHECK(sBody.find("resolution=879x600") != std::string::npos);
+    }
+
+    RemoveTree(sTmp);
+}
+
 }  // namespace
 
 int main() {
@@ -380,10 +437,11 @@ int main() {
     TestCrashyReportAndSymlink();
     TestPinnedDirAndSymlinkLogsFailClosed();
     TestUnsetInstallDirFallback();
+    TestAncestorSymlinkAndRepeatedMetadataUpdates();
     if (g_nFailures != 0) {
         fprintf(stderr, "CrashReportTest: %d failure(s)\n", g_nFailures);
         return 1;
     }
-    printf("CrashReportTest: all 5 tests passed\n");
+    printf("CrashReportTest: all 6 tests passed\n");
     return 0;
 }

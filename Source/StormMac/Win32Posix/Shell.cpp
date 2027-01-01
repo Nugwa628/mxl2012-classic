@@ -95,13 +95,38 @@ struct CrashMetaSnapshot {
     char szModId[64];
 };
 
-constexpr uint32_t kCrashMetaPoolSize = 32;
+constexpr uint32_t kCrashMetaPoolSize = 64;
 CrashMetaSnapshot g_aMetaPool[kCrashMetaPoolSize];
 std::atomic<uint32_t> g_nMetaPoolNext{0};
 std::atomic<const CrashMetaSnapshot*> g_pMetaSnapshot{nullptr};
 std::atomic<int> g_nHaltWritten{0};
 std::mutex g_tMetaWriteLock;
-#if !defined(_WIN32)
+#if defined(_WIN32)
+struct NtUnicodeString {
+    USHORT Length;
+    USHORT MaximumLength;
+    PWSTR Buffer;
+};
+struct NtObjectAttributes {
+    ULONG Length;
+    HANDLE RootDirectory;
+    NtUnicodeString* ObjectName;
+    ULONG Attributes;
+    PVOID SecurityDescriptor;
+    PVOID SecurityQualityOfService;
+};
+struct NtIoStatusBlock {
+    union {
+        LONG Status;
+        PVOID Pointer;
+    };
+    ULONG_PTR Information;
+};
+using PfnNtCreateFile = LONG(NTAPI*)(PHANDLE, ACCESS_MASK, NtObjectAttributes*, NtIoStatusBlock*, PLARGE_INTEGER,
+                                     ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+std::atomic<HANDLE> g_hCrashDir{INVALID_HANDLE_VALUE};
+std::atomic<PfnNtCreateFile> g_pfnNtCreateFile{nullptr};
+#else
 std::atomic<int> g_nCrashDirFd{-1};
 #endif
 
@@ -151,7 +176,20 @@ void AppendUInt(char* pDst, size_t nDstSize, size_t& nPos, unsigned long long nV
     }
 }
 
-// Strips directory prefixes from every path token in a backtrace line so no full paths leak.
+const char* BasenameOfPath(const char* szPath) {
+    if (!szPath) {
+        return "?";
+    }
+    const char* pLast = nullptr;
+    for (const char* p = szPath; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            pLast = p;
+        }
+    }
+    return (pLast && pLast[1]) ? (pLast + 1) : szPath;
+}
+
+// Strips directory prefixes from the module path before '(' or '[' (so paths with spaces never leak fragments).
 void SanitizeFrameLine(const char* szIn, char* szOut, size_t nOutSize) {
     if (!szOut || nOutSize == 0) {
         return;
@@ -160,27 +198,33 @@ void SanitizeFrameLine(const char* szIn, char* szOut, size_t nOutSize) {
         szOut[0] = '\0';
         return;
     }
+    const char* pDelim = szIn;
+    while (*pDelim && *pDelim != '(' && *pDelim != '[') {
+        ++pDelim;
+    }
+    const char* pLastSlash = nullptr;
+    for (const char* p = szIn; p < pDelim; ++p) {
+        if (*p == '/' || *p == '\\') {
+            pLastSlash = p;
+        }
+    }
+    const char* pStart = pLastSlash ? (pLastSlash + 1) : szIn;
     size_t nOut = 0;
-    const char* p = szIn;
-    while (*p && nOut + 1 < nOutSize) {
-        if (*p == ' ' || *p == '\t' || *p == '(' || *p == ')' || *p == '[' || *p == ']') {
-            szOut[nOut++] = *p++;
+    for (const char* p = pStart; p < pDelim && nOut + 1 < nOutSize; ++p) {
+        char c = *p;
+        if (c != '\r' && c != '\n' && c != '/' && c != '\\') {
+            szOut[nOut++] = c;
+        }
+    }
+    for (const char* p = pDelim; *p && nOut + 1 < nOutSize; ++p) {
+        char c = *p;
+        if (c == '\r' || c == '\n') {
             continue;
         }
-        const char* pStart = p;
-        const char* pLastSlash = nullptr;
-        while (*p && *p != ' ' && *p != '\t' && *p != '(' && *p != ')' && *p != '[' && *p != ']') {
-            if (*p == '/' || *p == '\\') {
-                pLastSlash = p;
-            }
-            ++p;
-        }
-        const char* pCopy = pLastSlash ? pLastSlash + 1 : pStart;
-        while (pCopy < p && nOut + 1 < nOutSize) {
-            char c = *pCopy++;
-            if (c != '\r' && c != '\n' && c != '/' && c != '\\') {
-                szOut[nOut++] = c;
-            }
+        if (c == '/' || c == '\\') {
+            szOut[nOut++] = '_';
+        } else {
+            szOut[nOut++] = c;
         }
     }
     szOut[nOut] = '\0';
@@ -406,48 +450,83 @@ void JoinDirAndLeaf(const char* szDir, const char* szLeaf, char* szFullPath, siz
     AppendStr(szFullPath, nFullSize, nPos, szLeaf);
 }
 
-std::string FallbackTempCrashDir() {
-#if defined(__ANDROID__) || defined(_WIN32)
-    char szWinTmp[MAX_PATH] = "";
-    DWORD nLen = ::GetTempPathA((DWORD)sizeof(szWinTmp), szWinTmp);
-    std::string s;
-    if (nLen > 0 && nLen < sizeof(szWinTmp)) {
-        s = Win32Posix::Path_ToPosix(szWinTmp);
+#if defined(_WIN32)
+PfnNtCreateFile ResolveNtCreateFile() {
+    PfnNtCreateFile pfn = g_pfnNtCreateFile.load(std::memory_order_acquire);
+    if (pfn) {
+        return pfn;
     }
-    if (s.empty()) {
-        s = Win32Posix::SharedDir() + "/tmp";
+    HMODULE hNt = GetModuleHandleW(L"ntdll.dll");
+    if (!hNt) {
+        return nullptr;
     }
-#else
-    const char* szTmp = getenv("TMPDIR");
-    std::string s = szTmp && *szTmp ? szTmp : "/tmp";
-#endif
-    while (s.size() > 1 && (s.back() == '/' || s.back() == '\\')) {
+    pfn = reinterpret_cast<PfnNtCreateFile>(GetProcAddress(hNt, "NtCreateFile"));
+    if (pfn) {
+        g_pfnNtCreateFile.store(pfn, std::memory_order_release);
+    }
+    return pfn;
+}
+
+std::string WideToUtf8String(const std::wstring& sWide) {
+    if (sWide.empty()) {
+        return std::string();
+    }
+    int nBytes = WideCharToMultiByte(CP_UTF8, 0, sWide.c_str(), (int)sWide.size(), nullptr, 0, nullptr, nullptr);
+    if (nBytes <= 0) {
+        return std::string();
+    }
+    std::string sOut((size_t)nBytes, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, sWide.c_str(), (int)sWide.size(), &sOut[0], nBytes, nullptr, nullptr);
+    return sOut;
+}
+
+std::wstring Utf8ToWideString(const std::string& sUtf8) {
+    if (sUtf8.empty()) {
+        return std::wstring();
+    }
+    int nChars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sUtf8.c_str(), (int)sUtf8.size(), nullptr, 0);
+    if (nChars <= 0) {
+        return std::wstring();
+    }
+    std::wstring sOut((size_t)nChars, L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sUtf8.c_str(), (int)sUtf8.size(), &sOut[0], nChars);
+    return sOut;
+}
+
+std::wstring FallbackTempCrashDirW() {
+    wchar_t aWinTmp[1024] = L"";
+    DWORD nLen = ::GetTempPathW((DWORD)(sizeof(aWinTmp) / sizeof(aWinTmp[0])), aWinTmp);
+    std::wstring s;
+    if (nLen > 0 && nLen < (sizeof(aWinTmp) / sizeof(aWinTmp[0]))) {
+        s.assign(aWinTmp, nLen);
+    } else {
+        s = Utf8ToWideString(Win32Posix::SharedDir());
+        if (!s.empty()) {
+            s += L"\\tmp";
+        }
+    }
+    while (s.size() > 3 && (s.back() == L'\\' || s.back() == L'/')) {
         s.pop_back();
     }
-    return s + "/Blizzard Error";
+    if (s.empty()) {
+        return std::wstring();
+    }
+    if (s.back() != L'\\' && s.back() != L'/') {
+        s += L'\\';
+    }
+    return s + L"Blizzard Error";
 }
 
-#if defined(_WIN32)
-bool Utf8ToWideBuf(const char* szUtf8, wchar_t* pOut, size_t nOutChars) {
-    if (!szUtf8 || !szUtf8[0] || !pOut || nOutChars < 2) {
-        return false;
-    }
-    int nLen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, szUtf8, -1, pOut, (int)nOutChars);
-    if (nLen <= 0 || (size_t)nLen > nOutChars) {
-        pOut[0] = L'\0';
-        return false;
-    }
-    return true;
-}
-
-bool EnsureSafeWinDirW(const wchar_t* szDirW, bool* pbWasReparse) {
+// Walks each path component relative to a pinned parent handle using NtCreateFile + FILE_OPEN_REPARSE_POINT.
+HANDLE OpenPinnedWinDirW(const std::wstring& sDirRaw, bool* pbWasReparse) {
     if (pbWasReparse) {
         *pbWasReparse = false;
     }
-    if (!szDirW || !szDirW[0]) {
-        return false;
+    PfnNtCreateFile pfnNtCreate = ResolveNtCreateFile();
+    if (!pfnNtCreate || sDirRaw.empty()) {
+        return INVALID_HANDLE_VALUE;
     }
-    std::wstring s(szDirW);
+    std::wstring s = sDirRaw;
     for (wchar_t& c : s) {
         if (c == L'/') {
             c = L'\\';
@@ -456,80 +535,165 @@ bool EnsureSafeWinDirW(const wchar_t* szDirW, bool* pbWasReparse) {
     while (s.size() > 3 && s.back() == L'\\') {
         s.pop_back();
     }
-    for (size_t i = 1; i <= s.size(); ++i) {
-        if (i == s.size() || s[i] == L'\\') {
-            if (i == 2 && s[1] == L':') {
-                continue;
-            }
-            std::wstring sSub = s.substr(0, i);
-            DWORD dwAttr = GetFileAttributesW(sSub.c_str());
-            if (dwAttr == INVALID_FILE_ATTRIBUTES) {
-                if (!CreateDirectoryW(sSub.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
-                    return false;
-                }
-                dwAttr = GetFileAttributesW(sSub.c_str());
-            }
-            if (dwAttr == INVALID_FILE_ATTRIBUTES || (dwAttr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-                return false;
-            }
-            if ((dwAttr & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-                if (pbWasReparse) {
-                    *pbWasReparse = true;
-                }
-                return false;
+    std::wstring sRoot;
+    size_t nPos = 0;
+    if (s.size() >= 2 && s[1] == L':') {
+        sRoot = s.substr(0, 2) + L"\\";
+        nPos = (s.size() >= 3 && s[2] == L'\\') ? 3 : 2;
+    } else {
+        return INVALID_HANDLE_VALUE;
+    }
+    HANDLE hCur = CreateFileW(sRoot.c_str(), FILE_TRAVERSE | FILE_LIST_DIRECTORY | FILE_ADD_SUBDIRECTORY | FILE_ADD_FILE,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                              FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (hCur == INVALID_HANDLE_VALUE) {
+        return INVALID_HANDLE_VALUE;
+    }
+    constexpr ULONG kObjCaseInsensitive = 0x00000040UL;
+    constexpr ULONG kFileOpen = 0x00000001UL;
+    constexpr ULONG kFileCreate = 0x00000002UL;
+    constexpr ULONG kFileDirectory = 0x00000001UL;
+    constexpr ULONG kFileSyncNonAlert = 0x00000020UL;
+    constexpr ULONG kFileOpenReparse = 0x00200000UL;
+    constexpr LONG kStatusObjectNameNotFound = (LONG)0xC0000034L;
+    constexpr LONG kStatusObjectNameCollision = (LONG)0xC0000035L;
+    while (nPos < s.size()) {
+        while (nPos < s.size() && s[nPos] == L'\\') {
+            ++nPos;
+        }
+        if (nPos >= s.size()) {
+            break;
+        }
+        size_t nEnd = s.find(L'\\', nPos);
+        if (nEnd == std::wstring::npos) {
+            nEnd = s.size();
+        }
+        std::wstring sComp = s.substr(nPos, nEnd - nPos);
+        nPos = nEnd;
+        if (sComp.empty() || sComp == L"." || sComp == L".." || sComp.size() > 255) {
+            CloseHandle(hCur);
+            return INVALID_HANDLE_VALUE;
+        }
+        NtUnicodeString tName;
+        tName.Length = (USHORT)(sComp.size() * sizeof(wchar_t));
+        tName.MaximumLength = tName.Length;
+        tName.Buffer = const_cast<wchar_t*>(sComp.c_str());
+        NtObjectAttributes tOa;
+        memset(&tOa, 0, sizeof(tOa));
+        tOa.Length = sizeof(tOa);
+        tOa.RootDirectory = hCur;
+        tOa.ObjectName = &tName;
+        tOa.Attributes = kObjCaseInsensitive;
+        NtIoStatusBlock tIosb{};
+        HANDLE hNext = INVALID_HANDLE_VALUE;
+        ACCESS_MASK nAccess = FILE_TRAVERSE | FILE_LIST_DIRECTORY | FILE_ADD_SUBDIRECTORY | FILE_ADD_FILE | SYNCHRONIZE;
+        ULONG nShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        ULONG nOpts = kFileDirectory | kFileOpenReparse | kFileSyncNonAlert;
+        LONG nStatus = pfnNtCreate(&hNext, nAccess, &tOa, &tIosb, nullptr, FILE_ATTRIBUTE_DIRECTORY, nShare,
+                                   kFileOpen, nOpts, nullptr, 0);
+        if (nStatus == kStatusObjectNameNotFound) {
+            nStatus = pfnNtCreate(&hNext, nAccess, &tOa, &tIosb, nullptr, FILE_ATTRIBUTE_DIRECTORY, nShare,
+                                  kFileCreate, nOpts, nullptr, 0);
+            if (nStatus == kStatusObjectNameCollision) {
+                nStatus = pfnNtCreate(&hNext, nAccess, &tOa, &tIosb, nullptr, FILE_ATTRIBUTE_DIRECTORY, nShare,
+                                      kFileOpen, nOpts, nullptr, 0);
             }
         }
+        if (nStatus < 0 || hNext == INVALID_HANDLE_VALUE || hNext == nullptr) {
+            CloseHandle(hCur);
+            return INVALID_HANDLE_VALUE;
+        }
+        BY_HANDLE_FILE_INFORMATION tInfo{};
+        if (!GetFileInformationByHandle(hNext, &tInfo) || (tInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+            (tInfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            if (pbWasReparse && (tInfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+                *pbWasReparse = true;
+            }
+            CloseHandle(hNext);
+            CloseHandle(hCur);
+            return INVALID_HANDLE_VALUE;
+        }
+        CloseHandle(hCur);
+        hCur = hNext;
     }
-    return true;
+    return hCur;
 }
 
 HANDLE OpenCrashHandleSafe(const CrashMetaSnapshot* pMeta, const char* szStamp,
                            char* szFullPath, size_t nFullSize, char* szLeafOut, size_t nLeafSize) {
-    if (!pMeta || !pMeta->szLogDirW[0]) {
+    HANDLE hDir = g_hCrashDir.load(std::memory_order_acquire);
+    PfnNtCreateFile pfnNtCreate = g_pfnNtCreateFile.load(std::memory_order_acquire);
+    if (hDir == INVALID_HANDLE_VALUE || !pfnNtCreate) {
         return INVALID_HANDLE_VALUE;
     }
-    DWORD dwDirAttr = GetFileAttributesW(pMeta->szLogDirW);
-    if (dwDirAttr == INVALID_FILE_ATTRIBUTES || (dwDirAttr & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
-        (dwDirAttr & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        return INVALID_HANDLE_VALUE;
-    }
-    size_t nDirLenW = wcslen(pMeta->szLogDirW);
+    constexpr ULONG kObjCaseInsensitive = 0x00000040UL;
+    constexpr ULONG kFileCreate = 0x00000002UL;
+    constexpr ULONG kFileSyncNonAlert = 0x00000020UL;
+    constexpr ULONG kFileNonDirectory = 0x00000040UL;
+    constexpr ULONG kFileOpenReparse = 0x00200000UL;
+    constexpr LONG kStatusObjectNameCollision = (LONG)0xC0000035L;
     for (int nAttempt = 0; nAttempt < 100; ++nAttempt) {
         char szLeaf[64];
         BuildCrashLeaf(szStamp, nAttempt, szLeaf, sizeof(szLeaf));
-        wchar_t szFullW[1120];
+        wchar_t szLeafW[64];
         size_t nLeafLen = strlen(szLeaf);
-        if (nDirLenW + 1 + nLeafLen + 1 > sizeof(szFullW) / sizeof(szFullW[0])) {
+        if (nLeafLen == 0 || nLeafLen >= sizeof(szLeafW) / sizeof(szLeafW[0])) {
             return INVALID_HANDLE_VALUE;
         }
-        memcpy(szFullW, pMeta->szLogDirW, nDirLenW * sizeof(wchar_t));
-        size_t nPosW = nDirLenW;
-        if (nPosW > 0 && szFullW[nPosW - 1] != L'\\' && szFullW[nPosW - 1] != L'/') {
-            szFullW[nPosW++] = L'\\';
-        }
         for (size_t i = 0; i < nLeafLen; ++i) {
-            szFullW[nPosW++] = (wchar_t)(unsigned char)szLeaf[i];
+            szLeafW[i] = (wchar_t)(unsigned char)szLeaf[i];
         }
-        szFullW[nPosW] = L'\0';
-        HANDLE h = CreateFileW(szFullW, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                               CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        if (h != INVALID_HANDLE_VALUE) {
+        szLeafW[nLeafLen] = L'\0';
+        NtUnicodeString tName;
+        tName.Length = (USHORT)(nLeafLen * sizeof(wchar_t));
+        tName.MaximumLength = tName.Length;
+        tName.Buffer = szLeafW;
+        NtObjectAttributes tOa;
+        memset(&tOa, 0, sizeof(tOa));
+        tOa.Length = sizeof(tOa);
+        tOa.RootDirectory = hDir;
+        tOa.ObjectName = &tName;
+        tOa.Attributes = kObjCaseInsensitive;
+        NtIoStatusBlock tIosb{};
+        HANDLE h = INVALID_HANDLE_VALUE;
+        LONG nStatus = pfnNtCreate(&h, FILE_GENERIC_WRITE | SYNCHRONIZE, &tOa, &tIosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                                   FILE_SHARE_READ, kFileCreate,
+                                   kFileNonDirectory | kFileOpenReparse | kFileSyncNonAlert, nullptr, 0);
+        if (nStatus >= 0 && h != INVALID_HANDLE_VALUE && h != nullptr) {
             if (szLeafOut && nLeafSize > 0) {
                 CopySanitized(szLeafOut, nLeafSize, szLeaf);
             }
             if (szFullPath && nFullSize > 0) {
-                JoinDirAndLeaf(pMeta->szLogDir, szLeaf, szFullPath, nFullSize);
+                JoinDirAndLeaf(pMeta ? pMeta->szLogDir : "", szLeaf, szFullPath, nFullSize);
             }
             return h;
         }
-        DWORD dwErr = GetLastError();
-        if (dwErr != ERROR_FILE_EXISTS && dwErr != ERROR_ALREADY_EXISTS) {
+        if (nStatus != kStatusObjectNameCollision) {
             return INVALID_HANDLE_VALUE;
         }
     }
     return INVALID_HANDLE_VALUE;
 }
 #else
+std::string FallbackTempCrashDir() {
+#if defined(__ANDROID__)
+    std::string s = Win32Posix::SharedDir() + "/tmp";
+#else
+    const char* szTmp = getenv("TMPDIR");
+    std::string s = szTmp && *szTmp ? szTmp : "/tmp";
+#if defined(__APPLE__)
+    if (s == "/tmp" || s.compare(0, 5, "/tmp/") == 0 || s == "/var" || s.compare(0, 5, "/var/") == 0) {
+        s = "/private" + s;
+    }
+#endif
+#endif
+    while (s.size() > 1 && (s.back() == '/' || s.back() == '\\')) {
+        s.pop_back();
+    }
+    return s + "/Blizzard Error";
+}
+
+// Walks every component with openat/mkdirat + O_NOFOLLOW so ancestor symlinks can never redirect writes.
 int OpenPinnedCrashDir(const std::string& sDir, bool bRequireOwnedByEuid, bool* pbWasSymlink) {
     if (pbWasSymlink) {
         *pbWasSymlink = false;
@@ -537,41 +701,67 @@ int OpenPinnedCrashDir(const std::string& sDir, bool bRequireOwnedByEuid, bool* 
     if (sDir.empty()) {
         return -1;
     }
-    for (size_t i = 1; i <= sDir.size(); ++i) {
-        if (i == sDir.size() || sDir[i] == '/') {
-            std::string sSub = sDir.substr(0, i);
-            if (mkdir(sSub.c_str(), 0755) != 0 && errno != EEXIST) {
-#ifdef __ANDROID__
-                if (i == sDir.size()) {
-                    return -1;
-                }
-#else
-                return -1;
-#endif
-            }
-        }
-    }
-    int nFlags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    int nOpenFlags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
 #ifdef O_NOFOLLOW
-    nFlags |= O_NOFOLLOW;
+    nOpenFlags |= O_NOFOLLOW;
 #endif
-    int nFd = open(sDir.c_str(), nFlags);
-    if (nFd < 0) {
-        if (pbWasSymlink && (errno == ELOOP || errno == ENOTDIR)) {
-            *pbWasSymlink = true;
-        }
+    int nCurFd = -1;
+    size_t nPos = 0;
+    if (sDir[0] == '/') {
+        nCurFd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        nPos = 1;
+    } else {
+        nCurFd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        nPos = 0;
+    }
+    if (nCurFd < 0) {
         return -1;
     }
+    while (nPos < sDir.size()) {
+        while (nPos < sDir.size() && sDir[nPos] == '/') {
+            ++nPos;
+        }
+        if (nPos >= sDir.size()) {
+            break;
+        }
+        size_t nEnd = sDir.find('/', nPos);
+        if (nEnd == std::string::npos) {
+            nEnd = sDir.size();
+        }
+        std::string sComp = sDir.substr(nPos, nEnd - nPos);
+        nPos = nEnd;
+        if (sComp.empty() || sComp == "." || sComp == "..") {
+            close(nCurFd);
+            return -1;
+        }
+        int nNextFd = openat(nCurFd, sComp.c_str(), nOpenFlags);
+        if (nNextFd < 0 && errno == ENOENT) {
+            if (mkdirat(nCurFd, sComp.c_str(), 0755) != 0 && errno != EEXIST) {
+                close(nCurFd);
+                return -1;
+            }
+            nNextFd = openat(nCurFd, sComp.c_str(), nOpenFlags);
+        }
+        if (nNextFd < 0) {
+            if (pbWasSymlink && (errno == ELOOP || errno == ENOTDIR)) {
+                *pbWasSymlink = true;
+            }
+            close(nCurFd);
+            return -1;
+        }
+        close(nCurFd);
+        nCurFd = nNextFd;
+    }
     struct stat tSt;
-    if (fstat(nFd, &tSt) != 0 || !S_ISDIR(tSt.st_mode)) {
-        close(nFd);
+    if (fstat(nCurFd, &tSt) != 0 || !S_ISDIR(tSt.st_mode)) {
+        close(nCurFd);
         return -1;
     }
     if (bRequireOwnedByEuid && tSt.st_uid != geteuid()) {
-        close(nFd);
+        close(nCurFd);
         return -1;
     }
-    return nFd;
+    return nCurFd;
 }
 
 int OpenCrashFdSafe(const CrashMetaSnapshot* pMeta, const char* szStamp,
@@ -605,20 +795,27 @@ int OpenCrashFdSafe(const CrashMetaSnapshot* pMeta, const char* szStamp,
 }
 #endif
 
-// Allocates an immutable slot from g_aMetaPool; never mutates a previously published slot.
-CrashMetaSnapshot* AllocNextSnapshotLocked() {
-    uint32_t nIdx = g_nMetaPoolNext.fetch_add(1, std::memory_order_relaxed);
-    if (nIdx >= kCrashMetaPoolSize) {
-        return nullptr;
+// Publishes an immutable snapshot if changed; wraps cleanly across the 64-slot ring so updates never stall.
+void PublishSnapshotIfChangedLocked(const CrashMetaSnapshot& tCandidate) {
+    const CrashMetaSnapshot* pPrev = g_pMetaSnapshot.load(std::memory_order_acquire);
+    if (pPrev && memcmp(pPrev, &tCandidate, sizeof(tCandidate)) == 0) {
+        return;
     }
-    CrashMetaSnapshot* pNext = &g_aMetaPool[nIdx];
+    uint32_t nIdx = g_nMetaPoolNext.fetch_add(1, std::memory_order_relaxed) % kCrashMetaPoolSize;
+    CrashMetaSnapshot* pSlot = &g_aMetaPool[nIdx];
+    *pSlot = tCandidate;
+    g_pMetaSnapshot.store(pSlot, std::memory_order_release);
+}
+
+CrashMetaSnapshot CopyCurrentSnapshotLocked() {
+    CrashMetaSnapshot tOut;
     const CrashMetaSnapshot* pPrev = g_pMetaSnapshot.load(std::memory_order_acquire);
     if (pPrev) {
-        *pNext = *pPrev;
+        tOut = *pPrev;
     } else {
-        memset(pNext, 0, sizeof(*pNext));
+        memset(&tOut, 0, sizeof(tOut));
     }
-    return pNext;
+    return tOut;
 }
 
 }  // namespace
@@ -639,37 +836,37 @@ const char* POSIX_CrashPlatformName(void) {
 
 void POSIX_CrashInit(void) {
     std::lock_guard<std::mutex> tLock(g_tMetaWriteLock);
-    CrashMetaSnapshot* pNext = AllocNextSnapshotLocked();
-    if (!pNext) {
-        return;
-    }
-
-    const char* szEnv = getenv("D2_INSTALL_DIR");
-    const bool bHasEnv = szEnv && *szEnv;
-    std::string sBase;
-    if (bHasEnv) {
-        sBase = szEnv;
-        while (sBase.size() > 1 && (sBase.back() == '/' || sBase.back() == '\\')) {
-            sBase.pop_back();
-        }
-    } else {
-        sBase = Win32Posix::SharedDir();
-    }
-    std::string sDir = sBase + "/logs";
+    CrashMetaSnapshot tCandidate = CopyCurrentSnapshotLocked();
+    CrashMetaSnapshot* pNext = &tCandidate;
 
 #if defined(_WIN32)
-    bool bWasReparse = false;
-    wchar_t szDirW[1024] = L"";
-    bool bPinned = Utf8ToWideBuf(sDir.c_str(), szDirW, sizeof(szDirW) / sizeof(szDirW[0])) &&
-                   EnsureSafeWinDirW(szDirW, &bWasReparse);
-    if (!bPinned && !bHasEnv && !bWasReparse) {
-        sDir = FallbackTempCrashDir();
-        bPinned = Utf8ToWideBuf(sDir.c_str(), szDirW, sizeof(szDirW) / sizeof(szDirW[0])) &&
-                  EnsureSafeWinDirW(szDirW, &bWasReparse);
+    wchar_t aEnvW[1024] = L"";
+    DWORD nEnvLen = GetEnvironmentVariableW(L"D2_INSTALL_DIR", aEnvW, (DWORD)(sizeof(aEnvW) / sizeof(aEnvW[0])));
+    const bool bHasEnv = (nEnvLen > 0 && nEnvLen < (sizeof(aEnvW) / sizeof(aEnvW[0])));
+    std::wstring sBaseW;
+    if (bHasEnv) {
+        sBaseW.assign(aEnvW, nEnvLen);
+    } else {
+        sBaseW = Utf8ToWideString(Win32Posix::SharedDir());
     }
-    if (bPinned) {
-        CopySanitized(pNext->szLogDir, sizeof(pNext->szLogDir), sDir.c_str());
-        wcsncpy(pNext->szLogDirW, szDirW, sizeof(pNext->szLogDirW) / sizeof(pNext->szLogDirW[0]) - 1);
+    while (sBaseW.size() > 3 && (sBaseW.back() == L'\\' || sBaseW.back() == L'/')) {
+        sBaseW.pop_back();
+    }
+    std::wstring sDirW = sBaseW.empty() ? std::wstring() : (sBaseW + L"\\logs");
+    bool bWasReparse = false;
+    HANDLE hPinned = OpenPinnedWinDirW(sDirW, &bWasReparse);
+    if (hPinned == INVALID_HANDLE_VALUE && !bHasEnv && !bWasReparse) {
+        sDirW = FallbackTempCrashDirW();
+        hPinned = OpenPinnedWinDirW(sDirW, &bWasReparse);
+    }
+    HANDLE hOld = g_hCrashDir.exchange(hPinned, std::memory_order_acq_rel);
+    if (hOld != INVALID_HANDLE_VALUE && hOld != nullptr) {
+        CloseHandle(hOld);
+    }
+    if (hPinned != INVALID_HANDLE_VALUE) {
+        std::string sDirUtf8 = WideToUtf8String(sDirW);
+        CopySanitized(pNext->szLogDir, sizeof(pNext->szLogDir), sDirUtf8.c_str());
+        wcsncpy(pNext->szLogDirW, sDirW.c_str(), sizeof(pNext->szLogDirW) / sizeof(pNext->szLogDirW[0]) - 1);
         pNext->szLogDirW[sizeof(pNext->szLogDirW) / sizeof(pNext->szLogDirW[0]) - 1] = L'\0';
     } else {
         pNext->szLogDir[0] = '\0';
@@ -704,6 +901,18 @@ void POSIX_CrashInit(void) {
         }
     }
 #else
+    const char* szEnv = getenv("D2_INSTALL_DIR");
+    const bool bHasEnv = szEnv && *szEnv;
+    std::string sBase;
+    if (bHasEnv) {
+        sBase = szEnv;
+        while (sBase.size() > 1 && (sBase.back() == '/' || sBase.back() == '\\')) {
+            sBase.pop_back();
+        }
+    } else {
+        sBase = Win32Posix::SharedDir();
+    }
+    std::string sDir = sBase + "/logs";
     bool bWasSymlink = false;
     int nPinnedFd = OpenPinnedCrashDir(sDir, false, &bWasSymlink);
     if (nPinnedFd < 0 && !bHasEnv && !bWasSymlink) {
@@ -746,7 +955,7 @@ void POSIX_CrashInit(void) {
             CopySanitized(pNext->szModId, sizeof(pNext->szModId), sMod.c_str());
         }
     }
-    g_pMetaSnapshot.store(pNext, std::memory_order_release);
+    PublishSnapshotIfChangedLocked(tCandidate);
 }
 
 void POSIX_CrashSetRenderer(const char* szRenderer, const char* szFlags, int nWidth, int nHeight, const char* szScale) {
@@ -754,20 +963,17 @@ void POSIX_CrashSetRenderer(const char* szRenderer, const char* szFlags, int nWi
         POSIX_CrashInit();
     }
     std::lock_guard<std::mutex> tLock(g_tMetaWriteLock);
-    CrashMetaSnapshot* pNext = AllocNextSnapshotLocked();
-    if (!pNext) {
-        return;
-    }
-    CopySanitized(pNext->szRenderer, sizeof(pNext->szRenderer), szRenderer ? szRenderer : "unknown");
-    CopySanitized(pNext->szFlags, sizeof(pNext->szFlags), szFlags ? szFlags : "none");
+    CrashMetaSnapshot tCandidate = CopyCurrentSnapshotLocked();
+    CopySanitized(tCandidate.szRenderer, sizeof(tCandidate.szRenderer), szRenderer ? szRenderer : "unknown");
+    CopySanitized(tCandidate.szFlags, sizeof(tCandidate.szFlags), szFlags ? szFlags : "none");
     char szRes[32];
     size_t nPos = 0;
     AppendUInt(szRes, sizeof(szRes), nPos, (unsigned long long)(nWidth > 0 ? nWidth : 0), 1);
     AppendStr(szRes, sizeof(szRes), nPos, "x");
     AppendUInt(szRes, sizeof(szRes), nPos, (unsigned long long)(nHeight > 0 ? nHeight : 0), 1);
-    CopySanitized(pNext->szResolution, sizeof(pNext->szResolution), szRes);
-    CopySanitized(pNext->szScale, sizeof(pNext->szScale), szScale ? szScale : "unknown");
-    g_pMetaSnapshot.store(pNext, std::memory_order_release);
+    CopySanitized(tCandidate.szResolution, sizeof(tCandidate.szResolution), szRes);
+    CopySanitized(tCandidate.szScale, sizeof(tCandidate.szScale), szScale ? szScale : "unknown");
+    PublishSnapshotIfChangedLocked(tCandidate);
 }
 
 void POSIX_CrashSetMpqs(const char* szSummary, const char* szModId) {
@@ -775,20 +981,17 @@ void POSIX_CrashSetMpqs(const char* szSummary, const char* szModId) {
         POSIX_CrashInit();
     }
     std::lock_guard<std::mutex> tLock(g_tMetaWriteLock);
-    CrashMetaSnapshot* pNext = AllocNextSnapshotLocked();
-    if (!pNext) {
-        return;
-    }
-    CopySanitized(pNext->szMpqs, sizeof(pNext->szMpqs), szSummary ? szSummary : "none");
+    CrashMetaSnapshot tCandidate = CopyCurrentSnapshotLocked();
+    CopySanitized(tCandidate.szMpqs, sizeof(tCandidate.szMpqs), szSummary ? szSummary : "none");
     if (szModId) {
-        CopySanitized(pNext->szModId, sizeof(pNext->szModId), szModId);
-    } else if (!pNext->szModId[0]) {
+        CopySanitized(tCandidate.szModId, sizeof(tCandidate.szModId), szModId);
+    } else if (!tCandidate.szModId[0]) {
         const std::string& sMod = Win32Posix::ModId();
         if (!sMod.empty()) {
-            CopySanitized(pNext->szModId, sizeof(pNext->szModId), sMod.c_str());
+            CopySanitized(tCandidate.szModId, sizeof(tCandidate.szModId), sMod.c_str());
         }
     }
-    g_pMetaSnapshot.store(pNext, std::memory_order_release);
+    PublishSnapshotIfChangedLocked(tCandidate);
 }
 
 int POSIX_CrashOpenReportFile(char* szPathOut, size_t nPathOutSize, char* szDirOut, size_t nDirOutSize) {
@@ -1493,17 +1696,20 @@ void POSIX_SetCrashHandler(POSIX_CRASHPROC pfnCrash) {
 }
 
 void POSIX_WriteBacktrace(POSIX_LINEPROC pfnLine, void* pContext, int nSkipFrames) {
-#if defined(__ANDROID__)
     void* aFrames[64];
+#if defined(__ANDROID__)
     UnwindState tState = {aFrames, aFrames + (sizeof(aFrames) / sizeof(aFrames[0]))};
     _Unwind_Backtrace(UnwindFrame, &tState);
     int nFrames = (int)(tState.pCurrent - aFrames);
+#else
+    int nFrames = backtrace(aFrames, (int)(sizeof(aFrames) / sizeof(aFrames[0])));
+#endif
     for (int i = 1 + (nSkipFrames > 0 ? nSkipFrames : 0); i < nFrames; ++i) {
         char szLine[512];
         Dl_info tInfo{};
         uintptr_t nAddr = (uintptr_t)aFrames[i];
         if (dladdr(aFrames[i], &tInfo)) {
-            const char* szMod = tInfo.dli_fname ? tInfo.dli_fname : "?";
+            const char* szMod = BasenameOfPath(tInfo.dli_fname);
             if (tInfo.dli_sname) {
                 snprintf(szLine, sizeof(szLine), "%s(%s+0x%lx) [%p]", szMod, tInfo.dli_sname,
                          (unsigned long)(nAddr - (uintptr_t)tInfo.dli_saddr), aFrames[i]);
@@ -1520,21 +1726,6 @@ void POSIX_WriteBacktrace(POSIX_LINEPROC pfnLine, void* pContext, int nSkipFrame
         SanitizeFrameLine(szLine, szClean, sizeof(szClean));
         pfnLine(pContext, szClean);
     }
-#else
-    void* aFrames[64];
-    int nFrames = backtrace(aFrames, (int)(sizeof(aFrames) / sizeof(aFrames[0])));
-    char** pszSymbols = backtrace_symbols(aFrames, nFrames);
-    for (int i = 1 + (nSkipFrames > 0 ? nSkipFrames : 0); i < nFrames; ++i) {
-        char szFallback[32];
-        if (!pszSymbols) {
-            snprintf(szFallback, sizeof(szFallback), "%p", aFrames[i]);
-        }
-        char szClean[512];
-        SanitizeFrameLine(pszSymbols ? pszSymbols[i] : szFallback, szClean, sizeof(szClean));
-        pfnLine(pContext, szClean);
-    }
-    free(pszSymbols);
-#endif
 }
 
 extern "C" void D2CRASH_ReportHalt(int nLine, void* nAddress) {
