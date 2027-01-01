@@ -52,7 +52,8 @@ if(D2_LINUX_MODERN AND TARGET d2_uni_objs AND TARGET d2_stack_test_main_obj AND 
         -Wl,--wrap=_ZN5D2Win15GetCurrentStateEP14D2WinAnimImage
         -Wl,--wrap=_ZN5D2Win19TryAdvanceToPlayingEP14D2WinAnimImage
         -Wl,--wrap=_ZN7D2Sound3Src11D2SoundFast22FadeOutAllSoundEffectsEv
-        -Wl,--wrap=_ZN7D2Sound3Src11D2SoundFast15PlaySoundEffectEPh)
+        -Wl,--wrap=_ZN7D2Sound3Src11D2SoundFast15PlaySoundEffectEPh
+        -Wl,--wrap=xp_sp_server_available)
     set_target_properties(d2_class7_menus_test PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" ENABLE_EXPORTS ON)
     d2_add_test(d2_class7_menus_test d2_class7_menus_test)
 endif()

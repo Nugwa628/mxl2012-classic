@@ -46,6 +46,7 @@ int32_t s_nJoinResult = 0;
 int32_t s_nAnswer = 0;
 int32_t s_nAnimState = 0;
 uintptr_t s_nNextImage = 0x1000;
+bool s_bClassicSpAvailable = false;
 
 D2IniConfigStrc s_tIni;
 D2BNetClientCallbacksStrc s_tCallbacks;
@@ -71,6 +72,7 @@ void Reset(bool bRealm) {
     s_nJoinResult = 0;
     s_nAnswer = 0;
     s_nAnimState = 0;
+    s_bClassicSpAvailable = false;
 }
 
 void Create(int nClass, uint32_t nStatus) {
@@ -206,22 +208,6 @@ void campfire_spacing_preserves_7hero_and_respaces_8hero() {
         Check(!gaAnimImgCharCreateByClass[7], "no Warlock slot in 7-hero mode");
     };
 
-    Reset(true);
-    MM::UIMenuCreateHeroSinglePlayer();
-    CheckVanilla7();
-
-    Reset(true);
-    WarlockUnlocked() = true;
-    MM::OogCurrentCharSelectionMode = (decltype(MM::OogCurrentCharSelectionMode))0;
-    MM::UIMenuCreateHeroSinglePlayer();
-    CheckVanilla7();
-
-    Reset(true);
-    MM::ImageFreePredefinedImages();
-    s_szMissingArt = nullptr;
-    MM::ImageLoadPredefinedImagesEx();
-    WarlockUnlocked() = true;
-    MM::UIMenuCreateHeroSinglePlayer();
     const struct { int nSlot; int32_t nX; int32_t nY; int32_t nOx; int32_t nW; } aEight[8] = {
         { 2,  78, 338, -75, 118 },
         { 6, 201, 354, -56,  51 },
@@ -232,18 +218,48 @@ void campfire_spacing_preserves_7hero_and_respaces_8hero() {
         { 7, 655, 317, -48,  82 },
         { 5, 746, 370, -40,  87 },
     };
-    int32_t nPrevRight = 0;
-    for (const auto& h : aEight) {
-        int32_t nX = -1, nY = -1;
-        SlotXY(h.nSlot, nX, nY);
-        Check(nX == h.nX && nY == h.nY, "8-hero coordinate matches arc");
-        const int32_t nLeft = nX + h.nOx;
-        const int32_t nRight = nLeft + h.nW;
-        Check(nLeft >= 0 && nRight <= 800, "idle hitbox inside 800px screen");
-        Check(nLeft > nPrevRight, "idle hitboxes strictly disjoint");
-        nPrevRight = nRight;
-    }
-    Check(gaPredefinedForms[0xbc].aParams[0] == 100 && gaPredefinedForms[0xb6].aParams[0] == 400, "predefined table stays immutable");
+    auto CheckEight = [&]() {
+        int32_t nPrevRight = 0;
+        for (const auto& h : aEight) {
+            int32_t nX = -1, nY = -1;
+            SlotXY(h.nSlot, nX, nY);
+            Check(nX == h.nX && nY == h.nY, "8-hero coordinate matches arc");
+            const int32_t nLeft = nX + h.nOx;
+            const int32_t nRight = nLeft + h.nW;
+            Check(nLeft >= 0 && nRight <= 800, "idle hitbox inside 800px screen");
+            Check(nLeft > nPrevRight, "idle hitboxes strictly disjoint");
+            nPrevRight = nRight;
+        }
+        Check(gaPredefinedForms[0xbc].aParams[0] == 100 && gaPredefinedForms[0xb6].aParams[0] == 400, "predefined table stays immutable");
+    };
+
+    Reset(true);
+    s_bClassicSpAvailable = true;
+    MM::UIMenuCreateHeroSinglePlayer();
+    CheckVanilla7();
+
+    Reset(true);
+    WarlockUnlocked() = true;
+    MM::OogCurrentCharSelectionMode = CHAR_SELECTION_SP;
+    MM::UIMenuCreateHeroSinglePlayer();
+    CheckVanilla7();
+
+    Reset(true);
+    MM::ImageFreePredefinedImages();
+    s_szMissingArt = nullptr;
+    MM::ImageLoadPredefinedImagesEx();
+    WarlockUnlocked() = true;
+    MM::UIMenuCreateHeroSinglePlayer();
+    CheckEight();
+
+    Reset(false);
+    MM::ImageFreePredefinedImages();
+    s_szMissingArt = nullptr;
+    MM::ImageLoadPredefinedImagesEx();
+    MM::OogCurrentCharSelectionMode = CHAR_SELECTION_SP;
+    s_bClassicSpAvailable = true;
+    MM::UIMenuCreateHeroSinglePlayer();
+    CheckEight();
 
     Reset(true);
     MM::ImageFreePredefinedImages();
@@ -254,6 +270,18 @@ void campfire_spacing_preserves_7hero_and_respaces_8hero() {
     int32_t nWlkX = -1, nWlkY = -1;
     SlotXY(7, nWlkX, nWlkY);
     Check(nWlkX == 655 && nWlkY == 347, "fallback Warlock aligns feet with Necromancer oy");
+
+    Reset(false);
+    MM::ImageFreePredefinedImages();
+    s_szMissingArt = "warlock\\wkfw";
+    MM::ImageLoadPredefinedImagesEx();
+    MM::OogCurrentCharSelectionMode = CHAR_SELECTION_SP;
+    s_bClassicSpAvailable = true;
+    MM::UIMenuCreateHeroSinglePlayer();
+    nWlkX = -1;
+    nWlkY = -1;
+    SlotXY(7, nWlkX, nWlkY);
+    Check(nWlkX == 655 && nWlkY == 347, "SP fallback Warlock aligns feet with Necromancer oy");
     MM::ImageFreePredefinedImages();
 }
 
@@ -372,6 +400,7 @@ WRAP(void, FadeSounds, "_ZN7D2Sound3Src11D2SoundFast22FadeOutAllSoundEffectsEv",
 WRAP(void, PlaySound, "_ZN7D2Sound3Src11D2SoundFast15PlaySoundEffectEPh", (uint8_t* szFile)) {
     s_aSounds.push_back((const char*)szFile);
 }
+extern "C" bool __wrap_xp_sp_server_available() { return s_bClassicSpAvailable; }
 
 int main() {
     for (const Case& tCase : kCases) {
