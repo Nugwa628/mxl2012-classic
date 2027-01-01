@@ -1241,6 +1241,14 @@ int32_t __fastcall PropertyFuncClassSkillsBonus(int32_t nType, D2UnitStrc * pUni
       case UNITSTAT_damage_vs_montype:
         nClass = 6;
         break;
+      default: {
+        // Adapted from Iblis-Engine (515014b1) engine/patches/0053-warlock-uniques.patch (GPL-3.0).
+        const int32_t nPropId = pProperty ? pProperty->fcode : (int32_t)eStatCode;
+        if (nPropId >= 0 && nPropId < Items::sgptDataTable->nTxtPropertiesSize) {
+          nClass = Items::sgptDataTable->pTxtProperties[nPropId].val[0];
+        }
+        break;
+      }
     }
 
     if (bClearStat) {

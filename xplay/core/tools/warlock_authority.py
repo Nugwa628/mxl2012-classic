@@ -22,7 +22,9 @@ import warlock_tables as emitter
 PLAN_DIR = pathlib.Path(__file__).resolve().parent / "warlock_rows"
 PLAN_FILES = ("rows.json", "names.json", "ignored.json", "overrides.json", "aliases.json")
 NATIVE_TABLES = ("skills", "skilldesc", "missiles", "overlay", "states", "itemstatcost", "monstats", "monstats2",
-                 "pettype", "charstats", "playerclass", "experience")
+                 "pettype", "charstats", "playerclass", "experience",
+                 "itemtypes", "properties", "armor", "uniqueitems", "magicprefix", "magicsuffix", "runes", "gamble", "cubemain")
+M6_TAIL_TABLES = ("armor", "uniqueitems", "magicprefix", "magicsuffix", "runes", "gamble", "cubemain")
 CLASSIC_TABLES = NATIVE_TABLES
 EMITTED_TABLES = tuple(t for t in NATIVE_TABLES if t != "experience")
 DESC_SECTIONS = (("desc", 6), ("dsc2", 5), ("dsc3", 7))
@@ -298,7 +300,49 @@ def derive(native, classic, strings, plan):
             if weapon:
                 skills[key] = {"vfxweaponstate": weapon}
     overrides["skills"] = skills
-    return {"rows": {"states": appended_states}, "native_overrides": native_overrides, "overrides": overrides}
+
+    appended_itemtypes = [k for k in ("Warlock Item", "Grimoire", "Grimoire (Sacred)")
+                          if k.lower() in native["itemtypes"].by_key() and k.lower() not in classic["itemtypes"].keys()]
+
+    tail_rows, tail_overrides = {}, {}
+    tail_string_col = {"armor": "namestr", "uniqueitems": "index", "magicprefix": "Name", "magicsuffix": "Name", "runes": "Name"}
+    for tname in M6_TAIL_TABLES:
+        n_recs = native[tname].records()
+        c_count = len(classic[tname].records())
+        if len(n_recs) <= c_count:
+            continue
+        tail_rows[tname] = c_count
+        t_over = {}
+        scol = tail_string_col.get(tname)
+        has_eol = classic[tname].column("eol") is not None
+        for idx in range(c_count, len(n_recs)):
+            row = n_recs[idx]
+            changes = {}
+            if scol:
+                val = native[tname].get(row, scol)
+                if val:
+                    resolved = strings.resolve(val, False)
+                    if resolved != val:
+                        changes[scol] = resolved
+                    if tname == "runes":
+                        changes["Rune Name"] = resolved
+            if tname == "uniqueitems":
+                changes["enabled"] = "0" if native[tname].get(row, "disabled") == "1" else "1"
+            if has_eol:
+                changes["eol"] = "0"
+            if changes:
+                t_over[str(idx)] = changes
+        if t_over:
+            tail_overrides[tname] = t_over
+
+    out_plan = {"rows": {"states": appended_states}, "native_overrides": native_overrides, "overrides": overrides}
+    if appended_itemtypes:
+        out_plan["rows"]["itemtypes"] = appended_itemtypes
+    if tail_rows:
+        out_plan["tail_rows"] = tail_rows
+    if tail_overrides:
+        out_plan["tail_overrides"] = tail_overrides
+    return out_plan
 
 
 # Formulas, for the values the checks need.
@@ -688,6 +732,17 @@ def used_string_keys(ctx):
             for i, column in enumerate(out.header):
                 if re.fullmatch(pattern, column) and i < len(row) and row[i]:
                     yield f"{table}[{row[0]}].{column}", row[i]
+
+
+    for table, col in (("armor", "namestr"), ("uniqueitems", "index"), ("magicprefix", "Name"), ("magicsuffix", "Name"), ("runes", "Name")):
+        start = ctx.plan.get("tail_rows", {}).get(table)
+        if start is None:
+            continue
+        out = ctx.out[table]
+        for idx, row in enumerate(out.records()[start:], start=start):
+            val = out.get(row, col)
+            if val:
+                yield f"{table}[{idx}].{col}", val
 
 
 def check_strings(ctx):

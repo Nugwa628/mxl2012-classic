@@ -40,6 +40,14 @@ RENAMES = {
     "skills": {"delay": "globaldelay"},
     "monstats": {f"TreasureClass{n}{d}": f"TreasureClass{kind}{d}"
                  for d in ("", "(N)", "(H)") for n, kind in enumerate(("", "Champ", "Unique", "Quest"), 1)},
+    "itemtypes": {"MaxSock1": "MaxSockets1", "MaxSock25": "MaxSockets2", "MaxSock40": "MaxSockets3"},
+    "armor": {
+        "HraltiMin": "HratliMin", "HraltiMax": "HratliMax",
+        "HraltiMagicMin": "HratliMagicMin", "HraltiMagicMax": "HratliMagicMax",
+        "DrehyaMin": "AnyaMin", "DrehyaMax": "AnyaMax",
+        "DrehyaMagicMin": "AnyaMagicMin", "DrehyaMagicMax": "AnyaMagicMax",
+        "DrehyaMagicLvl": "AnyaMagicLvl",
+    },
 }
 
 # table -> sidecar file and {sidecar column: native column, or None when only a plan supplies it}.
@@ -179,7 +187,7 @@ def read_tables(folder):
     return out
 
 
-PLAN_KEYS = ("rows", "extra_rows", "names", "ignored", "renames", "native_overrides", "overrides", "classic_overrides", "aliases")
+PLAN_KEYS = ("rows", "extra_rows", "tail_rows", "tail_overrides", "names", "ignored", "renames", "native_overrides", "overrides", "classic_overrides", "aliases")
 
 
 def merge_plans(*plans):
@@ -357,11 +365,14 @@ def _place_formula(column, value, classic, out, extra):
 
 
 def _check_plan(plan, natives, classics):
-    for key in ("rows", "names", "ignored", "renames", "native_overrides", "overrides"):
+    emitted = set(plan["rows"]) | set(plan["tail_rows"])
+    for key in ("rows", "tail_rows", "tail_overrides", "names", "ignored", "renames", "native_overrides", "overrides"):
         for name in plan[key]:
+            if key == "ignored" and name not in emitted:
+                continue
             if name not in natives or name not in classics:
                 raise EmitError(f"plan {key}: no table {name!r} on both sides")
-            if key != "rows" and name not in plan["rows"]:
+            if key not in ("rows", "tail_rows") and name not in emitted:
                 raise EmitError(f"plan {key}: {name} has no appended rows")
     for name in plan["classic_overrides"]:
         if name not in classics:
@@ -369,7 +380,7 @@ def _check_plan(plan, natives, classics):
     for name in plan["extra_rows"]:
         if name not in classics:
             raise EmitError(f"plan extra_rows: no classic table {name!r}")
-    for name in plan["rows"]:
+    for name in emitted:
         native, classic = natives[name], classics[name]
         for column, reason in plan["ignored"].get(name, {}).items():
             if native.column(column) is None:
@@ -481,11 +492,11 @@ def translate(native_dir, classic_dir, plan):
     natives_raw, classics_raw = read_tables(native_dir), read_tables(classic_dir)
     inputs = {f"{side}/{path.name}": _sha(data)
               for side, raw in (("native", natives_raw), ("classic", classics_raw)) for path, data in raw.values()}
-    needed = (set(plan["rows"]) | set(plan["extra_rows"]) | set(plan["classic_overrides"])
+    needed = (set(plan["rows"]) | set(plan["tail_rows"]) | set(plan["extra_rows"]) | set(plan["classic_overrides"])
               | {"skills", "missiles", "overlay", "itemstatcost", "skillcalc", "misscalc", "states",
                  "monstats", "monstats2", "pettype", "skilldesc", "sounds", "playerclass"})
     classics = {n: Table(n, data) for n, (_, data) in classics_raw.items() if n in needed}
-    natives = {n: Table(n, data) for n, (_, data) in natives_raw.items() if n in plan["rows"]}
+    natives = {n: Table(n, data) for n, (_, data) in natives_raw.items() if n in set(plan["rows"]) | set(plan["tail_rows"])}
     _check_plan(plan, natives, classics)
 
     for name, entries in plan["classic_overrides"].items():
@@ -543,6 +554,27 @@ def translate(native_dir, classic_dir, plan):
                 new[classic.column(ID_COLUMN[name])] = str(len(classic.records()))
             _reject_separators(name, key, new + list(extra.values()))
             sidecar_values.setdefault(name, {})[len(classic.records())] = extra
+            classic.added.append(new)
+        appended[name] = classic.added
+
+    for name in sorted(plan["tail_rows"]):
+        native, classic = natives[name], classics[name]
+        native_recs = native.records()
+        start = int(plan["tail_rows"][name])
+        if start < 0 or start > len(native_recs):
+            raise EmitError(f"plan tail_rows: {name} start {start} out of range ({len(native_recs)})")
+        over = plan["tail_overrides"].get(name, {})
+        for idx in range(start, len(native_recs)):
+            row = list(native_recs[idx])
+            row += [""] * (len(native.header) - len(row))
+            values, _ = _translate_row(name, native, classic, row, plan)
+            for column, value in over.get(str(idx), {}).items():
+                ci = classic.column(column)
+                if ci is None:
+                    raise EmitError(f"plan tail_overrides: {name} has no column {column!r}")
+                values[ci] = value
+            new = [values.get(i, "") for i in range(len(classic.header))]
+            _reject_separators(name, f"row[{idx}]", new)
             classic.added.append(new)
         appended[name] = classic.added
 

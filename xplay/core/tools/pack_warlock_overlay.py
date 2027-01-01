@@ -45,7 +45,80 @@ BLIZZARD_93847_DENY_SHA256 = frozenset({
 VFX_EXTENSIONS = (".dcc", ".dc6")
 WK_COMPONENTS = ("HD", "TR", "LG", "RA", "LA", "RH", "LH", "SH", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
 WK_BLOCK_SOURCES = {"2HS": "1HS", "2HT": "1HT", "STF": "HTH"}
+WK_S3_WCLASSES = frozenset({"HTH", "1HS", "1HT", "2HS", "2HT", "STF"})
+WK_S3_TOKENS = ("wa1", "wa2", "wa3", "wa4", "wa5")
 WK_ANIM_HEADER = ["CofName", "FramesPerDirection", "AnimationSpeed", *(f"FrameData{i:03d}" for i in range(144))]
+
+
+def _inject_s3_cof_layer(data: bytes, s3_wclass: str) -> bytes:
+    """Append S3 (component 10) layer to a WK COF if absent, inserting it beside SH (7) in draw priority."""
+    frames, dirs, layer_list, events = _parse_cof_layers(data)
+    if any(comp == "S3" for comp, _ in layer_list):
+        return data
+    old_layers = len(layer_list)
+    new_layers = old_layers + 1
+    header = bytearray(data[:28])
+    header[0] = new_layers
+    old_layer_bytes = data[28:28 + 9 * old_layers]
+    s3_entry = bytes([10, 1, 1, 0, 0]) + s3_wclass.lower().encode("ascii").ljust(4, b"\0")[:4]
+    prio_off = 28 + 9 * old_layers + frames
+    old_prio = data[prio_off:]
+    new_prio = bytearray()
+    for i in range(dirs * frames):
+        block = list(old_prio[i * old_layers:(i + 1) * old_layers])
+        if 7 in block:
+            block.insert(block.index(7) + 1, 10)
+        else:
+            block.append(10)
+        new_prio.extend(block)
+    return bytes(header) + old_layer_bytes + s3_entry + events + bytes(new_prio)
+
+
+def _normalize_wk_s3_assets(cofs: dict[tuple[str, str], bytes], stage: pathlib.Path, staged: list[str]) -> None:
+    """Normalize S3 attack DCC frame counts and inject S3 layer into living grimoire-capable WK COFs."""
+    if str(TOOLS_DIR) not in sys.path:
+        sys.path.insert(0, str(TOOLS_DIR))
+    import dcc_resample
+
+    s3_dir = stage / "data" / "global" / "chars" / "WK" / "S3"
+    if not s3_dir.is_dir():
+        return
+
+    # Save pristine 19f 1hs A1/A2 bytes before resampling 1hs/1ht to 16f, then derive 2hs/stf/2ht attack DCCs.
+    for tok in WK_S3_TOKENS:
+        for mode in ("A1", "A2"):
+            m_low = mode.lower()
+            p_1hs = s3_dir / f"wks3{tok}{m_low}1hs.dcc"
+            p_1ht = s3_dir / f"wks3{tok}{m_low}1ht.dcc"
+            p_hth = s3_dir / f"wks3{tok}{m_low}hth.dcc"
+            if not p_1hs.is_file():
+                continue
+            raw_1hs = p_1hs.read_bytes()
+            # 2HS A1/A2 = 19f (matches pristine 1hs directly).
+            for dst_wc, target_f in (("2hs", 19), ("stf", 17), ("2ht", 21 if mode == "A1" else 23)):
+                dst_rel = pathlib.Path("data", "global", "chars", "WK", "S3", f"wks3{tok}{m_low}{dst_wc}.dcc")
+                dst_path = stage / dst_rel
+                out_bytes = raw_1hs if target_f == 19 else dcc_resample.resample_dcc(raw_1hs, target_f)
+                dst_path.write_bytes(out_bytes)
+                mpq_name = "\\".join(dst_rel.parts)
+                if mpq_name not in staged:
+                    staged.append(mpq_name)
+            # Normalize 1hs/1ht 19f -> 16f and hth 15f -> 16f.
+            p_1hs.write_bytes(dcc_resample.resample_dcc(raw_1hs, 16))
+            if p_1ht.is_file():
+                p_1ht.write_bytes(dcc_resample.resample_dcc(p_1ht.read_bytes(), 16))
+            if p_hth.is_file():
+                p_hth.write_bytes(dcc_resample.resample_dcc(p_hth.read_bytes(), 16))
+
+    for (mode, wclass), cof_bytes in sorted(cofs.items()):
+        if mode in ("DT", "DD") or wclass not in WK_S3_WCLASSES:
+            continue
+        s3_wc = wclass if (wclass in ("HTH", "1HS", "1HT") or mode in ("A1", "A2")) else "HTH"
+        patched = _inject_s3_cof_layer(cof_bytes, s3_wc)
+        if patched != cof_bytes:
+            cofs[(mode, wclass)] = patched
+            dst_rel = pathlib.Path("data", "global", "chars", "WK", "COF", f"WK{mode}{wclass}.cof")
+            (stage / dst_rel).write_bytes(patched)
 
 
 def _parse_cof_layers(data: bytes) -> tuple[int, int, list[tuple[str, str]], bytes]:
@@ -145,6 +218,8 @@ def stage_art_zip(art_zip: pathlib.Path, stage: pathlib.Path) -> list[str]:
             dst_path.write_bytes(cof_bytes)
             staged.append("\\".join(dst_rel.parts))
             synth_rows[f"WKBL{wclass}"] = f"WKBL{WK_BLOCK_SOURCES[wclass]}"
+
+    _normalize_wk_s3_assets(cofs, stage, staged)
 
     rows = [line.split("\t") for line in wk_txt_raw.decode("ascii").splitlines() if line.strip()]
     if not rows or rows[0] != WK_ANIM_HEADER:

@@ -28,6 +28,10 @@
 #include "Source/D2Client/Unit/CUnit.h"
 #include "Source/D2Client/Unit/Item.h"
 #include "Source/D2Client/Unit/Player.h"
+
+namespace D2Common::INVENTORY::Inventory {
+int __stdcall GetWieldTypeToEquip(struct D2UnitStrc * pUnit, struct D2InventoryStrc * pInventory);
+}
 #include "Source/D2Client/Unit/UnitMode.h"
 #include "Source/D2Client/Unit/UnitSnd.h"
 #include "Source/D2Common/D2Common.h"
@@ -1354,7 +1358,7 @@ void __fastcall InitInventory() {
       }
 
       D2Common::ITEMS::Items::GetItemsTxtWidthAndHeight(pSlotItem, (char*)&nItemWidth, (char*)&nItemHeight, "d:\\diablo2\\Diablo2\\Source\\D2Common/CmnItems.h", 0x6dc);
-      int bDualWield = D2Common::INVENTORY::Inventory::GetWeaponHandedness(pPlayer, pInventory) == 2;
+      int bDualWield = D2Common::INVENTORY::Inventory::GetWieldTypeToEquip(pPlayer, pInventory) == 2;
       switch (nBodyLoc) {
         case 5:
           pOtherHandItem = D2Common::INVENTORY::Inventory::GetItemByGridOffset(pInventory, 4);
@@ -1696,7 +1700,7 @@ static void sAppendItemLevel(uint16_t * wszTooltip, D2UnitStrc * pItem, uint16_t
     // SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-only
     // Portions adapted from Iblis-Engine (commit 515014b13e92bceeda884da80eb01051983c8fb1)
     //   Source: engine/patches/0209-item-level-sockets.patch
-    // MODIFIED for mxl2012-classic on 2026-12-31: gated by Pad::GetSettings().bItemLevel without Mods.cpp.
+    // MODIFIED for classic on 2026-12-31: gated by Pad::GetSettings().bItemLevel without Mods.cpp.
     if (D2Common::ITEMS::Items::CheckIfItemCanHaveSockets(pItem) && !D2Common::ITEMS::Items::CheckItemFlag(pItem, ITEMFLAG_SOCKETED, __LINE__, __FILE__)) {
       const int nMaxSockets = D2Common::ITEMS::Items::GetMaxSockCount(pItem);
       if (nMaxSockets > 0) {
@@ -3175,7 +3179,7 @@ static void __stdcall sUpdateBodySlotUnderCursor(int32_t nBodyLoc, D2UnitStrc * 
       return;
     }
 
-    BOOL bTwoHanded = D2Common::INVENTORY::Inventory::GetWeaponHandedness(pUnit, pInventory) == 2;
+    BOOL bTwoHanded = D2Common::INVENTORY::Inventory::GetWieldTypeToEquip(pUnit, pInventory) == 2;
     D2UnitStrc* pItem = D2Common::INVENTORY::Inventory::GetItemByGridOffset(pUnit->pInventory, nBodyLoc);
     if ((nBodyLoc == 4 || nBodyLoc == 5) && bTwoHanded) {
       D2UnitStrc* pOtherHandItem = D2Common::INVENTORY::Inventory::GetItemByGridOffset(pInventory, 4);
@@ -5924,7 +5928,7 @@ void __stdcall DrawHirelingEmptySlots(D2UnitStrc * pUnit) {
 
     D2UnitStrc* pRArmItem = pInventory ? D2Common::INVENTORY::Inventory::GetItemByGridOffset(pInventory, 4) : nullptr;
     D2UnitStrc* pLArmItem = pInventory ? D2Common::INVENTORY::Inventory::GetItemByGridOffset(pInventory, 5) : nullptr;
-    BOOL bTwoHanded = pInventory ? D2Common::INVENTORY::Inventory::GetWeaponHandedness(pUnit, pInventory) == 2 : FALSE;
+    BOOL bTwoHanded = pInventory ? D2Common::INVENTORY::Inventory::GetWieldTypeToEquip(pUnit, pInventory) == 2 : FALSE;
 
     if (!pLArmItem) {
       sGfxData.pDC6 = gpInvBodySlotImage2;
@@ -7931,7 +7935,7 @@ void __stdcall DrawInventory() {
 
     D2UnitStrc* pRightHandItem = D2Common::INVENTORY::Inventory::GetItemByGridOffset(pInventory, 4);
     D2UnitStrc* pLeftHandItem = D2Common::INVENTORY::Inventory::GetItemByGridOffset(pInventory, 5);
-    BOOL bTwoHanded = D2Common::INVENTORY::Inventory::GetWeaponHandedness(pPlayer, pInventory) == 2;
+    BOOL bTwoHanded = D2Common::INVENTORY::Inventory::GetWieldTypeToEquip(pPlayer, pInventory) == 2;
 
     if (!D2Common::INVENTORY::Inventory::GetItemByGridOffset(pInventory, 5)) {
       sGfxData.pDC6 = gpInvBodySlotImage2;

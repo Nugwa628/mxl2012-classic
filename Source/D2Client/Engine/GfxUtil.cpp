@@ -1334,6 +1334,11 @@ found_layer:
               } else {
                 pGfxData->nArmorToken = 0x2074696c;
               }
+            } else if (pGfxData->nComponentType == 10) {
+              if (!pItem || !D2Common::ITEMS::Items::CheckIfItemIsNotBrokenAndNotDisabled(pItem)) {
+                return 0;
+              }
+              pGfxData->nArmorToken = D2Common::ITEMS::Items::GetItemsTxtAlternateGfxIfExists(pItem);
             } else {
               pGfxData->nArmorToken = sGetBodyLocWeaponToken((uint32_t)pGfxData->nComponentType, pUnit);
               if (pItem && !pGfxData->nArmorToken && D2Common::ITEMS::Items::CheckIfItemIsNotBrokenAndNotDisabled(pItem)) {

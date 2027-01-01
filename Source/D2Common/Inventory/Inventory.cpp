@@ -2555,6 +2555,27 @@ void __stdcall SwapPrimaryWeaponOnRemoval(D2InventoryStrc * pInventory, D2UnitSt
     pInventory->dwPrimaryWeaponGUID = GetGUIDInline(pOtherArmWeapon);
 }
 
+// Adapted from Iblis-Engine (515014b1) engine/patches/0252-two-handed-offhand.patch (GPL-3.0).
+static BOOL sWieldsTwoHandedInOneHand(D2UnitStrc * pUnit, D2UnitStrc * pItem) {
+    return pItem && ITEMS::Items::IsTwoHanded(pItem) && !ITEMS::Items::BarbarianCheckItemDataB1or2HandedIsTrue(pUnit, pItem) && !ITEMS::Items::IsItemTwoHandedToEquip(pUnit, pItem);
+}
+
+int __stdcall GetWieldTypeToEquip(D2UnitStrc * pUnit, D2InventoryStrc * pInventory) {
+    const int nType = GetWeaponHandedness(pUnit, pInventory);
+    if (nType != 2) {
+      return nType;
+    }
+
+    D2UnitStrc* pLeftHandItem = GetItemByGridOffset(pInventory, 5);
+    D2UnitStrc* pRightHandItem = GetItemByGridOffset(pInventory, 4);
+    if ((pLeftHandItem && ITEMS::Items::IsTwoHanded(pLeftHandItem) && !sWieldsTwoHandedInOneHand(pUnit, pLeftHandItem)) ||
+        (pRightHandItem && ITEMS::Items::IsTwoHanded(pRightHandItem) && !sWieldsTwoHandedInOneHand(pUnit, pRightHandItem))) {
+      return 2;
+    }
+
+    return -1;
+}
+
 // Determines the equipped-weapon handedness for a unit. Returns -1 (no weapon), 1 (dual-wield / Barbarian dual-handed), or 2 (two-handed weapon). Reads the left-arm (slot 5) and right-arm (slot 4) body-location cells from the equipment grid, checks IsTwoHanded and BARBARIAN_CheckItemData for each combination.
 // 1.14d mac: 0016852a
 int __stdcall GetWeaponHandedness(D2UnitStrc * pUnit, D2InventoryStrc * pInventory) {
@@ -4169,11 +4190,15 @@ static BOOL sCanDualWieldItems(D2UnitStrc * pUnit, D2UnitStrc * pItem1, D2UnitSt
       return 0;
     }
 
-    if (ITEMS::Items::IsTwoHanded(pItem1) && !ITEMS::Items::BarbarianCheckItemDataB1or2HandedIsTrue(pCharUnit, pItem1)) {
+    if (ITEMS::Items::IsItemTwoHandedToEquip(pCharUnit, pItem1)) {
       return 0;
     }
 
-    if (ITEMS::Items::IsTwoHanded(pUnit) && !ITEMS::Items::BarbarianCheckItemDataB1or2HandedIsTrue(pCharUnit, pUnit)) {
+    if (ITEMS::Items::IsItemTwoHandedToEquip(pCharUnit, pUnit)) {
+      return 0;
+    }
+
+    if (!ITEMS::Items::IsTwoHandedOffhandAllowed(pCharUnit, pUnit, pItem1)) {
       return 0;
     }
 
@@ -4247,7 +4272,7 @@ static uint32_t __stdcall sGetEquipSwapAction(D2UnitStrc * pUnit1, uint32_t nPai
       return 3;
     }
     if (pUnit) {
-      bIsSocketable = ITEMS::Items::IsTwoHanded(pUnit);
+      bIsSocketable = ITEMS::Items::IsTwoHanded(pUnit) && !sWieldsTwoHandedInOneHand(pUnit1, pUnit);
       if (bIsSocketable) {
         return 4;
       }
@@ -4540,7 +4565,7 @@ void __stdcall GetCurrentItemOnBodyLocation(D2UnitStrc * pUnit, D2InventoryStrc 
       return;
     }
 
-    int pHandednessOrItem = GetWeaponHandedness(pUnit, pInventory);
+    int pHandednessOrItem = GetWieldTypeToEquip(pUnit, pInventory);
     int nTest = pHandednessOrItem == 2;
     if (!(!*ppUnit && bodyLoc <= 0xc)) {
       return;
