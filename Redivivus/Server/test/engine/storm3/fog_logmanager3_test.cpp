@@ -90,6 +90,7 @@ using namespace storm3_log;
 // 0040f74e LEA ESI,[EDI+0x24]). On a 64-bit build the queued LogMessage is padded to 48 bytes
 // and the packed D2LogRecordStrc is 44, so both sides must use the header's size.
 TEST_CASE("fog: the writer thread writes formatted lines with and without the time of day") {
+    ENGINE_TEST_REQUIRE_DATA();
     char szName[] = "st3fmtlog";
     RemoveLog(szName);
     Log::LogWithCategory(szName, (char *)"first %d %s|", 42, "x");
@@ -112,6 +113,7 @@ TEST_CASE("fog: the writer thread writes formatted lines with and without the ti
 // WriteHexDumpLogEntry: 16 bytes a line, " %02X" every fourth, then (unless verbose) spaces up to
 // the text column, (16 - n) * 9 / 4 + 2, and the bytes as text with control characters as '.'.
 TEST_CASE("fog: the writer thread writes hex dumps with offsets and a text column") {
+    ENGINE_TEST_REQUIRE_DATA();
     char szName[] = "st3hexlog";
     RemoveLog(szName);
     uint8_t aData[20];

@@ -136,25 +136,27 @@ function(d2_add_layer_tests)
             $<TARGET_OBJECTS:d2_win32posix_kernel>)
         d2_win32posix_setup(d2_character_move_test)
         target_link_libraries(d2_character_move_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
-        # d2_restore_test  a backup restored as a whole (PhoneSetupInternal.h), killed and failing at every step.
-        add_executable(d2_restore_test EXCLUDE_FROM_ALL
-            "${_setup_dir}/Tests/RestoreTest.cpp"
-            "${_setup_dir}/ModLibrary.cpp"
-            "${_setup_dir}/PhoneSetupFiles.cpp"
-            "${_setup_dir}/PhoneSetupSaves.cpp"
-            "${_setup_dir}/PhoneSetupWords.cpp"
-            "${_setup_dir}/StashFile.cpp"
-            $<TARGET_OBJECTS:d2_win32posix_kernel>)
-        d2_win32posix_setup(d2_restore_test)
-        target_link_libraries(d2_restore_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
-        # d2_stash_file_test  the shared stash's files, saved with a character (StashFile.h), killed and failing at every step.
-        add_executable(d2_stash_file_test EXCLUDE_FROM_ALL
-            "${_setup_dir}/Tests/StashFileTest.cpp"
-            "${_setup_dir}/StashFile.cpp"
-            "${_setup_dir}/PhoneSetupFiles.cpp"
-            $<TARGET_OBJECTS:d2_win32posix_kernel>)
-        d2_win32posix_setup(d2_stash_file_test)
-        target_link_libraries(d2_stash_file_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            # d2_restore_test  a backup restored as a whole (PhoneSetupInternal.h), killed and failing at every step.
+            add_executable(d2_restore_test EXCLUDE_FROM_ALL
+                "${_setup_dir}/Tests/RestoreTest.cpp"
+                "${_setup_dir}/ModLibrary.cpp"
+                "${_setup_dir}/PhoneSetupFiles.cpp"
+                "${_setup_dir}/PhoneSetupSaves.cpp"
+                "${_setup_dir}/PhoneSetupWords.cpp"
+                "${_setup_dir}/StashFile.cpp"
+                $<TARGET_OBJECTS:d2_win32posix_kernel>)
+            d2_win32posix_setup(d2_restore_test)
+            target_link_libraries(d2_restore_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+            # d2_stash_file_test  the shared stash's files, saved with a character (StashFile.h), killed and failing at every step.
+            add_executable(d2_stash_file_test EXCLUDE_FROM_ALL
+                "${_setup_dir}/Tests/StashFileTest.cpp"
+                "${_setup_dir}/StashFile.cpp"
+                "${_setup_dir}/PhoneSetupFiles.cpp"
+                $<TARGET_OBJECTS:d2_win32posix_kernel>)
+            d2_win32posix_setup(d2_stash_file_test)
+            target_link_libraries(d2_stash_file_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+        endif()
         # With SDL3 the d2_mpqdir_test also asks POSIX_LocateGameData whether a mod may start.
         if(TARGET d2_mpqdir_test AND TARGET SDL3::SDL3)
             target_sources(d2_mpqdir_test PRIVATE

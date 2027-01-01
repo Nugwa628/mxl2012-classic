@@ -230,7 +230,7 @@ D2OnePacketClientStrc * NewPacket(uint8_t nOpcode, uint32_t nSize, D2OnePacketCl
     memset(pPacket, 0, sizeof(*pPacket));
     pPacket->pBytes[0] = (char)nOpcode;
     pPacket->nSize = nSize;
-    pPacket->pD2PacketClientNext = pNext;
+    pPacket->pPacketClientNext = pNext;
     return pPacket;
 }
 

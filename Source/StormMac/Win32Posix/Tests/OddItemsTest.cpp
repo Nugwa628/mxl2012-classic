@@ -100,7 +100,7 @@ void MakeTables() {
     auto* pEquals = Zeroed<uint32_t>(kTypes * kTypes / 32);
     for (int i = 0; i < kTypes; i++) {
         pEquals[i * kTypes / 32 + i / 32] |= 1u << (i % 32);
-        t.pTxtItemTypes[i]._class = 7;
+        t.pTxtItemTypes[i]._class = PLAYER_CLASS_COUNT;
     }
     t.pTxtItemTypesUnknown = pEquals;
 

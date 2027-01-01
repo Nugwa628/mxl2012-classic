@@ -1318,6 +1318,8 @@ void ShowCharListScreen() {
     TickCharList();
 }
 
+void LetGo() { Launcher::DisconnectFromBnet(); }
+
 }  // namespace
 
 void OpenRealm() {
@@ -1328,7 +1330,7 @@ void OpenRealm() {
     gForm.nXpReason = XP_REASON_NONE;
     gForm.nXpDetail = 0;
     gForm.sInlineError.clear();
-    RB::SetEngineLink({TakeOver, Launcher::DisconnectFromBnet});
+    RB::SetEngineLink({TakeOver, LetGo});
     if (!RB::ActiveBackend().OpenSession() && RB::ActiveBackend().LastOpenError() == XP_E_NO_REALM) {
         SetError(RW::RealmError::NoRealm);
         gForm.fnReturnOnBack = ReturnToTitle;

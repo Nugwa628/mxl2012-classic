@@ -99,6 +99,8 @@ void __fastcall FreeWordWrapList(void * * ppNodeList);
 struct D2TextLineStrc * __fastcall WordWrapString(uint16_t * wszText, int * pnLineCount, int32_t nMaxWidth);
 int32_t __fastcall SetAndReturnLastFont(int32_t nFontId);
 void __stdcall DrawUnitNameUnderCursor();
+// Draws text with optional background box. If bDrawBackground is non-zero, calculates text width and adds 8px padding. Forwards to DrawWideStringWithDrawMode.
+void __fastcall DrawTextWithOptionalBackground(uint16_t * wszText, int32_t nX, int32_t nY, GLOBALPALLETE eGlobalPalette, int32_t bDrawBackground, DRAWMODE eDrawMode);
 // Module-private: no other module references these
 #if !defined(D2_MODULE_LIBRARIES) || defined(D2_MODULE_D2Win)
 struct D2FontGlyphStrc * __fastcall FontGetCharWidthCallback(uint16_t wCharCode);
@@ -106,8 +108,6 @@ struct D2FontGlyphStrc * __fastcall FindGlyphEntry(uint16_t wCharCode);
 int32_t __fastcall GetStringPixelWidth(uint16_t * pwszString, int32_t nSize);
 // Right-to-left text renderer (for RTL languages). Draws glyphs from right edge backwards with horizontal bounds checking. Processes color codes, newlines. Returns pointer to last glyph data.
 void __fastcall DrawTickerText(uint16_t * wszText, int32_t nXStart, int32_t nY, GLOBALPALLETE eGlobalPalette, uint32_t nScrollOffsetX, uint32_t nClipWidth);
-// Draws text with optional background box. If bDrawBackground is non-zero, calculates text width and adds 8px padding. Forwards to DrawWideStringWithDrawMode.
-void __fastcall DrawTextWithOptionalBackground(uint16_t * wszText, int32_t nX, int32_t nY, GLOBALPALLETE eGlobalPalette, int32_t bDrawBackground, DRAWMODE eDrawMode);
 // Thunk/wrapper for DrawWideStringSimple. Direct passthrough.
 void __fastcall DrawWideStringSimpleThunk(uint16_t * wszText, int32_t nX, int32_t nY);
 // Draws text with simple background rect (no padding). Clamps to screen bounds, draws solid rect exactly text width, renders text. Simpler variant of DrawTextWithBackgroundRect.

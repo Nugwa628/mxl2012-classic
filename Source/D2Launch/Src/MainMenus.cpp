@@ -7305,6 +7305,11 @@ void __stdcall PlayD2Intro() {
     UIMenuMainScreenBeforeMenu();
 }
 
+static BOOL __stdcall sOnPressOnlineRealm(D2ControlMsg * /*pControlMsg*/) {
+    Src::RealmScreens::OpenRealm();
+    return 1;
+}
+
 #if D2_BACKEND_POSIX
 // Redivivus: the phone's title menu (Phone.h) has these two buttons in place of the ones for the network.
 static BOOL __stdcall sOnPressMods(D2ControlMsg * /*pControlMsg*/) {
@@ -7422,11 +7427,6 @@ void IgnorePressesFirst() {
     }
 }
 #endif
-
-static BOOL __stdcall sOnPressOnlineRealm(D2ControlMsg * /*pControlMsg*/) {
-    Src::RealmScreens::OpenRealm();
-    return 1;
-}
 
 static void sCreateUnifiedTitleMenu(BOOL bIsExpansion) {
     FormsCreateAnyFormFromListExEx(bIsExpansion ? 0x10 : 9);

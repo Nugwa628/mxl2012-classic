@@ -45,12 +45,11 @@ uint32_t TakeHigh() {
 
 }  // namespace
 
-TEST_CASE("d2net: parsing an empty receive buffer queues nothing") {
+TEST_CASE("d2net: handling an empty incoming buffer queues nothing") {
     SavedState tSaved;
     Client::ConnectToServer(CONNECTIONTYPE_SINGLEPLAYER, nullptr);
     REQUIRE(TakeHigh() == 2u);  // the 0xAF00 start packet
-    // No bytes received: no packet, and no compression packet seen (002dd320).
-    CHECK(Client::ParseReceiveBufferIntoPacketQueues() == 0);
+    Client::HandleIncomingBufferAndCreatePacket(nullptr, 0);
     CHECK(TakeLow() == kEmpty);
     CHECK(TakeHigh() == kEmpty);
     Net::SetD2GSConnectionType(CONNECTIONTYPE_SINGLEPLAYER);

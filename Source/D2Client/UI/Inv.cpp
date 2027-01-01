@@ -52,8 +52,8 @@ int32_t __stdcall ITEMSGetEffectiveReqPercent(D2UnitStrc* pCharUnit, D2UnitStrc*
 #include "Source/D2Client/UI/QuickMove.h"
 #include "Source/D2Client/UI/StashCube.h"
 #include "Source/D2Client/UI/StashTabs.h"
-#include "Source/D2Client/UI/VendorRefresh.h"
 #endif
+#include "Source/D2Client/UI/VendorRefresh.h"
 #include "Source/D2Client/UI/Help.data.h"
 #include "Source/D2Client/UI/Inv.data.h"
 #include "Source/D2Client/UI/Panel.data.h"

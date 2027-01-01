@@ -27,9 +27,6 @@ static_assert(sizeof(void*) != 4 || sizeof(D2IniConfigStrc) == 0x3cd, "D2IniConf
 #else
 #error "Main.cpp: define exactly one of D2_TARGET_CLIENT or D2_TARGET_SERVER"
 #endif
-#if D2_BACKEND_POSIX
-#include "Source/D2gfx/Src/InGameSize.h"
-#endif
 #if D2_BACKEND_POSIX && !D2_OS_MAC && D2_RENDERER_OPENGL && D2_TARGET_CLIENT
 #include "Source/D2OpenGL/Src/oglSdl.h"
 #endif

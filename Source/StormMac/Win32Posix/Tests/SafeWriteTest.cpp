@@ -102,7 +102,12 @@ extern "C" ssize_t write(int fd, const void* p, size_t n) {
 time_t g_nNow = 0;  // what the game's clock says; 0: the real one
 
 extern "C" time_t time(time_t* pn) noexcept {
-    const time_t n = g_nNow ? g_nNow : (time_t)syscall(SYS_time, nullptr);
+    time_t n = g_nNow;
+    if (!n) {
+        struct timespec t = {};
+        clock_gettime(CLOCK_REALTIME, &t);
+        n = t.tv_sec;
+    }
     if (pn) {
         *pn = n;
     }

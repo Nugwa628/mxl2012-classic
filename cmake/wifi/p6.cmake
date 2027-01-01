@@ -1,4 +1,6 @@
-target_sources(d2_safe_write_test PRIVATE "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/SafeWriteNoWifi.cpp")
+if(TARGET d2_safe_write_test)
+    target_sources(d2_safe_write_test PRIVATE "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/SafeWriteNoWifi.cpp")
+endif()
 
 # d2_old_saves_test  characters of the two oldest formats, whole and cut off at every byte, in d2_save_load_test.
 if(TARGET d2_save_load_test)
@@ -12,7 +14,7 @@ endif()
 
 # d2_wifi_server_test  the host's real server, gate and saves with up to eight players, every item counted (WifiServerBed.h). Linked
 # as d2_stack_test; Server.cpp again, for the moments at which the host can die (WifiKill.h).
-if(D2_WIFI_PLAY AND TARGET d2_modern)
+if(D2_WIFI_PLAY AND D2_LINUX_MODERN AND TARGET d2_modern)
     set(_p6_objects $<FILTER:$<TARGET_OBJECTS:d2_modern_objs>,EXCLUDE,/D2Game/Game/Server\\.cpp\\.>)
     add_library(d2_wifi_server_wires OBJECT EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/Source/StormMac/Win32Posix/Tests/WifiServerWires.cpp")
     d2_win32posix_setup(d2_wifi_server_wires)

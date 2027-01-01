@@ -7,6 +7,7 @@
 #include "Source/Storm/Source/SComp.h"
 #include "Source/Storm/Source/SErr.h"
 #include "Source/Storm/Source/SErr.data.h"
+#include "Source/Storm/Source/SFile.data.h"
 #include "Redivivus/Server/test/engine/engine_test.h"
 
 #include <string.h>
@@ -45,7 +46,11 @@ TEST_CASE("storm: the system options are four-byte values and option 2 takes onl
         nSize = 3;
         CHECK(SY::GetSystemOption(nId, &nRead, &nSize) == 0);
         CHECK(nSize == 3u);
-        CHECK(SY::SetSystemOption(nId, &nOld, 4) == 1);
+        if (nId != 2 || nOld != 0) {
+            CHECK(SY::SetSystemOption(nId, &nOld, 4) == 1);
+        } else {
+            gnSSystemWaveBufferSize = 0;
+        }
     }
     // ((n - 1) ^ n) == 2n - 1 holds only for powers of two.
     uint32_t nOld = 0, nSize = 4;

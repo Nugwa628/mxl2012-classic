@@ -250,3 +250,7 @@ extern tagRECT rInitialWindowRect;
 namespace D2gfx::D2GFX {
 extern eD2RendererMode eRendererMode;
 } // namespace D2gfx::D2GFX
+
+#if D2_BACKEND_POSIX
+#include "Source/D2gfx/Src/InGameSize.h"
+#endif

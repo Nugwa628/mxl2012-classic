@@ -1086,7 +1086,7 @@ static uint16_t sClass7StringId(const char * szKey) {
 }
 
 static bool sSynthesizeClass7() {
-    int32_t& nRows = MonsterTbls::sgtDataTable.nTxtCharStatsSize;
+    int32_t nRows = MonsterTbls::sgtDataTable.nTxtCharStatsSize;
     if (nRows != PLAYER_CLASS_COUNT - 1) {
       return false;
     }
@@ -1105,6 +1105,7 @@ static bool sSynthesizeClass7() {
       exit(-1);
     }
     MonsterTbls::sgtDataTable.pTxtCharStats = pRows;
+    MonsterTbls::sgtDataTable.nTxtCharStatsSize = nRows;
     return true;
 }
 

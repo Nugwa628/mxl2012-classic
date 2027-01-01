@@ -106,12 +106,12 @@ TEST_CASE("fog: the Huffman coder fails on an output buffer too small") {
     CHECK(Compress(aOut, 2, aNine) == 2u);
     CHECK(Compress(aOut, 1, aNine) == 0u);
 
-    // Decoding stops with 0 when the plain bytes do not fit.
+    // Decoding stops with -1 when the plain bytes do not fit.
     std::vector<uint8_t> aMixed = Mixed();
     std::vector<uint8_t> aCoded;
     const uint32_t nCoded = Compress(aCoded, 2048, aMixed);
     REQUIRE(nCoded > 0u);
     std::vector<uint8_t> aPlain(aMixed.size(), 0xcc);
-    CHECK(FogNet::DecompressPacket((char *)aPlain.data(), (uint32_t)aMixed.size() - 1, (char *)aCoded.data(), nCoded) == 0);
+    CHECK(FogNet::DecompressPacket((char *)aPlain.data(), (uint32_t)aMixed.size() - 1, (char *)aCoded.data(), nCoded) == -1);
     CHECK(FogNet::DecompressPacket((char *)aPlain.data(), (uint32_t)aMixed.size(), (char *)aCoded.data(), nCoded) == (int32_t)aMixed.size());
 }

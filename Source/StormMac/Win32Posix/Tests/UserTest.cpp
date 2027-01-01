@@ -2733,7 +2733,7 @@ static void CheckItemsFinger(HWND hWnd) {
     PlayTurns(3, kMenu, 20, false);
     Pad::OpenRemapScreen();
     PlayTurns(2, kMenu, 21, false);
-    const SDL_FPoint aTaps[] = {p.Tab(kItemsTab), p.Plus(1), p.Plus(1), p.Plus(1), p.Page(true), p.Value(3)};
+    const SDL_FPoint aTaps[] = {p.Tab(kItemsTab), p.Plus(1), p.Plus(1), p.Plus(1), p.Plus(1), p.Page(true), p.Value(3)};
     int nButtons = 0;
     for (const SDL_FPoint& tTap : aTaps) {
         s_nAheadMs += 1000;
